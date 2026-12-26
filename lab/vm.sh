@@ -1,0 +1,132 @@
+#!/usr/bin/env bash
+# Lab VMs in QEMU. Nothing here needs root, and no VM can reach the network.
+#
+#   lab/vm.sh install NAME ISO         install Windows unattended into a new base VM
+#   lab/vm.sh run NAME JOBDIR [DISK]...
+#                                      boot a throwaway copy of the base VM, run
+#                                      JOBDIR/run.ps1 inside it, copy its out/ back.
+#                                      Each DISK (a raw image) is attached as an extra drive.
+#   lab/vm.sh shot DIR OUT.png         screenshot of the VM running from DIR
+#
+# Watch any running VM with a VNC viewer on 127.0.0.1:5900+VNC (default VNC=1, port 5901).
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+LAB="$ROOT/.lab"
+OVMF_CODE=/usr/share/edk2/x64/OVMF_CODE.4m.fd
+OVMF_VARS=/usr/share/edk2/x64/OVMF_VARS.4m.fd
+VNC="${VNC:-1}"
+JOB_MB=256
+
+die() { echo "error: $*" >&2; exit 1; }
+
+start_tpm() {
+    local dir="$1"
+    mkdir -p "$dir/tpm"
+    swtpm socket --tpm2 --tpmstate dir="$dir/tpm" \
+        --ctrl type=unixio,path="$dir/tpm.sock" --daemon --terminate
+}
+
+# Prints the QEMU arguments shared by every lab VM, one per line.
+base_args() {
+    local dir="$1" disk="$2"
+    printf '%s\n' \
+        -name "lab-$(basename "$dir")" \
+        -machine q35,accel=kvm \
+        -cpu host,hv_relaxed,hv_vapic,hv_spinlocks=0x1fff,hv_time \
+        -smp 4 -m 6G \
+        -drive "if=pflash,format=raw,readonly=on,file=$OVMF_CODE" \
+        -drive "if=pflash,format=raw,file=$dir/vars.fd" \
+        -chardev "socket,id=chrtpm,path=$dir/tpm.sock" \
+        -tpmdev emulator,id=tpm0,chardev=chrtpm -device tpm-tis,tpmdev=tpm0 \
+        -drive "if=none,id=sys,file=$disk,format=qcow2,discard=unmap" \
+        -device ide-hd,drive=sys,bus=ide.0,bootindex=1 \
+        -nic user,model=e1000e,restrict=on \
+        -device qemu-xhci -device usb-tablet \
+        -display none -vnc "127.0.0.1:$VNC" \
+        -qmp "unix:$dir/qmp.sock,server=on,wait=off" \
+        -serial "file:$dir/serial.log"
+}
+
+cmd_install() {
+    local name="${1:?name}" iso="${2:?iso}"
+    local dir="$LAB/vms/$name"
+    [ -e "$dir" ] && die "$dir already exists"
+    [ -f "$iso" ] || die "no ISO at $iso"
+    mkdir -p "$dir"
+    qemu-img create -q -f qcow2 "$dir/disk.qcow2" 80G
+    cp "$OVMF_VARS" "$dir/vars.fd"
+    xorriso -as mkisofs -quiet -J -V LABANSWER -o "$dir/answer.iso" "$ROOT/lab/answer"
+    start_tpm "$dir"
+
+    mapfile -t args < <(base_args "$dir" "$dir/disk.qcow2")
+    echo "Installing $name from $(basename "$iso"). Watch: VNC 127.0.0.1:$((5900 + VNC))"
+    # Windows Setup asks for a key press to boot from the DVD, so press Enter for a while.
+    python3 -I "$ROOT/lab/qmp.py" "$dir/qmp.sock" keys 25 &
+    timeout 2h qemu-system-x86_64 "${args[@]}" \
+        -drive "if=none,id=dvd,media=cdrom,readonly=on,file=$iso" \
+        -device ide-cd,drive=dvd,bus=ide.1,bootindex=0 \
+        -drive "if=none,id=ans,media=cdrom,readonly=on,file=$dir/answer.iso" \
+        -device ide-cd,drive=ans,bus=ide.2 \
+        || die "install did not finish (QEMU exit $?)"
+    wait
+
+    # The first-logon script writes this file just before it shuts the VM down.
+    virt-cat -a "$dir/disk.qcow2" /lab/os.txt >"$dir/os.txt" || die "install finished without the first-logon step"
+    chmod a-w "$dir/disk.qcow2" "$dir/vars.fd"
+    echo "Base VM ready: $dir"
+    cat "$dir/os.txt"
+}
+
+make_job_disk() {
+    local img="$1" jobdir="$2"
+    truncate -s "${JOB_MB}M" "$img"
+    echo 'start=2048, type=c' | sfdisk --quiet "$img"
+    mformat -i "$img@@1M" -F -v LABJOB -T $(((JOB_MB - 1) * 2048)) ::
+    mmd -i "$img@@1M" ::/job
+    mcopy -s -i "$img@@1M" "$jobdir"/* ::/job/
+}
+
+cmd_run() {
+    local name="${1:?name}" jobdir="${2:?jobdir}"
+    shift 2
+    local base="$LAB/vms/$name"
+    [ -f "$base/os.txt" ] || die "no finished base VM named $name"
+    [ -f "$jobdir/run.ps1" ] || die "$jobdir has no run.ps1"
+    # RUN_DIR lets a test keep the VM's files next to its own.
+    local run="${RUN_DIR:-$LAB/runs/$(date +%Y%m%d-%H%M%S)-$name-$(basename "$jobdir")}"
+    mkdir -p "$run"
+    qemu-img create -q -f qcow2 -b "$base/disk.qcow2" -F qcow2 "$run/disk.qcow2"
+    cp "$base/vars.fd" "$run/vars.fd" && chmod u+w "$run/vars.fd"
+    cp -r "$base/tpm" "$run/tpm"
+    start_tpm "$run"
+    make_job_disk "$run/job.img" "$jobdir"
+
+    mapfile -t args < <(base_args "$run" "$run/disk.qcow2")
+    args+=(-drive "if=none,id=job,format=raw,file=$run/job.img" -device ide-hd,drive=job,bus=ide.1)
+    local bus=2 disk
+    for disk in "$@"; do
+        [ "$bus" -le 5 ] || die "at most 4 extra disks"
+        args+=(-drive "if=none,id=x$bus,format=raw,file=$disk" -device "ide-hd,drive=x$bus,bus=ide.$bus")
+        bus=$((bus + 1))
+    done
+
+    echo "Running $(basename "$jobdir") on $name in $run. Watch: VNC 127.0.0.1:$((5900 + VNC))"
+    local rc=0
+    timeout "${RUN_TIMEOUT:-60m}" qemu-system-x86_64 "${args[@]}" || rc=$?
+    mcopy -s -n -i "$run/job.img@@1M" ::/out "$run/" 2>/dev/null || true
+    [ "$rc" -eq 0 ] || die "QEMU exit $rc (124 means the run timed out); partial output in $run/out"
+    echo "Run finished: $run"
+    cat "$run/out/status.txt" 2>/dev/null || echo "(no status.txt)"
+}
+
+cmd_shot() {
+    python3 -I "$ROOT/lab/qmp.py" "${1:?dir}/qmp.sock" screenshot "${2:?out.png}"
+}
+
+case "${1:-}" in
+    install) shift; cmd_install "$@" ;;
+    run) shift; cmd_run "$@" ;;
+    shot) shift; cmd_shot "$@" ;;
+    *) sed -n '2,13p' "$0"; exit 1 ;;
+esac

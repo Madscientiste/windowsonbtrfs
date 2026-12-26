@@ -1,0 +1,27 @@
+# Runs at every logon. If a disk labelled LABJOB is attached, runs its job\run.ps1 and
+# keeps the output on that disk. The job asks for a reboot by creating job\reboot; the
+# runner then starts it again after the next logon. Otherwise the VM shuts down when the
+# job ends, and the host reads the results from the disk.
+$vol = Get-Volume | Where-Object FileSystemLabel -eq 'LABJOB'
+if (-not $vol) { exit 0 }
+$job = $vol.DriveLetter + ':\job'
+$out = $vol.DriveLetter + ':\out'
+if (Test-Path "$job\done") { exit 0 }
+New-Item -ItemType Directory -Force $out | Out-Null
+$n = (Get-ChildItem $out -Filter 'transcript-*.txt' -ErrorAction SilentlyContinue).Count + 1
+Start-Transcript "$out\transcript-$n.txt"
+try {
+    & "$job\run.ps1" -Out $out
+    "exit-ok" | Out-File -Append "$out\status.txt"
+} catch {
+    "exit-error: $_" | Out-File -Append "$out\status.txt"
+    $_ | Out-File -Append "$out\error.txt"
+}
+Stop-Transcript
+if (Test-Path "$job\reboot") {
+    Remove-Item "$job\reboot"
+    Restart-Computer -Force
+} else {
+    New-Item -ItemType File "$job\done" | Out-Null
+    Stop-Computer -Force
+}
