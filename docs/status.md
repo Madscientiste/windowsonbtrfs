@@ -17,9 +17,11 @@ Updated on 2026-12-26. The plan is in [plan.md](plan.md), the lab guide in
 - **Windows 10 boots from btrfs.** Quibble starts it, with our fixes. The boot test
   passes: `C:` is Btrfs, and a 50 MB file is intact after a reboot. `btrfs check` then finds
   no error. The Hyper-V features were off.
-- **Windows 11 from btrfs:** Quibble pull request 144 starts the kernel, which then stops. That
-  VM had damaged system files (see below), so the result does not count. It must be converted
-  again with the fixed converter.
+- **Windows 11 boots from btrfs.** Quibble pull request 144 starts it, with our fixes. The same
+  boot test passed twice out of two runs. After the first run, `btrfs check` found no error, and
+  all 254 system files checked match their signature. The Hyper-V features were off.
+- **Not tested yet:** the Hyper-V features, Secure Boot, Windows updates, a sudden power cut, and
+  a real computer.
 
 ## The converter damaged system files
 
