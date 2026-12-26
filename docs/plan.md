@@ -74,9 +74,9 @@ map from logical to physical addresses. It runs after every test in steps 2 to 5
 
 **7. Native feel**
 
-Things that make btrfs feel built in: Secure Boot left on, the Windows memory protection
-called HVCI left on, snapshots before Windows updates, and Linux and Windows side by side
-on one btrfs partition. Each one gets its own test before any claim.
+Things that make btrfs feel built in. Secure Boot stays on, and so does HVCI, a Windows
+memory protection. Windows updates take a snapshot first. Linux and Windows share one btrfs
+partition. Each one gets its own test before any claim.
 
 ## Help from other models
 
