@@ -13,7 +13,7 @@ Updated on 2026-12-26. The plan is in [plan.md](plan.md), the lab guide in
 - **Base VMs:** `win10` (build 19045) and `win11` (build 26300) install with no help.
 - **Data-drive test, Windows 10 and 11:** all four checks pass with WinBtrfs 1.10. Windows and
   Linux read each other's files with the right hashes, and `btrfs check` finds no error.
-  Windows' own `compact` command fails on btrfs, so Windows wrote its files uncompressed.
+  Windows' own `compact` command fails on btrfs, so Windows does not compress what it writes.
 - **Quibble:** has not booted Windows yet. The next step is `lab/to-btrfs.sh win10 master`,
   which has not run yet.
 
@@ -26,8 +26,8 @@ Administrators group. The computer is now `LAB-VM`, and `lab` is an administrato
 
 ## Things to remember
 
-- **swtpm on Ubuntu:** its AppArmor profile looked like it could block QEMU's connection to the virtual TPM.
-  It did not on the devbox.
+- **swtpm on Ubuntu:** its AppArmor profile looked like it could block QEMU's connection
+  to the virtual TPM. It did not on the devbox.
 - **Ntfs2btrfs:** version 20260810 needs CMake 3.28, and Ubuntu 22.04 has 3.22.
   `lab/build-ntfs2btrfs.sh` builds it in a container.
 - **Hyper-V features:** `lab/vm.sh` turns them on. Upstream Quibble can hang with them,
