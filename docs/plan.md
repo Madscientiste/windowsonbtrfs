@@ -52,8 +52,8 @@ the SHA-256 of every file. You will see a report: what passed, what failed.
 **3. Baseline: Windows 10 booting from btrfs with Quibble**
 
 A Windows 10 VM is converted to btrfs with Ntfs2btrfs and booted with Quibble. It passes
-when Windows reaches the desktop and `fsutil fsinfo volumeinfo C:` reports Btrfs. This
-gives a known-good boot to compare against later.
+when Windows reaches the desktop and PowerShell reports Btrfs as the format of `C:`.
+WinBtrfs tells `fsutil` that the drive is NTFS, so `fsutil` can't be the proof. This gives a known-good boot to compare against later.
 
 **4. The Rust boot loader, first half**
 

@@ -16,11 +16,14 @@ result() { # result PASS|FAIL "what" ["detail"]
     printf -- '- **%s:** %s%s\n' "$1" "$2" "${3:+ ($3)}" >>"$REPORT"
 }
 
+# win FILE: a text file from Windows PowerShell, which writes UTF-16, as plain text.
+win() { iconv -f UTF-16 -t UTF-8 "$OUT/$1" 2>/dev/null | tr -d '\r'; }
+
 {
     echo "# Data-drive run: $(basename "$RUN")"
     echo
-    echo "Windows: $(grep -h -m1 OsName "$OUT/os.txt" 2>/dev/null | sed 's/.*: //') build $(grep -h -m1 OsBuildNumber "$OUT/os.txt" 2>/dev/null | sed 's/.*: //')"
-    echo "Runner status: $( (tr -d '\r' <"$OUT/status.txt" | tr '\n' ' ') 2>/dev/null)"
+    echo "Windows: $(win os.txt | grep OsName | sed 's/.*: //') build $(win os.txt | grep OsBuildNumber | sed 's/.*: //')"
+    echo "Runner status: $(win status.txt | tr '\n' ' ')"
     echo
     echo "## Results"
     echo
@@ -72,16 +75,16 @@ fi
 # 5. Facts to read, not pass or fail.
 before=$(cat "$RUN/compressed-before.txt" 2>/dev/null || echo 0)
 after=$(btrfs inspect-internal dump-tree -t 5 "$IMG" | grep -c 'compression [1-3]')
-roots=$(btrfs inspect-internal dump-tree -t root "$IMG" | grep -o 'name: [^ ]*' | sort -u | tr '\n' ' ')
+roots=$(btrfs inspect-internal dump-tree -t root "$IMG" | sed -n 's/.*root ref key .* name //p' | tr '\n' ' ')
 {
     echo
     echo "## Facts"
     echo
     echo "- **Compressed extents:** $before after mkfs, $after after the Windows run."
-    echo "- **Subvolume names in the root tree:** ${roots:-none}"
-    echo "- **Windows subvolume check:** $( (tr -d '\r' <"$OUT/subvol.txt") 2>/dev/null)"
-    echo "- **Alternate data stream read back:** $( (tr -d '\r' <"$OUT/ads-read.txt") 2>/dev/null)"
-    echo "- **Windows file system name:** $( (tr -d '\r' <"$OUT/volumeinfo.txt") 2>/dev/null | grep -i 'File System Name' | sed 's/.*: //')"
+    echo "- **Subvolumes Linux sees:** ${roots:-none}"
+    echo "- **Windows subvolume check:** $(win subvol.txt)"
+    echo "- **Alternate data stream read back:** $(win ads-read.txt)"
+    echo "- **Name WinBtrfs gives fsutil:** $(win volumeinfo.txt | grep 'File System Name' | sed 's/.*: //')"
     echo
     echo "Raw Windows output is in vm/out/."
 } >>"$REPORT"

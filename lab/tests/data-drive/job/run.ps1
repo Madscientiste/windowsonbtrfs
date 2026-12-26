@@ -19,10 +19,7 @@ function Hash-Tree($root, $file) {
 
 if ($phase -eq 1) {
     Get-ComputerInfo -Property OsName, OsBuildNumber, OsVersion | Format-List | Out-File "$Out\os.txt"
-    $inf = "$job\winbtrfs\btrfs.inf"
-    $p = Start-Process rundll32.exe -ArgumentList "setupapi.dll,InstallHinfSection DefaultInstall 132 $inf" -Wait -PassThru
-    "install exit code: $($p.ExitCode)" | Out-File "$Out\install.txt"
-    Get-Service btrfs | Format-List | Out-File -Append "$Out\install.txt"
+    & "$job\winbtrfs\install-winbtrfs.ps1" -Out $Out
     '2' | Set-Content $phaseFile
     New-Item -ItemType File "$job\reboot" | Out-Null
     return

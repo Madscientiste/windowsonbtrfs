@@ -27,11 +27,8 @@ NEW="$TMP/new"
 mkdir "$NEW"
 
 echo "[1/5] Installing WinBtrfs in a copy of $SRC"
-fetch_winbtrfs
-mkdir -p "$TMP/job/winbtrfs"
-cp "$ROOT/lab/tests/boot/install-winbtrfs.ps1" "$TMP/job/run.ps1"
-cp "$WINBTRFS"/btrfs.inf "$WINBTRFS"/btrfs-vol.inf "$WINBTRFS"/btrfs.cat "$TMP/job/winbtrfs/"
-cp -r "$WINBTRFS/amd64" "$TMP/job/winbtrfs/"
+pack_winbtrfs "$TMP/job"
+mv "$TMP/job/install-winbtrfs.ps1" "$TMP/job/run.ps1"
 RUN_DIR="$TMP/run" "$ROOT/lab/vm.sh" run "$SRC" "$TMP/job"
 if ! tr -d '\0' <"$TMP/run/out/status.txt" | grep -q exit-ok; then
     tr -d '\0' <"$TMP/run/out/error.txt" >&2

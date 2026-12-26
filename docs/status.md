@@ -10,7 +10,10 @@ Updated on 2026-12-26. The plan is in [plan.md](plan.md), the lab guide in
 - **Scripts:** changed to run on Arch and Ubuntu 22.04. They were
   tested in an Ubuntu 22.04 container. Both Quibble versions built, and the firmware started
   in a VM with a virtual TPM. The Linux half of the data-drive test passed.
-- **Data-drive test:** has not run with Windows yet.
+- **Data-drive test, Windows 10:** all four checks pass with WinBtrfs 1.10. Windows and
+  Linux read each other's files with the right hashes, and `btrfs check` finds no error.
+  Windows' own `compact` command fails on btrfs, so Windows wrote its files uncompressed.
+- **Data-drive test, Windows 11:** has not run yet.
 - **Quibble:** has not booted Windows yet.
 
 ## The admin account problem, solved

@@ -5,7 +5,10 @@ $ErrorActionPreference = 'Stop'
 $job = Split-Path -Parent $MyInvocation.MyCommand.Path
 $test = 'C:\lab\boot-test.bin'
 if (-not (Test-Path "$job\hash.txt")) {
-    fsutil fsinfo volumeinfo C: | Out-File "$Out\volumeinfo.txt"
+    # Not fsutil: WinBtrfs tells it NTFS on purpose, because some Windows programs refuse others.
+    $format = [System.IO.DriveInfo]::new('C').DriveFormat
+    "C: is $format" | Out-File "$Out\volumeinfo.txt"
+    if ($format -ne 'Btrfs') { throw "C: is $format, not Btrfs" }
     Get-ComputerInfo -Property OsName, OsBuildNumber | Format-List | Out-File "$Out\os.txt"
     $buf = New-Object byte[] 50000000
     [System.Random]::new(1).NextBytes($buf)
@@ -17,4 +20,3 @@ if (-not (Test-Path "$job\hash.txt")) {
 $same = (Get-FileHash $test).Hash -eq (Get-Content "$job\hash.txt")
 "file intact after a reboot: $same" | Out-File "$Out\second-boot.txt"
 if (-not $same) { throw 'the test file changed across the reboot' }
-if (-not (Select-String -Path "$Out\volumeinfo.txt" -Pattern 'File System Name\s*:\s*Btrfs')) { throw 'C: is not btrfs' }

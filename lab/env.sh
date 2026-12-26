@@ -52,12 +52,14 @@ use_btrfs_progs() {
     PATH="$dir:$PATH"
 }
 
-# Unpacks the WinBtrfs release and sets WINBTRFS to its folder.
-fetch_winbtrfs() {
-    WINBTRFS="$LAB/cache/winbtrfs/x"
-    [ ! -f "$WINBTRFS/btrfs.inf" ] || return 0
-    local zip="$LAB/cache/winbtrfs/btrfs-1.10.zip"
-    fetch https://github.com/maharmstone/btrfs/releases/download/v1.10/btrfs-1.10.zip \
-        82303494b4fd4c23ad7c6fd69a886cb1a317a0293ee6e283b7c009117133b0c3 "$zip"
-    python3 -I -m zipfile -e "$zip" "$WINBTRFS"
+# pack_winbtrfs DIR: puts the WinBtrfs driver and its install script in DIR, for a VM job.
+pack_winbtrfs() {
+    local dir="$1" src="$LAB/cache/winbtrfs/x" zip="$LAB/cache/winbtrfs/btrfs-1.10.zip"
+    if [ ! -f "$src/btrfs.inf" ]; then
+        fetch https://github.com/maharmstone/btrfs/releases/download/v1.10/btrfs-1.10.zip \
+            82303494b4fd4c23ad7c6fd69a886cb1a317a0293ee6e283b7c009117133b0c3 "$zip"
+        python3 -I -m zipfile -e "$zip" "$src"
+    fi
+    mkdir -p "$dir"
+    cp -r "$src"/btrfs.inf "$src"/btrfs-vol.inf "$src"/btrfs.cat "$src"/amd64 "$ROOT/lab/tests/install-winbtrfs.ps1" "$dir/"
 }

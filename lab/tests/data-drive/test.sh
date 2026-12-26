@@ -10,8 +10,7 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 VM="${1:-win11}"
 RUN="$LAB/runs/$(date +%Y%m%d-%H%M%S)-$VM-data-drive"
 use_btrfs_progs
-fetch_winbtrfs
-mkdir -p "$RUN/root" "$RUN/job/winbtrfs"
+mkdir -p "$RUN/root" "$RUN/job"
 
 echo "[1/4] Making the btrfs disk (8 GiB, zstd, label LABBTRFS)"
 python3 -I "$HERE/make-seed.py" "$RUN/root/seed" >"$RUN/seed.sha256"
@@ -21,8 +20,7 @@ btrfs inspect-internal dump-tree -t 5 "$RUN/btrfs.img" | grep -c 'compression [1
 
 echo "[2/4] Packing the job"
 cp "$HERE/job/run.ps1" "$RUN/job/"
-cp "$WINBTRFS"/btrfs.inf "$WINBTRFS"/btrfs-vol.inf "$WINBTRFS"/btrfs.cat "$RUN/job/winbtrfs/"
-cp -r "$WINBTRFS/amd64" "$RUN/job/winbtrfs/"
+pack_winbtrfs "$RUN/job/winbtrfs"
 
 echo "[3/4] Running it in the $VM VM"
 RUN_DIR="$RUN/vm" "$ROOT/lab/vm.sh" run "$VM" "$RUN/job" "$RUN/btrfs.img" || echo "the VM run failed; checking what is there"
