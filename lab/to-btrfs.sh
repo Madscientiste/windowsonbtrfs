@@ -51,6 +51,7 @@ read -r ESP START SECTORS < <(sfdisk --json "$TMP/head.raw" 2>/dev/null |
     jq -r '.partitiontable.partitions | "\(.[0].start) \(.[2].start) \(.[2].size)"')
 extract 0 $((START * 512)) "$TMP/disk.raw"
 extract $((START * 512)) $((SECTORS * 512)) "$TMP/windows.raw"
+truncate -s 0 "$OVERLAY" # not needed any more, and the next steps need the space
 
 echo "[3/5] Converting the Windows partition to btrfs"
 "$N2B" "$TMP/windows.raw" >"$NEW/ntfs2btrfs.log" 2>&1 || { tail -c 2000 "$NEW/ntfs2btrfs.log" >&2; die "ntfs2btrfs failed"; }
@@ -60,8 +61,14 @@ UUID="$(btrfs inspect-internal dump-super "$TMP/windows.raw" | awk '$1 == "fsid"
 echo "[4/5] Building the new disk with Quibble $QUIBBLE"
 truncate -s "$SIZE" "$TMP/disk.raw"
 sfdisk --quiet "$TMP/disk.raw" <"$TMP/table.txt"
-dd if="$TMP/windows.raw" of="$TMP/disk.raw" bs=1M seek=$((START * 512)) oflag=seek_bytes conv=sparse,notrunc status=none
-truncate -s 0 "$TMP/windows.raw" # frees its space before the next copy
+# On a btrfs host the new disk shares the partition's blocks, which takes no extra space.
+python3 -I - "$TMP/windows.raw" "$TMP/disk.raw" $((START * 512)) <<'PY' 2>/dev/null ||
+import fcntl, struct, sys
+FICLONERANGE = 0x4020940D
+with open(sys.argv[1], "rb") as src, open(sys.argv[2], "r+b") as dst:
+    fcntl.ioctl(dst, FICLONERANGE, struct.pack("qQQQ", src.fileno(), 0, 0, int(sys.argv[3])))
+PY
+    dd if="$TMP/windows.raw" of="$TMP/disk.raw" bs=1M seek=$((START * 512)) oflag=seek_bytes conv=sparse,notrunc status=none
 cat >"$NEW/freeldr.ini" <<INI
 [FREELOADER]
 DefaultOS=Windows
@@ -82,7 +89,7 @@ mcopy -o -i "$esp" "$NEW/freeldr.ini" ::/EFI/Boot/freeldr.ini
 mcopy -o -i "$esp" "$LAB/quibble/$QUIBBLE/btrfs.efi" ::/EFI/Boot/drivers/btrfs.efi
 
 echo "[5/5] Saving it as $(basename "$DST")"
-qemu-img convert -O qcow2 "$TMP/disk.raw" "$NEW/disk.qcow2"
+qemu-img convert -c -O qcow2 "$TMP/disk.raw" "$NEW/disk.qcow2"
 cp "$OVMF_VARS" "$NEW/vars.fd"
 cp -r "$BASE/tpm" "$NEW/tpm"
 cp "$BASE/os.txt" "$NEW/os.txt"
