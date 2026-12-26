@@ -99,7 +99,7 @@ fi
 echo "[6/6] Building win$RELEASE.iso (build $BUILD)"
 xorriso -as mkisofs -quiet -iso-level 3 -J -joliet-long -V CCCOMA_X64FRE \
     -b boot/etfsboot.com -no-emul-boot -boot-load-size 8 \
-    -eltorito-alt-boot -e efi/microsoft/boot/efisys.bin -no-emul-boot \
+    -eltorito-alt-boot -e efi/microsoft/boot/efisys_noprompt.bin -no-emul-boot \
     -o "$OUT/win$RELEASE.iso.part" "$TREE"
 mv "$OUT/win$RELEASE.iso.part" "$OUT/win$RELEASE.iso"
 rm -rf "$TREE"

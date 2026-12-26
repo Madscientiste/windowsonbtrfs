@@ -3,8 +3,6 @@
 
 Usage:
   qmp.py SOCKET screenshot OUT.png   save what the VM's screen shows
-  qmp.py SOCKET keys SECONDS         press Enter once a second, to get past
-                                     "Press any key to boot from CD or DVD"
   qmp.py SOCKET quit                 stop the VM at once
 """
 import json
@@ -12,16 +10,17 @@ import os
 import socket
 import sys
 import tempfile
-import time
 
 
 def connect(path):
     s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    s.settimeout(10)
     s.connect(path)
     f = s.makefile("rw")
+    s.close()  # f keeps the connection; closing f then really ends it
     json.loads(f.readline())  # greeting
     cmd(f, "qmp_capabilities")
-    return s, f
+    return f
 
 
 def cmd(f, name, **args):
@@ -38,18 +37,7 @@ def cmd(f, name, **args):
 
 def main():
     path, action = sys.argv[1], sys.argv[2]
-    if action == "keys":
-        end = time.time() + float(sys.argv[3])
-        while time.time() < end:
-            try:
-                s, f = connect(path)
-                cmd(f, "send-key", keys=[{"type": "qcode", "data": "ret"}])
-                s.close()
-            except OSError:
-                pass  # VM not up yet, or already gone
-            time.sleep(1)
-        return
-    s, f = connect(path)
+    f = connect(path)
     if action == "screenshot":
         from PIL import Image
 

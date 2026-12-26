@@ -61,18 +61,18 @@ cmd_install() {
 
     mapfile -t args < <(base_args "$dir" "$dir/disk.qcow2")
     echo "Installing $name from $(basename "$iso"). Watch: VNC 127.0.0.1:$((5900 + VNC))"
-    # Windows Setup asks for a key press to boot from the DVD, so press Enter for a while.
-    python3 -I "$ROOT/lab/qmp.py" "$dir/qmp.sock" keys 25 &
+    # The disk boots first (bootindex 1) and is empty at the start, so the firmware falls
+    # back to the DVD. After Setup's first reboot, the disk wins and Setup does not restart.
     timeout 2h qemu-system-x86_64 "${args[@]}" \
         -drive "if=none,id=dvd,media=cdrom,readonly=on,file=$iso" \
-        -device ide-cd,drive=dvd,bus=ide.1,bootindex=0 \
+        -device ide-cd,drive=dvd,bus=ide.1,bootindex=2 \
         -drive "if=none,id=ans,media=cdrom,readonly=on,file=$dir/answer.iso" \
         -device ide-cd,drive=ans,bus=ide.2 \
         || die "install did not finish (QEMU exit $?)"
-    wait
 
     # The first-logon script writes this file just before it shuts the VM down.
-    virt-cat -a "$dir/disk.qcow2" /lab/os.txt >"$dir/os.txt" || die "install finished without the first-logon step"
+    virt-cat -a "$dir/disk.qcow2" /lab/os.txt >"$dir/os.txt.part" || die "install finished without the first-logon step"
+    mv "$dir/os.txt.part" "$dir/os.txt"
     chmod a-w "$dir/disk.qcow2" "$dir/vars.fd"
     echo "Base VM ready: $dir"
     cat "$dir/os.txt"
