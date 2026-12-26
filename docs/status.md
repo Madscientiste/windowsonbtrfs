@@ -13,21 +13,19 @@ Updated on 2026-12-26. The plan is in [plan.md](plan.md), the lab guide in
 - **Data-drive test:** has not run with Windows yet.
 - **Quibble:** has not booted Windows yet.
 
-## The admin account problem
+## The admin account problem, solved
 
-Windows Setup created the account `lab` as a normal user, although
-`lab/answer/autounattend.xml` asks for the Administrators group. The cause is unknown. The
-first-logon command needs admin rights, so it never ran.
-
-The recipe no longer depends on that account. A task that runs as SYSTEM finishes the
-install and makes `lab` an administrator. No Windows install has tested this yet.
+Windows Setup created the account `lab` as a normal user, although the answer file asks for
+an administrator. The cause was the computer's name, `LAB`. When a computer and a user
+share a name, Windows reads `lab` as the computer, so Setup could not add the user to the
+Administrators group. The computer is now `LAB-VM`, and `lab` is an administrator.
 
 ## Things to remember
 
 - **swtpm on Ubuntu:** its AppArmor profile may block QEMU's connection to the virtual TPM.
   The container test could not show this. Check it on the first VM start.
-- **Ntfs2btrfs:** version 20260810 needs CMake 3.28, and Ubuntu 22.04 has 3.22. Build it in
-  a container.
+- **Ntfs2btrfs:** version 20260810 needs CMake 3.28, and Ubuntu 22.04 has 3.22.
+  `lab/build-ntfs2btrfs.sh` builds it in a container.
 - **Hyper-V features:** `lab/vm.sh` turns them on. Upstream Quibble can hang with them,
   so set `HYPERV=0` for its tests.
 - **Windows 11 version:** the VM is build 26300, and the Quibble patch is for 26100. A

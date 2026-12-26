@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Lab VMs in QEMU. Nothing here needs root, and no VM can reach the network.
 #
-#   lab/vm.sh install NAME ISO         install Windows unattended into a new base VM
+#   lab/vm.sh install NAME ISO         install Windows unattended into a new base VM; one
+#                                      that never finished is started over
 #   lab/vm.sh resume NAME              finish an install that stopped before its last step
 #   lab/vm.sh run NAME JOBDIR [DISK]...
 #                                      boot a throwaway copy of the base VM, run
@@ -50,7 +51,8 @@ base_args() {
 cmd_install() {
     local name="${1:?name}" iso="${2:?iso}"
     local dir="$LAB/vms/$name"
-    [ -e "$dir" ] && die "$dir already exists"
+    [ ! -e "$dir/os.txt" ] || die "$name is already installed"
+    [ ! -S "$dir/qmp.sock" ] || ! python3 -I "$ROOT/lab/qmp.py" "$dir/qmp.sock" ping 2>/dev/null || die "$name is running"
     [ -f "$iso" ] || die "no ISO at $iso"
     mkdir -p "$dir"
     qemu-img create -q -f qcow2 "$dir/disk.qcow2" 80G
@@ -144,5 +146,5 @@ case "${1:-}" in
     resume) shift; find_ovmf; cmd_resume "$@" ;;
     run) shift; find_ovmf; cmd_run "$@" ;;
     shot) shift; cmd_shot "$@" ;;
-    *) sed -n '2,14p' "$0"; exit 1 ;;
+    *) sed -n '2,15p' "$0"; exit 1 ;;
 esac

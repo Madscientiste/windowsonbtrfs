@@ -48,7 +48,9 @@
   </settings>
   <settings pass="specialize">
     <component name="Microsoft-Windows-Shell-Setup" processorArchitecture="amd64" publicKeyToken="31bf3856ad364e35" language="neutral" versionScope="nonSxS">
-      <ComputerName>LAB</ComputerName>
+      <!-- Never the user's name: Windows then reads "lab" as the computer, and Setup fails to
+           make the user an administrator. -->
+      <ComputerName>LAB-VM</ComputerName>
       <TimeZone>Romance Standard Time</TimeZone>
     </component>
     <component name="Microsoft-Windows-Deployment" processorArchitecture="amd64" publicKeyToken="31bf3856ad364e35" language="neutral" versionScope="nonSxS">

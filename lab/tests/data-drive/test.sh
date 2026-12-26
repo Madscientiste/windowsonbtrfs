@@ -9,13 +9,8 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 . "$HERE/../../env.sh"
 VM="${1:-win11}"
 RUN="$LAB/runs/$(date +%Y%m%d-%H%M%S)-$VM-data-drive"
-WINBTRFS="$LAB/cache/winbtrfs/x"
 use_btrfs_progs
-if [ ! -f "$WINBTRFS/btrfs.inf" ]; then
-    fetch https://github.com/maharmstone/btrfs/releases/download/v1.10/btrfs-1.10.zip \
-        82303494b4fd4c23ad7c6fd69a886cb1a317a0293ee6e283b7c009117133b0c3 "$LAB/cache/winbtrfs/btrfs-1.10.zip"
-    python3 -I -m zipfile -e "$LAB/cache/winbtrfs/btrfs-1.10.zip" "$WINBTRFS"
-fi
+fetch_winbtrfs
 mkdir -p "$RUN/root" "$RUN/job/winbtrfs"
 
 echo "[1/4] Making the btrfs disk (8 GiB, zstd, label LABBTRFS)"

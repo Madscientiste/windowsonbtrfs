@@ -19,11 +19,10 @@ try {
     while (-not (Get-Process explorer -IncludeUserName -ErrorAction SilentlyContinue |
             Where-Object UserName -like '*\lab')) { Start-Sleep 5 }
 
-    # Setup has created lab as a standard user although the answer file asks for an admin.
-    $admins = 'S-1-5-32-544'
+    # The job runner and the tests need admin rights, so don't hand over a VM without them.
     $sid = (Get-LocalUser lab).SID
-    if (-not (Get-LocalGroupMember -SID $admins | Where-Object SID -eq $sid)) {
-        Add-LocalGroupMember -SID $admins -Member lab
+    if (-not (Get-LocalGroupMember -SID 'S-1-5-32-544' | Where-Object SID -eq $sid)) {
+        throw 'Windows Setup did not make lab an administrator'
     }
     # The default 42-day expiry would stop the automatic logon.
     Set-LocalUser lab -PasswordNeverExpires $true

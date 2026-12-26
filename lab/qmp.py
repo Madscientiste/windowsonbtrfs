@@ -4,6 +4,7 @@
 Usage:
   qmp.py SOCKET screenshot OUT.png   save what the VM's screen shows
   qmp.py SOCKET quit                 stop the VM at once
+  qmp.py SOCKET ping                 exit 0 if the VM is running
 """
 import json
 import os
@@ -63,6 +64,8 @@ def main():
             ppm_to_png(ppm, sys.argv[3])
     elif action == "quit":
         cmd(f, "quit")
+    elif action == "ping":
+        pass  # connecting was the test
     else:
         sys.exit(f"unknown action: {action}")
 

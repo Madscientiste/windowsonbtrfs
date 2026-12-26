@@ -51,3 +51,13 @@ use_btrfs_progs() {
     ln -sf btrfs "$dir/mkfs.btrfs"
     PATH="$dir:$PATH"
 }
+
+# Unpacks the WinBtrfs release and sets WINBTRFS to its folder.
+fetch_winbtrfs() {
+    WINBTRFS="$LAB/cache/winbtrfs/x"
+    [ ! -f "$WINBTRFS/btrfs.inf" ] || return 0
+    local zip="$LAB/cache/winbtrfs/btrfs-1.10.zip"
+    fetch https://github.com/maharmstone/btrfs/releases/download/v1.10/btrfs-1.10.zip \
+        82303494b4fd4c23ad7c6fd69a886cb1a317a0293ee6e283b7c009117133b0c3 "$zip"
+    python3 -I -m zipfile -e "$zip" "$WINBTRFS"
+}

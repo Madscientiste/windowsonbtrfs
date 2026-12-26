@@ -32,7 +32,7 @@ with no questions asked. It uses `lab/answer/autounattend.xml`: local account `l
 password `lab`, French keyboard, English menus.
 
 During Setup, `specialize.ps1` registers a task that runs `finish.ps1` as SYSTEM at each
-boot. `finish.ps1` waits for the desktop, makes `lab` an administrator, turns off Fast
+boot. `finish.ps1` waits for the desktop, checks that `lab` is an administrator, turns off Fast
 Startup and installs the job runner. It then sends the Windows version to the host over
 the serial port and shuts down. The base disk is made read-only after that. If
 `finish.ps1` fails, `vm.sh` prints its error.
