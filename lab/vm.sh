@@ -2,6 +2,7 @@
 # Lab VMs in QEMU. Nothing here needs root, and no VM can reach the network.
 #
 #   lab/vm.sh install NAME ISO         install Windows unattended into a new base VM
+#   lab/vm.sh resume NAME              finish an install that stopped before its last step
 #   lab/vm.sh run NAME JOBDIR [DISK]...
 #                                      boot a throwaway copy of the base VM, run
 #                                      JOBDIR/run.ps1 inside it, copy its out/ back.
@@ -58,21 +59,34 @@ cmd_install() {
     qemu-img create -q -f qcow2 "$dir/disk.qcow2" 80G
     cp "$OVMF_VARS" "$dir/vars.fd"
     xorriso -as mkisofs -quiet -J -V LABANSWER -o "$dir/answer.iso" "$ROOT/lab/answer"
-    start_tpm "$dir"
-
-    mapfile -t args < <(base_args "$dir" "$dir/disk.qcow2")
     echo "Installing $name from $(basename "$iso"). Watch: VNC 127.0.0.1:$((5900 + VNC))"
     # The disk boots first (bootindex 1) and is empty at the start, so the firmware falls
     # back to the DVD. After Setup's first reboot, the disk wins and Setup does not restart.
-    timeout 2h qemu-system-x86_64 "${args[@]}" \
+    boot_base "$dir" \
         -drive "if=none,id=dvd,media=cdrom,readonly=on,file=$iso" \
-        -device ide-cd,drive=dvd,bus=ide.1,bootindex=2 \
+        -device ide-cd,drive=dvd,bus=ide.1,bootindex=2
+}
+
+cmd_resume() {
+    local dir="$LAB/vms/${1:?name}"
+    [ -f "$dir/disk.qcow2" ] || die "no VM at $dir"
+    [ ! -s "$dir/os.txt" ] || die "$1 is already finished"
+    boot_base "$dir"
+}
+
+# Boots a base VM until it shuts down, checks that the first-logon script ran, then locks it.
+boot_base() {
+    local dir="$1"
+    shift
+    start_tpm "$dir"
+    mapfile -t args < <(base_args "$dir" "$dir/disk.qcow2")
+    timeout 2h qemu-system-x86_64 "${args[@]}" "$@" \
         -drive "if=none,id=ans,media=cdrom,readonly=on,file=$dir/answer.iso" \
         -device ide-cd,drive=ans,bus=ide.2 \
-        || die "install did not finish (QEMU exit $?)"
+        || die "the VM did not finish (QEMU exit $?)"
 
     # The first-logon script writes this file just before it shuts the VM down.
-    virt-cat -a "$dir/disk.qcow2" /lab/os.txt >"$dir/os.txt.part" || die "install finished without the first-logon step"
+    virt-cat -a "$dir/disk.qcow2" /lab/os.txt >"$dir/os.txt.part" || die "the first-logon step did not run"
     mv "$dir/os.txt.part" "$dir/os.txt"
     chmod a-w "$dir/disk.qcow2" "$dir/vars.fd"
     echo "Base VM ready: $dir"
@@ -127,7 +141,8 @@ cmd_shot() {
 
 case "${1:-}" in
     install) shift; cmd_install "$@" ;;
+    resume) shift; cmd_resume "$@" ;;
     run) shift; cmd_run "$@" ;;
     shot) shift; cmd_shot "$@" ;;
-    *) sed -n '2,13p' "$0"; exit 1 ;;
+    *) sed -n '2,15p' "$0"; exit 1 ;;
 esac
