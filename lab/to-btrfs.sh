@@ -89,7 +89,7 @@ mcopy -o -i "$esp" "$NEW/freeldr.ini" ::/EFI/Boot/freeldr.ini
 mcopy -o -i "$esp" "$LAB/quibble/$QUIBBLE/btrfs.efi" ::/EFI/Boot/drivers/btrfs.efi
 
 echo "[5/5] Saving it as $(basename "$DST")"
-qemu-img convert -c -O qcow2 "$TMP/disk.raw" "$NEW/disk.qcow2"
+qemu-img convert -c -m 8 -W -o compression_type=zstd -O qcow2 "$TMP/disk.raw" "$NEW/disk.qcow2"
 cp "$OVMF_VARS" "$NEW/vars.fd"
 cp -r "$BASE/tpm" "$NEW/tpm"
 cp "$BASE/os.txt" "$NEW/os.txt"

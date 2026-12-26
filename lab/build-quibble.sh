@@ -33,6 +33,12 @@ if [ ! -d "$SRC" ]; then
     git -C "$SRC" submodule update -q --init --recursive
 fi
 
+# Our fixes on top of upstream. Start from clean sources, so a changed patch applies too.
+git -C "$SRC" checkout -q -- src
+for patch in "$ROOT"/lab/quibble/patches/*.patch; do
+    git -C "$SRC" apply -C1 "$patch"
+done
+
 mkdir -p "$SRC/build" "$OUT"
 x86_64-w64-mingw32-gcc -O2 -ffreestanding -fno-builtin -Wall -c "$ROOT/lab/quibble/compat.c" -o "$SRC/build/compat.o"
 flags="-isystem $EFI -isystem $EFI/x86_64"
