@@ -19,6 +19,8 @@ Files outside pacman:
 
 - **`~/.rustup`:** the Rust toolchains and targets, about 1.7 GB.
 - **`~/.cache/bazelisk`:** the Bazel binary that bazelisk downloads.
+- **`.lab/` in this repository:** the Windows ISOs, VM disks and test runs. Git ignores it.
+  Expect tens of gigabytes.
 
 Snapper snapshots around the installs: 940 and 941 for the pacman packages, 942 and 943
 for ntfs2btrfs. Don't roll back to them, since that would also undo every other change made
@@ -38,7 +40,8 @@ dependencies they pulled in:
 
 ```sh
 sudo pacman -Rns mingw-w64-gcc wimlib bazelisk ntfs2btrfs
-agent-trash ~/.rustup ~/.cache/bazelisk
+agent-trash add ~/.rustup ~/.cache/bazelisk ~/workdir/labs/windows-on-btrfs/.lab \
+    --why "windows-on-btrfs playground is finished"
 ```
 
 Check that nothing is left:
