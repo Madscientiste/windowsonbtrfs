@@ -29,6 +29,14 @@ mkdir "$NEW"
 echo "[1/5] Installing WinBtrfs in a copy of $SRC"
 pack_winbtrfs "$TMP/job"
 mv "$TMP/job/install-winbtrfs.ps1" "$TMP/job/run.ps1"
+# Quibble does not load fs_rec, the driver that starts the others on demand. Without these two,
+# Windows booted from btrfs opens no FAT or NTFS disk, so not even the job disk.
+cat >>"$TMP/job/run.ps1" <<'PS1'
+
+foreach ($driver in 'fastfat', 'ntfs') {
+    Set-ItemProperty "HKLM:\SYSTEM\CurrentControlSet\Services\$driver" Start 1
+}
+PS1
 RUN_DIR="$TMP/run" "$ROOT/lab/vm.sh" run "$SRC" "$TMP/job"
 if ! tr -d '\0' <"$TMP/run/out/status.txt" | grep -q exit-ok; then
     tr -d '\0' <"$TMP/run/out/error.txt" >&2

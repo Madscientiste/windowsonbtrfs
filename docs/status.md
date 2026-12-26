@@ -14,8 +14,26 @@ Updated on 2026-12-26. The plan is in [plan.md](plan.md), the lab guide in
 - **Data-drive test, Windows 10 and 11:** all four checks pass with WinBtrfs 1.10. Windows and
   Linux read each other's files with the right hashes, and `btrfs check` finds no error.
   Windows' own `compact` command fails on btrfs, so Windows does not compress what it writes.
-- **Quibble:** has not booted Windows yet. The next step is `lab/to-btrfs.sh win10 master`,
-  which has not run yet.
+- **Windows 10 boots from btrfs.** Quibble starts it, with three fixes of ours. The boot test
+  passes: `C:` is Btrfs, and a 50 MB file is intact after a reboot. `btrfs check` then finds
+  no error. The Hyper-V features were off.
+- **Windows 11 from btrfs:** not tried yet. It needs Quibble pull request 144.
+
+## The three Quibble bugs
+
+Each one stopped the boot before the next could show. The fixes are in
+`lab/quibble/patches/`, and `lab/build-quibble.sh` applies them.
+
+- **A variable never set** (`loader-pages-spanned.patch`): Quibble wrote through an address
+  that only exists on Windows 7 and older. The VM restarted in a loop.
+- **A lost address** (`kernel-call-stack.patch`): Quibble switched to a new stack, then read
+  the kernel's address from it. The processor jumped to nowhere.
+- **A missing random number** (`security-cookie.patch`): Windows expects a random "security
+  cookie" from the boot loader. The compiler had removed the code that writes it, so the
+  kernel stopped with error `0x139`.
+
+To find where Windows stops, freeze the VM and read its registers and stack through QEMU's
+monitor. `lab/symbols.py` then turns the addresses into kernel function names.
 
 ## The admin account problem, solved
 
@@ -30,6 +48,9 @@ Administrators group. The computer is now `LAB-VM`, and `lab` is an administrato
   to the virtual TPM. It did not on the devbox.
 - **Ntfs2btrfs:** version 20260810 needs CMake 3.28, and Ubuntu 22.04 has 3.22.
   `lab/build-ntfs2btrfs.sh` builds it in a container.
+- **FAT and NTFS disks:** Quibble does not load `fs_rec`, the driver that starts the others
+  when a disk needs them. `lab/to-btrfs.sh` makes Windows start both drivers at boot. Our own
+  loader should load `fs_rec` instead.
 - **Hyper-V features:** `lab/vm.sh` turns them on. Upstream Quibble can hang with them,
   so set `HYPERV=0` for its tests.
 - **Windows 11 version:** the VM is build 26300, and the Quibble patch is for 26100. A

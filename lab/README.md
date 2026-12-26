@@ -59,3 +59,15 @@ turns them off.
   renames, deletes, links and snapshots files. Linux then runs `btrfs check` with data
   checksums and reads every file back with `btrfs restore`. The report is `report.md` in
   the run folder.
+- **`tests/boot/job`:** runs in a Windows that boots from btrfs. It checks that `C:` is Btrfs,
+  writes a 50 MB file, reboots, and checks that the file is intact.
+
+## Booting Windows from btrfs
+
+1. `lab/build-quibble.sh master` builds the boot loader, with the fixes in `quibble/patches/`.
+2. `lab/build-ntfs2btrfs.sh` builds the tool that converts NTFS to btrfs.
+3. `lab/to-btrfs.sh win10 master` makes the base VM `win10-btrfs-master`.
+4. `HYPERV=0 lab/vm.sh run win10-btrfs-master lab/tests/boot/job` runs the boot test.
+
+After a new Quibble build, `lab/update-quibble.sh win10-btrfs-master` puts it in that VM
+without converting again.
