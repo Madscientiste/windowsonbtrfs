@@ -1,11 +1,25 @@
 # The test lab
 
-Windows VMs in QEMU on the laptop, for testing btrfs on Windows. Nothing needs root, and
+Windows VMs in QEMU, for testing btrfs on Windows. Nothing needs root, and
 no VM can reach the network: each one has a virtual network card with outside access cut
 off (`restrict=on`).
 
-Large files live in `.lab/`, which git ignores. That folder has copy-on-write turned off
+Large files live in `.lab/` in the main checkout, which git ignores. Every worktree uses
+that same folder. Set `LAB` to use another one, with a short path: Linux refuses a socket
+path over 107 characters. The scripts create the folder with copy-on-write turned off
 (`chattr +C`), because VM disks on btrfs are slow with it on.
+
+## What it needs
+
+The scripts run on Arch and on Ubuntu 22.04. Both need KVM, QEMU, xorriso, mtools, jq,
+curl, git and Python. The other packages are:
+
+- **Arch:** `edk2-ovmf swtpm wimlib cabextract mingw-w64-gcc cmake ninja btrfs-progs`
+- **Ubuntu:** `ovmf swtpm wimtools cabextract gcc-mingw-w64-x86-64 g++-mingw-w64-x86-64
+  cmake ninja-build`
+
+Ubuntu's `btrfs-progs` can't make a compressed disk from a folder. The scripts then
+download the project's own 7.3 build into `.lab/tools/` and check its hash.
 
 ## The three steps
 
@@ -15,9 +29,13 @@ Update catalogue and downloads the Pro image. It checks the image's hash, then b
 
 **2. Install a base VM.** `lab/vm.sh install win11 .lab/iso/win11.iso` installs Windows
 with no questions asked. It uses `lab/answer/autounattend.xml`: local account `lab`,
-password `lab`, French keyboard, English menus. At the first logon, `firstlogon.ps1`
-turns off Fast Startup and installs the job runner, then shuts down. The base disk is
-made read-only after that.
+password `lab`, French keyboard, English menus.
+
+During Setup, `specialize.ps1` registers a task that runs `finish.ps1` as SYSTEM at each
+boot. `finish.ps1` waits for the desktop, makes `lab` an administrator, turns off Fast
+Startup and installs the job runner. It then sends the Windows version to the host over
+the serial port and shuts down. The base disk is made read-only after that. If
+`finish.ps1` fails, `vm.sh` prints its error.
 
 **3. Run a test.** `lab/vm.sh run win11 JOBDIR [DISK...]` boots a throwaway copy of the
 base VM. It only stores the changes on top of the base disk. The job travels on a small
@@ -30,6 +48,9 @@ the VM stops, `out\` is copied to the run folder in `.lab/runs/`.
 Every VM shows its screen over VNC on `127.0.0.1:5901`. Open it with Remmina or
 `gvncviewer 127.0.0.1:1`. `lab/vm.sh shot DIR out.png` saves a screenshot without a
 viewer.
+
+Upstream Quibble can hang when Windows sees the Hyper-V features. `HYPERV=0 lab/vm.sh ...`
+turns them off.
 
 ## Tests
 

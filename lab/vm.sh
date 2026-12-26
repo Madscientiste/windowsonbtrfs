@@ -10,17 +10,13 @@
 #   lab/vm.sh shot DIR OUT.png         screenshot of the VM running from DIR
 #
 # Watch any running VM with a VNC viewer on 127.0.0.1:5900+VNC (default VNC=1, port 5901).
-# MEM sets the VM memory (default 6G).
+# MEM sets the VM memory (default 6G). HYPERV=0 hides the Hyper-V features from Windows:
+# upstream Quibble can hang with them.
 set -euo pipefail
 
-ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-LAB="$ROOT/.lab"
-OVMF_CODE=/usr/share/edk2/x64/OVMF_CODE.4m.fd
-OVMF_VARS=/usr/share/edk2/x64/OVMF_VARS.4m.fd
+. "$(dirname "$0")/env.sh"
 VNC="${VNC:-1}"
 JOB_MB=256
-
-die() { echo "error: $*" >&2; exit 1; }
 
 start_tpm() {
     local dir="$1"
@@ -31,11 +27,12 @@ start_tpm() {
 
 # Prints the QEMU arguments shared by every lab VM, one per line.
 base_args() {
-    local dir="$1" disk="$2"
+    local dir="$1" disk="$2" cpu=host
+    [ "${HYPERV:-1}" = 0 ] || cpu+=,hv_relaxed,hv_vapic,hv_spinlocks=0x1fff,hv_time
     printf '%s\n' \
         -name "lab-$(basename "$dir")" \
         -machine q35,accel=kvm \
-        -cpu host,hv_relaxed,hv_vapic,hv_spinlocks=0x1fff,hv_time \
+        -cpu "$cpu" \
         -smp 4 -m "${MEM:-6G}" \
         -drive "if=pflash,format=raw,readonly=on,file=$OVMF_CODE" \
         -drive "if=pflash,format=raw,file=$dir/vars.fd" \
@@ -74,7 +71,7 @@ cmd_resume() {
     boot_base "$dir"
 }
 
-# Boots a base VM until it shuts down, checks that the first-logon script ran, then locks it.
+# Boots a base VM until it shuts down, checks that finish.ps1 ran, then locks it.
 boot_base() {
     local dir="$1"
     shift
@@ -85,8 +82,10 @@ boot_base() {
         -device ide-cd,drive=ans,bus=ide.2 \
         || die "the VM did not finish (QEMU exit $?)"
 
-    # The first-logon script writes this file just before it shuts the VM down.
-    virt-cat -a "$dir/disk.qcow2" /lab/os.txt >"$dir/os.txt.part" || die "the first-logon step did not run"
+    # finish.ps1 sends these lines over the serial port just before it shuts the VM down.
+    if grep -a '^LAB-ERROR' "$dir/serial.log"; then die "finish.ps1 failed in the VM"; fi
+    tr -d '\r' <"$dir/serial.log" | sed -n 's/^LAB-OS //p' >"$dir/os.txt.part"
+    [ -s "$dir/os.txt.part" ] || die "finish.ps1 did not run in the VM"
     mv "$dir/os.txt.part" "$dir/os.txt"
     chmod a-w "$dir/disk.qcow2" "$dir/vars.fd"
     echo "Base VM ready: $dir"
@@ -118,6 +117,7 @@ cmd_run() {
     make_job_disk "$run/job.img" "$jobdir"
 
     mapfile -t args < <(base_args "$run" "$run/disk.qcow2")
+    # shellcheck disable=SC2054  # the commas belong to QEMU
     args+=(-drive "if=none,id=job,format=raw,file=$run/job.img" -device ide-hd,drive=job,bus=ide.1)
     local bus=2 disk
     for disk in "$@"; do
@@ -140,9 +140,9 @@ cmd_shot() {
 }
 
 case "${1:-}" in
-    install) shift; cmd_install "$@" ;;
-    resume) shift; cmd_resume "$@" ;;
-    run) shift; cmd_run "$@" ;;
+    install) shift; find_ovmf; cmd_install "$@" ;;
+    resume) shift; find_ovmf; cmd_resume "$@" ;;
+    run) shift; find_ovmf; cmd_run "$@" ;;
     shot) shift; cmd_shot "$@" ;;
-    *) sed -n '2,15p' "$0"; exit 1 ;;
+    *) sed -n '2,14p' "$0"; exit 1 ;;
 esac

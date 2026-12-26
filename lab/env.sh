@@ -1,0 +1,53 @@
+# shellcheck shell=bash
+# Shared by the lab scripts: where the large files live, and where this distro keeps things.
+# Source it; don't run it. It sets ROOT, LAB, and the functions below.
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+
+die() { echo "error: $*" >&2; exit 1; }
+
+# Every worktree shares the main checkout's .lab. A worktree's own path can also be too long:
+# Linux refuses a socket path over 107 characters.
+if [ -z "${LAB:-}" ]; then
+    LAB="$(dirname "$(git -C "$ROOT" rev-parse --path-format=absolute --git-common-dir)")/.lab"
+fi
+
+if [ ! -d "$LAB" ]; then
+    mkdir -p "$LAB"
+    # Only files created after this get copy-on-write off, so it has to come first.
+    [ "$(stat -f -c %T "$LAB")" != btrfs ] || chattr +C "$LAB"
+fi
+
+# Sets OVMF_CODE and OVMF_VARS, the UEFI firmware without Secure Boot.
+find_ovmf() {
+    local pair
+    for pair in \
+        /usr/share/edk2/x64/OVMF_CODE.4m.fd:/usr/share/edk2/x64/OVMF_VARS.4m.fd \
+        /usr/share/OVMF/OVMF_CODE_4M.fd:/usr/share/OVMF/OVMF_VARS_4M.fd; do
+        OVMF_CODE="${pair%%:*}" OVMF_VARS="${pair##*:}"
+        [ ! -f "$OVMF_CODE" ] || [ ! -f "$OVMF_VARS" ] || return 0
+    done
+    die "no OVMF firmware found (Arch: edk2-ovmf, Ubuntu: ovmf)"
+}
+
+# fetch URL SHA256 FILE: downloads FILE once and checks its hash.
+fetch() {
+    local url="$1" sha="$2" file="$3"
+    [ ! -f "$file" ] || return 0
+    mkdir -p "$(dirname "$file")"
+    curl --fail --silent --show-error --location --proto =https --proto-redir =https -o "$file.part" -- "$url"
+    echo "$sha  $file.part" | sha256sum -c --quiet || die "wrong hash for $url"
+    mv "$file.part" "$file"
+}
+
+# Puts a btrfs-progs on PATH whose mkfs.btrfs can compress a --rootdir. Ubuntu 22.04 ships
+# 5.16, which can't, so the project's own static build is used there.
+use_btrfs_progs() {
+    ! mkfs.btrfs --help 2>&1 | grep -q -- --compress || return 0
+    local dir="$LAB/tools/btrfs-progs-7.3"
+    fetch https://github.com/kdave/btrfs-progs/releases/download/v7.3/btrfs.box.static \
+        2053f3b4fa67d76d6756a39e0e2bb78bcb5fffdf03a137965d2f206ed5477f01 "$dir/btrfs"
+    chmod +x "$dir/btrfs"
+    ln -sf btrfs "$dir/mkfs.btrfs"
+    PATH="$dir:$PATH"
+}

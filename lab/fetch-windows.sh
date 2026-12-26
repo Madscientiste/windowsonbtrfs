@@ -9,8 +9,8 @@ set -euo pipefail
 
 RELEASE="${1:?usage: fetch-windows.sh 10|11}"
 LOCALE="en-us"
-ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-OUT="$ROOT/.lab/iso"
+. "$(dirname "$0")/env.sh"
+OUT="$LAB/iso"
 CACHE="$OUT/cache"
 mkdir -p "$CACHE"
 
