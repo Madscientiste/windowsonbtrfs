@@ -12,6 +12,7 @@ LOCALE="en-us"
 . "$(dirname "$0")/env.sh"
 OUT="$LAB/iso"
 CACHE="$OUT/cache"
+THREADS="${THREADS:-6}" # each one can take several hundred MB of memory
 mkdir -p "$CACHE"
 
 for tool in curl jq cabextract wimapply wimexport wiminfo wimsplit xorriso sha256sum sha1sum; do
@@ -82,16 +83,16 @@ echo "[4/6] Extracting the setup media"
 # ESD images: 1 is the setup media, 2 is Windows PE, 3 is Windows Setup, then the editions.
 wimapply "$CACHE/$ESD" 1 "$TREE" >/dev/null
 echo "[5/6] Exporting Windows PE, Windows Setup and the Pro edition"
-wimexport "$CACHE/$ESD" 2 "$TREE/sources/boot.wim" --compress=LZX >/dev/null
-wimexport "$CACHE/$ESD" 3 "$TREE/sources/boot.wim" --compress=LZX --boot >/dev/null
+wimexport "$CACHE/$ESD" 2 "$TREE/sources/boot.wim" --compress=LZX --threads="$THREADS" >/dev/null
+wimexport "$CACHE/$ESD" 3 "$TREE/sources/boot.wim" --compress=LZX --threads="$THREADS" --boot >/dev/null
 INDEX="$(wiminfo "$CACHE/$ESD" | awk '/^Index:/{i=$2} /^Edition ID:/{if ($3 == "Professional" && !n++) print i}')"
 BUILD="$(wiminfo "$CACHE/$ESD" "$INDEX" | awk -F': *' '/^Build:/{b=$2} /^Service Pack Build:/{print b"."$2}')"
-wimexport "$CACHE/$ESD" "$INDEX" "$TREE/sources/install.esd" --compress=LZMS --solid >/dev/null
+wimexport "$CACHE/$ESD" "$INDEX" "$TREE/sources/install.esd" --compress=LZMS --threads="$THREADS" --solid >/dev/null
 # ISO 9660 cannot hold a file over 4 GiB, and Windows Setup reads split .swm files fine.
 # wimlib cannot split a solid image, so a large one is exported again without solid mode.
 if [ "$(stat -c %s "$TREE/sources/install.esd")" -ge 4294967296 ]; then
     rm "$TREE/sources/install.esd"
-    wimexport "$CACHE/$ESD" "$INDEX" "$TREE/sources/install.wim" --compress=LZX >/dev/null
+    wimexport "$CACHE/$ESD" "$INDEX" "$TREE/sources/install.wim" --compress=LZX --threads="$THREADS" >/dev/null
     wimsplit "$TREE/sources/install.wim" "$TREE/sources/install.swm" 3800 >/dev/null
     rm "$TREE/sources/install.wim"
 fi

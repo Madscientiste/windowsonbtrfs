@@ -1,10 +1,37 @@
 # Removing the playground tools
 
-These tools were installed on the laptop for this project only, on 2026-12-26. Remove
-them once the project is done. Add a line here each time the project installs something
-new.
+These tools were installed for this project only, on 2026-12-26. Remove them once the
+project is done. Add a line here each time the project installs something new.
 
-## What was installed
+## On the devbox (Ubuntu 22.04)
+
+One `apt-get install --no-install-recommends` added these packages and their
+dependencies, 27 in all. It upgraded nothing.
+
+| Package | Why |
+| --- | --- |
+| `ovmf` | UEFI firmware for the VMs. |
+| `swtpm` | Virtual TPM for the VMs. |
+| `wimtools`, `cabextract` | Build the Windows ISOs. |
+| `gcc-mingw-w64-x86-64`, `g++-mingw-w64-x86-64` | Build Quibble. |
+| `cmake`, `ninja-build` | Build Quibble. |
+
+QEMU, xorriso, mtools and jq were already there, and the homelab uses QEMU. Keep them.
+
+To remove, first run the command with `-s`, which only shows what would go:
+
+```sh
+sudo apt-get purge --autoremove -s ovmf swtpm wimtools cabextract \
+    gcc-mingw-w64-x86-64 g++-mingw-w64-x86-64 cmake ninja-build
+```
+
+`--autoremove` also takes any older package that nothing needs any more. Read the list,
+then run it again without `-s`.
+
+The ISOs, VMs and test runs are in `/home/projects/windows-on-btrfs/.lab`. That folder is
+on another filesystem than the trash, so `agent-trash` refuses it. Delete it by hand.
+
+## On the laptop (Arch)
 
 | Package | How | Why |
 | --- | --- | --- |
@@ -26,7 +53,7 @@ Snapper snapshots around the installs: 940 and 941 for the pacman packages, 942 
 for ntfs2btrfs. Don't roll back to them, since that would also undo every other change made
 since then. They are only a record of the state before.
 
-## How to remove
+### How to remove from the laptop
 
 Put Arch's `rust` back first. The `corrosion` package needs a Rust, and `rust` replaces
 `rustup` in the same step:
