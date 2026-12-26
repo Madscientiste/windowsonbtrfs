@@ -29,7 +29,10 @@ to become an admin there. Then reinstall both VMs, about 20 minutes side by side
   with them, so turn them off for its tests.
 - **Windows 11 version:** the VM is build 26300, and the Quibble patch is for 26100. A
   24H2 VM may be needed.
-- **Rattle:** its build asks for 32 GB of memory. The laptop has 31.5 GB.
+- **Rattle:** its build asks for 32 GB of memory. The laptop has 31.5 GB, the devbox 62 GB.
+- **Devbox disk space:** 111 GB free on 2026-12-26, shared with the homelab. The lab used
+  48 GB on the laptop. Keep it under 60 GB there: delete the downloaded images in
+  `.lab/iso/cache` once the ISOs are built, and old test runs.
 - **Typing into a VM:** `lab/type.py SOCKET "text" +ctrl+shift+ret` types on the French
   keyboard layout.
 
