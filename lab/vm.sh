@@ -9,6 +9,7 @@
 #   lab/vm.sh shot DIR OUT.png         screenshot of the VM running from DIR
 #
 # Watch any running VM with a VNC viewer on 127.0.0.1:5900+VNC (default VNC=1, port 5901).
+# MEM sets the VM memory (default 6G).
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -34,7 +35,7 @@ base_args() {
         -name "lab-$(basename "$dir")" \
         -machine q35,accel=kvm \
         -cpu host,hv_relaxed,hv_vapic,hv_spinlocks=0x1fff,hv_time \
-        -smp 4 -m 6G \
+        -smp 4 -m "${MEM:-6G}" \
         -drive "if=pflash,format=raw,readonly=on,file=$OVMF_CODE" \
         -drive "if=pflash,format=raw,file=$dir/vars.fd" \
         -chardev "socket,id=chrtpm,path=$dir/tpm.sock" \
