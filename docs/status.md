@@ -6,15 +6,16 @@ Updated on 2026-12-26. The plan is in [plan.md](plan.md), the lab guide in
 ## Where it stands
 
 - **Machine:** the work moved from the laptop to the devbox on 2026-12-26. The ISOs and
-  VMs stayed on the laptop, so they must be built again.
+  VMs were built again there.
 - **Scripts:** changed to run on Arch and Ubuntu 22.04. They were
   tested in an Ubuntu 22.04 container. Both Quibble versions built, and the firmware started
   in a VM with a virtual TPM. The Linux half of the data-drive test passed.
-- **Data-drive test, Windows 10:** all four checks pass with WinBtrfs 1.10. Windows and
+- **Base VMs:** `win10` (build 19045) and `win11` (build 26300) install with no help.
+- **Data-drive test, Windows 10 and 11:** all four checks pass with WinBtrfs 1.10. Windows and
   Linux read each other's files with the right hashes, and `btrfs check` finds no error.
   Windows' own `compact` command fails on btrfs, so Windows wrote its files uncompressed.
-- **Data-drive test, Windows 11:** has not run yet.
-- **Quibble:** has not booted Windows yet.
+- **Quibble:** has not booted Windows yet. The next step is `lab/to-btrfs.sh win10 master`,
+  which has not run yet.
 
 ## The admin account problem, solved
 
@@ -25,8 +26,8 @@ Administrators group. The computer is now `LAB-VM`, and `lab` is an administrato
 
 ## Things to remember
 
-- **swtpm on Ubuntu:** its AppArmor profile may block QEMU's connection to the virtual TPM.
-  The container test could not show this. Check it on the first VM start.
+- **swtpm on Ubuntu:** its AppArmor profile looked like it could block QEMU's connection to the virtual TPM.
+  It did not on the devbox.
 - **Ntfs2btrfs:** version 20260810 needs CMake 3.28, and Ubuntu 22.04 has 3.22.
   `lab/build-ntfs2btrfs.sh` builds it in a container.
 - **Hyper-V features:** `lab/vm.sh` turns them on. Upstream Quibble can hang with them,
