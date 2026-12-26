@@ -63,3 +63,19 @@ pack_winbtrfs() {
     mkdir -p "$dir"
     cp -r "$src"/btrfs.inf "$src"/btrfs-vol.inf "$src"/btrfs.cat "$src"/amd64 "$ROOT/lab/tests/install-winbtrfs.ps1" "$dir/"
 }
+
+# put_quibble ESP DIR INI: installs the Quibble build in DIR on ESP, a FAT partition for mtools.
+# Windows makes its own loader the first boot choice again once it can read this partition, and
+# that loader can't read btrfs. So Quibble takes its place too, and the original stays beside it.
+put_quibble() {
+    local esp="$1" build="$2" ini="$3" dir name
+    mdir -i "$esp" ::/EFI/Microsoft/Boot/bootmgfw-microsoft.efi >/dev/null 2>&1 ||
+        mren -i "$esp" ::/EFI/Microsoft/Boot/bootmgfw.efi ::/EFI/Microsoft/Boot/bootmgfw-microsoft.efi
+    for name in Boot/bootx64.efi Microsoft/Boot/bootmgfw.efi; do
+        dir="::/EFI/$(dirname "$name")"
+        mmd -D s -i "$esp" "$dir/drivers" 2>/dev/null || true
+        mcopy -o -i "$esp" "$build/quibble.efi" "::/EFI/$name"
+        mcopy -o -i "$esp" "$ini" "$dir/freeldr.ini"
+        mcopy -o -i "$esp" "$build/btrfs.efi" "$dir/drivers/btrfs.efi"
+    done
+}

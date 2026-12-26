@@ -8,13 +8,15 @@ set -euo pipefail
 . "$(dirname "$0")/env.sh"
 OUT="$LAB/tools/ntfs2btrfs"
 mkdir -p "$OUT"
-docker run --rm --name lab-ntfs2btrfs --cpus 4 --memory 4g -v "$OUT:/out" -e OWNER="$(id -u):$(id -g)" gcc:15 bash -euc '
+docker run --rm --name lab-ntfs2btrfs --cpus 4 --memory 4g -v "$OUT:/out" \
+    -v "$ROOT/lab/ntfs2btrfs/patches:/patches:ro" -e OWNER="$(id -u):$(id -g)" gcc:15 bash -euc '
     export DEBIAN_FRONTEND=noninteractive
     apt-get update -qq
     apt-get install -y -qq --no-install-recommends ca-certificates git cmake ninja-build \
         pkg-config zlib1g-dev liblzo2-dev libzstd-dev libfmt-dev >/dev/null
     git -c advice.detachedHead=false clone -q --depth 1 --branch 20260810 \
         https://github.com/maharmstone/ntfs2btrfs /src
+    git -C /src apply /patches/*.patch
     echo "set(CMAKE_FIND_LIBRARY_SUFFIXES .a)" >/static.cmake
     cmake -S /src -B /build -G Ninja -DCMAKE_BUILD_TYPE=Release \
         -DCMAKE_PROJECT_INCLUDE=/static.cmake -DCMAKE_EXE_LINKER_FLAGS=-static

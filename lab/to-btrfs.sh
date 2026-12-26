@@ -29,14 +29,6 @@ mkdir "$NEW"
 echo "[1/5] Installing WinBtrfs in a copy of $SRC"
 pack_winbtrfs "$TMP/job"
 mv "$TMP/job/install-winbtrfs.ps1" "$TMP/job/run.ps1"
-# Quibble does not load fs_rec, the driver that starts the others on demand. Without these two,
-# Windows booted from btrfs opens no FAT or NTFS disk, so not even the job disk.
-cat >>"$TMP/job/run.ps1" <<'PS1'
-
-foreach ($driver in 'fastfat', 'ntfs') {
-    Set-ItemProperty "HKLM:\SYSTEM\CurrentControlSet\Services\$driver" Start 1
-}
-PS1
 RUN_DIR="$TMP/run" "$ROOT/lab/vm.sh" run "$SRC" "$TMP/job"
 if ! tr -d '\0' <"$TMP/run/out/status.txt" | grep -q exit-ok; then
     tr -d '\0' <"$TMP/run/out/error.txt" >&2
@@ -64,6 +56,12 @@ truncate -s 0 "$OVERLAY" # not needed any more, and the next steps need the spac
 echo "[3/5] Converting the Windows partition to btrfs"
 "$N2B" "$TMP/windows.raw" >"$NEW/ntfs2btrfs.log" 2>&1 || { tail -c 2000 "$NEW/ntfs2btrfs.log" >&2; die "ntfs2btrfs failed"; }
 btrfs check --readonly "$TMP/windows.raw" >"$NEW/check.txt" 2>&1 || { tail -20 "$NEW/check.txt" >&2; die "btrfs check failed after the conversion"; }
+# btrfs check knows nothing about the content, so compare system files with their signatures.
+mkdir "$TMP/files"
+btrfs restore --path-regex '^/(|Windows(|/System32(|/ntoskrnl\.exe|/drivers(|/[^/]*\.sys))))$' \
+    "$TMP/windows.raw" "$TMP/files" >/dev/null
+python3 -I "$ROOT/lab/check-signatures.py" "$TMP/files/Windows/System32/ntoskrnl.exe" \
+    "$TMP"/files/Windows/System32/drivers/*.sys || die "the conversion damaged system files"
 UUID="$(btrfs inspect-internal dump-super "$TMP/windows.raw" | awk '$1 == "fsid" { print $2 }')"
 
 echo "[4/5] Building the new disk with Quibble $QUIBBLE"
@@ -88,13 +86,7 @@ Windows="Windows from btrfs"
 [Windows]
 SystemPath=btrfs($UUID)\\Windows
 INI
-# Quibble replaces the fallback loader, and the new VM starts with empty firmware settings,
-# so the firmware picks it by itself. Microsoft's loader stays in EFI/Microsoft.
-esp="$TMP/disk.raw@@$((ESP * 512))"
-mmd -D s -i "$esp" ::/EFI/Boot/drivers
-mcopy -o -i "$esp" "$LAB/quibble/$QUIBBLE/quibble.efi" ::/EFI/Boot/bootx64.efi
-mcopy -o -i "$esp" "$NEW/freeldr.ini" ::/EFI/Boot/freeldr.ini
-mcopy -o -i "$esp" "$LAB/quibble/$QUIBBLE/btrfs.efi" ::/EFI/Boot/drivers/btrfs.efi
+put_quibble "$TMP/disk.raw@@$((ESP * 512))" "$LAB/quibble/$QUIBBLE" "$NEW/freeldr.ini"
 
 echo "[5/5] Saving it as $(basename "$DST")"
 qemu-img convert -c -m 8 -W -o compression_type=zstd -O qcow2 "$TMP/disk.raw" "$NEW/disk.qcow2"

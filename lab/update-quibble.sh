@@ -24,8 +24,7 @@ truncate -s "$(qemu-img info --output=json "$DISK" | jq '."virtual-size"')" "$TM
 read -r START SIZE < <(sfdisk --json "$TMP/head.raw" 2>/dev/null |
     jq -r '.partitiontable.partitions[0] | "\(.start * 512) \(.size * 512)"')
 extract "$START" "$SIZE" "$TMP/esp.raw"
-mcopy -o -i "$TMP/esp.raw" "$QUIBBLE/quibble.efi" ::/EFI/Boot/bootx64.efi
-mcopy -o -i "$TMP/esp.raw" "$QUIBBLE/btrfs.efi" ::/EFI/Boot/drivers/btrfs.efi
+put_quibble "$TMP/esp.raw" "$QUIBBLE" "$LAB/vms/$VM/freeldr.ini"
 chmod u+w "$DISK"
 qemu-io -f qcow2 -c "write -q -s $TMP/esp.raw $START $SIZE" "$DISK"
 echo "Quibble updated in $VM"
