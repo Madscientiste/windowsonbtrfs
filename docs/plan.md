@@ -14,9 +14,10 @@ Windows 10 22H2. On Windows 11 it hangs during boot
 
 ## What we build, and what we reuse
 
-**We keep the WinBtrfs driver.** It is about ten years of work and runs well. Rewriting
-a Windows filesystem driver from scratch would take months before the first file is read.
-We test it hard and fix what we find.
+**We rewrite the driver in Rust too, later.** Shaade's call on 2026-12-26: time is not a
+limit, so the goal is our own stack. WinBtrfs stays the reference until our driver passes
+the same tests. Every test that WinBtrfs passes becomes a test our driver must pass. We
+port its well-built parts and write the rest fresh.
 
 **We rewrite the boot loader in Rust.** This is the missing piece, and the part worth
 owning. A boot loader is a UEFI program, and Rust has a mature UEFI library (the `uefi`
@@ -64,7 +65,7 @@ kernel and drivers the way Quibble does, until it boots the same Windows 10 VM f
 
 The loader hands the kernel a block of startup data whose layout changes with each Windows
 build. We find what changed for Windows 11, using Microsoft's public debug symbols and the
-kernel debugger. This is the research-heavy step and can take weeks, not a day.
+kernel debugger. This is the research-heavy step.
 
 **6. The Rattle checker**
 
@@ -72,11 +73,42 @@ A small proven program that reads a btrfs image: the superblock, the checksums a
 map from logical to physical addresses. It runs after every test in steps 2 to 5, next to
 `btrfs check`.
 
-**7. Native feel**
+**7. The Rust driver**
+
+A Windows filesystem driver in Rust, built with Microsoft's `windows-drivers-rs`. It starts
+read-only, then gains writing, compression, snapshots and RAID. It replaces WinBtrfs once
+it passes every test from step 2, then boots Windows with our loader.
+
+**8. Native feel**
 
 Things that make btrfs feel built in. Secure Boot stays on, and so does HVCI, a Windows
 memory protection. Windows updates take a snapshot first. Linux and Windows share one btrfs
 partition. Each one gets its own test before any claim.
+
+## Tools
+
+**On the laptop, already installed:** QEMU with UEFI firmware (OVMF), swtpm for a virtual
+TPM, libvirt, btrfs-progs, CMake, Ninja, clang, gdb, 7-Zip and git.
+
+**On the laptop, to install:**
+
+- **rustup:** to add the UEFI and Windows targets to Rust. It replaces Arch's `rust`
+  package.
+- **mingw-w64-gcc:** to build WinBtrfs and Quibble from source on Linux.
+- **wimlib:** to add drivers and an answer file to the Windows ISOs, so installs run
+  unattended.
+- **ntfs2btrfs:** from the AUR, or built from source in this repository.
+- **bazelisk:** to build Rattle.
+
+**Inside a Windows build VM:** Visual Studio Build Tools, the Windows Driver Kit (WDK),
+WinDbg and Rust for Windows. Windows drivers only build cleanly there. WinDbg in this VM
+also debugs the test VMs' kernels over the virtual network.
+
+**Downloads:** Windows 11 and Windows 10 22H2 ISOs from microsoft.com, which need no
+account. Windows runs unactivated in the lab. Debug symbols come from Microsoft's public
+symbol server.
+
+**Disk space:** about 200 GB for ISOs and VMs. The disk has 739 GB free.
 
 ## Help from other models
 
@@ -87,10 +119,9 @@ partition. Each one gets its own test before any claim.
 
 ## What today can cover
 
-Steps 1 to 3 are realistic today, and step 4 can start. Steps 5 to 7 are the long run.
+Steps 1 to 3 are realistic today, and step 4 can start. Steps 5 to 8 are the long run.
 
 ## Not in scope
 
-- A WinBtrfs rewrite.
 - Real hardware or this laptop's own disks.
 - Getting the loader signed by Microsoft.
