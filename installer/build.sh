@@ -24,18 +24,14 @@ in_docker() { docker run --rm -i --cpus 8 --memory 6g --user "$(id -u):$(id -g)"
 in_docker cargo build --quiet --release --locked -p wob-install --target x86_64-pc-windows-gnu
 
 echo "[2/4] Unpacking the Windows disc"
-disc="$CACHE/$(basename "$ISO" .iso)-$(stat -c %Y "$ISO")"
-if [ ! -d "$disc" ]; then
-    mkdir -p "$disc.part"
-    xorriso -osirrox on -indev "$ISO" -extract / "$disc.part" 2>/dev/null
-    chmod -R u+w "$disc.part"
-    # Image 1 is the bare small Windows. Image 2 has Microsoft's own installer on top.
-    wimlib-imagex export "$disc.part/sources/boot.wim" 1 "$disc.part/small.wim" --boot >/dev/null
-    mv "$disc.part" "$disc"
-fi
+disc="$WORK/disc"
+mkdir "$disc"
+xorriso -osirrox on -indev "$ISO" -extract / "$disc" 2>/dev/null
+chmod -R u+w "$disc"
+# Image 1 is the bare small Windows. Image 2 has Microsoft's own installer on top.
+wimlib-imagex export "$disc/sources/boot.wim" 1 "$WORK/boot.wim" --boot >/dev/null
 
 echo "[3/4] Preparing the small Windows"
-cp --reflink=auto "$disc/small.wim" "$WORK/boot.wim"
 sed 's/$/\r/' "$ROOT/installer/start.cmd" >"$WORK/startnet.cmd"
 echo "add $WORK/startnet.cmd /Windows/System32/startnet.cmd" | wimlib-imagex update "$WORK/boot.wim" 1 >/dev/null
 # Our driver has a test signature, so the small Windows has to start in test mode.

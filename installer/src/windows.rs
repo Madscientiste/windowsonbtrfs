@@ -24,13 +24,14 @@ use windows_sys::{
             TOKEN_ADJUST_PRIVILEGES, TOKEN_PRIVILEGES,
         },
         Storage::FileSystem::{
-            DeleteVolumeMountPointW, FindFirstVolumeW, FindNextVolumeW, FindVolumeClose, QueryDosDeviceW,
-            GetVolumePathNamesForVolumeNameW, SetVolumeMountPointW,
+            DeleteVolumeMountPointW, FindFirstVolumeW, FindNextVolumeW, FindVolumeClose,
+            GetVolumePathNamesForVolumeNameW, QueryDosDeviceW, SetVolumeMountPointW,
         },
         System::{
             Com::CoCreateGuid,
             IO::DeviceIoControl,
             Ioctl::*,
+            Registry::{HKEY_LOCAL_MACHINE, REG_DWORD, RegSetKeyValueW},
             Services::*,
             Threading::{GetCurrentProcess, OpenProcessToken},
             WindowsProgramming::{
@@ -90,7 +91,7 @@ fn new_guid() -> Result<GUID> {
 }
 
 /// Sends one request to a disk or a volume. Returns how many bytes came back.
-fn request<I, O>(
+fn request<I: ?Sized, O>(
     file: &File,
     code: u32,
     input: Option<(&I, usize)>,
@@ -481,7 +482,8 @@ pub fn give_letter(disk: u32, partition: u32, letter: &str) -> Result<()> {
     set_letter(&volume, letter)
 }
 
-/// Our driver makes a volume of its own for a btrfs disk, named after the file system. Returns that name.
+/// Our driver makes a volume of its own for a new btrfs disk. Gives it the letter of the bare partition,
+/// and returns the id of the file system.
 pub fn mount_btrfs(disk: u32, partition: &Made, letter: &str) -> Result<String> {
     let mut file = open_disk(disk, false)?;
     let superblock = read_at(&mut file, partition.start + (64 << 10), 4096)?;
@@ -497,8 +499,7 @@ pub fn mount_btrfs(disk: u32, partition: &Made, letter: &str) -> Result<String> 
         id += &format!("{byte:02x}");
     }
     let device = format!(r"\Device\Btrfs{{{id}}}");
-    // The letter is still on the bare partition.
-    unsafe { DeleteVolumeMountPointW(wide(&format!(r"{letter}\")).as_ptr()) };
+    announce(&device)?;
     wait_for("the btrfs volume", || {
         let volume = volumes()
             .into_iter()
@@ -509,12 +510,38 @@ pub fn mount_btrfs(disk: u32, partition: &Made, letter: &str) -> Result<String> 
     Ok(id)
 }
 
+/// Tells Windows' list of volumes about a new one. In a normal Windows, installing the driver does that.
+fn announce(device: &str) -> Result<()> {
+    const VOLUME_ARRIVED: u32 = 0x006d_402c; // IOCTL_MOUNTMGR_VOLUME_ARRIVAL_NOTIFICATION
+    let name: Vec<u16> = device.encode_utf16().collect();
+    let mut message = vec![(name.len() * 2) as u16];
+    message.extend(name);
+    let manager = OpenOptions::new()
+        .read(true)
+        .open(r"\\.\MountPointManager")
+        .context("open the list of volumes")?;
+    let input = Some((&message[..], message.len() * 2));
+    request::<_, ()>(
+        &manager,
+        VOLUME_ARRIVED,
+        input,
+        None,
+        "announce the btrfs volume",
+    )?;
+    Ok(())
+}
+
 /// The kernel's name of a volume, such as `\Device\HarddiskVolume3`.
 fn device_of(volume: &str) -> Option<String> {
     let name = volume.strip_prefix(r"\\?\")?.trim_end_matches('\\');
     let mut device = [0u16; 256];
-    let size =
-        unsafe { QueryDosDeviceW(wide(name).as_ptr(), device.as_mut_ptr(), device.len() as u32) };
+    let size = unsafe {
+        QueryDosDeviceW(
+            wide(name).as_ptr(),
+            device.as_mut_ptr(),
+            device.len() as u32,
+        )
+    };
     let end = device.iter().position(|&c| c == 0)?;
     (size > 0).then(|| String::from_utf16_lossy(&device[..end]))
 }
@@ -552,6 +579,23 @@ pub fn start_driver(driver: &Path) -> Result<()> {
         if service.is_null() && GetLastError() == ERROR_SERVICE_EXISTS {
             service = OpenServiceW(manager, name.as_ptr(), SERVICE_ALL_ACCESS);
         }
+        // The small Windows can't set up new devices, so the driver has to make its volumes itself.
+        let (key, value) = (
+            wide(r"SYSTEM\CurrentControlSet\Services\btrfs"),
+            wide("NoPNP"),
+        );
+        let set = RegSetKeyValueW(
+            HKEY_LOCAL_MACHINE,
+            key.as_ptr(),
+            value.as_ptr(),
+            REG_DWORD,
+            std::ptr::from_ref(&1u32).cast(),
+            4,
+        );
+        ensure!(
+            set == 0,
+            "could not write the driver's settings: error {set}"
+        );
         let started = StartServiceW(service, 0, null());
         if started == 0 && GetLastError() != ERROR_SERVICE_ALREADY_RUNNING {
             return Err(io::Error::last_os_error()).context("start the btrfs driver");
