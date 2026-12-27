@@ -76,6 +76,8 @@ Two computers never give the same speed, so a benchmark always compares NTFS and
   still be able to read every block.
 - **`ntfs-checks/test.sh VM`:** tries each Windows file that insists on the name "NTFS". The checks are
   written in `driver/ntfs-checks.toml`. Run it on the NTFS VM too, to know that the checks are right.
+- **`ntfs-scan/test.sh`:** tests `driver/ntfs-scan.py` on small made-up programs. It must find the text and
+  the functions that use it, and compare them with an inventory. A new file must never get "NTFS".
 - **`link-list/job`:** makes 600 links, then compares the volume's hidden list of links with a walk
   through all folders. The setup of a new Windows reads that list.
 - **`same-name/test.sh VM [SECONDS]`:** four programs create the same file at once. Exactly one may

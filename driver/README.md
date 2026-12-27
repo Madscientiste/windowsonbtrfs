@@ -12,6 +12,7 @@ WinBtrfs 1.10 with our fixes. Windows uses it to read and write btrfs, including
   asks for the file system.
 - **`ntfs-checks.toml`:** the Windows files that ask for that name, and what we answer. The driver's list
   and some lab tests are made from it. [This page](../docs/ntfs-checks.md) explains it.
+- **`ntfs-scan.py`:** scans a Windows image for the text "NTFS", and compares what it finds with `ntfs-checks.toml`.
 - **`build.sh`:** downloads WinBtrfs, applies the patches and builds the driver in Docker.
 
 `cargo wob build driver` writes `.lab/winbtrfs/btrfs.sys`. Then `lab/update-driver.sh VM` puts it in a
