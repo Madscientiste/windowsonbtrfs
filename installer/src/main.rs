@@ -5,6 +5,7 @@
 
 mod event;
 mod firmware;
+mod gpt;
 #[cfg(windows)]
 mod install;
 mod plan;

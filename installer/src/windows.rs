@@ -44,6 +44,7 @@ use windows_sys::{
 
 use crate::{
     firmware::{self, BootPartition},
+    gpt,
     plan::{self, Disk, New, Partition, Plan, Role},
 };
 
@@ -363,6 +364,14 @@ pub fn write_partitions(disk: &Disk, plan: &Plan) -> Result<Vec<Made>> {
         Some((&mut geometry, size_of::<DISK_GEOMETRY_EX>())),
         "read the disk",
     )?;
+    let sector = u64::from(geometry.Geometry.BytesPerSector);
+    let header = read_at(&mut file, sector, sector as usize)?;
+    let corrected = gpt::correction(&header, |at, size| read_at(&mut file, at * sector, size))?;
+    if let Some(header) = corrected {
+        file.seek(SeekFrom::Start(sector))?;
+        file.write_all(&header)
+            .context("correct the partition table")?;
+    }
     plan.new
         .iter()
         .map(|new| {
@@ -375,7 +384,7 @@ pub fn write_partitions(disk: &Disk, plan: &Plan) -> Result<Vec<Made>> {
                 number: made.PartitionNumber,
                 start: new.start,
                 size: new.size,
-                sector: u64::from(geometry.Geometry.BytesPerSector),
+                sector,
                 id: bytes(unsafe { made.Anonymous.Gpt.PartitionId }),
             })
         })

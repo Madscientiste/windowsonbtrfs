@@ -53,6 +53,8 @@ The log is `wob-install.log` on the new boot partition.
 - **`plan.rs`:** decides where the partitions go. No Windows calls, so its tests run on Linux.
 - **`install.rs`:** the seven steps.
 - **`windows.rs`:** every call to Windows.
+- **`gpt.rs`:** checks the partition table that Windows wrote. On a disk made with Linux, Windows writes a
+  wrong place in it, and this corrects it.
 - **`firmware.rs`:** builds the entry for the computer's boot list.
 - **`build.sh`:** makes the stick. **`start.cmd`** is what the small Windows runs first.
 

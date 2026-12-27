@@ -110,11 +110,11 @@ Before the first test on the laptop, this repository gets a clean-up with Shaade
 structure and common tools, so other people can work on it too. The first test puts a second Windows beside the
 current one, in about 150 GB of free space.
 
-**Installing on a real computer.** Microsoft's installer only knows NTFS, so we make our own USB stick.
-It starts a small Windows with our driver, formats the chosen disk as btrfs, and unpacks Windows on it
-with Microsoft's own tool, DISM. Then it adds the driver and the boot loader. It refuses to touch the
-current Windows. In the lab, a Windows unpacked this way starts, finishes its setup and reaches the
-desktop. It has never been NTFS. The unpacking still ran from a normal Windows, not from a USB stick.
+**Installing on a real computer.** Microsoft's installer only knows NTFS, so we have our own
+[USB stick](../installer/README.md). It starts a small Windows with our driver. It makes its partitions in the
+free space, formats them, and unpacks Windows there with Microsoft's own tool, DISM. It never changes
+another partition. The screens for it are made with the boot menu. Still to do: Secure Boot during the
+install, and choosing the Windows edition.
 
 **Updating** is done by hand while the project is internal. Later, a small Windows program can look for
 new releases and ask before it installs one. It takes a snapshot first, keeps the old driver and loader
