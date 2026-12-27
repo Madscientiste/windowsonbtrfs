@@ -1,0 +1,770 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index 4fe858c..f56fca4 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -99,6 +99,7 @@ set(SRC_FILES src/balance.c
+     src/fsrtl.c
+     src/galois.c
+     src/name-policy.c
++    src/txf.c
+     src/pnp.c
+     src/read.c
+     src/registry.c
+diff --git a/src/btrfs.c b/src/btrfs.c
+index 849a42b..c9cdfd3 100755
+--- a/src/btrfs.c
++++ b/src/btrfs.c
+@@ -1845,6 +1845,8 @@ static NTSTATUS close_file(_In_ PFILE_OBJECT FileObject, _In_ PIRP Irp) {
+             }
+         }
+ 
++        txf_unbind(ccb);
++
+         ExFreePool(ccb);
+     }
+ 
+@@ -1873,6 +1875,8 @@ void uninit(_In_ device_extension* Vcb) {
+     LIST_ENTRY* le;
+     LARGE_INTEGER time;
+ 
++    txf_forget_volume(Vcb);
++
+     if (!Vcb->removing) {
+         ExAcquireResourceExclusiveLite(&Vcb->tree_lock, true);
+         Vcb->removing = true;
+@@ -2386,6 +2390,9 @@ static NTSTATUS __stdcall drv_cleanup(_In_ PDEVICE_OBJECT DeviceObject, _In_ PIR
+         if (ccb)
+             FsRtlNotifyCleanup(fcb->Vcb->NotifySync, &fcb->Vcb->DirNotifyList, ccb);
+ 
++        if (ccb && ccb->options & FILE_DELETE_ON_CLOSE && fileref && ccb->txn)
++            fileref->txn_id = ccb->txn->id;
++
+         if (ccb && ccb->options & FILE_DELETE_ON_CLOSE && fileref)
+             fileref->delete_on_close = true;
+ 
+@@ -2449,7 +2456,29 @@ static NTSTATUS __stdcall drv_cleanup(_In_ PDEVICE_OBJECT DeviceObject, _In_ PIR
+                         // fileref_lock needs to be acquired before fcb->Header.Resource
+                         ExAcquireResourceExclusiveLite(&fcb->Vcb->fileref_lock, true);
+ 
+-                        Status = delete_fileref(fileref, oc > 0 && fileref->posix_delete, Irp, &rollback);
++                        {
++                            // Inside a transaction, a deleted file moves to the undo folder.
++                            txn* t = txf_of_delete(fileref);
++
++                            Status = STATUS_OPERATION_NOT_SUPPORTED_IN_TRANSACTION;
++
++                            if (t && txf_enter(t)) {
++                                Status = txf_park(t, fileref, Irp);
++                                txf_leave(t);
++
++                                if (NT_SUCCESS(Status)) {
++                                    fileref->delete_on_close = false;
++                                    fileref->posix_delete = false;
++                                    fileref->txn_id = 0;
++                                }
++                            }
++
++                            txf_release(t);
++
++                            if (Status == STATUS_OPERATION_NOT_SUPPORTED_IN_TRANSACTION)
++                                Status = delete_fileref(fileref, oc > 0 && fileref->posix_delete, Irp, &rollback);
++                        }
++
+                         if (!NT_SUCCESS(Status)) {
+                             ERR("delete_fileref returned %08lx\n", Status);
+                             do_rollback(fcb->Vcb, &rollback);
+@@ -4433,7 +4462,7 @@ static NTSTATUS mount_vol(_In_ PDEVICE_OBJECT DeviceObject, _In_ PIRP Irp) {
+     NewDeviceObject->Flags |= DO_DIRECT_IO;
+ 
+     // Windows servicing opens files inside a transaction, which the kernel refuses without this flag.
+-    // We only accept them: the changes are made at once, and rolling back does not undo them.
++    // The changes are made at once, and txf.c keeps what it needs to undo them.
+     NewDeviceObject->Flags |= DO_SUPPORTS_TRANSACTIONS;
+ 
+     // Some programs seem to expect that the sector size will be 512, for
+@@ -4963,6 +4992,9 @@ static NTSTATUS mount_vol(_In_ PDEVICE_OBJECT DeviceObject, _In_ PIRP Irp) {
+         reap_fcbs(Vcb);
+     }
+ 
++    // Before anyone opens a file: undo the transactions that a power cut left open.
++    txf_recover(Vcb);
++
+ exit:
+     if (Vcb) {
+         ExReleaseResourceLite(&Vcb->tree_lock);
+@@ -6282,6 +6314,7 @@ NTSTATUS __stdcall DriverEntry(_In_ PDRIVER_OBJECT DriverObject, _In_ PUNICODE_S
+     init_cache();
+ 
+     InitializeListHead(&VcbList);
++    txf_init();
+     init_sleep(DeviceObject);
+     ExInitializeResourceLite(&global_loading_lock);
+     ExInitializeResourceLite(&pdo_list_lock);
+diff --git a/src/btrfs_drv.h b/src/btrfs_drv.h
+index eedd7ff..853ee5b 100755
+--- a/src/btrfs_drv.h
++++ b/src/btrfs_drv.h
+@@ -358,6 +358,9 @@ typedef struct _fcb {
+     LIST_ENTRY list_entry_dirty;
+ 
+     uint64_t reserved; // bytes the file has grown by that have no place on the disk yet
++
++    uint64_t txn_id;    // the transaction that changed this file last, see txf.c
++    uint64_t txn_saved; // the transaction that can undo every change to this file
+ } fcb;
+ 
+ typedef struct _file_ref {
+@@ -379,6 +382,8 @@ typedef struct _file_ref {
+     LIST_ENTRY list_entry;
+     LIST_ENTRY list_entry_dirty;
+     LIST_ENTRY list_entry_reap;
++
++    uint64_t txn_id; // the transaction that asked for the delete
+ } file_ref;
+ 
+ typedef struct {
+@@ -423,6 +428,8 @@ typedef struct _ccb {
+     reparse_entry* reparse_entries;
+     ULONG reparse_count;
+     ULONG reparse_pos;
++    struct _txn* txn; // the transaction this handle was opened in
++    LIST_ENTRY txn_entry;
+ } ccb;
+ 
+ struct _device_extension;
+@@ -907,8 +914,11 @@ typedef struct _device_extension {
+     NPAGED_LOOKASIDE_LIST range_lock_lookaside;
+     NPAGED_LOOKASIDE_LIST fcb_np_lookaside;
+     LIST_ENTRY list_entry;
++    uint64_t txn_last;
+ } device_extension;
+ 
++#include "txf.h"
++
+ typedef struct {
+     uint32_t type;
+ } control_device_extension;
+@@ -1474,6 +1484,10 @@ NTSTATUS stream_set_end_of_file_information(device_extension* Vcb, uint16_t end,
+ NTSTATUS fileref_get_filename(file_ref* fileref, PUNICODE_STRING fn, USHORT* name_offset, ULONG* preqlen);
+ void insert_dir_child_into_hash_lists(fcb* fcb, dir_child* dc);
+ void remove_dir_child_from_hash_lists(fcb* fcb, dir_child* dc);
++NTSTATUS duplicate_fcb(fcb* oldfcb, fcb** pfcb);
++NTSTATUS create_directory_fcb(device_extension* Vcb, root* r, fcb* parfcb, fcb** pfcb);
++NTSTATUS rename_in_same_directory(file_ref* fileref, ccb* ccb, file_ref* related, ANSI_STRING* utf8, UNICODE_STRING* fnus, PIRP Irp);
++NTSTATUS move_across_directories(file_ref* fileref, ccb* ccb, file_ref* related, ANSI_STRING* utf8, UNICODE_STRING* fnus, PIRP Irp);
+ void add_fcb_to_subvol(_In_ _Requires_exclusive_lock_held_(_Curr_->Vcb->fcb_lock) fcb* fcb);
+ void remove_fcb_from_subvol(_In_ _Requires_exclusive_lock_held_(_Curr_->Vcb->fcb_lock) fcb* fcb);
+ 
+diff --git a/src/create.c b/src/create.c
+index b7e3808..fff7519 100644
+--- a/src/create.c
++++ b/src/create.c
+@@ -3121,9 +3121,9 @@ static __inline bool called_from_lxss() {
+ #define called_from_lxss() false
+ #endif
+ 
+-static NTSTATUS file_create(PIRP Irp, _Requires_lock_held_(_Curr_->tree_lock) _Requires_exclusive_lock_held_(_Curr_->fcb_lock) device_extension* Vcb,
+-                            PFILE_OBJECT FileObject, file_ref* related, bool loaded_related, PUNICODE_STRING fnus, ULONG disposition, ULONG options,
+-                            LIST_ENTRY* rollback) {
++static NTSTATUS file_create_inner(PIRP Irp, _Requires_lock_held_(_Curr_->tree_lock) _Requires_exclusive_lock_held_(_Curr_->fcb_lock) device_extension* Vcb,
++                                  PFILE_OBJECT FileObject, file_ref* related, bool loaded_related, PUNICODE_STRING fnus, ULONG disposition, ULONG options,
++                                  LIST_ENTRY* rollback, bool transacted) {
+     NTSTATUS Status;
+     file_ref *fileref, *parfileref = NULL;
+     ULONG i, j;
+@@ -3250,7 +3250,15 @@ static NTSTATUS file_create(PIRP Irp, _Requires_lock_held_(_Curr_->tree_lock) _R
+         }
+     }
+ 
+-    if (stream.Length > 0) {
++    if (Irp->RequestorMode == UserMode && txf_is_private(parfileref)) {
++        Status = STATUS_ACCESS_DENIED;
++        goto end;
++    }
++
++    if (stream.Length > 0 && transacted) {
++        Status = STATUS_OPERATION_NOT_SUPPORTED_IN_TRANSACTION; // a stream can't be undone
++        goto end;
++    } else if (stream.Length > 0) {
+         Status = create_stream(Vcb, &fileref, &parfileref, &fpus, &stream, Irp, options, pool_type, IrpSp->Flags & SL_CASE_SENSITIVE, rollback);
+         if (!NT_SUCCESS(Status)) {
+             if (Status != STATUS_OBJECT_NAME_COLLISION)
+@@ -3400,6 +3408,55 @@ end:
+     return Status;
+ }
+ 
++// Creates a file, inside a transaction or not.
++static NTSTATUS file_create(PIRP Irp, device_extension* Vcb, PFILE_OBJECT FileObject, file_ref* related, bool loaded_related, PUNICODE_STRING fnus,
++                            ULONG disposition, ULONG options, LIST_ENTRY* rollback) {
++    NTSTATUS Status;
++    txn* t = txf_find(Vcb, FileObject);
++    ccb* ccb;
++
++    if (!t)
++        return file_create_inner(Irp, Vcb, FileObject, related, loaded_related, fnus, disposition, options, rollback, false);
++
++    if (!txf_enter(t)) {
++        txf_release(t);
++        return STATUS_TRANSACTION_NOT_ACTIVE;
++    }
++
++    Status = file_create_inner(Irp, Vcb, FileObject, related, loaded_related, fnus, disposition, options, rollback, true);
++
++    if (NT_SUCCESS(Status)) {
++        ccb = FileObject->FsContext2;
++
++        // Still under the tree_lock of the create, so one save has the file and its note.
++        Status = txf_note_created(t, ccb->fileref, true);
++
++        if (!NT_SUCCESS(Status)) {
++            file_ref* fileref = ccb->fileref;
++
++            ERR("txf_note_created returned %08lx\n", Status);
++
++            fileref->deleted = true;
++            fileref->fcb->deleted = true;
++
++            ExAcquireResourceExclusiveLite(fileref->parent->fcb->Header.Resource, true);
++            fileref->parent->fcb->inode_item.size -= fileref->dc->utf8.Length * 2;
++            ExReleaseResourceLite(fileref->parent->fcb->Header.Resource);
++
++            free_fileref(fileref);
++        }
++    }
++
++    if (NT_SUCCESS(Status))
++        txf_bind(t, FileObject->FsContext2);
++    else
++        txf_release(t);
++
++    txf_leave(t);
++
++    return Status;
++}
++
+ static __inline void debug_create_options(ULONG RequestedOptions) {
+     if (RequestedOptions != 0) {
+         ULONG options = RequestedOptions;
+@@ -3699,7 +3756,7 @@ fail:
+     return Status;
+ }
+ 
+-static NTSTATUS open_file3(device_extension* Vcb, PIRP Irp, ACCESS_MASK granted_access, file_ref* fileref, LIST_ENTRY* rollback) {
++static NTSTATUS open_file3_inner(device_extension* Vcb, PIRP Irp, ACCESS_MASK granted_access, file_ref* fileref, LIST_ENTRY* rollback) {
+     NTSTATUS Status;
+     PIO_STACK_LOCATION IrpSp = IoGetCurrentIrpStackLocation(Irp);
+     ULONG options = IrpSp->Parameters.Create.Options & FILE_VALID_OPTION_FLAGS;
+@@ -3959,6 +4016,50 @@ static NTSTATUS open_file3(device_extension* Vcb, PIRP Irp, ACCESS_MASK granted_
+     return STATUS_SUCCESS;
+ }
+ 
++// Opens an existing file, inside a transaction or not.
++static NTSTATUS open_file3(device_extension* Vcb, PIRP Irp, ACCESS_MASK granted_access, file_ref* fileref, LIST_ENTRY* rollback) {
++    NTSTATUS Status;
++    PIO_STACK_LOCATION IrpSp = IoGetCurrentIrpStackLocation(Irp);
++    ULONG disposition = (IrpSp->Parameters.Create.Options >> 24) & 0xff;
++    bool overwrite = disposition == FILE_OVERWRITE || disposition == FILE_OVERWRITE_IF || disposition == FILE_SUPERSEDE;
++    bool changes = overwrite || IrpSp->Parameters.Create.Options & FILE_DELETE_ON_CLOSE ||
++                   granted_access & (FILE_WRITE_DATA | FILE_APPEND_DATA | DELETE | FILE_WRITE_ATTRIBUTES | FILE_WRITE_EA | WRITE_DAC | WRITE_OWNER);
++    txn* t;
++
++    // Programs may look into the undo folders, and no more.
++    if (changes && Irp->RequestorMode == UserMode && txf_is_private(fileref))
++        return STATUS_ACCESS_DENIED;
++
++    t = txf_find(Vcb, IrpSp->FileObject);
++
++    if (changes && txf_conflict(fileref->fcb, t)) {
++        txf_release(t);
++        return STATUS_TRANSACTIONAL_CONFLICT;
++    }
++
++    if (!t)
++        return open_file3_inner(Vcb, Irp, granted_access, fileref, rollback);
++
++    if (!txf_enter(t)) {
++        txf_release(t);
++        return STATUS_TRANSACTION_NOT_ACTIVE;
++    }
++
++    Status = overwrite ? txf_save(t, fileref) : STATUS_SUCCESS;
++
++    if (NT_SUCCESS(Status))
++        Status = open_file3_inner(Vcb, Irp, granted_access, fileref, rollback);
++
++    if (NT_SUCCESS(Status))
++        txf_bind(t, IrpSp->FileObject->FsContext2);
++    else
++        txf_release(t);
++
++    txf_leave(t);
++
++    return Status;
++}
++
+ static NTSTATUS check_share_access(ACCESS_MASK access, ULONG share, PFILE_OBJECT FileObject, fcb* fcb, bool update) {
+     NTSTATUS Status;
+ 
+@@ -5072,6 +5173,7 @@ NTSTATUS __stdcall drv_create(IN PDEVICE_OBJECT DeviceObject, IN PIRP Irp) {
+     device_extension* Vcb = DeviceObject->DeviceExtension;
+     bool top_level, locked = false;
+     oplock_context* opctx = NULL;
++    txn* t = NULL;
+ 
+     FsRtlEnterFileSystem();
+ 
+@@ -5242,6 +5344,11 @@ NTSTATUS __stdcall drv_create(IN PDEVICE_OBJECT DeviceObject, IN PIRP Irp) {
+         if (IrpSp->FileObject->RelatedFileObject)
+             TRACE("related file = %p\n", IrpSp->FileObject->RelatedFileObject);
+ 
++        // Joining a transaction talks to KTM, so it comes before our locks.
++        Status = txf_open(Vcb, IrpSp->FileObject, &t);
++        if (!NT_SUCCESS(Status))
++            goto exit;
++
+         // Don't lock again if we're being called from within CcCopyRead etc.
+         skip_lock = ExIsResourceAcquiredExclusiveLite(&Vcb->tree_lock);
+ 
+@@ -5280,6 +5387,8 @@ exit:
+ 
+     TRACE("create returning %08lx\n", Status);
+ 
++    txf_release(t);
++
+     if (top_level)
+         IoSetTopLevelIrp(NULL);
+ 
+diff --git a/src/fileinfo.c b/src/fileinfo.c
+index 74287cb..13401ef 100755
+--- a/src/fileinfo.c
++++ b/src/fileinfo.c
+@@ -329,6 +329,14 @@ static NTSTATUS set_disposition_information(device_extension* Vcb, PIRP Irp, PFI
+         flags = fdi->DeleteFile ? FILE_DISPOSITION_DELETE : 0;
+     }
+ 
++    if (ccb->txn) {
++        if (fcb->ads)
++            return STATUS_OPERATION_NOT_SUPPORTED_IN_TRANSACTION;
++
++        if (!txf_enter(ccb->txn))
++            return STATUS_TRANSACTION_NOT_ACTIVE;
++    }
++
+     ExAcquireResourceExclusiveLite(fcb->Header.Resource, true);
+ 
+     TRACE("changing delete_on_close to %s for fcb %p\n", flags & FILE_DISPOSITION_DELETE ? "true" : "false", fcb);
+@@ -374,6 +382,7 @@ static NTSTATUS set_disposition_information(device_extension* Vcb, PIRP Irp, PFI
+     }
+ 
+     ccb->fileref->delete_on_close = flags & FILE_DISPOSITION_DELETE;
++    ccb->fileref->txn_id = ccb->txn && flags & FILE_DISPOSITION_DELETE ? ccb->txn->id : 0;
+ 
+     FileObject->DeletePending = flags & FILE_DISPOSITION_DELETE;
+ 
+@@ -385,6 +394,9 @@ static NTSTATUS set_disposition_information(device_extension* Vcb, PIRP Irp, PFI
+ end:
+     ExReleaseResourceLite(fcb->Header.Resource);
+ 
++    if (ccb->txn)
++        txf_leave(ccb->txn);
++
+     // send notification that directory is about to be deleted
+     if (NT_SUCCESS(Status) && flags & FILE_DISPOSITION_DELETE && fcb->type == BTRFS_FT_DIR) {
+         FsRtlNotifyFullChangeDirectory(Vcb->NotifySync, &Vcb->DirNotifyList, FileObject->FsContext,
+@@ -415,7 +427,7 @@ bool has_open_children(file_ref* fileref) {
+     return false;
+ }
+ 
+-static NTSTATUS duplicate_fcb(fcb* oldfcb, fcb** pfcb) {
++NTSTATUS duplicate_fcb(fcb* oldfcb, fcb** pfcb) {
+     device_extension* Vcb = oldfcb->Vcb;
+     fcb* fcb;
+     LIST_ENTRY* le;
+@@ -735,7 +747,7 @@ void remove_dir_child_from_hash_lists(fcb* fcb, dir_child* dc) {
+     RemoveEntryList(&dc->list_entry_hash_uc);
+ }
+ 
+-static NTSTATUS create_directory_fcb(device_extension* Vcb, root* r, fcb* parfcb, fcb** pfcb) {
++NTSTATUS create_directory_fcb(device_extension* Vcb, root* r, fcb* parfcb, fcb** pfcb) {
+     NTSTATUS Status;
+     fcb* fcb;
+     SECURITY_SUBJECT_CONTEXT subjcont;
+@@ -2526,7 +2538,7 @@ end:
+     return Status;
+ }
+ 
+-static NTSTATUS rename_in_same_directory(file_ref* fileref, ccb* ccb,
++NTSTATUS rename_in_same_directory(file_ref* fileref, ccb* ccb,
+                                          file_ref* related, ANSI_STRING* utf8,
+                                          UNICODE_STRING* fnus, PIRP Irp) {
+     NTSTATUS Status;
+@@ -2677,7 +2689,7 @@ static NTSTATUS rename_in_same_directory(file_ref* fileref, ccb* ccb,
+         fcb->inode_item.transid = fcb->Vcb->superblock.generation;
+         fcb->inode_item.sequence++;
+ 
+-        if (!ccb->user_set_change_time)
++        if (!ccb || !ccb->user_set_change_time)
+             fcb->inode_item.ctime = now;
+ 
+         fcb->inode_item_changed = true;
+@@ -2719,7 +2731,7 @@ static NTSTATUS rename_in_same_directory(file_ref* fileref, ccb* ccb,
+     return STATUS_SUCCESS;
+ }
+ 
+-static NTSTATUS move_across_directories(file_ref* fileref, ccb* ccb,
++NTSTATUS move_across_directories(file_ref* fileref, ccb* ccb,
+                                         file_ref* related, ANSI_STRING* utf8,
+                                         UNICODE_STRING* fnus, PIRP Irp) {
+     NTSTATUS Status;
+@@ -2955,7 +2967,7 @@ static NTSTATUS move_across_directories(file_ref* fileref, ccb* ccb,
+         fcb->inode_item.transid = fcb->Vcb->superblock.generation;
+         fcb->inode_item.sequence++;
+ 
+-        if (!ccb->user_set_change_time)
++        if (!ccb || !ccb->user_set_change_time)
+             fcb->inode_item.ctime = now;
+ 
+         fcb->inode_item_changed = true;
+@@ -3031,8 +3043,13 @@ static NTSTATUS set_rename_information(device_extension* Vcb, PIRP Irp, PFILE_OB
+     SECURITY_SUBJECT_CONTEXT subjcont;
+     ACCESS_MASK access;
+     ULONG flags;
++    txn* t = ccb ? ccb->txn : NULL;
++    bool entered = false;
++    ANSI_STRING old_path;
+ 
+     InitializeListHead(&rollback);
++    old_path.Buffer = NULL;
++    utf8.Buffer = NULL;
+ 
+     if (ex)
+         flags = fri->Flags;
+@@ -3081,6 +3098,21 @@ static NTSTATUS set_rename_information(device_extension* Vcb, PIRP Irp, PFILE_OB
+         goto end;
+     }
+ 
++    if (t) {
++        if (!txf_enter(t)) {
++            Status = STATUS_TRANSACTION_NOT_ACTIVE;
++            goto end;
++        }
++
++        entered = true;
++
++        // Streams can't be moved into the undo folder.
++        if (fcb->ads || (fnlen >= 1 && fn[0] == ':')) {
++            Status = STATUS_OPERATION_NOT_SUPPORTED_IN_TRANSACTION;
++            goto end;
++        }
++    }
++
+     if (fcb->ads) {
+         if (FileObject->SectionObjectPointer && FileObject->SectionObjectPointer->DataSectionObject) {
+             IO_STATUS_BLOCK iosb;
+@@ -3240,13 +3272,30 @@ static NTSTATUS set_rename_information(device_extension* Vcb, PIRP Irp, PFILE_OB
+             oldfileref->posix_delete = true;
+         }
+ 
+-        Status = delete_fileref(oldfileref, oldfileref->open_count > 0 && flags & FILE_RENAME_POSIX_SEMANTICS, Irp, &rollback);
++        if (t) {
++            oldfileref->delete_on_close = false;
++            oldfileref->posix_delete = false;
++            Status = txf_park(t, oldfileref, Irp);
++        } else
++            Status = delete_fileref(oldfileref, oldfileref->open_count > 0 && flags & FILE_RENAME_POSIX_SEMANTICS, Irp, &rollback);
++
+         if (!NT_SUCCESS(Status)) {
+             ERR("delete_fileref returned %08lx\n", Status);
+             goto end;
+         }
+     }
+ 
++    if (t) {
++        if (fileref->parent->fcb->subvol != related->fcb->subvol || fileref->parent->fcb->subvol != fcb->subvol || !fileref->dc) {
++            Status = STATUS_OPERATION_NOT_SUPPORTED_IN_TRANSACTION;
++            goto end;
++        }
++
++        Status = txf_path(fileref, &old_path);
++        if (!NT_SUCCESS(Status))
++            goto end;
++    }
++
+     if (fileref->parent->fcb->subvol != related->fcb->subvol && (fileref->fcb->subvol == fileref->parent->fcb->subvol || fileref->fcb == Vcb->dummy_fcb))
+         Status = move_across_subvols(fileref, ccb, related, &utf8, &fnus, Irp);
+     else if (related == fileref->parent) // keeping file in same directory
+@@ -3254,7 +3303,17 @@ static NTSTATUS set_rename_information(device_extension* Vcb, PIRP Irp, PFILE_OB
+     else
+         Status = move_across_directories(fileref, ccb, related, &utf8, &fnus, Irp);
+ 
++    // The note goes in before tree_lock is released, so one save has the rename and its note.
++    if (NT_SUCCESS(Status) && t)
++        Status = txf_note_moved(t, fileref, &old_path);
++
+ end:
++    if (old_path.Buffer)
++        ExFreePool(old_path.Buffer);
++
++    if (entered)
++        txf_leave(t);
++
+     if (oldfileref)
+         free_fileref(oldfileref);
+ 
+@@ -3702,6 +3761,7 @@ static NTSTATUS set_link_information(device_extension* Vcb, PIRP Irp, PFILE_OBJE
+     SECURITY_SUBJECT_CONTEXT subjcont;
+     dir_child* dc = NULL;
+     ULONG flags;
++    bool entered = false;
+ 
+     InitializeListHead(&rollback);
+ 
+@@ -3755,6 +3815,15 @@ static NTSTATUS set_link_information(device_extension* Vcb, PIRP Irp, PFILE_OBJE
+     ExAcquireResourceExclusiveLite(&Vcb->fileref_lock, true);
+     ExAcquireResourceExclusiveLite(fcb->Header.Resource, true);
+ 
++    if (ccb->txn) {
++        if (!txf_enter(ccb->txn)) {
++            Status = STATUS_TRANSACTION_NOT_ACTIVE;
++            goto end;
++        }
++
++        entered = true;
++    }
++
+     if (fcb->type == BTRFS_FT_DIR) {
+         WARN("tried to create hard link on directory\n");
+         Status = STATUS_FILE_IS_A_DIRECTORY;
+@@ -3891,7 +3960,13 @@ static NTSTATUS set_link_information(device_extension* Vcb, PIRP Irp, PFILE_OBJE
+             oldfileref->posix_delete = true;
+         }
+ 
+-        Status = delete_fileref(oldfileref, oldfileref->open_count > 0 && flags & FILE_RENAME_POSIX_SEMANTICS, Irp, &rollback);
++        if (ccb->txn) {
++            oldfileref->delete_on_close = false;
++            oldfileref->posix_delete = false;
++            Status = txf_park(ccb->txn, oldfileref, Irp);
++        } else
++            Status = delete_fileref(oldfileref, oldfileref->open_count > 0 && flags & FILE_RENAME_POSIX_SEMANTICS, Irp, &rollback);
++
+         if (!NT_SUCCESS(Status)) {
+             ERR("delete_fileref returned %08lx\n", Status);
+             goto end;
+@@ -4036,9 +4111,12 @@ static NTSTATUS set_link_information(device_extension* Vcb, PIRP Irp, PFILE_OBJE
+ 
+     send_notification_fileref(fr2, FILE_NOTIFY_CHANGE_FILE_NAME, FILE_ACTION_ADDED, NULL);
+ 
+-    Status = STATUS_SUCCESS;
++    Status = ccb->txn ? txf_note_created(ccb->txn, fr2, false) : STATUS_SUCCESS;
+ 
+ end:
++    if (entered)
++        txf_leave(ccb->txn);
++
+     if (oldfileref)
+         free_fileref(oldfileref);
+ 
+@@ -4202,6 +4280,7 @@ NTSTATUS __stdcall drv_set_information(IN PDEVICE_OBJECT DeviceObject, IN PIRP I
+     fcb* fcb = IrpSp->FileObject->FsContext;
+     ccb* ccb = IrpSp->FileObject->FsContext2;
+     bool top_level;
++    txn* t = NULL;
+ 
+     FsRtlEnterFileSystem();
+ 
+@@ -4245,6 +4324,25 @@ NTSTATUS __stdcall drv_set_information(IN PDEVICE_OBJECT DeviceObject, IN PIRP I
+         goto end;
+     }
+ 
++    // Inside a transaction, the old state of the file is kept first.
++    switch (IrpSp->Parameters.SetFile.FileInformationClass) {
++        case FileAllocationInformation:
++        case FileBasicInformation:
++        case FileEndOfFileInformation:
++        case FileValidDataLengthInformation:
++            if (IrpSp->Parameters.SetFile.AdvanceOnly && IrpSp->Parameters.SetFile.FileInformationClass == FileEndOfFileInformation)
++                break; // the cache, not a program
++
++            Status = txf_before_change(IrpSp->FileObject, &t);
++            if (!NT_SUCCESS(Status))
++                goto end;
++
++            break;
++
++        default:
++            break;
++    }
++
+     Status = STATUS_NOT_IMPLEMENTED;
+ 
+     TRACE("set information\n");
+@@ -4406,6 +4504,8 @@ end:
+ 
+     IoCompleteRequest(Irp, IO_NO_INCREMENT);
+ 
++    txf_after_change(t);
++
+     if (top_level)
+         IoSetTopLevelIrp(NULL);
+ 
+@@ -6033,6 +6133,7 @@ NTSTATUS __stdcall drv_set_ea(IN PDEVICE_OBJECT DeviceObject, IN PIRP Irp) {
+     LIST_ENTRY* le;
+     LARGE_INTEGER time;
+     struct btrfs_timespec now;
++    txn* t = NULL;
+ 
+     FsRtlEnterFileSystem();
+ 
+@@ -6072,6 +6173,10 @@ NTSTATUS __stdcall drv_set_ea(IN PDEVICE_OBJECT DeviceObject, IN PIRP Irp) {
+         goto end;
+     }
+ 
++    Status = txf_before_change(FileObject, &t);
++    if (!NT_SUCCESS(Status))
++        goto end;
++
+     fcb = FileObject->FsContext;
+ 
+     if (!fcb) {
+@@ -6370,6 +6475,8 @@ end:
+ 
+     IoCompleteRequest(Irp, IO_NO_INCREMENT);
+ 
++    txf_after_change(t);
++
+     if (top_level)
+         IoSetTopLevelIrp(NULL);
+ 
+diff --git a/src/fsctl.c b/src/fsctl.c
+index ed0b104..402282e 100644
+--- a/src/fsctl.c
++++ b/src/fsctl.c
+@@ -5683,6 +5683,7 @@ NTSTATUS fsctl_request(PDEVICE_OBJECT DeviceObject, PIRP* Pirp, uint32_t type) {
+     PIRP Irp = *Pirp;
+     PIO_STACK_LOCATION IrpSp = IoGetCurrentIrpStackLocation(Irp);
+     NTSTATUS Status;
++    txn* t = NULL;
+ 
+     if (IrpSp->FileObject && IrpSp->FileObject->FsContext) {
+         device_extension* Vcb = DeviceObject->DeviceExtension;
+@@ -5691,6 +5692,30 @@ NTSTATUS fsctl_request(PDEVICE_OBJECT DeviceObject, PIRP* Pirp, uint32_t type) {
+             FsRtlCheckOplock(fcb_oplock(IrpSp->FileObject->FsContext), Irp, NULL, NULL, NULL);
+     }
+ 
++    // Inside a transaction, the old state of the file is kept before a request that changes it.
++    switch (type) {
++        case FSCTL_SET_COMPRESSION:
++        case FSCTL_SET_OBJECT_ID:
++        case FSCTL_SET_REPARSE_POINT:
++        case FSCTL_DELETE_REPARSE_POINT:
++        case FSCTL_SET_OBJECT_ID_EXTENDED:
++        case FSCTL_SET_SPARSE:
++        case FSCTL_SET_ZERO_DATA:
++        case FSCTL_SET_INTEGRITY_INFORMATION:
++        case FSCTL_DUPLICATE_EXTENTS_TO_FILE:
++            if (((device_extension*)DeviceObject->DeviceExtension)->type != VCB_TYPE_FS)
++                break;
++
++            Status = txf_before_change(IrpSp->FileObject, &t);
++            if (!NT_SUCCESS(Status))
++                return Status;
++
++            break;
++
++        default:
++            break;
++    }
++
+     switch (type) {
+         case FSCTL_REQUEST_OPLOCK_LEVEL_1:
+         case FSCTL_REQUEST_OPLOCK_LEVEL_2:
+@@ -6304,5 +6329,7 @@ NTSTATUS fsctl_request(PDEVICE_OBJECT DeviceObject, PIRP* Pirp, uint32_t type) {
+             break;
+     }
+ 
++    txf_after_change(t);
++
+     return Status;
+ }
+diff --git a/src/security.c b/src/security.c
+index d5d66b9..19d8601 100644
+--- a/src/security.c
++++ b/src/security.c
+@@ -849,6 +849,7 @@ NTSTATUS __stdcall drv_set_security(IN PDEVICE_OBJECT DeviceObject, IN PIRP Irp)
+     device_extension* Vcb = DeviceObject->DeviceExtension;
+     ULONG access_req = 0;
+     bool top_level;
++    txn* t = NULL;
+ 
+     FsRtlEnterFileSystem();
+ 
+@@ -900,6 +901,10 @@ NTSTATUS __stdcall drv_set_security(IN PDEVICE_OBJECT DeviceObject, IN PIRP Irp)
+         goto end;
+     }
+ 
++    Status = txf_before_change(FileObject, &t);
++    if (!NT_SUCCESS(Status))
++        goto end;
++
+     Status = set_file_security(DeviceObject->DeviceExtension, FileObject, IrpSp->Parameters.SetSecurity.SecurityDescriptor,
+                                &IrpSp->Parameters.SetSecurity.SecurityInformation, Irp);
+ 
+@@ -908,6 +913,8 @@ end:
+ 
+     IoCompleteRequest(Irp, IO_NO_INCREMENT);
+ 
++    txf_after_change(t);
++
+     TRACE("returning %08lx\n", Status);
+ 
+     if (top_level)
+diff --git a/src/treelog.c b/src/treelog.c
+index 48eae50..9cd21a9 100644
+--- a/src/treelog.c
++++ b/src/treelog.c
+@@ -391,6 +391,10 @@ static bool can_log_file(fcb* fcb, file_ref* fr) {
+         fcb->subvol->dropped)
+         return false;
+ 
++    // The log would bring back a change of a transaction without the note that undoes it.
++    if (fcb->txn_id != 0)
++        return false;
++
+     // The file has to be where the last full save has it.
+     while (fr) {
+         if (fr->dirty || fr->created || fr->deleted)
+diff --git a/src/write.c b/src/write.c
+index 0258ceb..baa463b 100755
+--- a/src/write.c
++++ b/src/write.c
+@@ -5478,6 +5478,7 @@ NTSTATUS __stdcall drv_write(IN PDEVICE_OBJECT DeviceObject, IN PIRP Irp) {
+     fcb* fcb = FileObject ? FileObject->FsContext : NULL;
+     ccb* ccb = FileObject ? FileObject->FsContext2 : NULL;
+     bool wait = FileObject ? IoIsOperationSynchronous(Irp) : true, later = false;
++    txn* t = NULL;
+ 
+     FsRtlEnterFileSystem();
+ 
+@@ -5538,6 +5539,13 @@ NTSTATUS __stdcall drv_write(IN PDEVICE_OBJECT DeviceObject, IN PIRP Irp) {
+         goto end;
+     }
+ 
++    // Inside a transaction, the old state of the file is kept first. The cache's own writes come later.
++    if (!(Irp->Flags & IRP_PAGING_IO) && !(IrpSp->MinorFunction & IRP_MN_COMPLETE)) {
++        Status = txf_before_change(FileObject, &t);
++        if (!NT_SUCCESS(Status))
++            goto end;
++    }
++
+     try {
+         if (IrpSp->MinorFunction & IRP_MN_COMPLETE) {
+             CcMdlWriteComplete(IrpSp->FileObject, &IrpSp->Parameters.Write.ByteOffset, Irp->MdlAddress);
+@@ -5578,6 +5586,8 @@ end:
+     }
+ 
+ exit:
++    txf_after_change(t);
++
+     if (top_level)
+         IoSetTopLevelIrp(NULL);
+ 
