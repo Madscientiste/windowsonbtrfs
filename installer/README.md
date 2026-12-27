@@ -16,7 +16,9 @@ does seven steps:
 6. **Settings:** copies an answer file, if the stick has one.
 7. **Boot entry:** adds "Windows on btrfs" to the computer's own boot list.
 
-It has its own boot partition, so it never changes the files of another Windows or of a Linux.
+It has its own boot partition, so it never changes the files of another Windows or of a Linux. The new Windows
+can read the btrfs disks of a Linux, but it can't write to them. To allow one, set `Readonly` to 0 in
+`HKLM\SYSTEM\CurrentControlSet\Services\btrfs\<id of that disk>`.
 
 ## Make a stick
 

@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Installs Windows on btrfs from the USB stick, in the free space of a disk that already holds a Linux.
-# Windows must reach the desktop, start from its own entry in the firmware's list, and leave the Linux as it was.
+# Windows must reach the desktop, start from its own entry in the firmware's list, and leave the Linux as it was,
+# also when somebody opens the Linux files in Windows.
 # Usage: tests/install/test.sh [VM]     (needs installer/build.sh first)
 #   VM: keeps the result as a base VM with this name
 set -euo pipefail
@@ -32,22 +33,24 @@ linux_hash() {
     sha256sum <"$TMP/linux.part"
 }
 
-# A disk with a boot partition and a btrfs partition, both with files on them.
+# A disk with a boot partition and a btrfs that spans two partitions, all with files on them.
 truncate -s 70G "$TMP/disk.raw"
 sfdisk -q "$TMP/disk.raw" <<'PARTITIONS'
 label: gpt
 start=1MiB, size=511MiB, type=C12A7328-F81F-11D2-BA4B-00A0C93EC93B
-start=512MiB, size=2560MiB, type=0FC63DAF-8483-4772-8E79-3D69D8477DE4
+start=512MiB, size=1280MiB, type=0FC63DAF-8483-4772-8E79-3D69D8477DE4
+start=1792MiB, size=1280MiB, type=0FC63DAF-8483-4772-8E79-3D69D8477DE4
 PARTITIONS
 mformat -i "$TMP/disk.raw@@1M" -F -v ARCH -T $((511 * 2048)) ::
 mmd -i "$TMP/disk.raw@@1M" ::/EFI ::/EFI/Microsoft ::/EFI/Microsoft/Boot
 echo "the other Windows' loader" | mcopy -i "$TMP/disk.raw@@1M" - ::/EFI/Microsoft/Boot/bootmgfw.efi
-mkdir "$TMP/home"
-head -c 200M /dev/urandom >"$TMP/home/photos"
-truncate -s 2560M "$TMP/root.raw"
-mkfs.btrfs -q -L arch --rootdir "$TMP/home" "$TMP/root.raw"
-dd if="$TMP/root.raw" of="$TMP/disk.raw" bs=1M seek=512 conv=notrunc,sparse status=none
+truncate -s 1280M "$TMP/root1.raw" "$TMP/root2.raw"
+mkfs.btrfs -q -L arch -d single -m dup "$TMP/root1.raw" "$TMP/root2.raw"
+dd if="$TMP/root1.raw" of="$TMP/disk.raw" bs=1M seek=512 conv=notrunc,sparse status=none
+dd if="$TMP/root2.raw" of="$TMP/disk.raw" bs=1M seek=1792 conv=notrunc,sparse status=none
 qemu-img convert -O qcow2 "$TMP/disk.raw" "$disk"
+"$ROOT/lab/linux-vm.sh" "$disk" "$HERE/linux.sh" >"$RUN/linux.log" 2>&1 || true
+grep -aq '^READY' "$RUN/linux.log" || die "the Linux did not write its files, see $RUN/linux.log"
 before="$(linux_hash)"
 
 # The stick, with the lab's answers to Windows' questions.
@@ -84,6 +87,11 @@ xorriso -as mkisofs -quiet -J -V LABANSWER -o "$RUN/vm/answer.iso" "$ROOT/lab/an
     die "FAIL: Windows did not finish its setup, see $RUN/first-start.log"
 [ "$before" = "$(linux_hash)" ] || die "FAIL: the Linux has changed"
 "$ROOT/lab/check-disk.sh" "$disk" >"$RUN/check-2.txt" || die "FAIL: btrfs check, see $RUN/check-2.txt"
+
+RUN_DIR="$RUN/beside" "$ROOT/lab/vm.sh" run "$name" "$HERE/job" >"$RUN/beside.log" 2>&1 ||
+    die "FAIL: Windows and the Linux disk, see $RUN/beside.log"
+disk="$RUN/beside/disk.qcow2"
+[ "$before" = "$(linux_hash)" ] || die "FAIL: Windows has changed the Linux while it read it"
 if [ -n "$VM" ]; then
     unlink "$LAB/vms/$VM"
     mv "$RUN/vm" "$LAB/vms/$VM"

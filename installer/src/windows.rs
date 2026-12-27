@@ -508,6 +508,7 @@ pub fn mount_btrfs(disk: u32, partition: &Made, letter: &str) -> Result<String> 
         id += &format!("{byte:02x}");
     }
     let device = format!(r"\Device\Btrfs{{{id}}}");
+    set_driver_option(&id, "Readonly", 0)?;
     announce(&device)?;
     wait_for("the btrfs volume", || {
         let volume = volumes()
@@ -563,6 +564,26 @@ pub fn flush(letter: &str) -> Result<()> {
     volume.sync_all().with_context(|| format!("save {letter}"))
 }
 
+/// Writes a setting of the driver in the small Windows, for all disks or for the file system `id`.
+fn set_driver_option(id: &str, name: &str, value: u32) -> Result<()> {
+    let key = format!(r"SYSTEM\CurrentControlSet\Services\btrfs\{id}");
+    let error = unsafe {
+        RegSetKeyValueW(
+            HKEY_LOCAL_MACHINE,
+            wide(key.trim_end_matches('\\')).as_ptr(),
+            wide(name).as_ptr(),
+            REG_DWORD,
+            std::ptr::from_ref(&value).cast(),
+            size_of::<u32>() as u32,
+        )
+    };
+    ensure!(
+        error == 0,
+        "could not write the driver's setting {name}: error {error}"
+    );
+    Ok(())
+}
+
 /// Starts our btrfs driver in the small Windows that runs now.
 pub fn start_driver(driver: &Path) -> Result<()> {
     fs::copy(driver, r"X:\Windows\System32\drivers\btrfs.sys").context("copy the driver")?;
@@ -589,22 +610,9 @@ pub fn start_driver(driver: &Path) -> Result<()> {
             service = OpenServiceW(manager, name.as_ptr(), SERVICE_ALL_ACCESS);
         }
         // The small Windows can't set up new devices, so the driver has to make its volumes itself.
-        let (key, value) = (
-            wide(r"SYSTEM\CurrentControlSet\Services\btrfs"),
-            wide("NoPNP"),
-        );
-        let set = RegSetKeyValueW(
-            HKEY_LOCAL_MACHINE,
-            key.as_ptr(),
-            value.as_ptr(),
-            REG_DWORD,
-            std::ptr::from_ref(&1u32).cast(),
-            4,
-        );
-        ensure!(
-            set == 0,
-            "could not write the driver's settings: error {set}"
-        );
+        set_driver_option("", "NoPNP", 1)?;
+        // A Linux on this computer may use btrfs too. Only the new partition is ours to write to.
+        set_driver_option("", "Readonly", 1)?;
         let started = StartServiceW(service, 0, null());
         if started == 0 && GetLastError() != ERROR_SERVICE_ALREADY_RUNNING {
             return Err(io::Error::last_os_error()).context("start the btrfs driver");

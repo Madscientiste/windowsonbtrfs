@@ -131,7 +131,7 @@ impl Job<'_> {
             format!(r"{system32}\drivers\btrfs.sys"),
         )?;
         copy_folder(&self.files.join("system32"), Path::new(&system32))?;
-        self.add_service(&system32)?;
+        self.add_service(&system32, &id)?;
 
         self.step("boot loader");
         // Without /nofirmwaresync, it would change the boot entry of a Windows that is already there.
@@ -228,25 +228,34 @@ impl Job<'_> {
     }
 
     /// Adds our driver to the new Windows, which is not running yet.
-    fn add_service(&mut self, system32: &str) -> Result<()> {
+    fn add_service(&mut self, system32: &str, btrfs: &str) -> Result<()> {
         const HIVE: &str = r"HKLM\WOB";
         self.run_tool(
             "reg.exe",
             &["load", HIVE, &format!(r"{system32}\config\SYSTEM")],
         )?;
         let key = format!(r"{HIVE}\ControlSet001\Services\btrfs");
+        let ours = format!(r"{key}\{btrfs}");
         let values = [
-            ("Type", "REG_DWORD", "1"),
-            ("Start", "REG_DWORD", "1"),
-            ("ErrorControl", "REG_DWORD", "1"),
-            ("ImagePath", "REG_EXPAND_SZ", r"system32\drivers\btrfs.sys"),
-            ("Group", "REG_SZ", "File System"),
-            ("DisplayName", "REG_SZ", "btrfs"),
+            (&key, "Type", "REG_DWORD", "1"),
+            (&key, "Start", "REG_DWORD", "1"),
+            (&key, "ErrorControl", "REG_DWORD", "1"),
+            (
+                &key,
+                "ImagePath",
+                "REG_EXPAND_SZ",
+                r"system32\drivers\btrfs.sys",
+            ),
+            (&key, "Group", "REG_SZ", "File System"),
+            (&key, "DisplayName", "REG_SZ", "btrfs"),
+            // Windows may read the disk of a Linux beside it, and only write to its own.
+            (&key, "Readonly", "REG_DWORD", "1"),
+            (&ours, "Readonly", "REG_DWORD", "0"),
         ];
-        let result = values.iter().try_for_each(|(name, kind, value)| {
+        let result = values.iter().try_for_each(|(key, name, kind, value)| {
             self.run_tool(
                 "reg.exe",
-                &["add", &key, "/v", name, "/t", kind, "/d", value, "/f"],
+                &["add", key, "/v", name, "/t", kind, "/d", value, "/f"],
             )
         });
         self.run_tool("reg.exe", &["unload", HIVE])?;
