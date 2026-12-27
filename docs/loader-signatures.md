@@ -34,9 +34,10 @@ None, on the Windows 11 of the lab (kernel 26100.10248). This was measured on th
 - **The stock WinBtrfs 1.10:** refused. Its certificate leads to an old Microsoft root for drivers of
   other companies, which the loader does not trust.
 
-The catalog path is still there, for a driver that someone makes a boot driver later. It is slow: the
-folder holds 3037 catalogs, 76 MB. The loader reads them one by one and looks for the hash. It keeps a
-catalog that was useful in memory, and tries it first for the next file.
+The catalog path is still there, for a driver that someone makes a boot driver later. Microsoft's
+rules ask for a signature inside every boot driver, so this should stay rare. It is slow: the folder
+holds 3037 catalogs, 76 MB. The loader reads them one by one and looks for the hash. It keeps a catalog
+that was useful in memory, and tries it first for the next file.
 
 ## What the loader trusts
 
@@ -46,7 +47,7 @@ catalog that was useful in memory, and tries it first for the next file.
 - **The certificate of our btrfs driver.** `bootloader/build.sh` puts it into the loader. The default is
   the lab's test certificate. `DRIVER_CERT=FILE` gives another one, for the key Shaade makes later.
 
-Both are inside the loader, so Secure Boot covers them. Only RSA keys of 2048 bits or more and SHA-256,
+Both are inside the loader, so the firmware's check of the loader covers them. Only RSA keys of 2048 bits or more and SHA-256,
 SHA-384 or SHA-512 are accepted. SHA-1 signatures are refused.
 
 The loader does not look at the dates of certificates. The certificate that signed this kernel is valid
@@ -78,13 +79,16 @@ An attacker here can write to the disk while Windows is off, but has none of the
 | Changes the kernel, a boot driver, or our btrfs driver | Refused, Windows does not start |
 | Puts an unsigned or self-signed driver in a boot driver's place | Refused |
 | Adds `TESTSIGNING` or `DEBUG` to `freeldr.ini` | The loader ignores the option when Secure Boot is on |
-| Puts back an older file that Microsoft signed | **Accepted** |
+| Puts another program that Microsoft signed in a driver's place, such as an older version | **Accepted** |
 | Changes the registry | **Accepted** |
 | Puts back an older loader that our key signed | **Accepted by the firmware** |
 | Changes a file that is not a program | **Accepted** |
+| Changes the saved memory of a hibernated Windows | **Not checked by us** |
 
-- **Older signed files:** the loader has no list of withdrawn files. An old driver with a known hole
-  still passes. Microsoft's loader has such a list.
+- **Other signed files:** the loader accepts anything that leads to Microsoft's root and may sign code.
+  An old driver with a known hole still passes, and so does a driver of another Microsoft product.
+  Microsoft's loader is stricter, as far as we know: it has a list of withdrawn files, and wants a
+  Windows signature for the kernel. Both are possible later.
 - **The registry:** it is not signed, on any Windows. An attacker can make any signed driver a boot
   driver, or turn one off. Together with the point above, this is the largest gap. Disk encryption
   closes it, not signatures.
@@ -92,14 +96,27 @@ An attacker here can write to the disk while Windows is off, but has none of the
   must not be the one on a real laptop. Make a new key there.
 - **Other files:** the loader also hands the registry, the language tables, two fonts and a few data
   files to Windows. None has a signature that the loader checks.
+- **Hibernation:** Microsoft's boot manager loads a hibernated session, not our loader. The firmware
+  checks that boot manager. Whether it then checks the saved memory was not looked into here.
 - **After the start:** Windows checks the drivers it loads later itself. With Secure Boot on and no
   test mode, it only accepts Microsoft's signatures there.
 
 ## Speed
 
-The check hashes 67 MB of programs. `tests/loader-signatures` needs 0.34 seconds for the 117 boot files
-on the devbox. The loader prints its own time on the screen at each start, and sends it to the serial
-port, where the VM tests read it.
+Measured in the lab's VM with Secure Boot on, by the loader's own count of processor time:
+
+| Start | Programs checked | Time |
+| --- | --- | --- |
+| First start of a fresh copy of the VM | 129 | 262 to 492 ms, in four runs |
+| Later starts | 72 | 237 to 349 ms, in three runs |
+| With one boot driver that needs a catalog | 73 | 1325 ms, one run |
+
+Almost all of the time is the hashing of about 67 MB of programs. A boot driver that needs a catalog
+adds about one second, because the loader reads catalogs until it finds the right one. If such drivers
+become common, the loader could remember the useful catalogs in a firmware variable.
+
+The loader prints this time on the screen at each start. It also sends it to the serial port, where
+the VM test reads it.
 
 ## Where it lives
 
@@ -108,8 +125,9 @@ port, where the VM tests read it.
 - **`bootloader/patches/verify-signatures.patch`:** the few lines that call them from Quibble.
 - **`tests/loader-signatures/test.sh DISK`:** runs the check on Linux, on the real files of a VM's disk and
   on damaged copies.
-- **`tests/secure-boot/test.sh VM`:** starts a good Windows with Secure Boot on, then one with a changed
-  byte in a boot driver, which must be refused.
+- **`tests/secure-boot/test.sh VM`:** starts a good Windows with Secure Boot on. Then one that asks for
+  test mode and has a catalog driver as a boot driver. Then one with a changed byte in a boot driver,
+  which must be refused.
 
 The option `CHECKSIGNATURES` in `freeldr.ini` turns the check on without Secure Boot. Nothing turns it off
 when Secure Boot is on.
