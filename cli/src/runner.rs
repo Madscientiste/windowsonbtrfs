@@ -1,9 +1,9 @@
 use std::{
     env,
     fs::{self, File},
-    io::{BufRead, BufReader, Write, pipe},
+    io::{self, BufRead, BufReader, Write, pipe},
     net::TcpListener,
-    path::PathBuf,
+    path::{Path, PathBuf},
     process::Command,
     time::{Instant, SystemTime, UNIX_EPOCH},
 };
@@ -47,6 +47,8 @@ impl Script {
         let log_path = logs.join(format!("{name}.log"));
         let mut log = File::create(&log_path)?;
 
+        let run_dir = project.lab.join("runs").join(&name);
+
         // One pipe for both, so errors stay between the lines they belong to.
         let (reader, writer) = pipe()?;
         let start = Instant::now();
@@ -55,7 +57,7 @@ impl Script {
             .args(&self.args)
             .current_dir(&project.root)
             .env("LAB", &project.lab)
-            .env("RUN_DIR", project.lab.join("runs").join(&name))
+            .env("RUN_DIR", &run_dir)
             // Quibble can hang when Windows sees the Hyper-V features.
             .env("HYPERV", env::var("HYPERV").unwrap_or_else(|_| "0".into()))
             .env(
@@ -82,6 +84,10 @@ impl Script {
         }
         let ok = child.wait()?.success();
         stop::unwatch();
+        // They are large, and the logs say what happened. KEEP=1 leaves them for a closer look.
+        if env::var_os("KEEP").is_none() {
+            remove_disks(&run_dir).with_context(|| format!("clean {}", run_dir.display()))?;
+        }
         ui.emit(&Event::Finished {
             task,
             ok,
@@ -90,6 +96,26 @@ impl Script {
         });
         Ok(ok)
     }
+}
+
+/// Removes the virtual disks in a run's folder, and in the folders inside it.
+fn remove_disks(dir: &Path) -> io::Result<()> {
+    if !dir.is_dir() {
+        return Ok(());
+    }
+    for entry in fs::read_dir(dir)? {
+        let entry = entry?;
+        let path = entry.path();
+        if entry.file_type()?.is_dir() {
+            remove_disks(&path)?;
+        } else if path
+            .extension()
+            .is_some_and(|kind| ["qcow2", "raw", "img"].iter().any(|disk| kind == *disk))
+        {
+            fs::remove_file(path)?;
+        }
+    }
+    Ok(())
 }
 
 /// The number of a VM's screen, and so of its VNC port. No other `wob` takes it while this exists.
@@ -113,5 +139,31 @@ impl Screen {
             }
         }
         bail!("99 VMs are running already");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+
+    #[test]
+    fn a_run_keeps_its_logs_and_not_its_disks() {
+        let run = tempfile::tempdir().unwrap();
+        let vm = run.path().join("vm");
+        fs::create_dir(&vm).unwrap();
+        for file in ["disk.qcow2", "job.img", "serial.log"] {
+            fs::write(vm.join(file), "").unwrap();
+        }
+        super::remove_disks(run.path()).unwrap();
+        let left: Vec<_> = fs::read_dir(&vm)
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name())
+            .collect();
+        assert_eq!(left, ["serial.log"]);
+    }
+
+    #[test]
+    fn a_run_without_a_folder_is_fine() {
+        super::remove_disks("no-such-folder".as_ref()).unwrap();
     }
 }

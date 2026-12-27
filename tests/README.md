@@ -29,8 +29,13 @@ cargo wob try -c 'Get-Volume -DriveLetter C'
 
 Two computers never give the same speed, so a benchmark always compares NTFS and btrfs on the same one.
 
+**Disk space:** when a test ends, `wob` removes its virtual disks and keeps the logs in `.lab/runs`. Start it
+with `KEEP=1` to look at the disks. A test makes small disks on top of a base VM, never full copies.
+
 ## What each test does
 
+- **`install/test.sh [VM]`:** starts our USB stick in a VM, on a disk that already holds a Linux. Windows must
+  install in the free space, start from its own entry in the firmware's list, and leave the Linux as it was.
 - **`data-drive/test.sh`:** Linux makes an 8 GiB btrfs disk with zstd compression
   and 212 seed files. Windows installs WinBtrfs 1.10, reads the seed files, then writes,
   renames, deletes, links and snapshots files. Linux then runs `btrfs check` with data

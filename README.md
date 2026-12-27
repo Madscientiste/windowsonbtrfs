@@ -12,6 +12,7 @@ system many Linux computers use. It keeps snapshots, so a broken Windows can go 
 | --- | --- |
 | [`driver/`](driver/README.md) | The btrfs driver for Windows: WinBtrfs with our fixes |
 | [`bootloader/`](bootloader/README.md) | Starts Windows from btrfs, with a menu: Quibble with our fixes |
+| [`installer/`](installer/README.md) | A USB stick that installs Windows on btrfs |
 | [`converter/`](converter/README.md) | Turns an NTFS disk into btrfs: Ntfs2btrfs with our fixes |
 | [`recovery/`](recovery/README.md) | Takes snapshots from inside Windows |
 | [`cli/`](cli/README.md) | `wob`, the command that builds and tests everything |
