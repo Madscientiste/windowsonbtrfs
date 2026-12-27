@@ -36,7 +36,7 @@ fi
 # Our fixes on top of upstream. Start from clean sources, so a changed patch applies too.
 git -C "$SRC" checkout -q -- src CMakeLists.txt
 git -C "$SRC/btrfs" checkout -q -- src
-cp "$ROOT/lab/quibble/picker.cpp" "$SRC/src/"
+cp "$ROOT"/lab/quibble/{picker.cpp,hivelog.cpp,hivelog.h} "$SRC/src/"
 for patch in "$ROOT"/lab/quibble/patches/*.patch; do
     git -C "$SRC" apply -C1 "$patch"
 done

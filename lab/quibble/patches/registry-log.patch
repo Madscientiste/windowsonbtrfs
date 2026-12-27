@@ -1,0 +1,150 @@
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -30,2 +30,3 @@
+     src/hw.cpp
++    src/hivelog.cpp
+     src/mem.cpp
+--- a/src/boot.cpp
++++ b/src/boot.cpp
+@@ -2004,5 +2004,6 @@
+                                 void** va, uint16_t version, uint16_t build, EFI_FILE_HANDLE windir, LIST_ENTRY* core_drivers,
+-                                wchar_t* fs_driver) {
++                                wchar_t* fs_driver, uint32_t* hive_recovery) {
+     EFI_STATUS Status;
+     EFI_FILE_HANDLE file = NULL;
++    static const wchar_t* const logs[] = { L"config\\SYSTEM.LOG1", L"config\\SYSTEM.LOG2" };
+     EFI_REGISTRY_HIVE* hive;
+@@ -2017,3 +2018,3 @@
+ 
+-    Status = reg->OpenHive(file, &hive);
++    Status = reg->OpenHive(file, system32, logs, hive_recovery, &hive);
+     if (EFI_ERROR(Status)) {
+@@ -3523,2 +3524,3 @@
+     extension_block_variant extension_block;
++    uint32_t hive_recovery[5] = {};
+ 
+@@ -3657,3 +3659,3 @@
+     Status = load_registry(bs, system32, reg, &registry, &reg_size, &images, &drivers, &mappings, &va, version, build,
+-                           windir, &core_drivers, fs_driver);
++                           windir, &core_drivers, fs_driver, hive_recovery);
+     if (EFI_ERROR(Status)) {
+@@ -4360,4 +4362,11 @@
+         b->RegistryBase = va;
+         b->RegistryLength = reg_size;
+     }, loader_block);
++
++    std::visit([&](auto&& e) {
++        if constexpr (requires { e->SystemHiveRecoveryInfo; }) {
++            static_assert(sizeof(e->SystemHiveRecoveryInfo) == sizeof(hive_recovery));
++            memcpy(&e->SystemHiveRecoveryInfo, hive_recovery, sizeof(hive_recovery));
++        }
++    }, extension_block);
+ 
+--- a/src/reg.cpp
++++ b/src/reg.cpp
+@@ -23,2 +23,4 @@
+ #include "winreg.h"
++#include "hivelog.h"
++#include "quibble.h"
+ #include "print.h"
+@@ -36,3 +38,4 @@
+ 
+-static EFI_STATUS EFIAPI OpenHive(EFI_FILE_HANDLE File, EFI_REGISTRY_HIVE** Hive);
++static EFI_STATUS EFIAPI OpenHive(EFI_FILE_HANDLE File, EFI_FILE_HANDLE LogDir, const wchar_t* const* LogNames,
++                                  uint32_t* RecoveryInfo, EFI_REGISTRY_HIVE** Hive);
+ 
+@@ -120,3 +123,2 @@
+         // FIXME - recover by processing LOG files (old style, < Windows 8.1)
+-        // FIXME - recover by processing LOG files (new style, >= Windows 8.1)
+     }
+@@ -806,3 +808,76 @@
+ 
+-static EFI_STATUS EFIAPI OpenHive(EFI_FILE_HANDLE File, EFI_REGISTRY_HIVE** Hive) {
++// After a crash or a power cut the hive can be half written. Windows writes the same changes to a log first, so
++// finish the job from there.
++static void recover_hive(hive* h, EFI_FILE_HANDLE dir, const wchar_t* const* names, uint32_t* info) {
++    auto base_block = (HBASE_BLOCK*)h->data;
++    hive_log logs[2];
++    hive_log_plan plan;
++
++    if (h->size < sizeof(HBASE_BLOCK) || base_block->Signature != HV_HBLOCK_SIGNATURE)
++        return;
++
++    bool header_ok = base_block->CheckSum == hive_checksum((uint8_t*)h->data);
++
++    if (header_ok && base_block->Sequence1 == base_block->Sequence2)
++        return;
++
++    for (unsigned int i = 0; i < 2; i++) {
++        void* data;
++        size_t size;
++
++        if (!EFI_ERROR(read_file(bs, dir, names[i], &data, &size)))
++            logs[i] = { (uint8_t*)data, size };
++    }
++
++    bool usable = hive_log_analyze((uint8_t*)h->data, h->size, header_ok, logs, plan);
++
++    if (usable && (size_t)h->pages * EFI_PAGE_SIZE < 0x1000 + (size_t)plan.length) {
++        EFI_PHYSICAL_ADDRESS addr;
++        UINTN pages = 1 + (plan.length / EFI_PAGE_SIZE);
++
++        EFI_STATUS Status = bs->AllocatePages(AllocateAnyPages, EfiLoaderData, pages, &addr);
++        if (EFI_ERROR(Status)) {
++            print_error("AllocatePages", Status);
++            usable = false;
++        } else {
++            memset((void*)(uintptr_t)addr, 0, pages * EFI_PAGE_SIZE);
++            memcpy((void*)(uintptr_t)addr, h->data, h->size);
++            bs->FreePages((EFI_PHYSICAL_ADDRESS)(uintptr_t)h->data, h->pages);
++            h->data = (void*)(uintptr_t)addr;
++            h->pages = pages;
++        }
++    }
++
++    if (usable) {
++        char s[255], *p;
++
++        hive_log_apply((uint8_t*)h->data, logs, plan);
++
++        if (h->size < 0x1000 + (size_t)plan.length)
++            h->size = 0x1000 + (size_t)plan.length;
++
++        // Bit 0: repaired. Bits 3 to 5: the log in use, 4 for LOG1 and 5 for LOG2.
++        info[0] = 1 | ((4 + plan.order[plan.count - 1]) << 3);
++        info[2] = plan.next_seq;
++        info[3] = plan.first_seq;
++        info[4] = plan.end;
++
++        p = stpcpy(s, "Registry repaired from its log, changes ");
++        p = dec_to_str(p, plan.first_seq);
++        p = stpcpy(p, " to ");
++        p = dec_to_str(p, plan.next_seq - 1);
++        p = stpcpy(p, ".\n");
++
++        print_string(s);
++    } else
++        print_string("The registry was not completely written, and no log can repair it.\n");
++
++    for (const auto& log : logs) {
++        if (log.data)
++            bs->FreePages((EFI_PHYSICAL_ADDRESS)(uintptr_t)log.data, (log.size + EFI_PAGE_SIZE - 1) / EFI_PAGE_SIZE);
++    }
++}
++
++static EFI_STATUS EFIAPI OpenHive(EFI_FILE_HANDLE File, EFI_FILE_HANDLE LogDir, const wchar_t* const* LogNames,
++                                  uint32_t* RecoveryInfo, EFI_REGISTRY_HIVE** Hive) {
+     EFI_STATUS Status;
+@@ -878,2 +953,4 @@
+ 
++    recover_hive(h, LogDir, LogNames, RecoveryInfo);
++
+     if (!check_header(h)) {
+--- a/src/reg.h
++++ b/src/reg.h
+@@ -49,2 +49,5 @@
+     IN EFI_FILE_HANDLE File,
++    IN EFI_FILE_HANDLE LogDir,
++    IN const wchar_t* const* LogNames, // two of them, read when the hive needs repair
++    OUT uint32_t* RecoveryInfo,        // LOADER_HIVE_RECOVERY_INFO
+     OUT EFI_REGISTRY_HIVE** Hive

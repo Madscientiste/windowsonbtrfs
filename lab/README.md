@@ -65,6 +65,10 @@ turns them off.
   own repair and install tools. Run it on the NTFS VM too, to know which failures are normal.
 - **`tests/power-cut/test.sh VM [CUTS]`:** stops the VM dead while it writes, starts it again, and
   checks that no file Windows had called safe is lost.
+- **`tests/registry-cut/test.sh VM [CUTS]`:** the same for a value in Windows' registry. With `WAIT=40`
+  the cut lands while Windows copies the registry, so the boot loader has to repair it.
+- **`tests/hive-log/test.sh DISK`:** runs the boot loader's registry repair on Linux. It uses the disk
+  of a VM that was stopped dead, then damaged copies of its registry.
 - **`tests/full-disk/job`:** fills the disk. Windows must say that there is no space, keep the
   older files, and work again after a delete.
 - **`tests/snapshot/test.sh VM`:** takes snapshots, breaks Windows on purpose, then picks a

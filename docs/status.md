@@ -1,27 +1,59 @@
 # Status
 
-Updated on 2026-12-26. The plan is in [plan.md](plan.md), the lab guide in
+Updated on 2026-12-27. The plan is in [plan.md](plan.md), the lab guide in
 [../lab/README.md](../lab/README.md).
 
 ## Where it stands
 
-- **Machine:** the work moved from the laptop to the devbox on 2026-12-26. The ISOs and
-  VMs were built again there.
-- **Scripts:** changed to run on Arch and Ubuntu 22.04. They were
-  tested in an Ubuntu 22.04 container. Both Quibble versions built, and the firmware started
-  in a VM with a virtual TPM. The Linux half of the data-drive test passed.
-- **Base VMs:** `win10` (build 19045) and `win11` (build 26300) install with no help.
-- **Data-drive test, Windows 10 and 11:** all four checks pass with WinBtrfs 1.10. Windows and
-  Linux read each other's files with the right hashes, and `btrfs check` finds no error.
-  Windows' own `compact` command fails on btrfs, so Windows does not compress what it writes.
-- **Windows 10 boots from btrfs.** Quibble starts it, with our fixes. The boot test
-  passes: `C:` is Btrfs, and a 50 MB file is intact after a reboot. `btrfs check` then finds
-  no error. The Hyper-V features were off.
-- **Windows 11 boots from btrfs.** Quibble pull request 144 starts it, with our fixes. The same
-  boot test passed twice out of two runs. After the first run, `btrfs check` found no error, and
-  all 254 system files checked match their signature. The Hyper-V features were off.
-- **Not tested yet:** the Hyper-V features, Secure Boot, Windows updates, a sudden power cut, and
-  a real computer.
+Windows 10 and Windows 11 start from btrfs in a VM. All of this ran on virtual disks only.
+The tests below ran on Windows 11, with our build of the btrfs driver.
+
+- **Power cuts:** the test stopped Windows dead 20 times while it wrote. No file that Windows
+  had called safe was lost, up to 948 files, and the disk check was clean each time.
+- **Registry after a power cut:** 6 cuts, and Windows read the last safe value each time.
+- **Full disk:** Windows says that the disk is full, keeps the older files, and works again after a
+  delete. About 1.3 GB is still free at that point.
+- **Snapshots:** the test breaks Windows on purpose, then starts it from a snapshot in our boot
+  menu. The old state is back.
+- **File features:** most work as on NTFS. The failures are listed below.
+- **Installing Windows parts:** Telnet and WSL install and stay on after a reboot, but only
+  with the experimental driver. That driver accepts file transactions and can't undo them.
+
+## What does not work
+
+- **Names of more than 255 bytes:** btrfs can't store a name of 200 Japanese characters. NTFS can.
+- **NTFS-only features:** the change journal, shadow copies, NTFS compression, file encryption
+  (EFS), `chkdsk`, and the question "how far can this partition grow or shrink".
+- **Undoing a transaction:** a cancelled Windows update could leave half of its files. Take a
+  snapshot first.
+
+## Not tested yet
+
+- a real Windows update, Secure Boot, and a real computer
+- a power cut that also loses what the disk had in its own cache
+- Windows 10 with the current driver and boot menu
+
+## Speed
+
+The full comparison with NTFS is being measured again with the current driver.
+
+## The driver bugs
+
+Each fix is one patch in `lab/winbtrfs/patches/`. Our own driver will need the same rules.
+
+- **Lost files after a power cut** (01, 03): "flush" and write-through did not save the
+  index of the disk. Files that Windows called safe were gone.
+- **Lost registry changes after a power cut** (18): Windows' registry asks for a save with its own
+  code. Our first fix took that code for "no save needed".
+- **Lost space in a snapshot** (17): when Windows ran from a snapshot, the driver counted some deleted
+  blocks as still in use. The original WinBtrfs does this too.
+- **Full disk** (02, 08, 16): the driver ran out of room for its own index and stopped all
+  writes. It also never used small gaps, so the last few GB took forever.
+- **Hangs** (04, 11): two threads waited for each other. One case was a deleted file whose
+  cache was dropped while the driver held its main lock.
+- **Access denied** (12): on NTFS, a right on a folder also lets you delete and list its files.
+- **Slow lists and small files** (06, 14, 15): the driver threw its index away after each save.
+  It read each page from start to end. It also blocked everyone while the disk confirmed a save.
 
 ## The converter damaged system files
 
@@ -33,6 +65,10 @@ The cause is a copy loop that promises the compiler aligned addresses. At `-O3`,
 then skip some bytes. `lab/ntfs2btrfs/patches/unaligned-copy.patch` fixes it.
 `lab/to-btrfs.sh` now also compares system files with Microsoft's signatures. The Windows 10
 VM was not affected: all 837 signed files match.
+
+A second bug only cost speed. The unpacked files kept the mark "this file is compressed", so the
+driver opened each one to list a folder. `unpacked-attributes.patch` removes the mark. Listing
+`System32` went from 7.4 seconds to 0.6, the same as NTFS.
 
 ## The Quibble bugs
 
@@ -50,6 +86,16 @@ three each stopped the boot before the next could show.
   off drivers for missing hardware. It loaded 52 extra drivers on Windows 11.
 - **No FAT or NTFS disks** (`load-fs-rec.patch`): Quibble skipped `Fs_Rec`, the driver that
   starts the others when a disk needs them.
+- **A crash at start-up, now and then** (`no-boot-animation.patch`): Windows starts a small thread
+  to draw its boot animation. Quibble gives it nothing to draw, so the thread ends at once,
+  sometimes before Windows is ready for that. It stopped with error `0xA` about once in 40
+  starts. Quibble now tells Windows to skip the animation.
+
+- **A half-written registry after a power cut** (`registry-log.patch`): Windows writes each registry
+  change to a log first, then to the registry itself. After a cut, the boot loader has to finish that
+  job from the log. Quibble did not. Once in about 60 cuts, Windows then showed a black screen,
+  because its licence data was half old and half new. Quibble now repairs the registry with the same
+  rules as Microsoft's loader. It then tells Windows to write the repaired registry back.
 
 To find where Windows stops, freeze the VM and read its registers and stack through QEMU's
 monitor. `lab/symbols.py` then turns the addresses into kernel function names.
