@@ -1,0 +1,49 @@
+; Tells Windows that our driver runs the btrfs volumes it finds, so that disks and USB sticks show up.
+; WinBtrfs' own file would bring its original driver with it.
+
+[Version]
+Signature = "$Windows NT$"
+Class = Volume
+ClassGuid = {71a27cdd-812a-11d0-bec7-08002be2092f}
+Provider = %Provider%
+DriverVer = 12/27/2026,1.10.0.0
+PnpLockdown = 1
+
+[DestinationDirs]
+Files = 12
+
+[Manufacturer]
+%Provider% = Models,NTamd64
+
+[Models.NTamd64]
+%Volume% = Install, BtrfsVolume
+%Controller% = Install, ROOT\btrfs
+
+[Install]
+CopyFiles = Files
+
+[Install.Services]
+AddService = btrfs,2,Service
+
+[Service]
+DisplayName = btrfs
+ServiceBinary = %12%\btrfs.sys
+ServiceType = 1
+StartType = 1
+ErrorControl = 1
+LoadOrderGroup = "File System"
+
+[Files]
+btrfs.sys
+
+[SourceDisksNames]
+1 = %Disk%
+
+[SourceDisksFiles]
+btrfs.sys = 1
+
+[Strings]
+Provider = "Windows on btrfs"
+Volume = "Btrfs volume"
+Controller = "Btrfs controller"
+Disk = "Windows on btrfs"

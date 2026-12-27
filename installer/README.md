@@ -58,6 +58,7 @@ The log is `wob-install.log` on the new boot partition.
 - **`gpt.rs`:** checks the partition table that Windows wrote. On a disk made with Linux, Windows writes a
   wrong place in it, and this corrects it.
 - **`firmware.rs`:** builds the entry for the computer's boot list.
+- **`btrfs.inf`:** the driver's setup file. With it, Windows shows other btrfs disks and USB sticks.
 - **`build.sh`:** makes the stick. **`start.cmd`** is what the small Windows runs first.
 
 Files you can add to the stick's `wob` folder: `start.cmd` starts by itself, `unattend.xml` answers Windows'

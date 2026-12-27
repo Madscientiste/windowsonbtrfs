@@ -49,6 +49,7 @@ mkdir -p "$wob/driver" "$wob/system32" "$wob/loader"
 pack_winbtrfs "$WORK/winbtrfs"
 cp "$WORK"/winbtrfs/amd64/{mkbtrfs.exe,ubtrfs.dll,shellbtrfs.dll} "$wob/system32/"
 cp "$DRIVER" "$wob/driver/"
+sed 's/$/\r/' "$ROOT/installer/btrfs.inf" >"$wob/driver/btrfs.inf"
 cp "$LOADER"/{quibble,btrfs}.efi "$wob/loader/"
 cp "$ROOT/target/x86_64-pc-windows-gnu/release/wob-install.exe" "$wob/"
 size=$(($(du -sm "$disc" | cut -f1) - $(du -cm "$disc/sources/boot.wim" | tail -1 | cut -f1) + 400))

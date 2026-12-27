@@ -1,7 +1,7 @@
 # Windows sees the Linux beside it: it may read there, and must not be able to write.
 param([string]$Out)
 $ErrorActionPreference = 'Stop'
-$linux = @(Get-CimInstance Win32_Volume | Where-Object Label -eq 'arch')
+$linux = @(Get-CimInstance Win32_Volume | Where-Object { $_.Label -eq 'arch' -and $_.FileSystem -ne 'FAT32' })
 Get-CimInstance Win32_Volume | Format-Table DriveLetter, Label, FileSystem, DeviceID | Out-File -Encoding ascii "$Out\volumes.txt"
 if ($linux.Count -ne 1) { throw "Windows sees $($linux.Count) volumes named arch, not 1" }
 $root = $linux[0].DeviceID

@@ -65,6 +65,7 @@ impl Job<'_> {
             .context("the stick has no Windows install file")?;
         for file in [
             r"driver\btrfs.sys",
+            r"driver\btrfs.inf",
             r"system32\ubtrfs.dll",
             r"loader\quibble.efi",
             r"loader\btrfs.efi",
@@ -132,6 +133,18 @@ impl Job<'_> {
         )?;
         copy_folder(&self.files.join("system32"), Path::new(&system32))?;
         self.add_service(&system32, &id)?;
+        // Our driver has no catalog with Microsoft's signature, hence /ForceUnsigned.
+        let setup_file = self.files.join(r"driver\btrfs.inf");
+        self.run_tool(
+            "dism.exe",
+            &[
+                "/English",
+                &format!(r"/Image:{WINDOWS}\"),
+                "/Add-Driver",
+                &format!("/Driver:{}", setup_file.display()),
+                "/ForceUnsigned",
+            ],
+        )?;
 
         self.step("boot loader");
         // Without /nofirmwaresync, it would change the boot entry of a Windows that is already there.
