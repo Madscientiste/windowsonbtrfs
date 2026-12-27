@@ -1,0 +1,3 @@
+summary = "Each script can be read without an error"
+layer = "quick"
+args = []

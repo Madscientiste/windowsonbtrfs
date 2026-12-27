@@ -5,7 +5,7 @@ a throwaway copy of a VM, so nothing it breaks stays broken.
 
 A test has three parts:
 
-- **`test.toml`:** one line that says what the test proves, and the arguments of its script.
+- **`test.toml`:** one line that says what the test proves, its layer, and the arguments of its script.
 - **`job/run.ps1`:** what runs inside Windows.
 - **`test.sh`:** starts and stops the VM, then checks the result. A test without one only runs its job.
 
@@ -14,6 +14,20 @@ For a quick try, no test is needed. This runs one line in a throwaway Windows an
 ```sh
 cargo wob try -c 'Get-Volume -DriveLetter C'
 ```
+
+## The layers
+
+`cargo wob test --layer NAME` runs all the tests of a layer, one after the other.
+
+| Layer | What it needs | When to run it |
+| --- | --- | --- |
+| `quick` | No VM, a few seconds | on every change |
+| `features` | A throwaway VM per test | when the driver or the boot loader changes |
+| `damage` | A throwaway VM per test | before a merge |
+| `story` | A throwaway VM per test, for longer | before a release |
+| `speed` | The whole computer | when you work on speed |
+
+Two computers never give the same speed, so a benchmark always compares NTFS and btrfs on the same one.
 
 ## What each test does
 

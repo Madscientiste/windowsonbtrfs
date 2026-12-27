@@ -1,0 +1,42 @@
+mod cli;
+mod commands;
+mod event;
+mod host;
+mod project;
+mod runner;
+mod stop;
+mod ui;
+
+use std::process::ExitCode;
+
+use clap::Parser;
+
+use cli::{Cli, Command};
+use event::Event;
+use project::Project;
+
+fn main() -> ExitCode {
+    let cli = Cli::parse();
+    let ui = ui::choose(cli.json);
+    stop::on_request();
+
+    let result = Project::find().and_then(|project| match &cli.command {
+        Command::Setup => commands::setup::run(&project, &*ui),
+        Command::Build { part } => commands::build::run(&project, &*ui, *part),
+        Command::Test(args) => commands::test::run(&project, &*ui, args),
+        Command::Try(args) => commands::try_script::run(&project, &*ui, args),
+        Command::Vm { action } => commands::vm::run(&project, &*ui, action),
+    });
+
+    match result {
+        Ok(true) => ExitCode::SUCCESS,
+        Ok(false) => ExitCode::FAILURE,
+        Err(error) => {
+            ui.emit(&Event::Error {
+                message: format!("{error:#}"),
+            });
+            // The same code clap uses for a wrong argument: the command itself could not run.
+            ExitCode::from(2)
+        }
+    }
+}

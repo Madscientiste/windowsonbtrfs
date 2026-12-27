@@ -1,0 +1,2 @@
+[alias]
+wob = "run --quiet --package wob --"

@@ -1,0 +1,2 @@
+summary = "Cut the power while Windows writes its registry"
+layer = "damage"
