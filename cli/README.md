@@ -4,7 +4,7 @@ One command for the whole project. The name is short for "Windows on btrfs".
 
 ```sh
 cargo wob setup                 # check this computer
-cargo wob build driver          # or bootloader, or converter
+cargo wob build driver          # or bootloader, converter, installer
 cargo wob test                  # list the tests
 cargo wob test --layer quick    # the tests without a VM, in seconds
 cargo wob test power-cut        # run one

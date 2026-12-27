@@ -15,8 +15,9 @@ trap '[ -z "$DAEMON" ] || { kill "$DAEMON"; wait "$DAEMON" || true; }; rm -rf "$
 qemu-img convert -O raw --image-opts \
     "driver=raw,offset=0,size=1048576,file.driver=qcow2,file.file.filename=$DISK" "$TMP/head"
 truncate -s "$(qemu-img info --output=json "$DISK" | jq '."virtual-size"')" "$TMP/head"
+# Windows is on the first partition of the type "basic data".
 read -r START SIZE < <(sfdisk --json "$TMP/head" 2>/dev/null |
-    jq -r '.partitiontable.partitions[2] | "\(.start * 512) \(.size * 512)"')
+    jq -r '[.partitiontable.partitions[] | select(.type == "EBD0A0A2-B9E5-4433-87C0-68B6B72699C7")][0] | "\(.start * 512) \(.size * 512)"')
 touch "$TMP/windows"
 qemu-storage-daemon \
     --blockdev "driver=file,node-name=file,filename=$DISK,read-only=on" \

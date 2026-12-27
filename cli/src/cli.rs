@@ -46,6 +46,8 @@ pub enum Part {
     Bootloader,
     /// The tool that turns an NTFS disk into btrfs
     Converter,
+    /// The USB stick that installs Windows on btrfs
+    Installer,
 }
 
 #[derive(Args)]
