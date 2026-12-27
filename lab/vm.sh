@@ -31,10 +31,17 @@ start_tpm() {
 # Prints the QEMU arguments shared by every lab VM, one per line.
 base_args() {
     local dir="$1" disk="$2" cpu=host
+    local machine=q35,accel=kvm
+    # The marker comes from lab/secure-boot.sh.
+    if [ -e "$dir/secure-boot" ]; then
+        machine+=,smm=on
+        printf '%s\n' -global driver=cfi.pflash01,property=secure,value=on -global ICH9-LPC.disable_s3=1
+        OVMF_CODE="$OVMF_CODE_SECURE"
+    fi
     [ "${HYPERV:-1}" = 0 ] || cpu+=,hv_relaxed,hv_vapic,hv_spinlocks=0x1fff,hv_time,hv_crash
     printf '%s\n' \
         -name "lab-$(basename "$dir")" \
-        -machine q35,accel=kvm \
+        -machine "$machine" \
         -cpu "$cpu" \
         -smp 4 -m "${MEM:-6G}" \
         -drive "if=pflash,format=raw,readonly=on,file=$OVMF_CODE" \
@@ -120,6 +127,7 @@ cmd_run() {
     qemu-img create -q -f qcow2 -b "$base/disk.qcow2" -F qcow2 "$run/disk.qcow2"
     cp "$base/vars.fd" "$run/vars.fd" && chmod u+w "$run/vars.fd"
     cp -r "$base/tpm" "$run/tpm"
+    [ ! -e "$base/secure-boot" ] || cp "$base/secure-boot" "$run/"
     make_job_disk "$run/job.img" "$jobdir"
     echo "Running $(basename "$jobdir") on $name in $run. Watch: VNC 127.0.0.1:$((5900 + VNC))"
     boot_run "$run" "$@"

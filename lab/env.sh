@@ -18,13 +18,16 @@ if [ ! -d "$LAB" ]; then
     [ "$(stat -f -c %T "$LAB")" != btrfs ] || chattr +C "$LAB"
 fi
 
-# Sets OVMF_CODE and OVMF_VARS, the UEFI firmware without Secure Boot.
+# Sets OVMF_CODE and OVMF_VARS, the UEFI firmware without Secure Boot, and OVMF_CODE_SECURE, the one with it.
 find_ovmf() {
     local pair
     for pair in \
         /usr/share/edk2/x64/OVMF_CODE.4m.fd:/usr/share/edk2/x64/OVMF_VARS.4m.fd \
         /usr/share/OVMF/OVMF_CODE_4M.fd:/usr/share/OVMF/OVMF_VARS_4M.fd; do
         OVMF_CODE="${pair%%:*}" OVMF_VARS="${pair##*:}"
+        # shellcheck disable=SC2034  # for lab/vm.sh
+        OVMF_CODE_SECURE="${OVMF_CODE/CODE_4M/CODE_4M.secboot}"
+        OVMF_CODE_SECURE="${OVMF_CODE_SECURE/CODE.4m/CODE.secboot.4m}"
         [ ! -f "$OVMF_CODE" ] || [ ! -f "$OVMF_VARS" ] || return 0
     done
     die "no OVMF firmware found (Arch: edk2-ovmf, Ubuntu: ovmf)"

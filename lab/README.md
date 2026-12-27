@@ -73,6 +73,8 @@ turns them off.
   older files, and work again after a delete.
 - **`tests/snapshot/test.sh VM`:** takes snapshots, breaks Windows on purpose, then picks a
   snapshot in the boot menu. The old state must be back.
+- **`tests/random-writes/test.sh VM [SECONDS]`:** four programs change files at random, and compare
+  each file with a copy in memory. Then again after a reboot.
 - **`tests/benchmark/test.sh ROUNDS VM VM...`:** compares the speed of the same Windows in several
   VMs. Run nothing else on the machine during it.
 
@@ -86,10 +88,20 @@ turns them off.
 After a new Quibble build, `lab/update-quibble.sh win10-btrfs-master` puts it in that VM
 without converting again.
 
+## Secure Boot with our own keys
+
+`lab/secure-boot.sh win11-btrfs-pr144-patched` makes the base VM `win11-btrfs-pr144-patched-secureboot`.
+Its firmware has Secure Boot on, and only starts what our own key or Microsoft's signed. The script signs
+the boot loader and its btrfs reader, and turns test mode off. It needs `uv`.
+
+- **The keys** are in `.lab/cache/secure-boot/`. They are for test VMs only.
+- **The limit:** Quibble does not check the Windows files that it loads. Windows' kernel does not check
+  our driver either, because the loader hands it over at start.
+
 ## Our own btrfs driver
 
 The driver is WinBtrfs 1.10 with the fixes in `winbtrfs/patches/`. Its certificate is made on this
-machine, so Windows only loads it in test mode.
+machine. These VMs use Windows' test mode, which also loads the driver later than at start-up.
 
 1. `lab/build-winbtrfs.sh` builds the driver in a container.
 2. `lab/patch-driver.sh win11-btrfs-pr144` makes the base VM `win11-btrfs-pr144-patched` with it.

@@ -2,7 +2,7 @@
 # Build the WinBtrfs driver with our fixes, signed with a test certificate made on this machine.
 # Usage: lab/build-winbtrfs.sh                  our fixes
 #        lab/build-winbtrfs.sh --experimental   adds lab/winbtrfs/experimental/, into .lab/winbtrfs-experimental/
-# Output: .lab/winbtrfs/btrfs.sys. Windows only loads it in test mode, with Secure Boot off.
+# Output: .lab/winbtrfs/btrfs.sys
 set -euo pipefail
 . "$(dirname "$0")/env.sh"
 OUT="$LAB/winbtrfs"

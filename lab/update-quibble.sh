@@ -19,6 +19,10 @@ extract() {
     qemu-img convert -O raw --image-opts \
         "driver=raw,offset=$1,size=$2,file.driver=qcow2,file.file.filename=$DISK" "$3"
 }
+if [ -e "$LAB/vms/$VM/secure-boot" ]; then
+    "$ROOT/lab/sign-efi.sh" "$QUIBBLE" "$TMP/signed"
+    QUIBBLE="$TMP/signed"
+fi
 extract 0 $((1024 * 1024)) "$TMP/head.raw"
 truncate -s "$(qemu-img info --output=json "$DISK" | jq '."virtual-size"')" "$TMP/head.raw"
 # The copy lacks the backup partition table at the end of the disk, so sfdisk warns.
