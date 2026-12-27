@@ -15,6 +15,12 @@ The tests below ran on Windows 11, with our build of the btrfs driver.
   delete. About 1.3 GB is still free at that point.
 - **Snapshots:** the test breaks Windows on purpose, then starts it from a snapshot in our boot
   menu. The old state is back.
+- **Safe small writes:** the driver now writes them to a small log, like Linux does. After a cut,
+  Windows replays the log. A real Linux replays our log too, and Windows replays the log of Linux.
+- **Low memory:** Windows works through a long shortage of memory, with its page file on btrfs.
+- **Secure Boot:** Windows starts with Secure Boot on and our own keys, without test mode. Our loader
+  does not check the files it loads yet.
+- **NVMe:** Windows starts from an NVMe disk.
 - **File features:** most work as on NTFS. The failures are listed below.
 - **Installing Windows parts:** Telnet and WSL install and stay on after a reboot, but only
   with the experimental driver. That driver accepts file transactions and can't undo them.
@@ -29,7 +35,7 @@ The tests below ran on Windows 11, with our build of the btrfs driver.
 
 ## Not tested yet
 
-- a real Windows update, Secure Boot, and a real computer
+- a real Windows update, and a real computer
 - a power cut that also loses what the disk had in its own cache
 - Windows 10 with the current driver and boot menu
 
@@ -50,8 +56,8 @@ three rounds, measured on 2026-12-27 with `lab/tests/benchmark/test.sh`.
 | Copy the `Fonts` folder | 1.6 s | 0.7 s |
 | List `System32` | 0.6 s | 6.8 s |
 
-- **Safe small writes are the weak point.** Each one makes the driver save the whole index of the
-  disk. Linux avoids this with a small log for urgent writes. Our own driver needs one too.
+- **This table is older than the log for safe writes.** It also ran at a low disk priority, which
+  Windows gives to background tasks. A new measurement with the current driver is still to do.
 - **The slow `System32` list comes from an old conversion.** This VM was converted before the fix for
   the "compressed" marks. With the marks corrected, the list took 0.6 s.
 - **Big reads look 11 times faster on btrfs.** They are left out of the table, because they
@@ -74,6 +80,20 @@ Each fix is one patch in `lab/winbtrfs/patches/`. Our own driver will need the s
 - **Access denied** (12): on NTFS, a right on a folder also lets you delete and list its files.
 - **Slow lists and small files** (06, 14, 15): the driver threw its index away after each save.
   It read each page from start to end. It also blocked everyone while the disk confirmed a save.
+
+- **Slow safe writes** (21): each one saved the whole index of the disk. The driver now writes only
+  the change, in the same log format as Linux.
+- **Small changes to a big file** (19): the driver wrote the list of all parts of the file again. It now
+  writes only the parts that changed.
+- **Old bytes after a shrink** (20): a file made smaller, then bigger, showed its old bytes again
+  instead of zeros. The original WinBtrfs does this too.
+- **Lost disk priority** (22): the driver dropped the priority that Windows gives to each read and write.
+- **A crash on low memory** (23): Windows writes to its page file at any time, even in the middle of a
+  save. The driver then looked for free space without a lock. It now keeps a fixed map of the page
+  file in memory, as Linux does for swap files.
+- **One wrong byte in the index** (our own bug, in an early version of 19): a write finished its
+  bookkeeping after it had let go of its locks. A save could free that memory first, and the write then
+  changed one byte of something else. Rule: finish everything before the locks are released.
 
 ## The converter damaged system files
 

@@ -42,6 +42,8 @@ for ((round = 0; round <= CUTS; round++)); do
     fi
     wait "$pid" || true
     tr -d '\r' <"$serial" >"$RUN/serial-$round.log"
+    # The cut can land inside a line, and "ACK 40" may be the start of "ACK 400".
+    [ -z "$(tail -c 1 "$RUN/serial-$round.log")" ] || sed -i '$d' "$RUN/serial-$round.log"
     [ "$failed" = 0 ] || break
 
     seen="$(sed -n 's/^VALUE //p' "$RUN/serial-$round.log")"

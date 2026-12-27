@@ -17,7 +17,8 @@ mkdir -p "$OUT" "$LAB/cache/test-signing"
 [ "$(git -C "$SRC" rev-parse HEAD)" = a0648190b4b238ebc016ce247d91ccc814a8633b ] || die "WinBtrfs v1.10 has moved"
 git -C "$SRC" submodule update -q --init --depth 1
 # Start from clean sources, so a changed patch applies too.
-git -C "$SRC" checkout -q -- src
+git -C "$SRC" checkout -q -- .
+git -C "$SRC" clean -fdq -- src
 for patch in "${patches[@]}"; do
     git -C "$SRC" apply "$patch"
 done

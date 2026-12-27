@@ -1,0 +1,29 @@
+diff --git a/src/read.c b/src/read.c
+index 89b9023..ddea8a9 100755
+--- a/src/read.c
++++ b/src/read.c
+@@ -2565,6 +2565,10 @@ NTSTATUS read_data(_In_ device_extension* Vcb, _In_ uint64_t addr, _In_ uint32_t
+                     Status = STATUS_INSUFFICIENT_RESOURCES;
+                     goto exit;
+                 }
++
++                // As in write_data: a write that has to read first holds our locks.
++                if (IoGetCurrentIrpStackLocation(Irp)->MajorFunction == IRP_MJ_WRITE)
++                    IoSetIoPriorityHint(context.stripes[i].Irp, max(IoGetIoPriorityHint(Irp), IoPriorityNormal));
+             }
+ 
+             IrpSp = IoGetNextIrpStackLocation(context.stripes[i].Irp);
+diff --git a/src/write.c b/src/write.c
+index 450ab5c..3195fc9 100755
+--- a/src/write.c
++++ b/src/write.c
+@@ -2076,6 +2076,9 @@ NTSTATUS write_data(_In_ device_extension* Vcb, _In_ uint64_t address, _In_reads
+                     Status = STATUS_INSUFFICIENT_RESOURCES;
+                     goto end;
+                 }
++
++                // Windows holds back a background program's requests, and this one waits with our locks held.
++                IoSetIoPriorityHint(stripe->Irp, max(IoGetIoPriorityHint(Irp), IoPriorityNormal));
+             }
+ 
+             IrpSp = IoGetNextIrpStackLocation(stripe->Irp);

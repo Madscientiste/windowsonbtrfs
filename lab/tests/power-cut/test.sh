@@ -44,6 +44,8 @@ for ((round = 0; round <= CUTS; round++)); do
     fi
     wait "$pid" || true
     tr -d '\r' <"$serial" >"$RUN/serial-$round.log"
+    # The cut can land inside a line, and "ACK 40" may be the start of "ACK 400123".
+    [ -z "$(tail -c 1 "$RUN/serial-$round.log")" ] || sed -i '$d' "$RUN/serial-$round.log"
     [ "$failed" = 0 ] || break
 
     # Every file acknowledged in an earlier round has to be there, with the right content.

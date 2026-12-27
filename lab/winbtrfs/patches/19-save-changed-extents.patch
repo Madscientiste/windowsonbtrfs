@@ -578,7 +578,7 @@ index 5939984..6f44ec2 100644
                  switch (ri->extent.ext->extent_data.type) {
                      case BTRFS_FILE_EXTENT_REG:
 diff --git a/src/write.c b/src/write.c
-index b561e3b..3415311 100755
+index b561e3b..03fbb59 100755
 --- a/src/write.c
 +++ b/src/write.c
 @@ -2387,10 +2387,139 @@ void free_write_data_stripes(write_data_context* wtc) {
@@ -956,4 +956,31 @@ index b561e3b..3415311 100755
 +                        extent_changed(fcb, ext);
                          extents_changed = true;
                      }
+ 
+@@ -5024,6 +5195,14 @@ end:
+         TRACE("CurrentByteOffset now: %I64x\n", FileObject->CurrentByteOffset.QuadPart);
+     }
+ 
++    // Not later: without the locks, a save can free the extents that the list points to.
++    if (write_irp) {
++        if (NT_SUCCESS(Status))
++            clear_rollback(rollback);
++        else
++            do_rollback(Vcb, rollback);
++    }
++
+     if (acquired_fcb_lock)
+         ExReleaseResourceLite(fcb->Header.Resource);
+ 
+@@ -5101,11 +5280,6 @@ NTSTATUS write_file(device_extension* Vcb, PIRP Irp, bool wait, bool deferred_wr
+     }
+ 
+ exit:
+-    if (NT_SUCCESS(Status))
+-        clear_rollback(&rollback);
+-    else
+-        do_rollback(Vcb, &rollback);
+-
+     return Status;
+ }
  

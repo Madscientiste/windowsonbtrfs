@@ -52,6 +52,12 @@ viewer.
 Upstream Quibble can hang when Windows sees the Hyper-V features. `HYPERV=0 lab/vm.sh ...`
 turns them off.
 
+## Asking a real Linux
+
+`lab/linux-vm.sh DISK.qcow2 SCRIPT` starts a small Linux on the disk of a stopped VM and runs `SCRIPT` in
+it. It takes about 15 seconds. The Windows partition is `/dev/vda3` there. Use a copy of the disk when
+the VM is still needed, because Linux can change it.
+
 ## Tests
 
 - **`tests/data-drive/test.sh`:** Linux makes an 8 GiB btrfs disk with zstd compression
@@ -73,6 +79,14 @@ turns them off.
   older files, and work again after a delete.
 - **`tests/snapshot/test.sh VM`:** takes snapshots, breaks Windows on purpose, then picks a
   snapshot in the boot menu. The old state must be back.
+- **`tests/safe-write-cut/test.sh VM [CUTS]`:** three programs overwrite parts of their files, and
+  Windows confirms each write as safe. The power is cut, and every confirmed write must still be there.
+  When a cut leaves the driver's log on the disk, a real Linux kernel replays that log on a copy. It has
+  to find the same writes.
+- **`tests/linux-log/test.sh VM`:** the other way round. Linux writes to a file on the Windows disk
+  and crashes, so the change is only in Linux's log. Windows must find it.
+- **`tests/low-memory/test.sh VM [SECONDS]`:** a VM with 3 GB of memory runs a program that wants 4 GB,
+  while four others save files. Windows must not freeze. `KEEP=1` leaves a frozen VM running.
 - **`tests/random-writes/test.sh VM [SECONDS]`:** four programs change files at random, and compare
   each file with a copy in memory. Then again after a reboot.
 - **`tests/benchmark/test.sh ROUNDS VM VM...`:** compares the speed of the same Windows in several
@@ -124,4 +138,7 @@ The snapshot goes in `C:\Snapshots`. Starting a snapshot also changes it, like a
 - **A crash:** `lab/vm.sh` says "Windows crashed", and the error number is in the run's `crash.log`.
   `CRASH=pause` keeps the VM frozen instead of closing it.
 - **A hang:** `lab/ram.py` saves the VM's memory, then `lab/stacks.py` shows what each thread waits for.
+- **Wrong memory use:** `lab/verify-driver.sh VM` makes a copy of the VM where Windows watches our
+  driver with Microsoft's Driver Verifier. Windows stops at the first wrong memory access. Run any
+  test on that copy. It takes about 3 minutes to reach the desktop.
 - **Slowness:** `lab/profile.py` counts the functions where the processors spend their time.

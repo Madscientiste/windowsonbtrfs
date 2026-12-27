@@ -57,7 +57,7 @@ index b24f088..2db78b5 100644
      }
  
 diff --git a/src/write.c b/src/write.c
-index 3415311..33045f1 100755
+index 03fbb59..3f34baf 100755
 --- a/src/write.c
 +++ b/src/write.c
 @@ -3517,6 +3517,47 @@ static NTSTATUS insert_extent(device_extension* Vcb, fcb* fcb, uint64_t start_da

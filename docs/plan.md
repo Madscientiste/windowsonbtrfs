@@ -95,6 +95,21 @@ It passes when a VM with a deliberately broken Windows starts again from a snaps
 the menu. No real computer gets our driver before this step passes, along with long stress and
 power-cut tests.
 
+**What the laptop needs first.** Shaade's list, on 2026-12-27:
+
+- **Secure Boot** stays on, with Shaade's own keys. It works in the VM. The loader still has to check
+  the signature of each file it loads.
+- **Hibernation** works, and never damages the disk, even if Linux changed it in between.
+- **Recovery** after a Windows update that breaks Windows. A small recovery tool lists the snapshots
+  and puts a good one back. It is a normal program, so it is written in Blood, a new language that
+  Shaade wants to try. The driver can't be: Blood has no Windows kernel target.
+- **The menu** looks like Windows, with Microsoft's Fluent design.
+- **BitLocker** is nice to have, and comes last.
+
+Before the first test on the laptop, this repository gets a clean-up with Shaade. It needs a clear
+structure and common tools, so other people can work on it too. The first test puts a second Windows beside the
+current one, in about 150 GB of free space.
+
 **9. Native feel**
 
 Things that make btrfs feel built in. Secure Boot stays on, and so does HVCI, a Windows
