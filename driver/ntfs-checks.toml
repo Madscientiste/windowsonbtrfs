@@ -259,9 +259,9 @@ answer = "any"
 why = "On NTFS it asks FSCTL_GET_NTFS_VOLUME_DATA for cluster and record sizes. Otherwise, or if that fails, it asks the plain size query. Both ways work. DvcInfoGetFileSystemInfo only turns the name into a number for ReadyBoost cache devices."
 evidence = "code"
 seen_on = "10.0.26300"
-breaks = "SysMain stops with 'Element not found' (1168). The name check is not the cause: about 30 places in sysmain.dll return 1168."
+breaks = "SysMain stopped with 'Element not found' (1168). The name check is not the cause: the boot volume had no volume interface, so SysMain's list of volumes lacked C:. Patch 41 fixes it, and tests/sysmain checks it."
 test_command = "sc.exe start SysMain; sc.exe query SysMain"
-test_expect = "STATE: RUNNING. Today: stops with 1168, cause unproven."
+test_expect = "STATE: RUNNING."
 check = '''
 Start-Service SysMain
 Start-Sleep 20

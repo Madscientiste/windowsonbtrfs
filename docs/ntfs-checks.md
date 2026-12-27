@@ -148,18 +148,34 @@ Evidence: code.
 name is not NTFS, or the request fails, it asks the plain size question. Both ways work.
 `DvcInfoGetFileSystemInfo` only serves ReadyBoost cache sticks.
 
-**What a person sees:** SysMain stops with "Element not found" (1168).
+**What a person sees:** SysMain stops with "Element not found" (1168). It is the service that
+preloads programs.
 
-**Cause:** not known. The name check is not it. About 30 places in `sysmain.dll` return
-1168. One of them, `PfApLaunchGetSystemDiskIndex`, asks the system volume for its disk
-(`IOCTL_VOLUME_GET_VOLUME_DISK_EXTENTS`). Guess: one of the volume requests the btrfs
-volume answers differently. `FSCTL_FILE_PREFETCH` is also refused by our driver; guess:
-it matters to the prefetcher.
+**Cause:** not the name. SysMain keeps a list of volumes, made from Windows' list of devices with
+a "volume" interface. A device interface is how Windows announces a device to programs. The btrfs
+boot volume has none, so C: is missing from SysMain's list. Evidence: test, with
+`tests/sysmain/job/Volumes.cs`, which lists volumes the same way.
 
-**Best fix:** keep any answer. Find the cause with the driver log and a Process Monitor
-boot log.
+When it starts, SysMain sets up its part for hybrid drives (`HbDrvStart`). That part looks for the
+system volume in the list (`HbDrvGetSystemVolumeInfo`), finds nothing, and returns 1168. SysMain
+then stops with that error. Evidence: code.
 
-**Test:** `sc.exe start SysMain; sc.exe query SysMain`. Expected: `STATE: RUNNING`.
+**Why only sometimes:** `HbDrvStart` gives up quietly when it can't open ReadyBoost's control
+device (`SmuGetControlDeviceHandle`). Only when that open works does it look for C:. Evidence:
+code. Measured on btrfs: SysMain had stopped after each of 5 boots. In one restart loop it ran 3
+times, then failed 37 times in a row. In another VM it ran 5 times out of 5. Guess: the open
+depends on what the previous SysMain still holds.
+
+**Why the boot volume has no interface:** WinBtrfs makes the boot volume's device itself, early,
+and never reports it to Plug and Play (`boot_add_device`). Windows refuses an interface for such a
+device. Other btrfs volumes have one.
+
+**Fix:** patch 41. When Windows refuses the volume its own interface, the driver's bus device
+takes one, and its link leads to the volume. Windows refused a first version, which sent the open
+on with a reparse: that gave "access denied".
+
+**Test:** `tests/sysmain`. The volume list must hold C:, and SysMain must run after boot and after
+5 restarts.
 
 ### Junctions and fsutil
 
@@ -305,19 +321,115 @@ The scan reached these places on 2026-12-27. Entries are in the data file.
 - **OneDrive:** `SyncEngine.dll`, in the OneDrive installer, asks the volume for its name. NTFS,
   ReFS, FAT32 and FAT each get a type number. Any other name, so "Btrfs", is "NotSupported". What
   OneDrive does next was not traced. Evidence: code.
-- **Files on demand:** OneDrive's kernel filter, `cldflt.sys`, refuses to attach unless Filter
-  Manager's type number is 2, NTFS. Evidence: code. So answering "NTFS" to OneDrive would not help.
-- **Other filters:** `wof.sys` (compressed system files) accepts NTFS and ReFS. `wcifs.sys`
-  (containers, Sandbox) and `bindflt.sys` (folder bindings) accept NTFS, ReFS and network types.
-  Evidence: code.
-- **Where the number comes from:** Filter Manager, `fltMgr.sys`, holds a table with
-  `\FileSystem\Ntfs` and "NTFS". Guess: it maps the driver's name to the number, so btrfs gets 0,
-  "unknown", whatever our driver answers.
-- **The text scan can't see these filters:** they compare a number, not a text. Their entries have
-  `found_by`, so the scan does not call them gone.
+- **The text scan can't see the filters below:** they compare a number, not a text. Their entries
+  have `found_by`, so the scan does not call them gone.
 
-Still to read: Defender (`WdFilter.sys`, `MsSense.dll`), Windows Update and servicing, and the other
-unreviewed files.
+A filter is a driver that sits above a file system and sees every request on its volumes. Windows'
+Filter Manager, `fltMgr.sys`, runs them. When a volume mounts, Filter Manager asks each filter
+whether it wants that volume, and passes it the volume's file system type number. A filter can
+say no. These numbers are fixed by Windows: 2 is NTFS, 28 is ReFS, 0 is "unknown".
+
+### How Filter Manager picks the number
+
+Read in `fltMgr.sys` from Windows 11 build 26300, with Microsoft's public symbols. Evidence: code.
+
+1. **The driver's name:** when a file system registers, `FltpAttachToFileSystemDevice` reads the
+   name of the driver that owns it, such as `\FileSystem\Ntfs`.
+2. **A fixed table:** `FltpInitVolume` looks that name up in a table called `FsTypes`, ignoring
+   case. The table has 31 names, for example `\FileSystem\Ntfs` (2), `\FileSystem\Refs` and
+   `\FileSystem\Refsv1` (both 28), `\FileSystem\Fastfat` (3) and `\FileSystem\cimfs` (30).
+3. **No match gives 0:** the number stays "unknown". `FltpGetNameSupportVolumeInfo` does the same
+   lookup for file names.
+
+So the number comes from the driver's name only. What the volume answers to "which file system are
+you?" plays no part. Our driver's name is `\Driver\btrfs`: WinBtrfs installs it as a plain kernel
+driver. It gets 0.
+
+Measured with `fltmc` on 2026-12-27, the same Windows on NTFS and on btrfs. Evidence: test.
+
+| | NTFS VM | btrfs VM |
+| --- | --- | --- |
+| `fltmc volumes`, C: | `\Device\HarddiskVolume3`, NTFS | `\Device\Btrfs{...}`, `<Unknown>` |
+| Filters attached to C: | FileInfo, UCPD, WdFilter, Wof, applockerfltr, bfs, bindflt, luafv | FileInfo, UCPD, WdFilter, bfs |
+
+`CldFlt` and `wcifs` had no instance on either VM. They attach when needed: CldFlt for a OneDrive
+folder, wcifs for a container. `luafv` is the filter that redirects old programs' writes away from
+`Program Files` (UAC virtualization). Its check was not read. Guess: it also wants NTFS, so those old
+programs get "access denied" on btrfs instead of a redirect.
+
+### What each filter accepts
+
+Each filter's "set up an instance" function compares the number. Evidence: code.
+
+| Filter | What it does | Numbers it accepts |
+| --- | --- | --- |
+| `cldflt.sys` | OneDrive files on demand (cloud files) | 2 only (NTFS) |
+| `wof.sys` | compressed system files (`compact /compactos`) | 2 and 28 (NTFS, ReFS) |
+| `wcifs.sys` | the file system of containers and Windows Sandbox | 2, 6, 13, 28 (NTFS, SMB, network, ReFS) |
+| `bindflt.sys` | folder bindings, used by containers and packaged apps | 2, 6, 13, 27, 28, 30 (also CSV and CimFS) |
+
+Any other number gets `STATUS_FLT_DO_NOT_ATTACH`, and the filter leaves the volume alone. That is
+a clean refusal.
+
+### What our driver would have to do to get 2
+
+Only the driver's name counts, so the driver would have to be called `\FileSystem\Ntfs`. A driver's
+name must be unique, and Windows' own `ntfs.sys` uses that one. Whichever loads second fails. A
+laptop still has NTFS volumes: the recovery partition, USB sticks. Either they stop mounting, or our
+driver doesn't load and Windows doesn't start. This is not possible in a safe way.
+
+Two other ways were checked:
+
+- **A file system service:** WinBtrfs could register as a file system service instead of a plain
+  driver. Its name then becomes `\FileSystem\btrfs`, which is not in the table either. Still 0.
+- **The name `\FileSystem\Refsv1`:** it gives 28, ReFS. Windows 11 ships `refsv1.sys` for old ReFS
+  volumes and loads it only when it meets one. Guess: that is rare on a laptop. With 28, `wof`,
+  `wcifs` and `bindflt` would attach, but `cldflt` still would not. And an old ReFS volume could no
+  longer mount.
+
+### What each filter would then expect from us
+
+Found in each filter's code, with public symbols. Evidence: code, unless marked.
+
+- **`cldflt.sys`:** when it attaches, it opens `\$Extend\$Reparse:$R:$INDEX_ALLOCATION`, NTFS'
+  hidden index of all reparse points, and lists it. A reparse point is a tag on a file that a filter
+  acts on; OneDrive's placeholders are reparse points with the tag 0x9000001A. It also sends
+  `FSCTL_GET_NTFS_VOLUME_DATA`, `FSCTL_QUERY_USN_JOURNAL` and `FSCTL_CREATE_USN_JOURNAL`. A USN
+  journal is NTFS' change journal. Our driver has no such index and refuses all three requests. It
+  keeps its data in named streams, such as `:${3D0CE612-FDEE-43f7-8ACA-957BEC0CCBA0}.Metadata` and
+  `.Bitmap.N`.
+- **`wof.sys`:** it moves a file's data into a named stream, `:WofCompressedData`, and marks the
+  file with a reparse point. It also reads the reparse index above. It enlists in file transactions
+  (`FltEnlistInTransaction`), which our normal driver refuses.
+- **`wcifs.sys` and `bindflt.sys`:** they work with their own reparse tags. Their code also holds
+  `FSCTL_DUPLICATE_EXTENTS_TO_FILE` (copy by sharing blocks), `FSCTL_QUERY_USN_JOURNAL` and
+  `FSCTL_MARK_HANDLE`. Which of their paths send these was not traced.
+- **Transactions:** `cldflt`, `wcifs` and `bindflt` call `IoGetTransactionParameterBlock`, so they
+  look for transacted opens. Guess: to refuse or pass them, not to use them.
+
+### The danger of claiming it
+
+- **Half an attach:** with a number it trusts, a filter takes every NTFS feature for granted. Guess:
+  where our driver refuses a request during the attach, the filter either gives up cleanly or keeps
+  going without what it needed.
+- **OneDrive could lose files:** to free space, OneDrive keeps only a placeholder and the data stays
+  in the cloud. The placeholder lives in a reparse point and a named stream. If either is lost or
+  refused later, the file has no local copy and can't be read offline. Guess.
+- **Compressed system files:** `compact /compactos:always` would move the data of Windows' own files
+  into `:WofCompressedData`. Our driver keeps a named stream inside one btrfs tree node, so a stream
+  holds less than 16 KB (code: `adsmaxlen` in `create.c`). Guess: larger files would fail, or worse,
+  end up half written.
+- **Every other filter changes path too:** Defender's `WdFilter.sys` and backup or antivirus
+  filters from other companies read the same number. Guess: some then use NTFS-only requests or read
+  NTFS structures from the disk, as the disk tools above do.
+
+**Proposal:** keep 0. Don't rename the driver. For OneDrive's files on demand, a small NTFS volume is
+the safe route. One example is a virtual disk file on C: that holds the OneDrive folder. Guess: not
+tested. ReFS through the name `\FileSystem\Refsv1` is only worth a try in an experimental build, with
+a test for each of `wof`, `wcifs` and `bindflt` first.
+
+Still to read: Defender (`WdFilter.sys`, `MsSense.dll`), `luafv.sys`, Windows Update and servicing,
+and the other unreviewed files.
 
 ## Choosing who gets "NTFS"
 
@@ -376,10 +488,9 @@ Answering "ReFS" instead of "NTFS" would not fix Store apps or UAC.
 
 The driver only lies to requests from user mode (`btrfs.c`, `Irp->RequestorMode ==
 UserMode`). Drivers and filters always get "Btrfs". Filter Manager gives each filter a file
-system type number. Guess: that number comes from the driver's name, not from our answer;
-ReactOS' version of Filter Manager does it that way
-([ReactOS source](https://doxygen.reactos.org/d4/dae/Volume_8c_source.html)). If so, no
-answer can change a kernel filter such as OneDrive's. In the kernel files searched,
+system type number. That number comes from the driver's name, not from our answer (code: see
+"How Filter Manager picks the number" above). So no answer can change a kernel filter such as
+OneDrive's. In the kernel files searched,
 `ntoskrnl.exe` never asks a volume for its name.
 
 ### Recommendation
@@ -393,9 +504,9 @@ other file gets the true answer, and the true answer is the safe one.
 Order of work:
 
 1. **Prove Store apps:** run the Notepad test with `AppXDeploymentServer.dll` in the list.
-2. **Find the Search and SysMain causes:** start each service with the driver's debug log
-   on. Record every "unknown" or "not implemented" line. Then fix that request in the
-   driver (option 3).
+2. **Find the Search cause:** start the service with the driver's debug log on. Record every
+   "unknown" or "not implemented" line. Then fix that request in the driver (option 3). SysMain's
+   cause is found and fixed by patch 41.
 3. **Read the places not searched:** OneDrive first, then the drivers.
 4. **Bigger features later:** a change journal would help Search, backups and sync tools.
    Growing the volume would help Disk Management.
@@ -480,8 +591,8 @@ trusts that folder. `tests/ntfs-scan` tests the scan on small made-up files.
 
 - **Search on a new Windows:** the driver log showed the refused request, a "storage reserve" mark on a
   file. Patch 38 answers it. Search has not yet been checked on a finished new Windows.
-- **Cause of the SysMain failure:** not known.
+- **Why SysMain fails only sometimes:** the ReadyBoost device open was read in the code, not traced live.
 - **Danger of "NTFS" for shadow copies, BitLocker and Reset:** reasoning, not tested.
 - **Visible effect of the lock screen widget check:** a guess.
-- **How Filter Manager picks a type number:** a guess.
+- **What the filters do on btrfs if they get 2 or 28:** reasoning from their code, never tried.
 - **The 171 unreviewed files:** found by the scan, most not read yet.
