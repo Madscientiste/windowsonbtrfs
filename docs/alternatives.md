@@ -19,3 +19,9 @@ A tool that only needs a feature the driver can offer does not belong here: the 
 
 These are not on the list above, because people expect them to work as they are: Windows updates, Windows
 Search, SysMain, Store apps, and growing or shrinking a partition.
+
+## Idea for later: hide what does not apply
+
+Shaade's idea, 2026-12-27: remove these tools from the new Windows, so nobody meets a button that can't work.
+To decide with Shaade. Windows' own settings and policies may be enough to hide or turn off many of them. That
+would be safer than changing Microsoft's files, because an update can bring those back.
