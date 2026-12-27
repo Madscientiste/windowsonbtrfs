@@ -27,6 +27,10 @@ The tests below ran on Windows 11, with our build of the btrfs driver.
 - **File features:** most work as on NTFS. The failures are listed below.
 - **Installing Windows parts:** Telnet and WSL install and stay on after a reboot, but only
   with the experimental driver. That driver accepts file transactions and can't undo them.
+- **A real Windows update:** the December 2026 update (KB5143899) installs with the experimental
+  driver. Windows restarts on the new version, and its own checks and the disk check are clean. The
+  normal driver refuses it at the last step, with error 6832. The install step took 18 minutes, and
+  less than 7 on NTFS.
 
 ## What does not work
 
@@ -38,7 +42,7 @@ The tests below ran on Windows 11, with our build of the btrfs driver.
 
 ## Not tested yet
 
-- a real Windows update, and a real computer
+- a yearly Windows version upgrade, and a real computer
 - the light sleep of recent laptops (Modern Standby), and hibernation on a real computer
 - a power cut that also loses what the disk had in its own cache
 - Windows 10 with the current driver and boot menu
