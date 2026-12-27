@@ -5,6 +5,7 @@
 #   pr144:  upstream pull request 144, adds Windows 11 24H2
 # Output: .lab/quibble/<version>/
 # BUILD=NAME keeps a build apart, in .lab/quibble/<version>-NAME/, so two people can build at once.
+# DRIVER_CERT=FILE is the certificate that signs our btrfs driver (default: the lab's test certificate).
 set -euo pipefail
 
 VERSION="${1:?usage: build-quibble.sh master|pr144}"
@@ -27,6 +28,8 @@ if [ ! -d "$GNU_EFI" ]; then
 fi
 EFI="$GNU_EFI/inc"
 
+use_mbedtls
+
 if [ ! -d "$SRC" ]; then
     git clone -q https://github.com/maharmstone/quibble "$SRC"
     git -C "$SRC" fetch -q origin pull/144/head
@@ -37,7 +40,11 @@ fi
 # Our fixes on top of upstream. Start from clean sources, so a changed patch applies too.
 git -C "$SRC" checkout -q -- src CMakeLists.txt
 git -C "$SRC/btrfs" checkout -q -- src
-cp "$ROOT"/bootloader/{picker.cpp,hivelog.cpp,hivelog.h} "$SRC/src/"
+cp "$ROOT"/bootloader/{picker.cpp,hivelog.cpp,hivelog.h,sigcheck.cpp,sigcheck.h,sigload.cpp,sigload.h,mbedtls-config.h} "$SRC/src/"
+# The loader trusts Microsoft's root for Windows, and DRIVER_CERT for our btrfs driver.
+DRIVER_CERT="${DRIVER_CERT:-$LAB/cache/test-signing/cert.pem}"
+[ -f "$DRIVER_CERT" ] || die "no certificate for our driver at $DRIVER_CERT: run driver/build.sh, or set DRIVER_CERT"
+"$ROOT/bootloader/keys/embed.py" "$ROOT"/bootloader/keys/*.pem "$DRIVER_CERT" >"$SRC/src/sigkeys.cpp"
 for patch in "$ROOT"/bootloader/patches/*.patch; do
     git -C "$SRC" apply -C1 "$patch"
 done
@@ -47,7 +54,7 @@ x86_64-w64-mingw32-gcc -O2 -ffreestanding -fno-builtin -Wall -c "$ROOT/bootloade
 flags="-isystem $EFI -isystem $EFI/x86_64"
 cmake -S "$SRC" -B "$SRC/build" -G Ninja \
     -DCMAKE_TOOLCHAIN_FILE="$SRC/mingw-amd64.cmake" -DCMAKE_BUILD_TYPE=Release \
-    -DCMAKE_POLICY_VERSION_MINIMUM=3.5 \
+    -DCMAKE_POLICY_VERSION_MINIMUM=3.5 -DMBEDTLS_DIR="$MBEDTLS" \
     -DCMAKE_C_FLAGS="$flags" -DCMAKE_CXX_FLAGS="$flags" \
     -DCMAKE_EXE_LINKER_FLAGS_RELEASE=-nostdlib \
     -DCMAKE_CXX_STANDARD_LIBRARIES="$SRC/build/compat.o -lgcc" >"$SRC/build.log" 2>&1
