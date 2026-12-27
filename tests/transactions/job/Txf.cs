@@ -213,6 +213,14 @@ public static class Txf
         }
     }
 
+    /// Saves the whole drive again and again, so that a power cut finds half of a transaction on the disk.
+    public static void KeepFlushing(string letter)
+    {
+        var thread = new System.Threading.Thread(() => { while (true) { FlushDrive(letter); System.Threading.Thread.Sleep(20); } });
+        thread.IsBackground = true;
+        thread.Start();
+    }
+
     /// Runs in a second program: changes the files, keeps some open, and dies without a word.
     public static void Die(string d)
     {

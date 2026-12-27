@@ -1,0 +1,2 @@
+summary = "Cut the power in the middle of file transactions, and look for half-done ones"
+layer = "damage"
