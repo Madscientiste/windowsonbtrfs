@@ -73,6 +73,8 @@ turns them off.
   older files, and work again after a delete.
 - **`tests/snapshot/test.sh VM`:** takes snapshots, breaks Windows on purpose, then picks a
   snapshot in the boot menu. The old state must be back.
+- **`tests/hibernate/test.sh VM`:** Windows hibernates, and must go on where it was at the next
+  start. It hibernates again, and the VM comes back with less memory: Windows must then start fresh.
 - **`tests/random-writes/test.sh VM [SECONDS]`:** four programs change files at random, and compare
   each file with a copy in memory. Then again after a reboot.
 - **`tests/benchmark/test.sh ROUNDS VM VM...`:** compares the speed of the same Windows in several
@@ -110,6 +112,26 @@ machine. These VMs use Windows' test mode, which also loads the driver later tha
 
 `--experimental` on the first two adds the patches in `winbtrfs/experimental/`, which are not safe
 for daily use.
+
+## Hibernation
+
+`shutdown /h` works with `C:` on btrfs. Leave Fast Startup off: nobody has tested it.
+
+- **Saving:** Windows asks the driver where `hiberfil.sys` is on the partition, then writes the saved
+  session there itself. The driver only answers when each byte of the file has one fixed place:
+  one disk, no compression, no copy-on-write. Until the file is closed, it refuses a balance, a
+  shrink and the removal of a disk.
+- **Resuming:** Quibble reads the start of `hiberfil.sys`. When a session waits there, it starts
+  Microsoft's boot manager, `bootmgfw-microsoft.efi`. That one reads `winresume.efi` and the
+  session through Quibble's btrfs reader.
+- **Any other start:** Quibble first wipes the start of the file, so the session can't come back
+  later on a disk that has changed. This happens for a snapshot from the menu and for the option
+  `/NORESUME` in `freeldr.ini`.
+- **A refused resume:** Microsoft's boot manager then asks for `winload.efi`, to start Windows
+  itself. Quibble's btrfs reader sees that. Quibble wipes the session and restarts the machine,
+  and Windows starts fresh.
+- **The limit:** nothing stops Linux from mounting the partition while Windows is hibernated.
+  A resume after that damages the disk.
 
 ## The boot menu and snapshots
 
