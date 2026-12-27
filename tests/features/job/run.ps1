@@ -49,6 +49,14 @@ Check 'delete a file the folder lets us delete' {
     Run icacls @('child\f.txt', '/inheritance:r', '/grant', '*S-1-5-18:(F)', '/deny', '*S-1-1-0:(D)') | Out-Null
     [IO.File]::Delete("$d\child\f.txt"); Need (-not (Test-Path child\f.txt)) 'still there'
 }
+Check 'restore a backup into a protected folder' {
+    New-Item -ItemType Directory from, protected | Out-Null; 'x' | Set-Content from\f.txt
+    Run icacls @('protected', '/deny', '*S-1-1-0:(WD,AD)') | Out-Null
+    try { [IO.File]::WriteAllText("$d\protected\g.txt", 'x') } catch { $refused = $true }
+    Need $refused 'the folder is not protected'
+    Run robocopy @("$d\from", "$d\protected", '/B', '/R:0', '/W:0') @(1) | Out-Null
+    Need ((Get-Content protected\f.txt) -eq 'x') 'wrong content'
+}
 Check 'compile C# from PowerShell' { Add-Type 'public class LabProbe { public static int Seven() { return 7; } }'; Need ([LabProbe]::Seven() -eq 7) 'wrong result' }
 Check 'sparse file' {
     [IO.File]::WriteAllBytes("$d\sparse.bin", (New-Object byte[] 1))

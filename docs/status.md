@@ -112,6 +112,9 @@ Each fix is one patch in `driver/patches/`. Our own driver will need the same ru
   own. The driver looked for the name a second time, but compared capitals with small letters. The count
   of who has a file open could also go wrong, and then "file in use" stayed for ever. The original
   WinBtrfs does this too.
+- **A backup program could not add files to a protected folder** (34): on NTFS, a program with the
+  right to restore backups may add files to any folder. The driver refused. DISM, which unpacks Windows
+  on a disk, stopped with "Access is denied". The original WinBtrfs does this too.
 - **One wrong byte in the index** (our own bug, in an early version of 19): a write finished its
   bookkeeping after it had let go of its locks. A save could free that memory first, and the write then
   changed one byte of something else. Rule: finish everything before the locks are released.
