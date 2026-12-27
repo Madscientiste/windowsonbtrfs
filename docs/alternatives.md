@@ -1,0 +1,21 @@
+# NTFS tools we replace
+
+Some Windows tools only make sense on NTFS. We don't make them work on btrfs. We offer another way to do
+the same job, and this page is the list. Shaade chose this on 2026-12-27.
+
+A tool belongs here when it works on NTFS' own structures on the disk, and btrfs can do the same job.
+A tool that only needs a feature the driver can offer does not belong here: the driver gets that feature.
+
+| Windows tool | What people use it for | On btrfs | Exists today |
+| --- | --- | --- | --- |
+| System Restore | go back after a bad update or driver | a snapshot, started from our boot menu | the boot menu does; automatic snapshots before an update do not exist |
+| Check disk (`chkdsk`) | find and repair damage | btrfs' own check and scrub | from Linux; nothing simple in Windows yet |
+| Optimize Drives | tell the SSD which blocks are free (TRIM) | the driver does it | in the driver; not tested on a real SSD |
+| Previous Versions, Windows Backup | get an old file back, copy a running Windows | read-only snapshots | no tool in Windows yet |
+| NTFS compression | save space | btrfs compression | in the driver; no simple switch tested yet |
+| File encryption (EFS) | encrypt some files | nothing yet: BitLocker comes last | no |
+
+## Still ours to fix
+
+These are not on the list above, because people expect them to work as they are: Windows updates, Windows
+Search, SysMain, Store apps, and growing or shrinking a partition.

@@ -43,6 +43,8 @@ The tests below ran on Windows 11, with our build of the btrfs driver.
 - **Undoing a transaction:** a cancelled Windows update could leave half of its files. Take a
   snapshot first.
 
+The NTFS tools we replace instead of repairing are in [alternatives.md](alternatives.md).
+
 ## Not tested yet
 
 - a yearly Windows version upgrade, and a real computer
