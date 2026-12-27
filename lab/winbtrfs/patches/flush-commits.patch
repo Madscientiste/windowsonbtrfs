@@ -1,0 +1,62 @@
+diff --git a/src/btrfs.c b/src/btrfs.c
+index 50a1a5f..0cac950 100755
+--- a/src/btrfs.c
++++ b/src/btrfs.c
+@@ -582,7 +582,7 @@ static NTSTATUS __stdcall drv_flush_buffers(_In_ PDEVICE_OBJECT DeviceObject, _I
+     }
+ 
+     if (fcb == Vcb->volume_fcb) {
+-        Status = STATUS_SUCCESS;
++        Status = Vcb->readonly || Vcb->locked ? STATUS_SUCCESS : do_flush(Vcb);
+         goto end;
+     }
+ 
+@@ -606,7 +606,14 @@ static NTSTATUS __stdcall drv_flush_buffers(_In_ PDEVICE_OBJECT DeviceObject, _I
+         Status = Irp->IoStatus.Status;
+     }
+ 
++    // The data is on the disk now, but nothing there points to it until the trees and the
++    // superblock are written. Minor functions 1 (data only) and 2 (no sync) don't ask for that.
++    if (NT_SUCCESS(Status) && IrpSp->MinorFunction != 1 && IrpSp->MinorFunction != 2 && !Vcb->readonly && !Vcb->locked)
++        Status = do_flush(Vcb);
++
+ end:
++    Irp->IoStatus.Status = Status;
++
+     IoCompleteRequest(Irp, IO_NO_INCREMENT);
+ 
+     TRACE("returning %08lx\n", Status);
+diff --git a/src/btrfs_drv.h b/src/btrfs_drv.h
+index 4dec3de..b02eb07 100755
+--- a/src/btrfs_drv.h
++++ b/src/btrfs_drv.h
+@@ -1429,6 +1429,7 @@ _Function_class_(KSTART_ROUTINE)
+ void __stdcall flush_thread(void* context);
+ 
+ NTSTATUS do_write(device_extension* Vcb, PIRP Irp);
++NTSTATUS do_flush(device_extension* Vcb);
+ NTSTATUS get_tree_new_address(device_extension* Vcb, tree* t, PIRP Irp);
+ NTSTATUS flush_fcb(fcb* fcb, bool cache, LIST_ENTRY* batchlist, PIRP Irp);
+ NTSTATUS write_data_phys(_In_ PDEVICE_OBJECT device, _In_ PFILE_OBJECT fileobj, _In_ uint64_t address,
+diff --git a/src/flushthread.c b/src/flushthread.c
+index 325c07c..6e7edc2 100644
+--- a/src/flushthread.c
++++ b/src/flushthread.c
+@@ -8092,7 +8092,7 @@ NTSTATUS do_write(device_extension* Vcb, PIRP Irp) {
+     return Status;
+ }
+ 
+-static void do_flush(device_extension* Vcb) {
++NTSTATUS do_flush(device_extension* Vcb) {
+     NTSTATUS Status;
+ 
+     ExAcquireResourceExclusiveLite(&Vcb->tree_lock, true);
+@@ -8108,6 +8108,8 @@ static void do_flush(device_extension* Vcb) {
+         ERR("do_write returned %08lx\n", Status);
+ 
+     ExReleaseResourceLite(&Vcb->tree_lock);
++
++    return Status;
+ }
+ 
+ _Function_class_(KSTART_ROUTINE)

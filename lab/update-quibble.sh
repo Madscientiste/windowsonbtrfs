@@ -1,12 +1,13 @@
 #!/usr/bin/env bash
-# Put the current Quibble build into a VM that lab/to-btrfs.sh made, without converting again.
+# Put the current Quibble build into a VM from lab/to-btrfs.sh or lab/patch-driver.sh, without converting again.
 # Usage: lab/update-quibble.sh VM-btrfs-VERSION
 set -euo pipefail
 . "$(dirname "$0")/env.sh"
 
 VM="${1:?usage: update-quibble.sh VM-btrfs-VERSION}"
 DISK="$LAB/vms/$VM/disk.qcow2"
-QUIBBLE="$LAB/quibble/${VM##*-btrfs-}"
+VERSION="${VM##*-btrfs-}"
+QUIBBLE="$LAB/quibble/${VERSION%-patched}"
 [ -f "$LAB/vms/$VM/freeldr.ini" ] || die "$VM was not made by lab/to-btrfs.sh"
 [ -f "$QUIBBLE/quibble.efi" ] || die "no Quibble build in $QUIBBLE"
 

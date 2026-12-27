@@ -79,7 +79,23 @@ A Windows filesystem driver in Rust, built with Microsoft's `windows-drivers-rs`
 read-only, then gains writing, compression, snapshots and RAID. It replaces WinBtrfs once
 it passes every test from step 2, then boots Windows with our loader.
 
-**8. Native feel**
+**8. Going back when Windows breaks**
+
+Shaade wants this on a laptop that also runs Linux. There, the Limine boot menu already lists
+btrfs snapshots of Linux: pick an older one, start it, fix the problem, restart. Windows should
+work the same way. A snapshot of Windows is taken before each update or driver install, and once
+a day. The Linux side can also put a snapshot back when Windows does not start at all.
+
+Limine stays as it is, with one Windows entry. That entry opens our loader's own menu, which
+takes the place of the Windows Boot Manager screen. The menu lists each Windows and its
+snapshots, with a look we choose. A Windows still on NTFS stays in the list too: our loader
+hands it over to Microsoft's boot manager.
+
+It passes when a VM with a deliberately broken Windows starts again from a snapshot chosen in
+the menu. No real computer gets our driver before this step passes, along with long stress and
+power-cut tests.
+
+**9. Native feel**
 
 Things that make btrfs feel built in. Secure Boot stays on, and so does HVCI, a Windows
 memory protection. Windows updates take a snapshot first. Linux and Windows share one btrfs
@@ -119,7 +135,7 @@ symbol server.
 
 ## What today can cover
 
-Steps 1 to 3 are realistic today, and step 4 can start. Steps 5 to 8 are the long run.
+Steps 1 to 3 are realistic today, and step 4 can start. Steps 5 to 9 are the long run.
 
 ## Not in scope
 

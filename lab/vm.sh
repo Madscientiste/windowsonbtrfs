@@ -8,6 +8,7 @@
 #                                      boot a throwaway copy of the base VM, run
 #                                      JOBDIR/run.ps1 inside it, copy its out/ back.
 #                                      Each DISK (a raw image) is attached as an extra drive.
+#   lab/vm.sh again RUNDIR             boot a VM that "run" made once more, with its disk as it is
 #   lab/vm.sh shot DIR OUT.png         screenshot of the VM running from DIR
 #
 # Watch any running VM with a VNC viewer on 127.0.0.1:5900+VNC (default VNC=1, port 5901).
@@ -39,7 +40,7 @@ base_args() {
         -drive "if=pflash,format=raw,file=$dir/vars.fd" \
         -chardev "socket,id=chrtpm,path=$dir/tpm.sock" \
         -tpmdev emulator,id=tpm0,chardev=chrtpm -device tpm-tis,tpmdev=tpm0 \
-        -drive "if=none,id=sys,file=$disk,format=qcow2,discard=unmap" \
+        -drive "if=none,id=sys,file=$disk,format=qcow2,discard=unmap,detect-zeroes=unmap" \
         -device ide-hd,drive=sys,bus=ide.0,bootindex=1 \
         -nic user,model=e1000e,restrict=on \
         -device qemu-xhci -device usb-tablet \
@@ -112,12 +113,21 @@ cmd_run() {
     # RUN_DIR lets a test keep the VM's files next to its own.
     local run="${RUN_DIR:-$LAB/runs/$(date +%Y%m%d-%H%M%S)-$name-$(basename "$jobdir")}"
     mkdir -p "$run"
+    # DISK_DIR puts what the VM writes somewhere else, such as in memory.
+    [ -z "${DISK_DIR:-}" ] || ln -s "$DISK_DIR/disk.qcow2" "$run/disk.qcow2"
     qemu-img create -q -f qcow2 -b "$base/disk.qcow2" -F qcow2 "$run/disk.qcow2"
     cp "$base/vars.fd" "$run/vars.fd" && chmod u+w "$run/vars.fd"
     cp -r "$base/tpm" "$run/tpm"
-    start_tpm "$run"
     make_job_disk "$run/job.img" "$jobdir"
+    echo "Running $(basename "$jobdir") on $name in $run. Watch: VNC 127.0.0.1:$((5900 + VNC))"
+    boot_run "$run" "$@"
+}
 
+# boot_run RUNDIR [DISK]...: boots a run's VM until it shuts down, then copies its out/ back.
+boot_run() {
+    local run="$1"
+    shift
+    start_tpm "$run"
     mapfile -t args < <(base_args "$run" "$run/disk.qcow2")
     # shellcheck disable=SC2054  # the commas belong to QEMU
     args+=(-drive "if=none,id=job,format=raw,file=$run/job.img" -device ide-hd,drive=job,bus=ide.1)
@@ -128,7 +138,6 @@ cmd_run() {
         bus=$((bus + 1))
     done
 
-    echo "Running $(basename "$jobdir") on $name in $run. Watch: VNC 127.0.0.1:$((5900 + VNC))"
     local rc=0
     timeout "${RUN_TIMEOUT:-60m}" qemu-system-x86_64 "${args[@]}" || rc=$?
     mcopy -s -n -i "$run/job.img@@1M" ::/out "$run/" 2>/dev/null || true
@@ -145,6 +154,7 @@ case "${1:-}" in
     install) shift; find_ovmf; cmd_install "$@" ;;
     resume) shift; find_ovmf; cmd_resume "$@" ;;
     run) shift; find_ovmf; cmd_run "$@" ;;
+    again) shift; find_ovmf; boot_run "$(realpath "${1:?rundir}")" ;;
     shot) shift; cmd_shot "$@" ;;
-    *) sed -n '2,15p' "$0"; exit 1 ;;
+    *) sed -n '2,16p' "$0"; exit 1 ;;
 esac
