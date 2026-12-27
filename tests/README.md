@@ -72,6 +72,12 @@ Two computers never give the same speed, so a benchmark always compares NTFS and
   each file with a copy in memory. Then again after a reboot.
 - **`shrink-while-reading/test.sh VM [SECONDS]`:** 16 programs open, read, shorten and close the same
   files, over and over. No program may get stuck, and what was cut off must come back as zeros.
+- **`changing-memory/job`:** writes files while another thread changes the same memory. Windows must
+  still be able to read every block.
+- **`ntfs-checks/test.sh VM`:** tries each Windows file that insists on the name "NTFS". The checks are
+  written in `driver/ntfs-checks.toml`. Run it on the NTFS VM too, to know that the checks are right.
+- **`link-list/job`:** makes 600 links, then compares the volume's hidden list of links with a walk
+  through all folders. The setup of a new Windows reads that list.
 - **`same-name/test.sh VM [SECONDS]`:** four programs create the same file at once. Exactly one may
   succeed each time.
 - **`benchmark/test.sh ROUNDS VM VM...`:** compares the speed of the same Windows in several

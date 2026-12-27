@@ -23,6 +23,9 @@ The tests below ran on Windows 11, with our build of the btrfs driver.
 - **Hibernation:** Windows hibernates and goes on where it was, even while programs write. If Linux
   changed the disk in between, Windows starts fresh instead, and what Linux wrote stays whole. The
   same happens when the resume itself fails.
+- **Memory that changes during a write:** a program can change its data while the driver saves it.
+  The checksum still matches what is on the disk. Before this fix, Windows could not read such a block
+  any more.
 - **NVMe:** Windows starts from an NVMe disk.
 - **File features:** most work as on NTFS. The failures are listed below.
 - **Installing Windows parts:** Telnet and WSL install and stay on after a reboot, but only
@@ -39,11 +42,6 @@ The tests below ran on Windows 11, with our build of the btrfs driver.
   (EFS), `chkdsk`, and the question "how far can this partition grow or shrink".
 - **Undoing a transaction:** a cancelled Windows update could leave half of its files. Take a
   snapshot first.
-
-**One bad checksum, cause unknown.** After the first full setup of a new Windows on btrfs, one block of
-4 KB did not match its checksum. It is in a diagnostic log that Windows was still writing at shutdown.
-Windows can't read that block any more. One idea: Windows changes the data while the driver writes it.
-This is not proven, and it has to be solved before a real computer.
 
 ## Not tested yet
 
@@ -132,6 +130,10 @@ Each fix is one patch in `driver/patches/`. Our own driver will need the same ru
 - **Windows Search and some of Windows' own apps failed on a new Windows** (38): Search wants to mark its
   files with the space they are reserved from, and stopped when the driver refused. The app installer
   asks which parts of a file hold real data. The driver now answers both.
+- **Blocks that nobody could read any more** (39): some programs change their data while the driver
+  writes it. Windows' own trace logs do. The checksum was made from the first version, and the disk got
+  the second. The driver now copies the data first, then uses the copy for both. The page file and files
+  without checksums are not copied. The original WinBtrfs has the same bug.
 - **One wrong byte in the index** (our own bug, in an early version of 19): a write finished its
   bookkeeping after it had let go of its locks. A save could free that memory first, and the write then
   changed one byte of something else. Rule: finish everything before the locks are released.

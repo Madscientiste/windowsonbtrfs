@@ -47,8 +47,7 @@ Counts over the 72 files:
 | raw-disk | 10 | 8 keep "Btrfs", 2 don't care |
 | text-only | 16 | none care |
 
-So only 8 files are helped by the answer "NTFS". Five of them already get it today:
-`mpr.dll`, `cmd.exe`, `fsutil.exe`, `StorSvc.dll` and `AppXDeploymentServer.dll`.
+So only 8 files are helped by the answer "NTFS". All eight get it from our driver.
 
 ## What a person notices, most important first
 
@@ -396,80 +395,52 @@ Order of work:
 2. **Find the Search and SysMain causes:** start each service with the driver's debug log
    on. Record every "unknown" or "not implemented" line. Then fix that request in the
    driver (option 3).
-3. **Move the list to data:** the design below.
-4. **Read the places not searched:** OneDrive first, then the drivers.
-5. **Bigger features later:** a change journal would help Search, backups and sync tools.
+3. **Read the places not searched:** OneDrive first, then the drivers.
+4. **Bigger features later:** a change journal would help Search, backups and sync tools.
    Growing the volume would help Disk Management.
 
-## Design: one policy module fed by data
-
-### The idea
-
-Today the list of names lives in `btrfs.c`, next to the code that walks the stack. The
-answer to "which name for this caller" should live in one module, and its list should come
-only from `driver/ntfs-checks.toml`. When Windows changes, we change the data, not the
-code.
+## How the driver uses the list
 
 ```mermaid
 flowchart LR
-  data["ntfs-checks.toml"] --> gen["generator at build time"]
-  gen --> table["policy table in the driver"]
-  gen --> tests["lab test checks"]
-  scan["scan of a new Windows build"] --> diff["report: added, removed, changed"]
-  diff --> data
-  table --> policy["policy module: which name for this caller?"]
-  query["volume name query"] --> policy
+  data["ntfs-checks.toml"] --> gen["driver/ntfs-checks.py"]
+  gen --> table["list built into the driver"]
+  gen --> tests["checks for the lab"]
+  scan["scan of a new Windows build (to do)"] --> data
+  table --> policy["name-policy.c: which name for this program?"]
+  query["a program asks for the name"] --> policy
 ```
 
-### What the policy module does
+When Windows changes, we change the data file. No code changes, and no file name is written by hand
+in the driver.
 
-- **One question:** "which name do we give this request?" The volume query code calls it
-  and does nothing else with names.
-- **Default:** the true name, "Btrfs".
-- **Rules, in order:** kernel callers get "Btrfs". Listed files get "NTFS". 32-bit programs
-  get "NTFS", as one explicit rule with its own entry, so it can be turned off.
-- **Log:** in debug builds, each "NTFS" answer is logged with the entry that caused it.
+### Which name a program gets
 
-### Knowing the caller safely
+`driver/src/name-policy.c` holds the rules, in this order:
 
-Today the driver reads the program's own list of loaded files (the PEB) and walks the
-program's call stack. Three weak points:
+1. **Drivers and Windows' kernel:** "Btrfs".
+2. **32-bit programs:** "NTFS". The driver can't see which file asks in them.
+3. **A listed file is part of the call:** "NTFS".
+4. **Everyone else:** "Btrfs".
 
-- **The list belongs to the program:** a program can change it, or it can be wrong.
-- **Names match by their end:** "MPR.DLL" matches a file of that name in any folder.
-- **Cost:** every name query walks the whole list.
+For example, `svchost.exe` runs many services. When the app installer inside it asks, the call comes
+from `AppXDeploymentServer.dll`, so the answer is "NTFS". When Search asks, the answer is "Btrfs".
 
-A sturdier way, using what the kernel itself knows:
+### How it knows the caller
 
-1. **Record listed files when they load:** `PsSetLoadImageNotifyRoutineEx` tells the driver
-   each time a file is mapped into a program. The kernel gives the full path and the
-   address range. The driver keeps the range only when the full path is a listed file,
-   such as `\Windows\System32\mpr.dll` on the system volume.
-2. **Check the signature:** the same notice carries the file's signature level. Keep only
-   files signed by Microsoft, so a renamed copy does not count.
-3. **Forget at exit:** `PsSetCreateProcessNotifyRoutineEx` drops a program's ranges when it
-   ends.
-4. **At query time:** walk the user call stack as today, and compare each return address
-   with the kept ranges. No read of the program's own memory is needed for the list.
-5. **Fallback for one address:** `ZwQueryVirtualMemory` with
-   `MemoryMappedFilenameInformation` gives the real file of an address, from the kernel's
-   own records.
+The driver looks at each address in the program's chain of calls. It asks Windows' kernel which file
+is loaded there. The file must have a listed name and be in `System32`, or in the component store
+(`WinSxS`), where Windows keeps the same files under a second name. Only Windows itself can change
+those folders. A copy of `mpr.dll` in another folder gets the true name.
 
-The stack walk stays, because one program loads both listed and unlisted files. For
-example, `svchost.exe` hosts many services.
-
-### Building the table
-
-A small generator reads `ntfs-checks.toml` at build time. It writes a C header with one
-row per "NTFS" entry. A row holds the full path, the entry name, and a reason number for
-the log. The build fails when the data file has an unknown field or value. The driver
-source never lists a file name by hand.
+The first version read the list of loaded files from the program's own memory. A program can change
+that list, so we no longer use it.
 
 ### Tests from the same data
 
-The same generator writes one lab check per entry that has a `test_command`. Each check
-carries the entry's file name, so a failure points at one entry. A second output lists the
-entries whose test is "missing". That list is the testing backlog.
+An entry can have a `check`: a few lines of PowerShell that fail when the file does not work.
+`cargo wob test ntfs-checks --vm VM` runs them all. A file that gets "NTFS" must have a check, or say
+in `untested` why not. The build stops if it has neither.
 
 ### Scanning a new Windows build
 

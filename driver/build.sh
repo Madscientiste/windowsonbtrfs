@@ -22,14 +22,17 @@ git -C "$SRC" clean -fdq -- src
 for patch in "${patches[@]}"; do
     git -C "$SRC" apply "$patch"
 done
+cp "$ROOT"/driver/src/* "$SRC/src/"
 
 docker build -q -t lab-winbtrfs "$ROOT/driver" >/dev/null
 docker run --rm --network none --cpus 4 --memory 4g --user "$(id -u):$(id -g)" \
     -v "$SRC:/src:ro" -v "$OUT:/out" -v "$ROOT/driver:/driver:ro" \
     -v "$LAB/cache/test-signing:/key" lab-winbtrfs bash -euc '
+    mkdir /tmp/made
+    /driver/ntfs-checks.py header >/tmp/made/ntfs-checks.h
     cmake -S /src -B /tmp/build -G Ninja -DCMAKE_TOOLCHAIN_FILE=/driver/clang.cmake \
         -DCMAKE_BUILD_TYPE=Release -DWITH_TEST=OFF \
-        "-DCMAKE_C_FLAGS=-fms-extensions -fasync-exceptions -I/usr/share/mingw-w64/include/ddk -include /driver/compat.h" >/dev/null
+        "-DCMAKE_C_FLAGS=-fms-extensions -fasync-exceptions -I/usr/share/mingw-w64/include/ddk -I/tmp/made -include /driver/compat.h" >/dev/null
     ninja -C /tmp/build btrfs.sys >/tmp/build.log 2>&1 || { grep -A8 "error:\|undefined reference\|bin/ld:" /tmp/build.log | head -60; tail -n 4 /tmp/build.log | cut -c1-1500; exit 1; }
     if [ ! -f /key/key.pem ]; then
         openssl req -x509 -newkey rsa:2048 -nodes -days 3650 -subj "/CN=Windows on btrfs lab" \

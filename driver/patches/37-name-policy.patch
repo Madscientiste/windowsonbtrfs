@@ -1,61 +1,79 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index 62a06cb..4fe858c 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -98,6 +98,7 @@ set(SRC_FILES src/balance.c
+     src/fsctl.c
+     src/fsrtl.c
+     src/galois.c
++    src/name-policy.c
+     src/pnp.c
+     src/read.c
+     src/registry.c
 diff --git a/src/btrfs.c b/src/btrfs.c
-index e9039fb..e954dcf 100755
+index e9039fb..fbd64da 100755
 --- a/src/btrfs.c
 +++ b/src/btrfs.c
-@@ -686,32 +686,48 @@ static bool compare_strings(const UNICODE_STRING* us1, const UNICODE_STRING* us2
-     return true;
+@@ -20,6 +20,7 @@
+ #endif
+ 
+ #include "btrfs_drv.h"
++#include "name-policy.h"
+ #include "zstd/lib/common/xxhash.h"
+ #include "crc32c.h"
+ #ifndef _MSC_VER
+@@ -656,166 +657,6 @@ static void calculate_total_space(_In_ device_extension* Vcb, _Out_ uint64_t* to
+     *freespace = sectors_used > *totalsize ? 0 : (*totalsize - sectors_used);
  }
  
+-// simplified version of FsRtlAreNamesEqual, which can be a bottleneck!
+-static bool compare_strings(const UNICODE_STRING* us1, const UNICODE_STRING* us2) {
+-    if (us1->Length != us2->Length)
+-        return false;
+-
+-    WCHAR* s1 = us1->Buffer;
+-    WCHAR* s2 = us2->Buffer;
+-
+-    for (unsigned int i = 0; i < us1->Length / sizeof(WCHAR); i++) {
+-        WCHAR c1 = *s1;
+-        WCHAR c2 = *s2;
+-
+-        if (c1 != c2) {
+-            if (c1 >= 'a' && c1 <= 'z')
+-                c1 = c1 - 'a' + 'A';
+-
+-            if (c2 >= 'a' && c2 <= 'z')
+-                c2 = c2 - 'a' + 'A';
+-
+-            if (c1 != c2)
+-                return false;
+-        }
+-
+-        s1++;
+-        s2++;
+-    }
+-
+-    return true;
+-}
+-
 -#define INIT_UNICODE_STRING(var, val) UNICODE_STRING us##var; us##var.Buffer = (WCHAR*)val; us##var.Length = us##var.MaximumLength = sizeof(val) - sizeof(WCHAR);
-+// Some Windows files refuse to work unless the file system is called NTFS:
-+// - mpr.dll: without it, UAC can't ask for administrator rights.
-+// - cmd.exe: mklink makes no hard links.
-+// - AppXDeploymentServer.dll: no Store app can be installed, so a new Windows never gets its taskbar.
-+// - ifstest.exe: some of Microsoft's file system tests don't run.
-+static const UNICODE_STRING ntfs_only[] = {
-+    RTL_CONSTANT_STRING(L"MPR.DLL"),
-+    RTL_CONSTANT_STRING(L"CMD.EXE"),
-+    RTL_CONSTANT_STRING(L"FSUTIL.EXE"),
-+    RTL_CONSTANT_STRING(L"STORSVC.DLL"),
-+    RTL_CONSTANT_STRING(L"APPXDEPLOYMENTSERVER.DLL"),
-+    RTL_CONSTANT_STRING(L"IFSTEST.EXE")
-+};
-+
-+static bool is_ntfs_only(const UNICODE_STRING* path) {
-+    for (unsigned int i = 0; i < sizeof(ntfs_only) / sizeof(ntfs_only[0]); i++) {
-+        UNICODE_STRING name;
-+
-+        if (path->Length < ntfs_only[i].Length)
-+            continue;
-+
-+        name.Buffer = &path->Buffer[(path->Length - ntfs_only[i].Length) / sizeof(WCHAR)];
-+        name.Length = name.MaximumLength = ntfs_only[i].Length;
- 
+-
 -// This function exists because we have to lie about our FS type in certain situations.
 -// MPR!MprGetConnection queries the FS type, and compares it to a whitelist. If it doesn't match,
 -// it will return ERROR_NO_NET_OR_BAD_PATH, which prevents UAC from working.
 -// The command mklink refuses to create hard links on anything other than NTFS, so we have to
 -// blacklist cmd.exe too.
-+        if (compare_strings(&name, &ntfs_only[i]))
-+            return true;
-+    }
-+
-+    return false;
-+}
- 
- static bool lie_about_fs_type() {
-     NTSTATUS Status;
-     PROCESS_BASIC_INFORMATION pbi;
+-
+-static bool lie_about_fs_type() {
+-    NTSTATUS Status;
+-    PROCESS_BASIC_INFORMATION pbi;
 -    PPEB peb;
 -    LIST_ENTRY* le;
-     ULONG retlen;
-+    void** frames;
-+    ULONG num_frames;
-+    bool lie = false;
- #ifdef _AMD64_
-     ULONG_PTR wow64info;
- #endif
- 
+-    ULONG retlen;
+-#ifdef _AMD64_
+-    ULONG_PTR wow64info;
+-#endif
+-
 -    INIT_UNICODE_STRING(mpr, L"MPR.DLL");
 -    INIT_UNICODE_STRING(cmd, L"CMD.EXE");
 -    INIT_UNICODE_STRING(fsutil, L"FSUTIL.EXE");
@@ -64,22 +82,31 @@ index e9039fb..e954dcf 100755
 -    /* Not doing a Volkswagen, honest! Some IFS tests won't run if not recognized FS. */
 -    INIT_UNICODE_STRING(ifstest, L"IFSTEST.EXE");
 -
-     if (!PsGetCurrentProcess())
-         return false;
- 
-@@ -732,88 +748,49 @@ static bool lie_about_fs_type() {
-     if (!pbi.PebBaseAddress)
-         return false;
- 
+-    if (!PsGetCurrentProcess())
+-        return false;
+-
+-#ifdef _AMD64_
+-    Status = ZwQueryInformationProcess(NtCurrentProcess(), ProcessWow64Information, &wow64info, sizeof(wow64info), NULL);
+-
+-    if (NT_SUCCESS(Status) && wow64info != 0)
+-        return true;
+-#endif
+-
+-    Status = ZwQueryInformationProcess(NtCurrentProcess(), ProcessBasicInformation, &pbi, sizeof(pbi), &retlen);
+-
+-    if (!NT_SUCCESS(Status)) {
+-        ERR("ZwQueryInformationProcess returned %08lx\n", Status);
+-        return false;
+-    }
+-
+-    if (!pbi.PebBaseAddress)
+-        return false;
+-
 -    peb = pbi.PebBaseAddress;
 -
 -    if (!peb->Ldr)
-+    frames = ExAllocatePoolWithTag(PagedPool, 256 * sizeof(void*), ALLOC_TAG);
-+    if (!frames) {
-+        ERR("out of memory\n");
-         return false;
-+    }
- 
+-        return false;
+-
 -    le = peb->Ldr->InMemoryOrderModuleList.Flink;
 -    while (le != &peb->Ldr->InMemoryOrderModuleList) {
 -        LDR_DATA_TABLE_ENTRY* entry = CONTAINING_RECORD(le, LDR_DATA_TABLE_ENTRY, InMemoryOrderLinks);
@@ -117,38 +144,23 @@ index e9039fb..e954dcf 100755
 -
 -            name.Buffer = &entry->FullDllName.Buffer[(entry->FullDllName.Length - usstorsvc.Length) / sizeof(WCHAR)];
 -            name.Length = name.MaximumLength = usstorsvc.Length;
-+    num_frames = RtlWalkFrameChain(frames, 256, 1);
- 
+-
 -            blacklist = compare_strings(&name, &usstorsvc);
 -        }
-+    // The list of loaded files is in the program's own memory: it can change or be wrong at any time.
-+    __try {
-+        PPEB peb = pbi.PebBaseAddress;
- 
+-
 -        if (!blacklist && entry->FullDllName.Length >= usifstest.Length) {
 -            UNICODE_STRING name;
-+        if (peb->Ldr) {
-+            LIST_ENTRY* head = &peb->Ldr->InMemoryOrderModuleList;
-+            unsigned int left = 4096;
- 
+-
 -            name.Buffer = &entry->FullDllName.Buffer[(entry->FullDllName.Length - usifstest.Length) / sizeof(WCHAR)];
 -            name.Length = name.MaximumLength = usifstest.Length;
-+            for (LIST_ENTRY* le = head->Flink; le != head && !lie && left > 0; le = le->Flink, left--) {
-+                LDR_DATA_TABLE_ENTRY* entry = CONTAINING_RECORD(le, LDR_DATA_TABLE_ENTRY, InMemoryOrderLinks);
-+                UNICODE_STRING path;
- 
+-
 -            blacklist = compare_strings(&name, &usifstest);
 -        }
-+                ProbeForRead(entry, sizeof(*entry), 1);
-+                path = entry->FullDllName;
-+                ProbeForRead(path.Buffer, path.Length, 1);
- 
+-
 -        if (blacklist) {
 -            void** frames;
 -            ULONG i, num_frames;
-+                if (!is_ntfs_only(&path))
-+                    continue;
- 
+-
 -            frames = ExAllocatePoolWithTag(PagedPool, 256 * sizeof(void*), ALLOC_TAG);
 -            if (!frames) {
 -                ERR("out of memory\n");
@@ -162,27 +174,27 @@ index e9039fb..e954dcf 100755
 -                if (frames[i] >= entry->DllBase && (ULONG_PTR)frames[i] <= (ULONG_PTR)entry->DllBase + (ULONG_PTR)entry->Reserved3[1]) {
 -                    ExFreePool(frames);
 -                    return true;
-+                for (ULONG i = 0; i < num_frames; i++) {
-+                    // entry->Reserved3[1] appears to be the image size
-+                    if (frames[i] >= entry->DllBase && (ULONG_PTR)frames[i] <= (ULONG_PTR)entry->DllBase + (ULONG_PTR)entry->Reserved3[1]) {
-+                        lie = true;
-+                        break;
-+                    }
-                 }
-             }
+-                }
+-            }
 -
 -            ExFreePool(frames);
-         }
+-        }
 -
 -        le = le->Flink;
-+    } __except (EXCEPTION_EXECUTE_HANDLER) {
-+        lie = false;
-     }
- 
+-    }
+-
 -    return false;
-+    ExFreePool(frames);
-+
-+    return lie;
- }
- 
+-}
+-
  // version of RtlUTF8ToUnicodeN for Vista and below
+ NTSTATUS utf8_to_utf16(WCHAR* dest, ULONG dest_max, ULONG* dest_len, char* src, ULONG src_len) {
+     NTSTATUS Status = STATUS_SUCCESS;
+@@ -1039,7 +880,7 @@ static NTSTATUS __stdcall drv_query_volume_information(_In_ PDEVICE_OBJECT Devic
+             const WCHAR* fs_name;
+             ULONG fs_name_len, orig_fs_name_len;
+ 
+-            if (Irp->RequestorMode == UserMode && lie_about_fs_type()) {
++            if (Irp->RequestorMode == UserMode && needs_ntfs_name()) {
+                 fs_name = ntfs;
+                 orig_fs_name_len = fs_name_len = sizeof(ntfs) - sizeof(WCHAR);
+             } else {

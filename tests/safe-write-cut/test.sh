@@ -34,7 +34,7 @@ for ((round = 0; round <= CUTS; round++)); do
             [ "$(grep -ac '^START' "$serial" 2>/dev/null || true)" != 3 ] || break
             kill -0 "$pid" 2>/dev/null || die "round $round: Windows stopped by itself; see $RUN/vm.log"
         done
-        [ "$t" -lt 1500 ] || { "$ROOT/lab/vm.sh" shot "$RUN/vm" "$RUN/stuck.png"; die "round $round: stuck, see $RUN/stuck.png"; }
+        [ "$t" -lt 1500 ] || { "$ROOT/lab/vm.sh" shot "$RUN/vm" "$RUN/stuck.png"; python3 -I "$ROOT/lab/qmp.py" "$RUN/vm/qmp.sock" quit || true; die "round $round: stuck, see $RUN/stuck.png"; }
         sleep "$((RANDOM % 20 + 3)).$((RANDOM % 10))"
         python3 -I "$ROOT/lab/qmp.py" "$RUN/vm/qmp.sock" quit || true
     fi
