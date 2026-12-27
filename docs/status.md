@@ -35,7 +35,27 @@ The tests below ran on Windows 11, with our build of the btrfs driver.
 
 ## Speed
 
-The full comparison with NTFS is being measured again with the current driver.
+Windows 11 in the same VM, on NTFS and on btrfs with our driver. Each number is the median of
+three rounds, measured on 2026-12-27 with `lab/tests/benchmark/test.sh`.
+
+| Test | NTFS | btrfs |
+| --- | --- | --- |
+| Power on to desktop | 28.9 s | 29.9 s |
+| Write a big file | 2125 MB/s | 809 MB/s |
+| Random 4 KB writes, one at a time | 5122 per s | 372 per s |
+| Random 4 KB writes, 32 at a time | 11131 per s | 1471 per s |
+| Create 10,000 small files | 5.8 s | 10.0 s |
+| Read 10,000 small files | 0.4 s | 1.8 s |
+| Delete 10,000 small files | 1.0 s | 0.7 s |
+| Copy the `Fonts` folder | 1.6 s | 0.7 s |
+| List `System32` | 0.6 s | 6.8 s |
+
+- **Safe small writes are the weak point.** Each one makes the driver save the whole index of the
+  disk. Linux avoids this with a small log for urgent writes. Our own driver needs one too.
+- **The slow `System32` list comes from an old conversion.** This VM was converted before the fix for
+  the "compressed" marks. With the marks corrected, the list took 0.6 s.
+- **Big reads look 11 times faster on btrfs.** They are left out of the table, because they
+  probably come from memory and not from the disk.
 
 ## The driver bugs
 
