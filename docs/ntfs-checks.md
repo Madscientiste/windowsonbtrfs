@@ -10,15 +10,15 @@ change.
 
 ## How the list was made
 
-- **Search:** every file in `C:\Windows\System32` that holds the UTF-16 text "NTFS". There
-  are 72 such files, from Windows 11 build 10.0.26300.
+- **First search:** every file in `C:\Windows\System32` that holds the UTF-16 text "NTFS". There
+  were 72 such files, from Windows 11 build 10.0.26300.
 - **Reading:** a script found each place in the code that uses the text. Microsoft's public
   symbols then gave the name of the function around it. Each function was read in the
   disassembly. All files but one have public symbols. `AppXDeploymentServer.dll` has none,
   and was read by hand.
-- **Not searched:** subfolders of System32 (so no drivers), Program Files, and programs
-  like OneDrive. The search was also case-sensitive: "Ntfs" in mixed case was not searched.
-  The section "Places not searched yet" names the likely ones.
+- **The scan:** `driver/ntfs-scan.py` now repeats the search on a whole Windows image, in more
+  places and in any usual letter case. It found 171 more files. They are in the data file as
+  "unreviewed" until someone reads them. The section "Scanning a new Windows build" explains it.
 
 Each entry has an evidence label:
 
@@ -298,25 +298,26 @@ integrity scrub (`discan.dll`). All refuse btrfs. None matters on a home laptop.
 `vmrdvcore.dll`, `windlp.dll`, `WinREAgent.dll`, `wpx.dll`, `wsp_fs.dll`,
 `wsp_health.dll`, `wsp_sr.dll`, and the boot loader `winload.exe`, which Quibble replaces.
 
-## Places not searched yet
+## OneDrive and the filter drivers
 
-These were outside the search. Each is a guess until read.
+The scan reached these places on 2026-12-27. Entries are in the data file.
 
-- **OneDrive:** it refuses non-NTFS folders, ReFS included. News sites quoted Microsoft
-  ([ghacks](https://www.ghacks.net/2017/07/03/onedrive-blocks-all-non-ntfs-locations/),
-  [Windows Central](https://windowscentral.com/recent-onedrive-update-limiting-file-system-options-ntfs-was-intentional)).
-  Files On-Demand uses NTFS file attributes
-  ([Microsoft blog](https://techcommunity.microsoft.com/t5/microsoft-onedrive-blog/onedrive-files-on-demand-for-the-enterprise/ba-p/117234)).
-  Its filter `cldflt.sys` runs in the kernel, where our answer is always "Btrfs". For a
-  daily laptop, this is likely the most important gap.
-- **Drivers in `System32\drivers`:** `fltmgr.sys`, `volsnap.sys`, `wof.sys` (compressed
-  system files), `bindflt.sys` and `wcifs.sys` (containers, Sandbox), `bfs.sys`,
-  `cldflt.sys`.
-- **Windows Update and servicing:** `System32\` subfolders and `WinSxS`.
-- **Program Files and the Store:** Defender, Edge, game launchers, backup tools, and tools
-  like Everything that read the NTFS record list directly.
-- **Mixed-case text:** "Ntfs", as in `\FileSystem\Ntfs` in `ntoskrnl.exe`, which sits in a
-  table not traced yet.
+- **OneDrive:** `SyncEngine.dll`, in the OneDrive installer, asks the volume for its name. NTFS,
+  ReFS, FAT32 and FAT each get a type number. Any other name, so "Btrfs", is "NotSupported". What
+  OneDrive does next was not traced. Evidence: code.
+- **Files on demand:** OneDrive's kernel filter, `cldflt.sys`, refuses to attach unless Filter
+  Manager's type number is 2, NTFS. Evidence: code. So answering "NTFS" to OneDrive would not help.
+- **Other filters:** `wof.sys` (compressed system files) accepts NTFS and ReFS. `wcifs.sys`
+  (containers, Sandbox) and `bindflt.sys` (folder bindings) accept NTFS, ReFS and network types.
+  Evidence: code.
+- **Where the number comes from:** Filter Manager, `fltMgr.sys`, holds a table with
+  `\FileSystem\Ntfs` and "NTFS". Guess: it maps the driver's name to the number, so btrfs gets 0,
+  "unknown", whatever our driver answers.
+- **The text scan can't see these filters:** they compare a number, not a text. Their entries have
+  `found_by`, so the scan does not call them gone.
+
+Still to read: Defender (`WdFilter.sys`, `MsSense.dll`), Windows Update and servicing, and the other
+unreviewed files.
 
 ## Choosing who gets "NTFS"
 
@@ -406,7 +407,7 @@ flowchart LR
   data["ntfs-checks.toml"] --> gen["driver/ntfs-checks.py"]
   gen --> table["list built into the driver"]
   gen --> tests["checks for the lab"]
-  scan["scan of a new Windows build (to do)"] --> data
+  scan["driver/ntfs-scan.py: scan of a Windows image"] --> data
   table --> policy["name-policy.c: which name for this program?"]
   query["a program asks for the name"] --> policy
 ```
@@ -444,16 +445,36 @@ in `untested` why not. The build stops if it has neither.
 
 ### Scanning a new Windows build
 
-The scan repeats what made this list:
+One command repeats the search on a Windows image, and compares it with the data file:
 
-1. Extract System32, its subfolders and the drivers from the new image.
-2. Find the text "NTFS", in both cases.
-3. Download the public symbols and name the functions.
-4. Compare with the data file, by file and function.
+```sh
+driver/ntfs-scan.py                       # .lab/iso/win11.iso
+driver/ntfs-scan.py ~/Downloads/new.iso   # or an install.wim, .esd, the first .swm, or a folder
+```
 
-The report has three parts: files added, files removed, and files whose functions changed.
-New files enter the data file as "unreviewed", with the answer "Btrfs" until someone reads
-them. Each entry then records the newest build it was seen on.
+It needs `wimlib-imagex`, and `7z` or `osirrox` for an ISO. It takes about 3 minutes, and keeps
+the files it unpacked in `.lab/cache/ntfs-scan` (about 10 GB). Delete that folder when done.
+
+1. **Unpack:** System32 with all its subfolders, `SysWOW64`, `Program Files`, `Program Files (x86)`
+   (Store apps are in `Program Files\WindowsApps`), and `Windows\SystemApps`. It also opens the
+   OneDrive installer, which carries OneDrive's own files inside it.
+2. **Search:** "NTFS", "Ntfs" and "ntfs", in ASCII and UTF-16. Other mixes, like "ntFS" in
+   "ContentFSystem", are parts of other words, so they are skipped.
+3. **Name the functions:** it finds each instruction that loads the text, and the function
+   around it. Microsoft's public symbols give the name. Without symbols the function is
+   "unnamed".
+4. **Compare** with the data file, by folder and file name. A version number in a folder name
+   is ignored, so a new Edge is not a new file.
+
+The report lists files added, files gone, and files whose functions changed. It also lists the
+files without public symbols, whose functions can't be compared. `SysWOW64` holds 32-bit copies,
+so it is only counted. Files without code, like translations, are only counted too.
+
+The exit code is 0 when the data file matches, and 1 when a person has to look. After reading
+the report, `driver/ntfs-scan.py --write` adds each new file as "unreviewed" and writes the new
+function names. An unreviewed file always gets "Btrfs": `driver/ntfs-checks.py check` refuses
+anything else. It also refuses "NTFS" for a file outside System32, because the driver only
+trusts that folder. `tests/ntfs-scan` tests the scan on small made-up files.
 
 ## Not proven
 
@@ -463,4 +484,4 @@ them. Each entry then records the newest build it was seen on.
 - **Danger of "NTFS" for shadow copies, BitLocker and Reset:** reasoning, not tested.
 - **Visible effect of the lock screen widget check:** a guess.
 - **How Filter Manager picks a type number:** a guess.
-- **Everything outside System32:** not searched.
+- **The 171 unreviewed files:** found by the scan, most not read yet.

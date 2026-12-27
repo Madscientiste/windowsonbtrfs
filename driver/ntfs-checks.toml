@@ -1,13 +1,17 @@
 # Windows files that ask for the file system's name and compare it with "NTFS".
 #
 # One entry per file. docs/ntfs-checks.md explains each group in plain words.
-# Source: a search of C:\Windows\System32 for the UTF-16 text "NTFS", build 10.0.26300.
-# Subfolders, drivers and Program Files were not searched yet.
+# Source: driver/ntfs-scan.py, on Windows 11 build 10.0.26300. It searches System32 with its subfolders,
+# Program Files, the Store apps and the OneDrive installer for "NTFS", "Ntfs" and "ntfs".
 #
 # Fields:
-#   name         the file in System32
-#   functions    the functions that use the text, from Microsoft's public symbols
-#   category     needs-feature: the code then uses an NTFS feature (a control code, shadow copies, EFS)
+#   name         the file
+#   folder       optional: its folder inside Windows' drive. Without it, Windows\System32
+#   functions    the functions that use the text, from Microsoft's public symbols. driver/ntfs-scan.py writes them
+#   texts        optional: the texts found, for an entry nobody read yet
+#   kind         optional: x64, .NET or script, for an entry nobody read yet
+#   category     unreviewed:    found by the scan, not read yet. Its answer is always "Btrfs"
+#                needs-feature: the code then uses an NTFS feature (a control code, shadow copies, EFS)
 #                raw-disk:      the code reads or writes NTFS structures on the disk itself
 #                name-only:     the code only compares the name, and then works the same way
 #                text-only:     the text is shown, logged, or used to format a new volume
@@ -41,7 +45,7 @@ Add-AppxPackage -ForceApplicationShutdown -DisableDevelopmentMode -Register "$($
 
 [[file]]
 name = "StorSvc.dll"
-functions = ["StorageService::SupportsAppXInstall", "StorageService::DetermineFormatState", "StorageService::FormatVolume"]
+functions = ["StorageService::SupportsAppXInstall", "StorageService::DetermineFormatState", "StorageService::FormatVolume", "FileSystemUtility::Initialize"]
 category = "name-only"
 answer = "NTFS"
 why = "SupportsAppXInstall says yes only for FAT32, exFAT and NTFS. DetermineFormatState turns the name into a number. FormatVolume passes NTFS when it formats a new card or disk."
@@ -91,7 +95,7 @@ Need ((Get-Content junction\f.txt) -eq 'x' -and (Get-Content hard.txt) -eq 'x') 
 
 [[file]]
 name = "fsutil.exe"
-functions = ["IsVolumeLocalNTFS", "IsVolumeNTFS", "IsVolumeLocalNTFSandREFS", "IsVolumeNTFSandREFS", "IsVolumeLocalNTFSAllFATandREFS", "RegistryQueryValueKey", "RegistrySetValueKey", "SymlinkQueryRegistry", "SymlinkSetRegistry"]
+functions = ["IsVolumeLocalNTFS", "IsVolumeNTFS", "IsVolumeLocalNTFSandREFS", "IsVolumeNTFSandREFS", "IsVolumeLocalNTFSAllFATandREFS", "RegistryQueryValueKey", "RegistrySetValueKey", "SymlinkQueryRegistry", "SymlinkSetRegistry", "EnumerateCorruptionLogVolume", "NtfsTraceDecode", "NtfsTraceQuery", "NtfsTraceStart", "NtfsTraceStop", "QueryCorruptionStateGlobal", "SetShortNameRegistryKey", "ShortNameQuery", "ShortNameQueryVolumeBehavior", "ShortNameSet", "a function after DisableLastAccessShow"]
 category = "name-only"
 answer = "NTFS"
 why = "About 50 subcommands check the name first (objectid, usn, repair, quota, sparse, file layout, and more), then send their own control code. The registry functions only use the text."
@@ -135,10 +139,10 @@ untested = "no widget package to try it with was found yet"
 
 [[file]]
 name = "processmodel.dll"
-functions = ["SandboxFilesystem function that calls EnsureBfsAttachedToVolume (no public name)"]
+functions = ["a function after ??1_Clear_guard@?$_Hash@V?$_Uset_traits@V?$basic_string@GU?$char_traits@G@std@@V?$allocator@G@2@@std@@V?$_Uhash_compare@V?$basic_string@GU?$cha"]
 category = "name-only"
 answer = "Btrfs"
-why = "When the volume is NOT NTFS, it asks to attach BFS (the brokering file system filter) to the volume. On NTFS it skips that call."
+why = "When the volume is NOT NTFS, it asks to attach BFS (the brokering file system filter) to the volume. On NTFS it skips that call. The function has no public name: it is part of SandboxFilesystem and calls EnsureBfsAttachedToVolume."
 evidence = "code"
 seen_on = "10.0.26300"
 breaks = "Nothing known. Guess: NTFS gets BFS another way, so answering NTFS here could leave sandboxed apps without it."
@@ -208,7 +212,7 @@ test_expect = "Exit code below 8, and the same files and rights as on NTFS."
 
 [[file]]
 name = "winipcfile.dll"
-functions = ["RobocopyUtilities::IsVolumeNTFS"]
+functions = ["Microsoft::InformationProtection::RobocopyUtilities::IsVolumeNTFS"]
 category = "name-only"
 answer = "Btrfs"
 why = "Information Protection file copy helper; checks NTFS before a copy. Callers not traced."
@@ -278,7 +282,7 @@ test_expect = "missing"
 
 [[file]]
 name = "defragsvc.dll"
-functions = ["CDefragEngine::_GetVolumeDefragmentableStatus", "SxQueryVolume", "CDefragOperation::_CreateVolumeForFileSystem"]
+functions = ["CDefragEngine::_GetVolumeDefragmentableStatus", "SxQueryVolume", "CDefragOperation::_CreateVolumeForFileSystem", "??1?$CComObjectNoLock@VCNtfsFileCompare@@@ATL@@QEAA@XZ", "CCsvfsNtfsVolume::CreateInstance", "CCsvfsNtfsVolume::GetVolumeInformationW", "CCsvfsNtfsVolume::IsCsvInRedirectedMode", "CCsvfsNtfsVolume::_Initialize", "CNtfsFileCompare::CreateInstance", "CNtfsFileCompare::Initialize", "CNtfsVolume::AddBootOptimizationFile", "CNtfsVolume::AddDefragListFile", "CNtfsVolume::AttachFileList", "CNtfsVolume::ClearBootOptimizationFiles", "CNtfsVolume::CreateInstance", "CNtfsVolume::DuplicateFile", "CNtfsVolume::FinalConstruct", "CNtfsVolume::FinalRelease", "CNtfsVolume::GetFileOperation", "CNtfsVolume::GetFirstFile", "CNtfsVolume::GetNextRegionOnFlash", "CNtfsVolume::GetSupportedOperations", "CNtfsVolume::GetTierClass", "CNtfsVolume::GetTierFlags", "CNtfsVolume::GetTierRegionFlags", "CNtfsVolume::GetVolumeInformationW", "CNtfsVolume::RemoveFile", "CNtfsVolume::ScanFile", "CNtfsVolume::SetPerFileOperation", "CNtfsVolume::ShrinkVolume", "CNtfsVolume::_DoesPathContainWildCards", "CNtfsVolume::_FindClose", "CNtfsVolume::_FindFirstFile", "CNtfsVolume::_FindNextFile", "CNtfsVolume::_GetFRNFromHandle", "CNtfsVolume::_GetFile", "CNtfsVolume::_GetFileIdFromFilePath", "CNtfsVolume::_GetHandleToFile", "CNtfsVolume::_GetNextFileId", "CNtfsVolume::_GetNextStreamEntry", "CNtfsVolume::_Initialize", "CNtfsVolume::_IsFileOnVolume", "CNtfsVolume::_ReadMaxFRN"]
 category = "needs-feature"
 answer = "Btrfs"
 why = "Optimize Drives works on NTFS, REFS and CSVFS only, each with its own engine. The NTFS engine reads the volume bitmap and moves files (FSCTL_GET_VOLUME_BITMAP, FSCTL_MOVE_FILE). Our driver refuses both."
@@ -314,7 +318,7 @@ test_expect = "missing"
 
 [[file]]
 name = "swprv.dll"
-functions = ["CVsSoftwareProvider::GetVolumeInformationFlags", "CVssQueuedSnapshot::PreAutoRecoverSnapshot"]
+functions = ["CVsSoftwareProvider::GetVolumeInformationFlags", "CVssQueuedSnapshot::PreAutoRecoverSnapshot", "FveCheckVolumeTypeEx"]
 category = "needs-feature"
 answer = "Btrfs"
 why = "Windows' own shadow copy provider supports only NTFS and ReFS. Shadow copies copy disk blocks into a hidden file whose disk position must never move. Btrfs moves data on every write."
@@ -350,7 +354,7 @@ test_expect = "missing"
 
 [[file]]
 name = "sdengin2.dll"
-functions = ["CSdBackupConfigImpl::_WriteConfig", "CZipRestoreFile::_VerifyDestinationVolume", "CSdRestoreImpl::_RestoreDirectory"]
+functions = ["CSdBackupConfigImpl::_WriteConfig", "CZipRestoreFile::_VerifyDestinationVolume", "CSdRestoreImpl::_RestoreDirectory", "FveCheckVolumeTypeEx", "a function after wil::details::IsFeatureConfigured"]
 category = "needs-feature"
 answer = "Btrfs"
 why = "Backup and Restore (Windows 7) needs an NTFS backup target and restores NTFS details only to NTFS."
@@ -374,7 +378,7 @@ test_expect = "missing"
 
 [[file]]
 name = "fveapi.dll"
-functions = ["CheckSystemVolume"]
+functions = ["CheckSystemVolume", "FveCheckVolumeTypeEx"]
 category = "needs-feature"
 answer = "Btrfs"
 why = "BitLocker refuses with 0x8031002B when the system volume is not NTFS (exact compare)."
@@ -386,7 +390,7 @@ test_expect = "Status shows no encryption, and 'manage-bde -on C:' fails with a 
 
 [[file]]
 name = "fveapibase.dll"
-functions = ["CheckSystemVolume"]
+functions = ["CheckSystemVolume", "FveCheckVolumeTypeEx"]
 category = "needs-feature"
 answer = "Btrfs"
 why = "Same check as fveapi.dll."
@@ -446,7 +450,7 @@ test_expect = "missing"
 
 [[file]]
 name = "vds.exe"
-functions = ["CVdsVolume::GetProperties", "CVdsVolume::Extend", "CVdsVolume::Shrink", "CVdsVolume::QueryMaxReclaimableBytes", "CVdsVolume::GetFileSystemPropertiesInternal", "CVdsVolume::Format", "CVdsVolume::FormatInternal", "CVdsVolume::SetupFormatThreadParam", "CVdsDiskLun::FormatPartition", "CVdsService::QueryFileSystemTypes"]
+functions = ["CVdsVolume::GetProperties", "CVdsVolume::Extend", "CVdsVolume::Shrink", "CVdsVolume::QueryMaxReclaimableBytes", "CVdsVolume::GetFileSystemPropertiesInternal", "CVdsVolume::Format", "CVdsVolume::FormatInternal", "CVdsVolume::SetupFormatThreadParam", "CVdsDiskLun::FormatPartition", "CVdsService::QueryFileSystemTypes", "FveCheckVolumeTypeEx"]
 category = "needs-feature"
 answer = "Btrfs"
 why = "The disk service grows and shrinks NTFS with FSCTL_EXTEND_VOLUME and FSCTL_SHRINK_VOLUME. Our driver refuses both. The format functions only pass the name of a new file system."
@@ -470,7 +474,7 @@ test_expect = "missing"
 
 [[file]]
 name = "mispace.dll"
-functions = ["SmFileSystemTypeToString", "CSmVolume::Format", "CSmVolume::_CheckSupportedOperation", "CSmVolume::_Fix", "PuGetCSVDownlevelFileSystemType", "SxQueryVolume"]
+functions = ["CSmVolume::Format", "CSmVolume::_CheckSupportedOperation", "CSmVolume::_Fix", "PuGetCSVDownlevelFileSystemType", "SxQueryVolume", "FveCheckVolumeTypeEx", "PuGetFileSystemType", "PuGetVolumeFileSystemType", "QueryFileSystemPolicy", "SC_DISK::IsVbr", "a function after SmFileSystemTypeToString"]
 category = "needs-feature"
 answer = "Btrfs"
 why = "The Storage Management API behind Get-Volume, Repair-Volume and Optimize-Volume. Repair and optimize run NTFS tools when the name is NTFS."
@@ -482,7 +486,7 @@ test_expect = "FileSystem shows Btrfs, and Repair-Volume fails cleanly."
 
 [[file]]
 name = "SettingsHandlers_Storage.dll"
-functions = ["CNewVolumeBrowseFolderButton::Invoke", "CNewVolumeHandlerBase::VerifySelectedPath", "CAddPathHandler browse button", "DM_PART::GetVolumeFileSystemType"]
+functions = ["DM_PART::GetVolumeFileSystemType", "?Invoke@?$CNewVolumeBrowseFolderButton@VCAddPathHandler@implementation@StorageHandlers@winrt@@@implementation@StorageHandlers@winrt@@MEAAXPEAUHWND__@@@Z", "?Invoke@?$CNewVolumeBrowseFolderButton@VCNewVolumeHandlerBase@implementation@StorageHandlers@winrt@@@implementation@StorageHandlers@winrt@@MEAAXPEAUHWND__@@@Z", "FveCheckVolumeTypeEx", "SC_DISK::IsVbr", "winrt::StorageHandlers::implementation::CNewVolumeHandlerBase::VerifySelectedPath"]
 category = "needs-feature"
 answer = "Btrfs"
 why = "Settings, Disks and volumes: a folder used as a mount point must be on NTFS or ReFS. GetVolumeFileSystemType asks FSCTL_QUERY_FILE_SYSTEM_RECOGNITION first, then compares the name."
@@ -494,7 +498,7 @@ test_expect = "missing"
 
 [[file]]
 name = "setupcl.dll"
-functions = ["SclGrowPartition", "SclFsProcessVolume"]
+functions = ["SclFsProcessVolume", "a function after SclGrowPartition"]
 category = "needs-feature"
 answer = "Btrfs"
 why = "Sysprep cloning grows the NTFS file system after the partition grows."
@@ -506,7 +510,7 @@ test_expect = "missing"
 
 [[file]]
 name = "discan.dll"
-functions = ["CDiskScanner::ScrubVolume"]
+functions = ["CDiskScanner::ScrubVolume", "CScrub::ScrubNtfsSystemFileInternal", "CScrub::ScrubNtfsSystemFiles", "CScrub::_ScrubNtfsSystemAttributes"]
 category = "needs-feature"
 answer = "Btrfs"
 why = "The integrity scrub task compares the name with NTFS before a scrub."
@@ -518,7 +522,7 @@ test_expect = "missing"
 
 [[file]]
 name = "fsavailux.exe"
-functions = ["FindAndScan"]
+functions = ["FindAndScan", "ScheduleFull", "ScheduleSpotFix"]
 category = "needs-feature"
 answer = "any"
 why = "Cluster Shared Volume corruption scan. Server only."
@@ -566,7 +570,7 @@ test_expect = "missing"
 
 [[file]]
 name = "workfolderssvc.dll"
-functions = ["CSyncStateManager::ValidateSyncFolder"]
+functions = ["CSyncStateManager::ValidateSyncFolder", "CNtfsBaseFileConcurrencyBlob::Compare", "CNtfsBaseFileConcurrencyBlob::CreateInstance", "CNtfsBaseFileConcurrencyBlob::FinalConstruct", "CNtfsBaseFileConcurrencyBlob::GetConcurrencyString", "CNtfsBaseItemMetadata::GetChangeTime", "CNtfsBaseItemMetadata::GetConcurrencyBlob", "CNtfsBaseItemMetadata::GetFileIdColumn", "CNtfsBaseItemMetadata::GetUsn", "CNtfsBaseItemMetadata::MarkCustomFieldsAsDeleted", "CNtfsBaseItemMetadata::QueryInterface", "CNtfsBaseItemMetadata::SetFileIdColumn", "CNtfsBaseItemMetadata::Update", "CNtfsBaseReplicaMetadata::CreateFileMetadata", "CNtfsBaseReplicaMetadata::CreateInstance", "CNtfsBaseReplicaMetadata::DoExtensionPostRestoreFixup", "CNtfsBaseReplicaMetadata::GetCustomFieldsSchema", "CNtfsBaseReplicaMetadata::GetFileIdFromFileSystem", "CNtfsFileSystemApplier::ArchiveCurrentAndUpdate", "CNtfsFileSystemApplier::ArchiveStaged", "CNtfsFileSystemApplier::BuildSimpleSwapPlan", "CNtfsFileSystemApplier::CheckAccess", "CNtfsFileSystemApplier::CleanupSwapPlan", "CNtfsFileSystemApplier::CloseActionHandleAndGetConcurrencyBlob", "CNtfsFileSystemApplier::CompareFileContent", "CNtfsFileSystemApplier::Create", "CNtfsFileSystemApplier::CreateFromStaged", "CNtfsFileSystemApplier::CreateInPlace", "CNtfsFileSystemApplier::CreateInstance", "CNtfsFileSystemApplier::Delete", "CNtfsFileSystemApplier::DeleteExcludeListedChildren", "CNtfsFileSystemApplier::DeleteSingle", "CNtfsFileSystemApplier::FinalConstruct", "CNtfsFileSystemApplier::GetParentFileId", "CNtfsFileSystemApplier::GetTempSwapFilePath", "CNtfsFileSystemApplier::IsFileGhosted", "CNtfsFileSystemApplier::IsFileGhostedAndPresent", "CNtfsFileSystemApplier::OpenFileForCompare", "CNtfsFileSystemApplier::PerformSwapPlan", "CNtfsFileSystemApplier::ReconcileUpdate", "CNtfsFileSystemApplier::SwapUpdate", "CNtfsFileSystemApplier::Update", "CNtfsFileSystemApplier::UpdateFromStaged", "CNtfsFileSystemApplier::UpdateInPlace", "CNtfsFileSystemApplier::ValidateFileUnchanged", "CNtfsFileSystemApplier::ValidateReconcilable", "CNtfsFileSystemApplier::ValidateStagedFile", "CNtfsFileSystemInterface::CheckFileAgainstReparsePoint", "CNtfsFileSystemInterface::CreateConcurrencyBlob", "CNtfsFileSystemInterface::CreateFilePathUtilities", "CNtfsFileSystemInterface::CreateFileSystemApplier", "CNtfsFileSystemInterface::CreateInstance", "CNtfsFileSystemInterface::CreateLocalTransferInterface", "CNtfsFileSystemInterface::CreateRootItemInDb", "CNtfsFileSystemInterface::FinalConstruct", "CNtfsPathUtilities::CombinePaths", "CNtfsPathUtilities::FinalConstruct", "CNtfsPathUtilities::GetAbsolutePath", "NtfsBaseFileConcurrencyBlobCreateInstance"]
 category = "needs-feature"
 answer = "Btrfs"
 why = "Work Folders (a company file sync) accepts an NTFS sync folder only. What it needs from NTFS was not traced."
@@ -626,7 +630,7 @@ test_expect = "missing"
 
 [[file]]
 name = "autochk.exe"
-functions = ["NTFS_SA::VerifyAndFix"]
+functions = ["NTFS_SA::VerifyAndFix", "BuildOrphanSubDir", "ConnectFile", "CreateNtfsDirectory", "EnsureSystemFilesInUse", "EnsureValidFileAttributes", "ExtractExtendInfo", "IFS_SYSTEM::FindNtfsVersion", "IFS_SYSTEM::QueryFileSystemTypePrimary", "IFS_SYSTEM::QueryFileSystemTypeSecondary", "InvokeAutoChk", "MarkQuotaOutOfDate", "NTFS_ATTRIBUTE_DEFINITION_TABLE::VerifyAndFix", "NTFS_ATTRIBUTE_LIST::VerifyAndFix", "NTFS_ATTRIBUTE_RECORD::CheckForUnUseClustersBootRelocations", "NTFS_ATTRIBUTE_RECORD::UseClusters", "NTFS_BAD_CLUSTER_FILE::VerifyAndFix", "NTFS_FILE_RECORD_SEGMENT::RecoverFile", "NTFS_FILE_RECORD_SEGMENT::VerifyAndFixFileNames", "NTFS_FRS_STRUCTURE::LoneFrsAllocationCheck2", "NTFS_FRS_STRUCTURE::VerifyAndFix", "NTFS_INDEX_TREE::ResetLsns", "NTFS_LOG_FILE::MarkVolumeChecked", "NTFS_LOG_FILE::Reset", "NTFS_LOG_FILE::VerifyAndFix", "NTFS_MFT_INFO::ExtractIndexEntryInfo", "NTFS_REFLECTED_MASTER_FILE_TABLE::VerifyAndFix", "NTFS_SA::AddNewSdAttributes", "NTFS_SA::AdvanceUsnJournal", "NTFS_SA::AreBitmapsEqual", "NTFS_SA::CheckAllForData", "NTFS_SA::CheckExtendSystemFiles", "NTFS_SA::CreateElementaryStructures", "NTFS_SA::EnsureSurjectiveAttrList", "NTFS_SA::EnsureWellDefinedAttrList", "NTFS_SA::FetchMftDataAttribute", "NTFS_SA::FetchUpcaseTable", "NTFS_SA::FixProblemSids", "NTFS_SA::GenerateUsedNotFoundEntries", "NTFS_SA::HotfixMftData", "NTFS_SA::OldOrphanRecovery", "NTFS_SA::ProcessFiles", "NTFS_SA::ProperOrphanRecovery", "NTFS_SA::QueryDefaultAttributeDefinitionTable", "NTFS_SA::QueryListOfFrs", "NTFS_SA::RecoverMftDataAttribute", "NTFS_SA::RecoverOrphans", "NTFS_SA::ResetLsns", "NTFS_SA::ResetUsns", "NTFS_SA::ResizeCleanLogFile", "NTFS_SA::SDSEntryCorrupt", "NTFS_SA::ScanAndValidateIndexes", "NTFS_SA::SpotFixVerify", "NTFS_SA::TraverseIndexTree", "NTFS_SA::ValidateCriticalFrs", "NTFS_SA::ValidateEntriesInIndex", "NTFS_SA::ValidateEntriesInIndex2", "NTFS_SA::ValidateEntriesInIndexUsingMftInfo", "NTFS_SA::ValidateEntriesInObjIdIndex2", "NTFS_SA::ValidateEntriesInReparseIndex2", "NTFS_SA::ValidateIndices", "NTFS_SA::ValidateSDSStream", "NTFS_SA::ValidateSecurityDescriptors", "NTFS_SA::ValidateUsnJournal", "NTFS_SA::VerifyAndFixAttribute", "NTFS_SA::VerifyAndFixChildFrs", "NTFS_SA::VerifyAndFixFrsSd", "NTFS_SA::VerifyAndFixIndex", "NTFS_SA::VerifyAndFixMultiFrsFile", "NTFS_SA::VerifyIndexesInFileRecord", "NTFS_SA::VerifySecurityDescriptorBlock", "NTFS_UPCASE_FILE::VerifyAndFix", "PerformBootRelocation", "RecoverAllUserFiles", "RecoverFreeSpace", "RemoveBadLink", "UpdateChkdskInfo", "ValidateEa", "ValidateReparsePoint"]
 category = "raw-disk"
 answer = "Btrfs"
 why = "The boot-time disk check. The text is a message inside the NTFS checker, which reads NTFS structures on the disk."
@@ -638,7 +642,7 @@ test_expect = "No NTFS check is scheduled for C:."
 
 [[file]]
 name = "untfs.dll"
-functions = ["GetFilesystemInformation"]
+functions = ["GetFilesystemInformation", "BuildOrphanSubDir", "Chkdsk", "ChkdskEx", "ConnectFile", "CreateNtfsDirectory", "EnsureSystemFilesInUse", "EnsureValidFileAttributes", "Extend", "ExtractExtendInfo", "Format", "FormatEx", "MarkQuotaOutOfDate", "NTFS_ATTRIBUTE_DEFINITION_TABLE::VerifyAndFix", "NTFS_ATTRIBUTE_LIST::VerifyAndFix", "NTFS_ATTRIBUTE_RECORD::CheckForUnUseClustersBootRelocations", "NTFS_ATTRIBUTE_RECORD::UseClusters", "NTFS_BAD_CLUSTER_FILE::VerifyAndFix", "NTFS_FILE_RECORD_SEGMENT::RecoverFile", "NTFS_FILE_RECORD_SEGMENT::VerifyAndFixFileNames", "NTFS_FRS_STRUCTURE::LoneFrsAllocationCheck2", "NTFS_FRS_STRUCTURE::VerifyAndFix", "NTFS_INDEX_TREE::ResetLsns", "NTFS_LOG_FILE::MarkVolumeChecked", "NTFS_LOG_FILE::Reset", "NTFS_LOG_FILE::VerifyAndFix", "NTFS_MFT_INFO::ExtractIndexEntryInfo", "NTFS_REFLECTED_MASTER_FILE_TABLE::VerifyAndFix", "NTFS_SA::AddNewSdAttributes", "NTFS_SA::AdvanceUsnJournal", "NTFS_SA::AreBitmapsEqual", "NTFS_SA::CheckAllForData", "NTFS_SA::CheckExtendSystemFiles", "NTFS_SA::CreateElementaryStructures", "NTFS_SA::EnsureSurjectiveAttrList", "NTFS_SA::EnsureWellDefinedAttrList", "NTFS_SA::FetchAttributeDefinitionTable", "NTFS_SA::FetchMftDataAttribute", "NTFS_SA::FetchUpcaseTable", "NTFS_SA::FixProblemSids", "NTFS_SA::GenerateInvalidSid", "NTFS_SA::GenerateUsedNotFoundEntries", "NTFS_SA::HotfixMftData", "NTFS_SA::OldOrphanRecovery", "NTFS_SA::ProcessFiles", "NTFS_SA::ProperOrphanRecovery", "NTFS_SA::QueryDefaultAttributeDefinitionTable", "NTFS_SA::QueryListOfFrs", "NTFS_SA::RecoverMftDataAttribute", "NTFS_SA::RecoverOrphans", "NTFS_SA::ResetLsns", "NTFS_SA::ResetUsns", "NTFS_SA::ResizeCleanLogFile", "NTFS_SA::SDSEntryCorrupt", "NTFS_SA::ScanAndValidateIndexes", "NTFS_SA::SpotFixVerify", "NTFS_SA::TraverseIndexTree", "NTFS_SA::ValidateCriticalFrs", "NTFS_SA::ValidateEntriesInIndex", "NTFS_SA::ValidateEntriesInIndex2", "NTFS_SA::ValidateEntriesInIndexUsingMftInfo", "NTFS_SA::ValidateEntriesInObjIdIndex2", "NTFS_SA::ValidateEntriesInReparseIndex2", "NTFS_SA::ValidateIndices", "NTFS_SA::ValidateSDSStream", "NTFS_SA::ValidateSecurityDescriptors", "NTFS_SA::ValidateUsnJournal", "NTFS_SA::VerifyAndFix", "NTFS_SA::VerifyAndFixAttribute", "NTFS_SA::VerifyAndFixChildFrs", "NTFS_SA::VerifyAndFixFrsSd", "NTFS_SA::VerifyAndFixIndex", "NTFS_SA::VerifyAndFixMultiFrsFile", "NTFS_SA::VerifyIndexesInFileRecord", "NTFS_SA::VerifySecurityDescriptorBlock", "NTFS_UPCASE_FILE::VerifyAndFix", "NTFS_VOL::Extend", "PerformBootRelocation", "Recover", "RecoverAllUserFiles", "RecoverFreeSpace", "RemoveBadLink", "UpdateChkdskInfo", "ValidateEa", "ValidateReparsePoint", "VerifyExtendedSpace"]
 category = "raw-disk"
 answer = "Btrfs"
 why = "The NTFS checker and formatter used by chkdsk and format. It reads and writes NTFS structures on the disk."
@@ -650,7 +654,7 @@ test_expect = "chkdsk uses the btrfs checker (ubtrfs.dll) or says it is not avai
 
 [[file]]
 name = "fmifs.dll"
-functions = ["QueryFileSystemName"]
+functions = ["QueryFileSystemName", "ChkdskEx", "Extend", "Format", "FormatEx", "FormatEx2", "GetFirstCorruptionInfo", "InvokeAutoChk"]
 category = "raw-disk"
 answer = "Btrfs"
 why = "The text is only the version format 'NTFS %d.%d'. But fmifs is the dispatcher of format and chkdsk. Guess: it picks the checker file from the name (U plus name plus .dll), as WinBtrfs' ubtrfs.dll suggests."
@@ -698,7 +702,7 @@ test_expect = "'Bootcode is only available for FAT, FAT32, and NTFS volumes', no
 
 [[file]]
 name = "MBR2GPT.EXE"
-functions = ["pRestoreSysPart"]
+functions = ["pRestoreSysPart", "FveCheckVolumeTypeEx"]
 category = "raw-disk"
 answer = "Btrfs"
 why = "Converts a disk from MBR to GPT and rebuilds the system partition. It names NTFS for that partition."
@@ -710,7 +714,7 @@ test_expect = "missing"
 
 [[file]]
 name = "cnvfat.dll"
-functions = ["IsConversionAvailable (table FileSystemMap)"]
+functions = ["IsConversionAvailable (table FileSystemMap)", "ConvertFAT", "FAT_NTFS::Initialize", "FAT_NTFS::QueryNeededHoles"]
 category = "raw-disk"
 answer = "any"
 why = "convert.exe turns a FAT volume into NTFS. It only acts on FAT volumes."
@@ -722,7 +726,7 @@ test_expect = "missing"
 
 [[file]]
 name = "ResetEngine.dll"
-functions = ["Partition::Format", "OpFormatVolume::InternalLoad", "OpFormatVolume::InternalSave", "OpFormatVolume::SetTarget", "OpEraseMetadata::InternalExecute", "OpPartitionSystemDisk::InternalExecute"]
+functions = ["PushButtonReset::OpEraseMetadata::InternalExecute", "PushButtonReset::OpFormatVolume::InternalLoad", "PushButtonReset::OpFormatVolume::InternalSave", "PushButtonReset::OpFormatVolume::SetTarget", "PushButtonReset::OpPartitionSystemDisk::InternalExecute", "PushButtonReset::Partition::Format"]
 category = "raw-disk"
 answer = "Btrfs"
 why = "Reset this PC: formats with NTFS by default, and 'cleans NTFS metadata' with a control code (0x9037C) on the volume."
@@ -734,7 +738,7 @@ test_expect = "missing"
 
 [[file]]
 name = "winload.exe"
-functions = ["OslpInitializeBootFileSystemName", "OslpAddParentBootFileSystemName", "NtfspLookupAttributeVcnEx"]
+functions = ["OslpInitializeBootFileSystemName", "OslpAddParentBootFileSystemName", "NtfspLookupAttributeVcnEx", "FveCheckVolumeTypeEx", "FveFilteredRead", "NtfsMount", "NtfspInitializeFileContext", "OslpIsPagefileEncryptionEnabled", "SC_DISK::IsVbr"]
 category = "raw-disk"
 answer = "any"
 why = "Microsoft's boot loader. It has its own NTFS reader and uses NTFS as the default boot file system name. Our boot uses Quibble instead, so this code never runs."
@@ -746,7 +750,7 @@ test_expect = "missing"
 
 [[file]]
 name = "ntoskrnl.exe"
-functions = ["IopErrorLogThread", "IopSymlinkRegistryCallback"]
+functions = ["IopErrorLogThread", "IopSymlinkRegistryCallback", "??_C@_19ENNDBEJL@?$AAN?$AAT?$AAF?$AAS@EKOMKFNL@", "??_C@_19ENNDBEJL@?$AAN?$AAT?$AAF?$AAS@NNGAKEGL@", "??_C@_1BC@GMHCHEAF@?$AAn?$AAt?$AAf?$AAs?$AA?4?$AAs?$AAy?$AAs@EKOMKFNL@", "??_C@_1BC@GMHCHEAF@?$AAn?$AAt?$AAf?$AAs?$AA?4?$AAs?$AAy?$AAs@PBOPGDP@", "??_C@_1CC@NPNONEBA@?$AA?2?$AAF?$AAi?$AAl?$AAe?$AAS?$AAy?$AAs?$AAt?$AAe?$AAm?$AA?2?$AAN?$AAt?$AAf@PBOPGDP@", "??_C@_1IO@NFJIEDOB@?$AA?2?$AAR?$AAe?$AAg?$AAi?$AAs?$AAt?$AAr?$AAy?$AA?2?$AAM?$AAa?$AAc?$AAh?$AAi@NNGAKEGL@", "BcpDisplayEarlyBugCheckScreen", "IopRegistryCallback", "IopRegistryInitializeCallbacks", "PopBlackBoxDirectAccess", "PopBlackBoxUpdate", "PopInitializePowerButtonHold", "SC_DISK::IsVbr"]
 category = "text-only"
 answer = "any"
 why = "The error log thread compares the name of the driver that wrote an entry with NTFS. The other is the path of a policy key. Neither asks our volume for its name."
@@ -758,7 +762,7 @@ test_expect = "missing"
 
 [[file]]
 name = "ntkrla57.exe"
-functions = ["IopErrorLogThread", "IopSymlinkRegistryCallback"]
+functions = ["IopErrorLogThread", "IopSymlinkRegistryCallback", "??_C@_19ENNDBEJL@?$AAN?$AAT?$AAF?$AAS@EKOMKFNL@", "??_C@_19ENNDBEJL@?$AAN?$AAT?$AAF?$AAS@NNGAKEGL@", "??_C@_1BC@GMHCHEAF@?$AAn?$AAt?$AAf?$AAs?$AA?4?$AAs?$AAy?$AAs@EKOMKFNL@", "??_C@_1BC@GMHCHEAF@?$AAn?$AAt?$AAf?$AAs?$AA?4?$AAs?$AAy?$AAs@PBOPGDP@", "??_C@_1CC@NPNONEBA@?$AA?2?$AAF?$AAi?$AAl?$AAe?$AAS?$AAy?$AAs?$AAt?$AAe?$AAm?$AA?2?$AAN?$AAt?$AAf@PBOPGDP@", "??_C@_1IO@NFJIEDOB@?$AA?2?$AAR?$AAe?$AAg?$AAi?$AAs?$AAt?$AAr?$AAy?$AA?2?$AAM?$AAa?$AAc?$AAh?$AAi@NNGAKEGL@", "BcpDisplayEarlyBugCheckScreen", "IopRegistryCallback", "IopRegistryInitializeCallbacks", "PopBlackBoxDirectAccess", "PopBlackBoxUpdate", "PopInitializePowerButtonHold", "SC_DISK::IsVbr"]
 category = "text-only"
 answer = "any"
 why = "The same kernel, built for 5-level page tables."
@@ -770,7 +774,7 @@ test_expect = "missing"
 
 [[file]]
 name = "esentutl.exe"
-functions = ["ErrDetachFile"]
+functions = ["COSFile::ErrNTFSAttributeListSize", "a function after ErrDetachFile"]
 category = "text-only"
 answer = "any"
 why = "Prints volume details of a database file, with an NTFS-only line."
@@ -782,7 +786,7 @@ test_expect = "missing"
 
 [[file]]
 name = "fltMC.exe"
-functions = ["table FsTypes"]
+functions = ["ListAllVolumes"]
 category = "text-only"
 answer = "any"
 why = "Turns Filter Manager's file system type number into a name for 'fltmc volumes'."
@@ -794,7 +798,7 @@ test_expect = "C: is listed; record the type it shows."
 
 [[file]]
 name = "ReAgent.dll"
-functions = ["LogAllPartitionInfo", "winreCreatePartition", "winreProcessVolume", "winreRecreateTargetPartition"]
+functions = ["LogAllPartitionInfo", "winreCreatePartition", "winreProcessVolume", "winreRecreateTargetPartition", "FveCheckVolumeTypeEx", "MeetPartitionRequirements"]
 category = "text-only"
 answer = "any"
 why = "Recovery agent: log lines, and NTFS for the new recovery partition it creates."
@@ -806,7 +810,7 @@ test_expect = "missing"
 
 [[file]]
 name = "WinREAgent.dll"
-functions = ["Partition::Format"]
+functions = ["PushButtonReset::Partition::Format"]
 category = "text-only"
 answer = "any"
 why = "Formats a new recovery partition with NTFS."
@@ -830,7 +834,7 @@ test_expect = "missing"
 
 [[file]]
 name = "SessEnv.dll"
-functions = ["CVhdCreator::FormatVolumeNtfs"]
+functions = ["RdVhd::Util::CVhdCreator::FormatVolumeNtfs"]
 category = "text-only"
 answer = "any"
 why = "Formats a new remote desktop user disk with NTFS."
@@ -842,7 +846,7 @@ test_expect = "missing"
 
 [[file]]
 name = "vmrdvcore.dll"
-functions = ["CVhdCreator::FormatVolumeNtfs"]
+functions = ["RdVhd::Util::CVhdCreator::FormatVolumeNtfs", "RdVhd::Uvhd::CUvhdDiskManager::CreateUvhdTemplate"]
 category = "text-only"
 answer = "any"
 why = "Same code as SessEnv.dll."
@@ -854,7 +858,7 @@ test_expect = "missing"
 
 [[file]]
 name = "windlp.dll"
-functions = ["CDlpActionLayoutUsb::InitializeRoutine", "CDlpActionLayoutUsb::PrepareUsbMedia", "CDlpActionLayoutUsb::RecoverOemPartition"]
+functions = ["CDlpActionLayoutUsb::InitializeRoutine", "CDlpActionLayoutUsb::PrepareUsbMedia", "CDlpActionLayoutUsb::RecoverOemPartition", "FveCheckVolumeTypeEx"]
 category = "text-only"
 answer = "any"
 why = "Chooses NTFS, FAT32 or exFAT when it formats a USB stick."
@@ -878,7 +882,7 @@ test_expect = "missing"
 
 [[file]]
 name = "wsp_fs.dll"
-functions = ["NativeVolume::LoadVolumeInfo", "FindCsvFileSystemType"]
+functions = ["Wsp::Facade::FindCsvFileSystemType", "Wsp::Facade::NativeVolume::LoadVolumeInfo"]
 category = "text-only"
 answer = "any"
 why = "Storage provider: turns the name into a type number."
@@ -890,7 +894,7 @@ test_expect = "missing"
 
 [[file]]
 name = "wsp_health.dll"
-functions = ["table schemaDecl"]
+functions = []
 category = "text-only"
 answer = "any"
 why = "Names in a data table. No code reads the text directly."
@@ -902,7 +906,7 @@ test_expect = "missing"
 
 [[file]]
 name = "wsp_sr.dll"
-functions = ["table only"]
+functions = []
 category = "text-only"
 answer = "any"
 why = "Names in a data table, and the text 'Supports NTFS File System'. No code reads them directly."
@@ -914,7 +918,7 @@ test_expect = "missing"
 
 [[file]]
 name = "wpx.dll"
-functions = ["data table (not traced)"]
+functions = ["std::bad_alloc::bad_alloc"]
 category = "text-only"
 answer = "any"
 why = "The text sits in a table of names. Who reads the table was not traced."
@@ -923,3 +927,1797 @@ seen_on = "10.0.26300"
 breaks = "Nothing known."
 test_command = "missing"
 test_expect = "missing"
+
+# Found by driver/ntfs-scan.py and not read yet. Each one gets the answer Btrfs until it is.
+
+[[file]]
+name = "msedge.dll"
+folder = "Program Files (x86)\\Microsoft\\EdgeCore\\VERSION"
+functions = ["unnamed (no public symbols)"]
+texts = [".ntfs", "NTFS", "SYSTEM\\CurrentControlSet\\Services\\Ntfs\\EFS\\Parameters\\"]
+kind = "x64"
+category = "unreviewed"
+answer = "Btrfs"
+seen_on = "10.0.26300"
+
+[[file]]
+name = "msedge_renderer.dll"
+folder = "Program Files (x86)\\Microsoft\\EdgeCore\\VERSION"
+functions = ["unnamed (no public symbols)"]
+texts = [".ntfs", "NTFS", "SYSTEM\\CurrentControlSet\\Services\\Ntfs\\EFS\\Parameters\\"]
+kind = "x64"
+category = "unreviewed"
+answer = "Btrfs"
+seen_on = "10.0.26300"
+
+[[file]]
+name = "Microsoft.PackageManagement.ArchiverProviders.dll"
+folder = "Program Files (x86)\\WindowsPowerShell\\Modules\\PackageManagement\\VERSION"
+functions = []
+texts = ["NTFS_ACLS", "NTFS_TIMES"]
+kind = ".NET"
+category = "unreviewed"
+answer = "Btrfs"
+seen_on = "10.0.26300"
+
+[[file]]
+name = "7z.dll"
+folder = "Program Files\\Windows Defender Advanced Threat Protection\\Classification\\Dprt\\x64"
+functions = ["unnamed (no public symbols)"]
+texts = ["7z:0 zip:1 rar:3 001:9 cab:7 iso:8 xz:23 txz:23 lzma:16 tar:13 cpio:12 bz2:2 bzi", "NTFS", "NTFS    ", "NTFS-WinRE", "ntfs", "ntfs img"]
+kind = "x64"
+category = "unreviewed"
+answer = "Btrfs"
+seen_on = "10.0.26300"
+
+[[file]]
+name = "MsSense.dll"
+folder = "Program Files\\Windows Defender Advanced Threat Protection"
+functions = ["unnamed (no public symbols)"]
+texts = [".?AUFileNameInfo@NtfsVolume@@", ".?AUNtfsFileRecord@NtfsVolume@@", ".?AV?$CRefObjectFor@VINtfsData@@@CommonUtil@@", ".?AV?$CRefObjectFor@VINtfsIndexEntryIterator@@@CommonUtil@@", ".?AV?$CRefObjectFor@VIParseRecordCallback@NtfsVolume@@@CommonUtil@@", ".?AVDataCallback@?1??GetNtfsDataFromRecord@NtfsVolume@@QEBAJPEAPEBVINtfsData@@QE", ".?AVFileInfoCallback@?1??GetFileDataListByFileIdHelper@NtfsVolume@@AEBAXAEAV?$CS", ".?AVFileInfoCallback@?1??GetMftFileData@NtfsVolume@@AEAAJPEAPEAVNtfsFileData@@@Z", ".?AVINtfsData@@", ".?AVINtfsIndexEntryIterator@@"]
+kind = "x64"
+category = "unreviewed"
+answer = "Btrfs"
+seen_on = "10.0.26300"
+
+[[file]]
+name = "SenseDlpProcessor.exe"
+folder = "Program Files\\Windows Defender Advanced Threat Protection"
+functions = ["sense::Common::IsDriveNtfs"]
+texts = [".?AUFileNameInfo@NtfsVolume@@", ".?AUNtfsFileRecord@NtfsVolume@@", ".?AV?$CRefObjectFor@VINtfsData@@@CommonUtil@@", ".?AV?$CRefObjectFor@VINtfsIndexEntryIterator@@@CommonUtil@@", ".?AV?$CRefObjectFor@VIParseRecordCallback@NtfsVolume@@@CommonUtil@@", ".?AVDataCallback@?1??GetNtfsDataFromRecord@NtfsVolume@@QEBAJPEAPEBVINtfsData@@QE", ".?AVFileInfoCallback@?1??GetFileDataListByFileIdHelper@NtfsVolume@@AEBAXAEAV?$CS", ".?AVFileInfoCallback@?1??GetMftFileData@NtfsVolume@@AEAAJPEAPEAVNtfsFileData@@@Z", ".?AVINtfsData@@", ".?AVINtfsIndexEntryIterator@@"]
+kind = "x64"
+category = "unreviewed"
+answer = "Btrfs"
+seen_on = "10.0.26300"
+
+[[file]]
+name = "SenseDlpService.dll"
+folder = "Program Files\\Windows Defender Advanced Threat Protection"
+functions = ["unnamed (no public symbols)"]
+texts = [".?AUFileNameInfo@NtfsVolume@@", ".?AUNtfsFileRecord@NtfsVolume@@", ".?AV?$CRefObjectFor@VINtfsData@@@CommonUtil@@", ".?AV?$CRefObjectFor@VINtfsIndexEntryIterator@@@CommonUtil@@", ".?AV?$CRefObjectFor@VIParseRecordCallback@NtfsVolume@@@CommonUtil@@", ".?AVDataCallback@?1??GetNtfsDataFromRecord@NtfsVolume@@QEBAJPEAPEBVINtfsData@@QE", ".?AVFileInfoCallback@?1??GetFileDataListByFileIdHelper@NtfsVolume@@AEBAXAEAV?$CS", ".?AVFileInfoCallback@?1??GetMftFileData@NtfsVolume@@AEAAJPEAPEAVNtfsFileData@@@Z", ".?AVINtfsData@@", ".?AVINtfsIndexEntryIterator@@"]
+kind = "x64"
+category = "unreviewed"
+answer = "Btrfs"
+seen_on = "10.0.26300"
+
+[[file]]
+name = "SenseFx.exe"
+folder = "Program Files\\Windows Defender Advanced Threat Protection"
+functions = ["sense::Common::IsDriveNtfs", "sense::Streamer::FileStreamer::ConstructUsingRawDriveAccess"]
+texts = [".?AUFileNameInfo@NtfsVolume@@", ".?AUNtfsFileRecord@NtfsVolume@@", ".?AV?$CRefObjectFor@VINtfsData@@@CommonUtil@@", ".?AV?$CRefObjectFor@VINtfsIndexEntryIterator@@@CommonUtil@@", ".?AV?$CRefObjectFor@VIParseRecordCallback@NtfsVolume@@@CommonUtil@@", ".?AVDataCallback@?1??GetNtfsDataFromRecord@NtfsVolume@@QEBAJPEAPEBVINtfsData@@QE", ".?AVFileInfoCallback@?1??GetFileDataListByFileIdHelper@NtfsVolume@@AEBAXAEAV?$CS", ".?AVFileInfoCallback@?1??GetMftFileData@NtfsVolume@@AEAAJPEAPEAVNtfsFileData@@@Z", ".?AVINtfsData@@", ".?AVINtfsIndexEntryIterator@@"]
+kind = "x64"
+category = "unreviewed"
+answer = "Btrfs"
+seen_on = "10.0.26300"
+
+[[file]]
+name = "SenseIR.exe"
+folder = "Program Files\\Windows Defender Advanced Threat Protection"
+functions = ["a function after ??$Write@U?$_tlgWrapperByVal@$03@@U?$_tlgWrapSz@_W@@U?$_tlgWrapSz@D@@U3@@?$_tlgWriteTemplate@$$A6AJPEBU_tlgProvider_t@@PEBXPEBU_GUID@@2IPEAU_EV", "sense::Common::IsDriveNtfs", "sense::IncidentResponse::SenseIrUtils::EnumerateFilesOnAllDrives", "sense::Streamer::FileStreamer::ConstructUsingRawDriveAccess"]
+texts = [".?AUFileNameInfo@NtfsVolume@@", ".?AUNtfsFileRecord@NtfsVolume@@", ".?AV?$CRefObjectFor@VINtfsData@@@CommonUtil@@", ".?AV?$CRefObjectFor@VINtfsIndexEntryIterator@@@CommonUtil@@", ".?AV?$CRefObjectFor@VIParseRecordCallback@NtfsVolume@@@CommonUtil@@", ".?AVDataCallback@?1??GetNtfsDataFromRecord@NtfsVolume@@QEBAJPEAPEBVINtfsData@@QE", ".?AVFileInfoCallback@?1??GetFileDataListByFileIdHelper@NtfsVolume@@AEBAXAEAV?$CS", ".?AVFileInfoCallback@?1??GetMftFileData@NtfsVolume@@AEAAJPEAPEAVNtfsFileData@@@Z", ".?AVINtfsData@@", ".?AVINtfsIndexEntryIterator@@"]
+kind = "x64"
+category = "unreviewed"
+answer = "Btrfs"
+seen_on = "10.0.26300"
+
+[[file]]
+name = "SenseSampleUploader.exe"
+folder = "Program Files\\Windows Defender Advanced Threat Protection"
+functions = ["sense::Common::IsDriveNtfs", "sense::Streamer::FileStreamer::ConstructUsingRawDriveAccess"]
+texts = [".?AUFileNameInfo@NtfsVolume@@", ".?AUNtfsFileRecord@NtfsVolume@@", ".?AV?$CRefObjectFor@VINtfsData@@@CommonUtil@@", ".?AV?$CRefObjectFor@VINtfsIndexEntryIterator@@@CommonUtil@@", ".?AV?$CRefObjectFor@VIParseRecordCallback@NtfsVolume@@@CommonUtil@@", ".?AVDataCallback@?1??GetNtfsDataFromRecord@NtfsVolume@@QEBAJPEAPEBVINtfsData@@QE", ".?AVFileInfoCallback@?1??GetFileDataListByFileIdHelper@NtfsVolume@@AEBAXAEAV?$CS", ".?AVFileInfoCallback@?1??GetMftFileData@NtfsVolume@@AEAAJPEAPEAVNtfsFileData@@@Z", ".?AVINtfsData@@", ".?AVINtfsIndexEntryIterator@@"]
+kind = "x64"
+category = "unreviewed"
+answer = "Btrfs"
+seen_on = "10.0.26300"
+
+[[file]]
+name = "SenseTracer.exe"
+folder = "Program Files\\Windows Defender Advanced Threat Protection"
+functions = ["sense::Common::IsDriveNtfs", "sense::Streamer::FileStreamer::ConstructUsingRawDriveAccess"]
+texts = [".?AUFileNameInfo@NtfsVolume@@", ".?AUNtfsFileRecord@NtfsVolume@@", ".?AV?$CRefObjectFor@VINtfsData@@@CommonUtil@@", ".?AV?$CRefObjectFor@VINtfsIndexEntryIterator@@@CommonUtil@@", ".?AV?$CRefObjectFor@VIParseRecordCallback@NtfsVolume@@@CommonUtil@@", ".?AVDataCallback@?1??GetNtfsDataFromRecord@NtfsVolume@@QEBAJPEAPEBVINtfsData@@QE", ".?AVFileInfoCallback@?1??GetFileDataListByFileIdHelper@NtfsVolume@@AEBAXAEAV?$CS", ".?AVFileInfoCallback@?1??GetMftFileData@NtfsVolume@@AEAAJPEAPEAVNtfsFileData@@@Z", ".?AVINtfsData@@", ".?AVINtfsIndexEntryIterator@@"]
+kind = "x64"
+category = "unreviewed"
+answer = "Btrfs"
+seen_on = "10.0.26300"
+
+[[file]]
+name = "SenseTVM.exe"
+folder = "Program Files\\Windows Defender Advanced Threat Protection"
+functions = ["a function after _should_initialize_environment"]
+texts = ["Failed to mount volumesrc\\collection\\file_indexer\\ntfs_drive_processor.rs", "File IndexerNTFS", "sense_tvm::collection::file_indexer::ntfs_drive_processorsrc\\collection\\file_ind"]
+kind = "x64"
+category = "unreviewed"
+answer = "Btrfs"
+seen_on = "10.0.26300"
+
+[[file]]
+name = "MpRtp.dll"
+folder = "Program Files\\Windows Defender"
+functions = []
+texts = ["  NTFS Cache Statistics (Instance Cache Type:%s):"]
+kind = "x64"
+category = "unreviewed"
+answer = "Btrfs"
+seen_on = "10.0.26300"
+
+[[file]]
+name = "WindowsPackageManager.dll"
+folder = "Program Files\\WindowsApps\\Microsoft.DesktopAppInstaller"
+functions = ["unnamed (no public symbols)"]
+texts = ["NTFS"]
+kind = "x64"
+category = "unreviewed"
+answer = "Btrfs"
+seen_on = "10.0.26300"
+
+[[file]]
+name = "WidgetBoardView.dll"
+folder = "Program Files\\WindowsApps\\MicrosoftWindows.Client.WebExperience"
+functions = ["unnamed (no public symbols)"]
+texts = ["NTFS"]
+kind = "x64"
+category = "unreviewed"
+answer = "Btrfs"
+seen_on = "10.0.26300"
+
+[[file]]
+name = "Microsoft.PackageManagement.ArchiverProviders.dll"
+folder = "Program Files\\WindowsPowerShell\\Modules\\PackageManagement\\VERSION"
+functions = []
+texts = ["NTFS_ACLS", "NTFS_TIMES"]
+kind = ".NET"
+category = "unreviewed"
+answer = "Btrfs"
+seen_on = "10.0.26300"
+
+[[file]]
+name = "ActionCenter.dll"
+folder = "Windows\\System32"
+functions = []
+texts = ["Microsoft-Windows-Ntfs/WHC"]
+kind = "x64"
+category = "unreviewed"
+answer = "Btrfs"
+seen_on = "10.0.26300"
+
+[[file]]
+name = "aitstatic.exe"
+folder = "Windows\\System32"
+functions = []
+texts = ["Win32_PerfFormattedData_Counters_NtfsBucketizedPerformance", "Win32_PerfRawData_Counters_NtfsBucketizedPerformance"]
+kind = "x64"
+category = "unreviewed"
+answer = "Btrfs"
+seen_on = "10.0.26300"
+
+[[file]]
+name = "appidsvc.dll"
+folder = "Windows\\System32"
+functions = ["OnCreateProcessCallback"]
+texts = ["ntfsId"]
+kind = "x64"
+category = "unreviewed"
+answer = "Btrfs"
+seen_on = "10.0.26300"
+
+[[file]]
+name = "appraiser.dll"
+folder = "Windows\\System32"
+functions = ["Windows::Compat::Appraiser::AppraiserTestHooks::GetSettingsInternal", "Windows::Compat::Appraiser::AssetUtils::GetNtfsFileIds", "Windows::Compat::Appraiser::DataMigrationOutputter::GetConsumes", "Windows::Compat::Appraiser::DataMigrationOutputter::PullAssetInfoOrDefaults", "Windows::Compat::Appraiser::DataMigrationOutputter::WriteRegistryEntry", "Windows::Compat::Appraiser::FileInfo::AppendFileProperties", "Windows::Compat::Appraiser::FileInfo::GetProduces", "Windows::Compat::Appraiser::SetupDeserializer::RemoveUnnecessaryProperties"]
+texts = ["Failed to get NTFS file id, swallowing error: [0x%x].", "Failed to get NTFS file ids from file asset: [0x%x].", "NTFSFileIdHigh", "NTFSFileIdLow", "NtfsIdHigh", "NtfsIdLow", "RunAllErrorPrintfs", "RunAllPrintfs", "Windows::Compat::Appraiser::AssetUtils::GetNtfsFileIds", "Windows::Compat::Appraiser::FileInfo::GetNtfsFileId"]
+kind = "x64"
+category = "unreviewed"
+answer = "Btrfs"
+seen_on = "10.0.26300"
+
+[[file]]
+name = "AppVStreamingUX.exe"
+folder = "Windows\\System32\\AppV"
+functions = []
+texts = ["Write_APPV_CLIENT_Evt_ConfigurePackageFailedNonNTFSPackageStore"]
+kind = ".NET"
+category = "unreviewed"
+answer = "Btrfs"
+seen_on = "10.0.26300"
+
+[[file]]
+name = "AppVCatalog.dll"
+folder = "Windows\\System32"
+functions = []
+texts = ["ntfstofsmetadataconverter.hpp"]
+kind = "x64"
+category = "unreviewed"
+answer = "Btrfs"
+seen_on = "10.0.26300"
+
+[[file]]
+name = "AppVClient.exe"
+folder = "Windows\\System32"
+functions = ["a function after softgrid::shared::get_effective_impersonation_token"]
+texts = ["NtfsDisable8dot3NameCreation", "ntfstofsmetadataconverter.hpp"]
+kind = "x64"
+category = "unreviewed"
+answer = "Btrfs"
+seen_on = "10.0.26300"
+
+[[file]]
+name = "AppVDllSurrogate.exe"
+folder = "Windows\\System32"
+functions = []
+texts = ["ntfstofsmetadataconverter.hpp"]
+kind = "x64"
+category = "unreviewed"
+answer = "Btrfs"
+seen_on = "10.0.26300"
+
+[[file]]
+name = "AppVEntStreamingManager.dll"
+folder = "Windows\\System32"
+functions = []
+texts = ["ntfstofsmetadataconverter.hpp"]
+kind = "x64"
+category = "unreviewed"
+answer = "Btrfs"
+seen_on = "10.0.26300"
+
+[[file]]
+name = "AppVEntSubsystemController.dll"
+folder = "Windows\\System32"
+functions = []
+texts = ["ntfstofsmetadataconverter.hpp"]
+kind = "x64"
+category = "unreviewed"
+answer = "Btrfs"
+seen_on = "10.0.26300"
+
+[[file]]
+name = "AppVEntSubsystems64.dll"
+folder = "Windows\\System32"
+functions = []
+texts = ["ntfstofsmetadataconverter.hpp"]
+kind = "x64"
+category = "unreviewed"
+answer = "Btrfs"
+seen_on = "10.0.26300"
+
+[[file]]
+name = "AppVEntVirtualization.dll"
+folder = "Windows\\System32"
+functions = []
+texts = ["ntfstofsmetadataconverter.hpp"]
+kind = "x64"
+category = "unreviewed"
+answer = "Btrfs"
+seen_on = "10.0.26300"
+
+[[file]]
+name = "AppVFileSystemMetadata.dll"
+folder = "Windows\\System32"
+functions = []
+texts = ["ntfstofsmetadataconverter.hpp"]
+kind = "x64"
+category = "unreviewed"
+answer = "Btrfs"
+seen_on = "10.0.26300"
+
+[[file]]
+name = "AppVIntegration.dll"
+folder = "Windows\\System32"
+functions = []
+texts = ["ntfstofsmetadataconverter.hpp"]
+kind = "x64"
+category = "unreviewed"
+answer = "Btrfs"
+seen_on = "10.0.26300"
+
+[[file]]
+name = "AppVManifest.dll"
+folder = "Windows\\System32"
+functions = []
+texts = ["ntfstofsmetadataconverter.hpp"]
+kind = "x64"
+category = "unreviewed"
+answer = "Btrfs"
+seen_on = "10.0.26300"
+
+[[file]]
+name = "AppVNice.exe"
+folder = "Windows\\System32"
+functions = []
+texts = ["ntfstofsmetadataconverter.hpp"]
+kind = "x64"
+category = "unreviewed"
+answer = "Btrfs"
+seen_on = "10.0.26300"
+
+[[file]]
+name = "AppVOrchestration.dll"
+folder = "Windows\\System32"
+functions = []
+texts = ["ntfstofsmetadataconverter.hpp"]
+kind = "x64"
+category = "unreviewed"
+answer = "Btrfs"
+seen_on = "10.0.26300"
+
+[[file]]
+name = "AppVPolicy.dll"
+folder = "Windows\\System32"
+functions = []
+texts = ["ntfstofsmetadataconverter.hpp"]
+kind = "x64"
+category = "unreviewed"
+answer = "Btrfs"
+seen_on = "10.0.26300"
+
+[[file]]
+name = "AppVPublishing.dll"
+folder = "Windows\\System32"
+functions = ["a function after ?find@?$_Tree@V?$_Tmap_traits@U_GUID@@VCPublishServerPackage@Policy@AppV@@U?$less@U_GUID@@@std@@V?$allocator@U?$pair@$$CBU_GUID@@VCPublishServe"]
+texts = ["NtfsDisable8dot3NameCreation", "ntfstofsmetadataconverter.hpp"]
+kind = "x64"
+category = "unreviewed"
+answer = "Btrfs"
+seen_on = "10.0.26300"
+
+[[file]]
+name = "AppVReporting.dll"
+folder = "Windows\\System32"
+functions = []
+texts = ["ntfstofsmetadataconverter.hpp"]
+kind = "x64"
+category = "unreviewed"
+answer = "Btrfs"
+seen_on = "10.0.26300"
+
+[[file]]
+name = "AppVScripting.dll"
+folder = "Windows\\System32"
+functions = []
+texts = ["ntfstofsmetadataconverter.hpp"]
+kind = "x64"
+category = "unreviewed"
+answer = "Btrfs"
+seen_on = "10.0.26300"
+
+[[file]]
+name = "AppVShNotify.exe"
+folder = "Windows\\System32"
+functions = []
+texts = ["ntfstofsmetadataconverter.hpp"]
+kind = "x64"
+category = "unreviewed"
+answer = "Btrfs"
+seen_on = "10.0.26300"
+
+[[file]]
+name = "AppVStreamingUX.dll"
+folder = "Windows\\System32"
+functions = []
+texts = ["ntfstofsmetadataconverter.hpp"]
+kind = "x64"
+category = "unreviewed"
+answer = "Btrfs"
+seen_on = "10.0.26300"
+
+[[file]]
+name = "AppVStreamMap.dll"
+folder = "Windows\\System32"
+functions = []
+texts = ["ntfstofsmetadataconverter.hpp"]
+kind = "x64"
+category = "unreviewed"
+answer = "Btrfs"
+seen_on = "10.0.26300"
+
+[[file]]
+name = "AppxSysprep.dll"
+folder = "Windows\\System32"
+functions = ["AppxSysprep::EnableUsnJournal", "AppxSysprepSpecializeOffline", "AppxSysprepSpecializeOnline"]
+texts = ["Failed to enable NTFS Journaling: hr=0x%x", "NTFS Journaling already enabled.", "Successfully enabled NTFS Journaling."]
+kind = "x64"
+category = "unreviewed"
+answer = "Btrfs"
+seen_on = "10.0.26300"
+
+[[file]]
+name = "autofstx.exe"
+folder = "Windows\\System32"
+functions = ["VolumeContext::QueryFilesystemType"]
+texts = ["ntfs"]
+kind = "x64"
+category = "unreviewed"
+answer = "Btrfs"
+seen_on = "10.0.26300"
+
+[[file]]
+name = "BdeHdCfgLib.dll"
+folder = "Windows\\System32"
+functions = []
+texts = ["BdeCfgGetNtfsVolumeSize"]
+kind = "x64"
+category = "unreviewed"
+answer = "Btrfs"
+seen_on = "10.0.26300"
+
+[[file]]
+name = "bderepair.dll"
+folder = "Windows\\System32"
+functions = ["FveFilteredRead"]
+texts = ["NTFS    H"]
+kind = "x64"
+category = "unreviewed"
+answer = "Btrfs"
+seen_on = "10.0.26300"
+
+[[file]]
+name = "chkdsk.exe"
+folder = "Windows\\System32"
+functions = ["main"]
+texts = ["NTFS"]
+kind = "x64"
+category = "unreviewed"
+answer = "Btrfs"
+seen_on = "10.0.26300"
+
+[[file]]
+name = "chkntfs.exe"
+folder = "Windows\\System32"
+functions = ["CHKNTFS::CheckNtfs"]
+texts = ["    name=\"Microsoft.Windows.Filesystem.ChkNTFS\"", "<description>NTFS Volume Maitenance Utility</description>", "CHKNTFS.EXE", "NTFS", "NTFS Volume Maintenance Utility", "chkntfs", "chkntfs.pdb"]
+kind = "x64"
+category = "unreviewed"
+answer = "Btrfs"
+seen_on = "10.0.26300"
+
+[[file]]
+name = "clusapi.dll"
+folder = "Windows\\System32"
+functions = []
+texts = ["<QueryList><Query Id=\"0\"><Select Path=\"Microsoft-Windows-Ntfs/Operational\">*[Sys", "<QueryList><Query Id=\"0\"><Select Path=\"Microsoft-Windows-Ntfs/WHC\">*[System[Time"]
+kind = "x64"
+category = "unreviewed"
+answer = "Btrfs"
+seen_on = "10.0.26300"
+
+[[file]]
+name = "cmcfg32.dll"
+folder = "Windows\\System32"
+functions = ["IsNTFSFileSystem"]
+texts = ["NTFS"]
+kind = "x64"
+category = "unreviewed"
+answer = "Btrfs"
+seen_on = "10.0.26300"
+
+[[file]]
+name = "dbghelp.dll"
+folder = "Windows\\System32"
+functions = ["seProcessOmapSymbol"]
+texts = ["NtfsFastIo"]
+kind = "x64"
+category = "unreviewed"
+answer = "Btrfs"
+seen_on = "10.0.26300"
+
+[[file]]
+name = "dcntel.dll"
+folder = "Windows\\System32"
+functions = ["FveCheckVolumeTypeEx"]
+texts = ["NTFS    "]
+kind = "x64"
+category = "unreviewed"
+answer = "Btrfs"
+seen_on = "10.0.26300"
+
+[[file]]
+name = "DDACLSys.dll"
+folder = "Windows\\System32"
+functions = ["CResDDACL::HandleEachVolume"]
+texts = ["Volume is not ntfs", "Volume is ntfs", "ntfs"]
+kind = "x64"
+category = "unreviewed"
+answer = "Btrfs"
+seen_on = "10.0.26300"
+
+[[file]]
+name = "ddpchunk.dll"
+folder = "Windows\\System32"
+functions = ["CSrmResource::TranslateEventIdToString"]
+texts = ["DEDUP_WC_EVENT_SET_NTFS_ALLOCATION_SIZE"]
+kind = "x64"
+category = "unreviewed"
+answer = "Btrfs"
+seen_on = "10.0.26300"
+
+[[file]]
+name = "ddptrace.dll"
+folder = "Windows\\System32"
+functions = ["CSrmResource::TranslateEventIdToString"]
+texts = ["DEDUP_WC_EVENT_SET_NTFS_ALLOCATION_SIZE"]
+kind = "x64"
+category = "unreviewed"
+answer = "Btrfs"
+seen_on = "10.0.26300"
+
+[[file]]
+name = "DeveloperOptionsSettingsHandlers.dll"
+folder = "Windows\\System32"
+functions = ["SC_DISK::IsVbr"]
+texts = ["NTFS    H9O"]
+kind = "x64"
+category = "unreviewed"
+answer = "Btrfs"
+seen_on = "10.0.26300"
+
+[[file]]
+name = "FfuProvider.dll"
+folder = "Windows\\System32\\Dism"
+functions = ["CDiskOptimizer::PurgeVolume", "CDiskReader::GetBlockAllocationBitmap", "CDiskReader::GetBlockAllocationBitmapNtfs", "CDiskReader::GetNtfsVolumeBitmap"]
+texts = ["$ntfs.log", "CDiskReader::GetBlockAllocationBitmapNtfs", "CDiskReader::GetNtfsVolumeBitmap", "Failed to get NTFS allocation bitmap. Fall back to do a raw copy", "NTFS"]
+kind = "x64"
+category = "unreviewed"
+answer = "Btrfs"
+seen_on = "10.0.26300"
+
+[[file]]
+name = "VhdProvider.dll"
+folder = "Windows\\System32\\Dism"
+functions = ["FveCheckVolumeTypeEx", "LegacyGatherVolumeInfo", "a function after TranslateVolumeReference"]
+texts = ["Failed to get NTFS version on volume [%s]. DOS path is [%s] Error code is [%u]", "NTFS", "NTFS    "]
+kind = "x64"
+category = "unreviewed"
+answer = "Btrfs"
+seen_on = "10.0.26300"
+
+[[file]]
+name = "dmdlgs.dll"
+folder = "Windows\\System32"
+functions = []
+texts = ["?EnumNTFSwithDriveLetter@CTaskData@@QEAAXPEAHPEAPEAG@Z", "?HasNTFSwithDriveLetter@CTaskData@@QEAAHXZ"]
+kind = "x64"
+category = "unreviewed"
+answer = "Btrfs"
+seen_on = "10.0.26300"
+
+[[file]]
+name = "dmdskmgr.dll"
+folder = "Windows\\System32"
+functions = []
+texts = ["?EnumNTFSwithDriveLetter@CDataCache@@QEAAXPEAHPEAPEAG@Z", "?EnumNTFSwithDriveLetter@CTaskData@@QEAAXPEAHPEAPEAG@Z", "?HasNTFSwithDriveLetter@CDataCache@@QEAAHXZ", "?HasNTFSwithDriveLetter@CTaskData@@QEAAHXZ"]
+kind = "x64"
+category = "unreviewed"
+answer = "Btrfs"
+seen_on = "10.0.26300"
+
+[[file]]
+name = "applockerfltr.sys"
+folder = "Windows\\System32\\drivers"
+functions = []
+texts = ["NTFS ID"]
+kind = "x64"
+category = "unreviewed"
+answer = "Btrfs"
+seen_on = "10.0.26300"
+
+[[file]]
+name = "AppVStrm.sys"
+folder = "Windows\\System32\\drivers"
+functions = ["Streaming::PackageWriter::WriteToStreamableFile", "Streaming::StrmInstanceSetup"]
+texts = ["PackageWriter::WriteToStreamableFile() - NTFS Error while trying to write to the", "Streaming::StrmInstanceSetup() - Could not attach to volume. The volume is not a"]
+kind = "x64"
+category = "unreviewed"
+answer = "Btrfs"
+seen_on = "10.0.26300"
+
+[[file]]
+name = "dumpfve.sys"
+folder = "Windows\\System32\\drivers"
+functions = ["FveCheckVolumeTypeEx", "FveFilteredRead"]
+texts = ["NTFS    ", "NTFS    H"]
+kind = "x64"
+category = "unreviewed"
+answer = "Btrfs"
+seen_on = "10.0.26300"
+
+[[file]]
+name = "exfat.sys"
+folder = "Windows\\System32\\drivers"
+functions = ["EfsInitialization", "EfspFileRequiresEncryption"]
+texts = ["\\Registry\\Machine\\System\\CurrentControlSet\\Services\\NTFS\\EFS\\Parameters"]
+kind = "x64"
+category = "unreviewed"
+answer = "Btrfs"
+seen_on = "10.0.26300"
+
+[[file]]
+name = "fastfat.sys"
+folder = "Windows\\System32\\drivers"
+functions = ["EfsInitialization", "EfspFileRequiresEncryption"]
+texts = ["\\Registry\\Machine\\System\\CurrentControlSet\\Services\\NTFS\\EFS\\Parameters"]
+kind = "x64"
+category = "unreviewed"
+answer = "Btrfs"
+seen_on = "10.0.26300"
+
+[[file]]
+name = "fltMgr.sys"
+folder = "Windows\\System32\\drivers"
+functions = ["FltpGetNameSupportVolumeInfo", "FltpInitVolume"]
+texts = ["NTFS", "\\Driver\\Ntfs", "\\FileSystem\\Ntfs"]
+kind = "x64"
+category = "name-only"
+answer = "any"
+why = "Filter Manager gives each filter a file system type number when it attaches to a volume. 2 is NTFS, 28 is ReFS. FltpInitVolume reaches a table that holds the names \\FileSystem\\Ntfs and NTFS. Guess: the table maps the file system driver's name to the number, as ReactOS does. Then btrfs gets 0, unknown, whatever our driver answers."
+evidence = "code"
+breaks = "Filters that want NTFS or ReFS skip btrfs: cldflt.sys, wof.sys, wcifs.sys, bindflt.sys."
+test_command = "fltmc volumes"
+test_expect = "Guess: C: shows an unknown type."
+seen_on = "10.0.26300"
+
+[[file]]
+name = "fs_rec.sys"
+folder = "Windows\\System32\\drivers"
+functions = ["DriverEntry", "NtfsRecFsControl"]
+texts = ["\\FileSystem\\NtfsRecognizer", "\\Ntfs", "\\Registry\\Machine\\System\\CurrentControlSet\\Services\\Ntfs"]
+kind = "x64"
+category = "unreviewed"
+answer = "Btrfs"
+seen_on = "10.0.26300"
+
+[[file]]
+name = "fsdepends.sys"
+folder = "Windows\\System32\\drivers"
+functions = ["DepFSCheckHostFileObject"]
+texts = ["\\FileSystem\\Ntfs"]
+kind = "x64"
+category = "unreviewed"
+answer = "Btrfs"
+seen_on = "10.0.26300"
+
+[[file]]
+name = "fvevol.sys"
+folder = "Windows\\System32\\drivers"
+functions = ["FveCheckVolumeTypeEx", "FveFilteredRead", "FveVolumeResolveFsType", "FvepParseBlockAndFilter", "FvepWriteBootSectorsLegacy"]
+texts = ["NTFS", "NTFS    ", "NTFS    H", "NTFS    I"]
+kind = "x64"
+category = "unreviewed"
+answer = "Btrfs"
+seen_on = "10.0.26300"
+
+[[file]]
+name = "ntfs.sys"
+folder = "Windows\\System32\\drivers"
+functions = ["DriverEntry", "EfsInitialization", "EfspFileRequiresEncryption", "MicrosoftTelemetryAssertTriggeredArgsMsgKM", "NtfsAcquireFileForCcFlush", "NtfsBypassIoDisableCore", "NtfsBypassIoEnableAndQuery", "NtfsBypassIoStreamResume", "NtfsChangeAttributeValue", "NtfsCheckExistingFile", "NtfsCommonCleanup", "NtfsCommonFileSystemControl", "NtfsCommonPnp", "NtfsCommonQueryVolumeInfo", "NtfsFsdRead", "NtfsFsdWrite", "NtfsFspDispatch", "NtfsGetTopLevelContextEx", "NtfsInitializeIoPerf", "NtfsInitializeNtfsData", "NtfsInitializeTopLevelIrp", "NtfsIoPerfCollectBasicData", "NtfsIoPerfCollectFlushData", "NtfsIoPerfCollectReadWriteData", "NtfsIoPerfCollectTrimData", "NtfsLockVolume", "NtfsPrepareBitmapCacheForKSR", "NtfsRepairItem", "NtfsSendBypassIoctl", "NtfsSendBypassQueryFsctl", "NtfsSetTopLevelWithoutIrpContext", "NtfsStartLogFile", "NtfsStatusTraceAndDebugInternal", "NtfsTeardownFromLcb", "NtfsUpdateDisableLastAccessValue", "NtfsUpdateDynamicRegistrySettings", "NtfsUpdateIrpContextWithTopLevel", "NtfsVerifyVolumeRequest", "NtfsWriteUsnJournalChanges", "a function after NtOfsUpdateRecord"]
+texts = ["          NTFS KSR version: %5%n", "          NtfsFillStatInfoFromMftRecordBailedBecauseOfAttributeListCount: %72%n", "          NtfsFillStatInfoFromMftRecordBailedBecauseOfNonResReparsePointCount: %", "          NtfsFillStatInfoFromMftRecordCalledCount: %71%n", "!\"NTFS: NtfsBypassIoDisableCore: We should not be able to get here\"", "!\"NtfsTeardownFromLcb has an LCB with a NULL SCB\"", "!FlagOn( IrpContext->Vcb->VcbState, VCB_STATE_USN_JOURNAL_ACTIVE ) || NtfsIsExcl", "(FlushType == NtfsIoTypeFileFlush || FlushType == NtfsIoTypeVolumeFlush)", "(NtfsFillStatInfoFromMftRecordCalledCount", "(TrimType == NtfsIoTypeFileLevelTrim )|| (TrimType == NtfsIoTypeVolumeTrim)"]
+kind = "x64"
+category = "unreviewed"
+answer = "Btrfs"
+seen_on = "10.0.26300"
+
+[[file]]
+name = "partmgr.sys"
+folder = "Windows\\System32\\drivers"
+functions = ["SC_DISK::IsVbr"]
+texts = ["NTFS    H9N"]
+kind = "x64"
+category = "unreviewed"
+answer = "Btrfs"
+seen_on = "10.0.26300"
+
+[[file]]
+name = "refs.sys"
+folder = "Windows\\System32\\drivers"
+functions = ["DriverEntry", "EfsInitialization", "EfspFileRequiresEncryption", "InitializeDefaultClientRootSecurityDescriptor", "InitializeDefaultSecurityDescriptor", "InitializeDefaultServerRootSecurityDescriptor", "NtOfsRegisterCallBacks", "RefsBuildPathNameForEventLog", "RefsBuildPathNameForEventLogByFileReference", "RefsDuplicateUnicodeStringWithTag", "RefsEtwWriteAllocationInconsistencyFailureEvent", "RefsEtwWriteCheckPageFailureEvent", "RefsEtwWriteChecksumMismatchEvent", "RefsEtwWriteDedupStateChangeEvent", "RefsEtwWriteEvent", "RefsEtwWriteExternalMediaEvent", "RefsEtwWriteSalvageEvent", "RefsEtwWriteVolumeFailureEvent", "RefsExceptionFilter", "RefsExtendedCompleteRequestInternal", "RefsFsdDispatchSwitch", "RefsOpenFileSystemKey", "RefsProcessException", "RefsQueryValueKeyEx", "RefsQueryValueKeyTypedImpl", "RefsRaiseStatusInternal", "RefsStringCchToUnicodeStringWithTag", "RefsUpdateDynamicRegistrySettings", "_VCB::GetVolumeUpgradeVersion", "a function after CmsStream::AddAllocation", "a function after RefsEtwWriteVolumeFailureEvent", "a function after WPP_SF_qiil"]
+texts = ["NtfsData.c", "NtfsDisableEncryption", "NtfsEncryptPagingFile", "NtfsEncryptPagingFileForGuardedHosts", "NtfsExp.c", "NtfsInit.c", "\\Registry\\Machine\\System\\CurrentControlSet\\Services\\NTFS\\EFS\\Parameters", "ntfsproc.h"]
+kind = "x64"
+category = "unreviewed"
+answer = "Btrfs"
+seen_on = "10.0.26300"
+
+[[file]]
+name = "refsv1.sys"
+folder = "Windows\\System32\\drivers"
+functions = ["DriverEntry", "InitializeDefaultClientRootSecurityDescriptor", "InitializeDefaultSecurityDescriptor", "InitializeDefaultServerRootSecurityDescriptor", "RefsBuildPathNameForEventLog", "RefsBuildPathNameForEventLogByFileReference", "RefsEtwWriteEvent", "RefsEtwWriteVolumeFailureEvent", "RefsExceptionFilter", "RefsExtendedCompleteRequestInternal", "RefsFsdDispatchSwitch", "RefsGeneratePathNameForEventLog", "RefsProcessException", "RefsQueryValueKey", "RefsRaiseStatusInternal", "RefsUpdateDynamicRegistrySettings"]
+texts = ["NtfsData.c", "NtfsInit.c"]
+kind = "x64"
+category = "unreviewed"
+answer = "Btrfs"
+seen_on = "10.0.26300"
+
+[[file]]
+name = "srv2.sys"
+folder = "Windows\\System32\\drivers"
+functions = []
+texts = ["The share denied access to the client.%n%nClient Name: %10%nClient Address: %6%n"]
+kind = "x64"
+category = "unreviewed"
+answer = "Btrfs"
+seen_on = "10.0.26300"
+
+[[file]]
+name = "UnionFS.sys"
+folder = "Windows\\System32\\drivers"
+functions = ["UnionFs::Utils::IsValidNtfsPathName"]
+texts = ["UnionFs::Utils::IsValidNtfsPathName"]
+kind = "x64"
+category = "unreviewed"
+answer = "Btrfs"
+seen_on = "10.0.26300"
+
+[[file]]
+name = "VerifierExt.sys"
+folder = "Windows\\System32\\drivers"
+functions = ["AutoFailDriverEntry_entry"]
+texts = ["ntfs.sys"]
+kind = "x64"
+category = "unreviewed"
+answer = "Btrfs"
+seen_on = "10.0.26300"
+
+[[file]]
+name = "vhdmp.sys"
+folder = "Windows\\System32\\drivers"
+functions = ["VhdmpiEnumerateVolumes"]
+texts = ["NTFS"]
+kind = "x64"
+category = "unreviewed"
+answer = "Btrfs"
+seen_on = "10.0.26300"
+
+[[file]]
+name = "volsnap.sys"
+folder = "Windows\\System32\\drivers"
+functions = []
+texts = ["The shadow copy of volume %2 could not be created because volume %3, which is sp"]
+kind = "x64"
+category = "text-only"
+answer = "any"
+why = "The text is only in an event message about shadow copy storage. No code uses it."
+evidence = "code"
+breaks = "Nothing from this text."
+test_command = "missing"
+test_expect = "missing"
+seen_on = "10.0.26300"
+
+[[file]]
+name = "WdFilter.sys"
+folder = "Windows\\System32\\drivers"
+functions = ["McGenEventRegister_EtwRegister", "McGenEventUnregister_EtwUnregister", "McGenEventWrite_EtwWriteTransfer", "MpScanFile", "MpSuppressFileAccessTimeUpdateIfNeeded"]
+texts = ["DirectionalScanningNonNTFS", "NTFS", "NtfsFileStateCacheType"]
+kind = "x64"
+category = "unreviewed"
+answer = "Btrfs"
+seen_on = "10.0.26300"
+
+[[file]]
+name = "drvstore.dll"
+folder = "Windows\\System32"
+functions = ["ManifestProcessor::InstallImportedChannel"]
+texts = ["SINGLECOMPONENTFSTATESVC", "ntfs"]
+kind = "x64"
+category = "unreviewed"
+answer = "Btrfs"
+seen_on = "10.0.26300"
+
+[[file]]
+name = "edpcsp.dll"
+folder = "Windows\\System32"
+functions = ["??$EdpPrecheckInfo@AEAY0BH@$$CBGAEAJ@EdpPrecheck@EdpPrecheckTelemetry@@QEAAXAEAY0BH@$$CBGAEAJ@Z", "Microsoft::Windows::Internal::Security::EnterpriseData::EdpCspStore::PreCheck_IsEDPEnforcementAllowed"]
+texts = ["NTFSEncryptionDisabled", "NtfsDisableEncryption"]
+kind = "x64"
+category = "unreviewed"
+answer = "Btrfs"
+seen_on = "10.0.26300"
+
+[[file]]
+name = "efscore.dll"
+folder = "Windows\\System32"
+functions = ["CDplServiceImpl::LockUnlockFileKeys", "EfsReadFileRaw", "EfspCheckSignature"]
+texts = ["NTFS", "\\\\.\\Ntfs"]
+kind = "x64"
+category = "unreviewed"
+answer = "Btrfs"
+seen_on = "10.0.26300"
+
+[[file]]
+name = "efslsaext.dll"
+folder = "Windows\\System32"
+functions = ["EfsReadFileRaw", "EfspCheckSignature"]
+texts = ["NTFS"]
+kind = "x64"
+category = "unreviewed"
+answer = "Btrfs"
+seen_on = "10.0.26300"
+
+[[file]]
+name = "fhuxpresentation.Resources.dll"
+folder = "Windows\\System32\\en"
+functions = []
+texts = ["File History can't save copies of files that are encrypted with Encrypting File ", "Files that are encrypted with Encrypting File System, on a network location, or ", "Folders that are encrypted with Encrypting File System, on a network location, o", "Libraries that are encrypted with Encrypting File System, on a network location,"]
+kind = ".NET"
+category = "unreviewed"
+answer = "Btrfs"
+seen_on = "10.0.26300"
+
+[[file]]
+name = "energy.dll"
+folder = "Windows\\System32"
+functions = ["ScreenOnTroubleshooter::ProcessSearchIndexerFileSysChangeEvent", "SleepStudyXmlReporter::WriteSearchIndexerData", "SleepstudyJsonReporter::WriteActiveSessionData"]
+texts = ["\" TotalNTFSItemsProcessed=\"", "TotalNTFSItemsProcessed"]
+kind = "x64"
+category = "unreviewed"
+answer = "Btrfs"
+seen_on = "10.0.26300"
+
+[[file]]
+name = "esent.dll"
+folder = "Windows\\System32"
+functions = ["COSFile::ErrNTFSAttributeListSize"]
+texts = ["COSFile::ErrNTFSAttributeListSize"]
+kind = "x64"
+category = "unreviewed"
+answer = "Btrfs"
+seen_on = "10.0.26300"
+
+[[file]]
+name = "esevss.dll"
+folder = "Windows\\System32"
+functions = ["COSFile::ErrNTFSAttributeListSize"]
+texts = ["COSFile::ErrNTFSAttributeListSize"]
+kind = "x64"
+category = "unreviewed"
+answer = "Btrfs"
+seen_on = "10.0.26300"
+
+[[file]]
+name = "perf_nt.dll"
+folder = "Windows\\System32\\F12"
+functions = ["XPerfAddIn::CFileIOStringService::CFileIOStringService"]
+texts = ["GET_NTFS_FILE_RECORD", "GET_NTFS_VOLUME_DATA"]
+kind = "x64"
+category = "unreviewed"
+answer = "Btrfs"
+seen_on = "10.0.26300"
+
+[[file]]
+name = "featurestaging-ext-102.dll"
+folder = "Windows\\System32"
+functions = []
+texts = ["{\"1002499\":\"Feature_SPARTAN_MUIREMOVALHIDEMESSAGEBOX\",\"10036267\":\"Feature_Disabl"]
+kind = "x64"
+category = "unreviewed"
+answer = "Btrfs"
+seen_on = "10.0.26300"
+
+[[file]]
+name = "fhcfg.dll"
+folder = "Windows\\System32"
+functions = ["FveCheckVolumeTypeEx"]
+texts = ["NTFS    "]
+kind = "x64"
+category = "unreviewed"
+answer = "Btrfs"
+seen_on = "10.0.26300"
+
+[[file]]
+name = "fhuxpresentation.dll"
+folder = "Windows\\System32"
+functions = []
+texts = ["File History can't save copies of files that are encrypted with Encrypting File ", "Files that are encrypted with Encrypting File System, on a network location, or ", "Folders that are encrypted with Encrypting File System, on a network location, o", "Libraries that are encrypted with Encrypting File System, on a network location,"]
+kind = ".NET"
+category = "unreviewed"
+answer = "Btrfs"
+seen_on = "10.0.26300"
+
+[[file]]
+name = "fmapi.dll"
+folder = "Windows\\System32"
+functions = ["ntfs::Volume::ValidateBootSector"]
+texts = ["NTFS    H"]
+kind = "x64"
+category = "unreviewed"
+answer = "Btrfs"
+seen_on = "10.0.26300"
+
+[[file]]
+name = "format.com"
+folder = "Windows\\System32"
+functions = ["main"]
+texts = ["NTFS"]
+kind = "x64"
+category = "unreviewed"
+answer = "Btrfs"
+seen_on = "10.0.26300"
+
+[[file]]
+name = "framedyn.dll"
+folder = "Windows\\System32"
+functions = []
+texts = ["?GetDMTFNonNtfs@WBEMTime@@QEBAPEAGXZ"]
+kind = "x64"
+category = "unreviewed"
+answer = "Btrfs"
+seen_on = "10.0.26300"
+
+[[file]]
+name = "framedynos.dll"
+folder = "Windows\\System32"
+functions = []
+texts = ["?GetDMTFNonNtfs@WBEMTime@@QEBAPEAGXZ"]
+kind = "x64"
+category = "unreviewed"
+answer = "Btrfs"
+seen_on = "10.0.26300"
+
+[[file]]
+name = "fsutilext.dll"
+folder = "Windows\\System32"
+functions = ["FveCheckVolumeTypeEx"]
+texts = ["NTFS    "]
+kind = "x64"
+category = "unreviewed"
+answer = "Btrfs"
+seen_on = "10.0.26300"
+
+[[file]]
+name = "fvewiz.dll"
+folder = "Windows\\System32"
+functions = []
+texts = ["BdeCfgGetNtfsVolumeSize"]
+kind = "x64"
+category = "unreviewed"
+answer = "Btrfs"
+seen_on = "10.0.26300"
+
+[[file]]
+name = "generaltel.dll"
+folder = "Windows\\System32"
+functions = ["FveCheckVolumeTypeEx", "SC_DISK::IsVbr"]
+texts = ["NTFS    ", "NTFS    H9O"]
+kind = "x64"
+category = "unreviewed"
+answer = "Btrfs"
+seen_on = "10.0.26300"
+
+[[file]]
+name = "html.iec"
+folder = "Windows\\System32"
+functions = []
+texts = ["fvalidntfs"]
+kind = "x64"
+category = "unreviewed"
+answer = "Btrfs"
+seen_on = "10.0.26300"
+
+[[file]]
+name = "ifsutil.dll"
+folder = "Windows\\System32"
+functions = ["GetDefaultFileSystemIfs", "IFS_SYSTEM::FindNtfsVersion", "IFS_SYSTEM::QueryFileSystemTypePrimary", "IFS_SYSTEM::QueryFileSystemTypeSecondary"]
+texts = ["?IsThisNtfs@IFS_SYSTEM@@SAEVBIG_INT@@KPEAX@Z", "?QueryNtfsSupportInfo@DP_DRIVE@@SAJPEAXPEAE@Z", "?QueryNtfsTime@IFS_SYSTEM@@SAXPEAT_LARGE_INTEGER@@@Z", "?QueryNtfsVersion@IFS_SYSTEM@@SAEPEAE0PEAVLOG_IO_DP_DRIVE@@PEAX@Z", "IfsUtilIncrementNtfsHardeningDetections", "IfsUtilQueryNtfsHardeningDetections", "NTFS", "NTFS 4.0", "NTFS 5.0"]
+kind = "x64"
+category = "unreviewed"
+answer = "Btrfs"
+seen_on = "10.0.26300"
+
+[[file]]
+name = "imapi2.dll"
+folder = "Windows\\System32"
+functions = []
+texts = ["Drive letters and NTFS mount points to access the recorder.WWW/"]
+kind = "x64"
+category = "unreviewed"
+answer = "Btrfs"
+seen_on = "10.0.26300"
+
+[[file]]
+name = "imapi2fs.dll"
+folder = "Windows\\System32"
+functions = []
+texts = ["Drive letters and NTFS mount points to access the recorder.WWW/"]
+kind = "x64"
+category = "unreviewed"
+answer = "Btrfs"
+seen_on = "10.0.26300"
+
+[[file]]
+name = "kernel32.dll"
+folder = "Windows\\System32"
+functions = ["BasepRegGetValue"]
+texts = ["NtfsDisable8dot3NameCreation"]
+kind = "x64"
+category = "unreviewed"
+answer = "Btrfs"
+seen_on = "10.0.26300"
+
+[[file]]
+name = "KernelBase.dll"
+folder = "Windows\\System32"
+functions = ["BasepRegGetValue"]
+texts = ["NtfsDisable8dot3NameCreation"]
+kind = "x64"
+category = "unreviewed"
+answer = "Btrfs"
+seen_on = "10.0.26300"
+
+[[file]]
+name = "label.exe"
+folder = "Windows\\System32"
+functions = ["GetLabelInput"]
+texts = ["NTFS"]
+kind = "x64"
+category = "unreviewed"
+answer = "Btrfs"
+seen_on = "10.0.26300"
+
+[[file]]
+name = "mavinject.exe"
+folder = "Windows\\System32"
+functions = []
+texts = ["ntfstofsmetadataconverter.hpp"]
+kind = "x64"
+category = "unreviewed"
+answer = "Btrfs"
+seen_on = "10.0.26300"
+
+[[file]]
+name = "msedge.dll"
+folder = "Windows\\System32\\Microsoft-Edge-WebView"
+functions = ["a function after dlp::InternalsManagerWin::IsIrmEnabledInternal", "a function after download::MapFileExtensionToHistogramValue", "a function after download::ParallelDownloadJob::OnDownloadFileInitialized"]
+texts = [".ntfs", "NTFS", "SYSTEM\\CurrentControlSet\\Services\\Ntfs\\EFS\\Parameters\\"]
+kind = "x64"
+category = "unreviewed"
+answer = "Btrfs"
+seen_on = "10.0.26300"
+
+[[file]]
+name = "migcore.dll"
+folder = "Windows\\System32\\migwiz"
+functions = ["Mig::CFileSystemRoot::CFileSystemRoot"]
+texts = ["NTFS"]
+kind = "x64"
+category = "unreviewed"
+answer = "Btrfs"
+seen_on = "10.0.26300"
+
+[[file]]
+name = "mssph.dll"
+folder = "Windows\\System32"
+functions = ["CRegistry::GetValue"]
+texts = ["NtfsDisableLastAccessUpdate"]
+kind = "x64"
+category = "unreviewed"
+answer = "Btrfs"
+seen_on = "10.0.26300"
+
+[[file]]
+name = "NarratorMCAT.dll"
+folder = "Windows\\System32\\NarratorMCAT"
+functions = ["unnamed (no public symbols)"]
+texts = ["ZIP64 extra field truncatedZIP64 extra-data field is the wrong lengthNTFS extra "]
+kind = "x64"
+category = "unreviewed"
+answer = "Btrfs"
+seen_on = "10.0.26300"
+
+[[file]]
+name = "OneDriveSetup.exe"
+folder = "Windows\\System32"
+functions = []
+texts = ["FileSyncFSNtfs.dll", "FileSyncFSNtfsWB.dll"]
+kind = "x64"
+category = "unreviewed"
+answer = "Btrfs"
+seen_on = "10.0.26300"
+
+[[file]]
+name = "Setup.exe"
+folder = "Windows\\System32\\oobe"
+functions = ["FveCheckVolumeTypeEx", "a function after SpUpdateSplashScreenText"]
+texts = ["LogVolumeSummary:   - NTFS = %s", "NTFS    ", "ntfs"]
+kind = "x64"
+category = "unreviewed"
+answer = "Btrfs"
+seen_on = "10.0.26300"
+
+[[file]]
+name = "winsetup.dll"
+folder = "Windows\\System32\\oobe"
+functions = ["FveCheckVolumeTypeEx", "LegacyGatherVolumeInfo", "McGenEventRegister_EventRegister", "McGenEventUnregister_EventUnregister", "McGenEventWrite_EventWriteTransfer", "PerformInstallDiskPreparationOps", "PrepareVolumeAsSystemVolume", "ReadBootCode", "SclFsProcessVolume", "SetupGetRegionCapabilities", "a function after ?__private_IsEnabled@?$FeatureImpl@U__WilFeatureTraits_Feature_Setup_DataSanitization@@@details@wil@@QEAA_NXZ", "a function after Callback_ImageInstallSetOsImageInstallDestination", "a function after SP_RESILIENCY_INFO::Validate", "a function after SclGrowPartition", "a function after SetupIscsiResolveNics"]
+texts = ["<Disk> <DiskID>%d</DiskID> <WillWipeDisk>true</WillWipeDisk> <WillSanitizeDisk> ", "Destination partition (%u,%u) (%s) has been formated to NTFS file system", "Failed to get NTFS version on volume [%s]. DOS path is [%s] Error code is [%u]", "NTFS", "NTFS    ", "NTFSu", "ReadBootCode: Error reading NTFS boot sectors!", "The NTFS version of volume [%ws] is not supported!", "The version of volume [%ws] is NTFS [%u.%u]"]
+kind = "x64"
+category = "unreviewed"
+answer = "Btrfs"
+seen_on = "10.0.26300"
+
+[[file]]
+name = "pcasvc.dll"
+folder = "Windows\\System32"
+functions = ["WicaPostInstallp_GetNTFSFileID", "WicaPostInstallp_PopulateExeInfo", "WicaPostInstallp_SetupNotifications"]
+texts = [".NTFSFileIdLow", "Error: The NTFS file IDs don't match. Skipping this EXE.", "NTFSFileIdHigh", "WicaPostInstallp_GetNTFSFileID"]
+kind = "x64"
+category = "unreviewed"
+answer = "Btrfs"
+seen_on = "10.0.26300"
+
+[[file]]
+name = "PkgMgr.exe"
+folder = "Windows\\System32"
+functions = ["CreateCompressedFile"]
+texts = ["Failed NTFS compressing file %S"]
+kind = "x64"
+category = "unreviewed"
+answer = "Btrfs"
+seen_on = "10.0.26300"
+
+[[file]]
+name = "RecoveryDrive.exe"
+folder = "Windows\\System32"
+functions = []
+texts = ["format quick fs=ntfs ", "format quick fs=ntfs label=\"Recovery image\"", "format quick fs=ntfs label=\"System\"", "format quick fs=ntfs label=\"Windows Images\"", "format quick fs=ntfs label=\"Windows RE tools\"", "format quick fs=ntfs label=\"Windows\""]
+kind = "x64"
+category = "unreviewed"
+answer = "Btrfs"
+seen_on = "10.0.26300"
+
+[[file]]
+name = "repair-bde.exe"
+folder = "Windows\\System32"
+functions = ["FveCheckVolumeTypeEx"]
+texts = ["NTFS    "]
+kind = "x64"
+category = "unreviewed"
+answer = "Btrfs"
+seen_on = "10.0.26300"
+
+[[file]]
+name = "rshx32.dll"
+folder = "Windows\\System32"
+functions = ["CreateNtfsSecurityInformation"]
+texts = ["CLSID_ELEVATED_NTFS={1f2e5c40-9550-11ce-99d2-00aa006e086c}", "CLSID_RSHX_NTFS={1f2e5c40-9550-11ce-99d2-00aa006e086c}", "CreateNtfsSecurityInformation", "HKCR,*\\%SHEXPS%\\%CLSID_RSHX_NTFS%", "HKCR,*\\%SHEXPS%\\%CLSID_RSHX_NTFS%,,,", "HKCR,AppId\\%CLSID_ELEVATED_NTFS%", "HKCR,AppId\\%CLSID_RSHX_NTFS%,\"AccessPermission\",%REG_BINARY%,01,00,04,80,60,00,0", "HKCR,AppId\\%CLSID_RSHX_NTFS%,\"DllSurrogate\",,", "HKCR,AppId\\%CLSID_RSHX_NTFS%,\"LaunchPermission\",%REG_BINARY%,01,00,04,80,78,00,0", "HKCR,AppId\\%CLSID_RSHX_NTFS%,,,%DESCRIPTION%"]
+kind = "x64"
+category = "unreviewed"
+answer = "Btrfs"
+seen_on = "10.0.26300"
+
+[[file]]
+name = "scecli.dll"
+folder = "Windows\\System32"
+functions = ["ScepAppendCreateMultiSzRegValue"]
+texts = ["FatNtfsConvertedDrives"]
+kind = "x64"
+category = "unreviewed"
+answer = "Btrfs"
+seen_on = "10.0.26300"
+
+[[file]]
+name = "scesrv.dll"
+folder = "Windows\\System32"
+functions = ["ScepConfigureConvertedFileSecurityReboot", "ScesrvInitializeServer"]
+texts = ["FatNtfsConvertedDrives"]
+kind = "x64"
+category = "unreviewed"
+answer = "Btrfs"
+seen_on = "10.0.26300"
+
+[[file]]
+name = "sdclt.exe"
+folder = "Windows\\System32"
+functions = ["IsNTFS"]
+texts = ["IsNTFS", "sNTFS"]
+kind = "x64"
+category = "unreviewed"
+answer = "Btrfs"
+seen_on = "10.0.26300"
+
+[[file]]
+name = "SecConfig.efi"
+folder = "Windows\\System32"
+functions = ["FveCheckVolumeTypeEx", "FveFilteredRead", "NtfsMount", "NtfspInitializeFileContext", "NtfspLookupAttributeVcnEx", "SC_DISK::IsVbr"]
+texts = ["NTFS    ", "NTFS    H", "NTFS    H9D$3", "NTFS    H9N", "NTFS: Attribute header not contained within file record segment, Header=0x%08p, ", "NTFS: Attribute type not contained in file record segment (0x%08p)!", "NTFS: Resident attribute value not contained within file record segment, Header=", "NTFS: Unaligned file attribute header, Header=0x%08p, FRS=0x%08p", "ntfs"]
+kind = "x64"
+category = "unreviewed"
+answer = "Btrfs"
+seen_on = "10.0.26300"
+
+[[file]]
+name = "ServicingCommon.dll"
+folder = "Windows\\System32"
+functions = ["CreateCompressedFile"]
+texts = ["Failed NTFS compressing file %S"]
+kind = "x64"
+category = "unreviewed"
+answer = "Btrfs"
+seen_on = "10.0.26300"
+
+[[file]]
+name = "ServicingUAPI.dll"
+folder = "Windows\\System32"
+functions = ["CreateCompressedFile"]
+texts = ["Failed NTFS compressing file %S"]
+kind = "x64"
+category = "unreviewed"
+answer = "Btrfs"
+seen_on = "10.0.26300"
+
+[[file]]
+name = "setupapi.dll"
+folder = "Windows\\System32"
+functions = ["ManifestProcessor::InstallImportedChannel"]
+texts = ["ntfs"]
+kind = "x64"
+category = "unreviewed"
+answer = "Btrfs"
+seen_on = "10.0.26300"
+
+[[file]]
+name = "shsetup.dll"
+folder = "Windows\\System32"
+functions = ["a function after wil::FileSystemBindData::SetJunctionCLSID"]
+texts = ["[Shell Unattend] FolderLocations: '%ls' value not set. The destination is not NT"]
+kind = "x64"
+category = "unreviewed"
+answer = "Btrfs"
+seen_on = "10.0.26300"
+
+[[file]]
+name = "shsvcs.dll"
+folder = "Windows\\System32"
+functions = ["FveCheckVolumeTypeEx"]
+texts = ["NTFS    "]
+kind = "x64"
+category = "unreviewed"
+answer = "Btrfs"
+seen_on = "10.0.26300"
+
+[[file]]
+name = "SpaceAgent.exe"
+folder = "Windows\\System32"
+functions = ["SuNormalizeDrive"]
+texts = ["NTFS"]
+kind = "x64"
+category = "unreviewed"
+answer = "Btrfs"
+seen_on = "10.0.26300"
+
+[[file]]
+name = "spaceutil.exe"
+folder = "Windows\\System32"
+functions = ["SC_DISK::IsVbr"]
+texts = ["NTFS    H9N"]
+kind = "x64"
+category = "unreviewed"
+answer = "Btrfs"
+seen_on = "10.0.26300"
+
+[[file]]
+name = "srcore.dll"
+folder = "Windows\\System32"
+functions = ["unnamed (no public symbols)"]
+texts = ["CMft::AddNTFSLogFileExtentsToExclusionBitmap", "DeviceIoControl(m_shVolume, FSCTL_GET_NTFS_VOLUME_DATA, NULL, 0, &m_Vdb, sizeof("]
+kind = "x64"
+category = "unreviewed"
+answer = "Btrfs"
+seen_on = "10.0.26300"
+
+[[file]]
+name = "srpapi.dll"
+folder = "Windows\\System32"
+functions = []
+texts = ["NtfsFileId", "NtfsFileIdSize"]
+kind = "x64"
+category = "unreviewed"
+answer = "Btrfs"
+seen_on = "10.0.26300"
+
+[[file]]
+name = "StorageUsage.dll"
+folder = "Windows\\System32"
+functions = ["CheckLastAccessTimesEnabled"]
+texts = ["NtfsDisableLastAccessUpdate"]
+kind = "x64"
+category = "unreviewed"
+answer = "Btrfs"
+seen_on = "10.0.26300"
+
+[[file]]
+name = "stordiag.exe"
+folder = "Windows\\System32"
+functions = ["CollectWindowsEventLogs", "WriteStorageDeviceInfo"]
+texts = ["Microsoft-Windows-Ntfs.evtx", "Microsoft-Windows-Ntfs/Operational", "STORAGE_FILESYSTEM_NTFS"]
+kind = "x64"
+category = "unreviewed"
+answer = "Btrfs"
+seen_on = "10.0.26300"
+
+[[file]]
+name = "tcbloader.dll"
+folder = "Windows\\System32"
+functions = ["OslpIsPagefileEncryptionEnabled"]
+texts = ["NtfsDisableEncryption", "NtfsEncryptPagingFile", "NtfsEncryptPagingFileForGuardedHosts"]
+kind = "x64"
+category = "unreviewed"
+answer = "Btrfs"
+seen_on = "10.0.26300"
+
+[[file]]
+name = "tquery.dll"
+folder = "Windows\\System32"
+functions = []
+texts = ["TotalNTFSItemsProcessed"]
+kind = "x64"
+category = "unreviewed"
+answer = "Btrfs"
+seen_on = "10.0.26300"
+
+[[file]]
+name = "TransportDSA.dll"
+folder = "Windows\\System32"
+functions = []
+texts = ["ntfstofsmetadataconverter.hpp"]
+kind = "x64"
+category = "unreviewed"
+answer = "Btrfs"
+seen_on = "10.0.26300"
+
+[[file]]
+name = "txflog.dll"
+folder = "Windows\\System32"
+functions = ["CFile::SetIsNtfs"]
+texts = ["NTFS"]
+kind = "x64"
+category = "unreviewed"
+answer = "Btrfs"
+seen_on = "10.0.26300"
+
+[[file]]
+name = "uexfat.dll"
+folder = "Windows\\System32"
+functions = []
+texts = ["?QueryNtfsTime@IFS_SYSTEM@@SAXPEAT_LARGE_INTEGER@@@Z"]
+kind = "x64"
+category = "unreviewed"
+answer = "Btrfs"
+seen_on = "10.0.26300"
+
+[[file]]
+name = "ufat.dll"
+folder = "Windows\\System32"
+functions = []
+texts = ["?QueryNtfsTime@IFS_SYSTEM@@SAXPEAT_LARGE_INTEGER@@@Z"]
+kind = "x64"
+category = "unreviewed"
+answer = "Btrfs"
+seen_on = "10.0.26300"
+
+[[file]]
+name = "WindowsPackageManager.dll"
+folder = "Windows\\System32\\UOPProviders\\Microsoft.Windows.Update.AutomaticAppUpdater\\WindowsPackageManager"
+functions = ["unnamed (no public symbols)"]
+texts = ["NTFS"]
+kind = "x64"
+category = "unreviewed"
+answer = "Btrfs"
+seen_on = "10.0.26300"
+
+[[file]]
+name = "uReFS.dll"
+folder = "Windows\\System32"
+functions = []
+texts = ["?QueryNtfsTime@IFS_SYSTEM@@SAXPEAT_LARGE_INTEGER@@@Z", "NTFS    ", "NTFSu"]
+kind = "x64"
+category = "unreviewed"
+answer = "Btrfs"
+seen_on = "10.0.26300"
+
+[[file]]
+name = "uReFSv1.dll"
+folder = "Windows\\System32"
+functions = []
+texts = ["?QueryNtfsTime@IFS_SYSTEM@@SAXPEAT_LARGE_INTEGER@@@Z", "NTFS    ", "NTFS Utility DLL", "NTFSu", "UNTFS", "UNTFS.DLL"]
+kind = "x64"
+category = "unreviewed"
+answer = "Btrfs"
+seen_on = "10.0.26300"
+
+[[file]]
+name = "vdsbas.dll"
+folder = "Windows\\System32"
+functions = ["CBasicDisk::IsNtfsNotRecommendedDevice"]
+texts = ["CBasicDisk::IsNtfsNotRecommendedDevice()"]
+kind = "x64"
+category = "unreviewed"
+answer = "Btrfs"
+seen_on = "10.0.26300"
+
+[[file]]
+name = "vdsutil.dll"
+folder = "Windows\\System32"
+functions = ["_InitializeFMIFSDLL"]
+texts = ["\\UNTFS.dll"]
+kind = "x64"
+category = "unreviewed"
+answer = "Btrfs"
+seen_on = "10.0.26300"
+
+[[file]]
+name = "verifier.dll"
+folder = "Windows\\System32"
+functions = []
+texts = ["UNTFS.dll"]
+kind = "x64"
+category = "unreviewed"
+answer = "Btrfs"
+seen_on = "10.0.26300"
+
+[[file]]
+name = "cimwin32.dll"
+folder = "Windows\\System32\\wbem"
+functions = ["CCIMLogicalFile::DoOperationOnFileOrDir", "CImplement_LogicalFile::LoadPropertyValuesNT", "CProtocol::SetDateFromFileName", "GetDateTimeViaFilenameFiletime", "LogicalDisk::ExecChkDsk", "LogicalDisk::GetChkNtfsCommand"]
+texts = ["?GetDMTFNonNtfs@WBEMTime@@QEBAPEAGXZ", "ChkNtfs", "NTFS"]
+kind = "x64"
+category = "unreviewed"
+answer = "Btrfs"
+seen_on = "10.0.26300"
+
+[[file]]
+name = "NetPeerDistCim.dll"
+folder = "Windows\\System32\\wbem"
+functions = ["IsPathOnNTFS"]
+texts = ["NTFS"]
+kind = "x64"
+category = "unreviewed"
+answer = "Btrfs"
+seen_on = "10.0.26300"
+
+[[file]]
+name = "vdswmi.dll"
+folder = "Windows\\System32\\wbem"
+functions = ["CCmdProcessor::InitializeAsClient", "CVolume::Chkdsk", "CVolume::ExecExcludeAutoChk", "CVolume::ExecScheduleAutoChk", "CVolume::LoadInstance"]
+texts = ["CHKNTFS /C", "CHKNTFS /X", "NTFS", "chkntfs.exe"]
+kind = "x64"
+category = "unreviewed"
+answer = "Btrfs"
+seen_on = "10.0.26300"
+
+[[file]]
+name = "wbengine.exe"
+folder = "Windows\\System32"
+functions = []
+texts = ["tNTFS"]
+kind = "x64"
+category = "unreviewed"
+answer = "Btrfs"
+seen_on = "10.0.26300"
+
+[[file]]
+name = "wevtutil.exe"
+folder = "Windows\\System32"
+functions = ["ManifestProcessor::InstallImportedChannel"]
+texts = ["ntfs"]
+kind = "x64"
+category = "unreviewed"
+answer = "Btrfs"
+seen_on = "10.0.26300"
+
+[[file]]
+name = "Microsoft.AppV.AppvClientComConsumer.dll"
+folder = "Windows\\System32\\WindowsPowerShell\\v1.0\\Modules\\AppvClient"
+functions = []
+texts = ["??_C@_0BO@HBIIHFGH@ntfstofsmetadataconverter?4hpp@", "ntfstofsmetadataconverter.hpp"]
+kind = ".NET"
+category = "unreviewed"
+answer = "Btrfs"
+seen_on = "10.0.26300"
+
+[[file]]
+name = "Microsoft.PowerShell.Archive.psm1"
+folder = "Windows\\System32\\WindowsPowerShell\\v1.0\\Modules\\Microsoft.PowerShell.Archive"
+functions = ["#     (NTFS forbids ':' in filenames; covers device-name suffixes like NUL:, NUL:stream and", "#     NTFS alternate data stream specifiers like file:evil).", "# (NUL:, NUL:stream) or an NTFS alternate data stream specifier (file:evil). Since '/' and", "# path. Colons are illegal in NTFS filenames; ':' indicates either a device-name suffix"]
+texts = ["    # (NUL:, NUL:stream) or an NTFS alternate data stream specifier (file:evil).", "    # path. Colons are illegal in NTFS filenames; ':' indicates either a device-", "#     (NTFS forbids ':' in filenames; covers device-name suffixes like NUL:, NUL", "#     NTFS alternate data stream specifiers like file:evil)."]
+kind = "script"
+category = "unreviewed"
+answer = "Btrfs"
+seen_on = "10.0.26300"
+
+[[file]]
+name = "StorageScripts.psm1"
+folder = "Windows\\System32\\WindowsPowerShell\\v1.0\\Modules\\Storage"
+functions = ["CSVFS_NTFS = 32768", "NTFS       = 14"]
+texts = ["            CSVFS_NTFS = 32768", "            NTFS       = 14"]
+kind = "script"
+category = "unreviewed"
+answer = "Btrfs"
+seen_on = "10.0.26300"
+
+[[file]]
+name = "Volume.cdxml"
+folder = "Windows\\System32\\WindowsPowerShell\\v1.0\\Modules\\Storage"
+functions = ["<AllowedValue>NTFS</AllowedValue>"]
+texts = ["                  <AllowedValue>NTFS</AllowedValue>"]
+kind = "script"
+category = "unreviewed"
+answer = "Btrfs"
+seen_on = "10.0.26300"
+
+[[file]]
+name = "winload.efi"
+folder = "Windows\\System32"
+functions = ["FveCheckVolumeTypeEx", "FveFilteredRead", "NtfsMount", "NtfspInitializeFileContext", "NtfspLookupAttributeVcnEx", "OslpAddParentBootFileSystemName", "OslpInitializeBootFileSystemName", "OslpIsPagefileEncryptionEnabled", "SC_DISK::IsVbr"]
+texts = ["NTFS", "NTFS    ", "NTFS    H", "NTFS    H9D$3", "NTFS    H9N", "NTFS: Attribute header not contained within file record segment, Header=0x%08p, ", "NTFS: Attribute type not contained in file record segment (0x%08p)!", "NTFS: Resident attribute value not contained within file record segment, Header=", "NTFS: Unaligned file attribute header, Header=0x%08p, FRS=0x%08p", "NtfsDisableEncryption"]
+kind = "x64"
+category = "unreviewed"
+answer = "Btrfs"
+seen_on = "10.0.26300"
+
+[[file]]
+name = "winresume.efi"
+folder = "Windows\\System32"
+functions = ["FveCheckVolumeTypeEx", "FveFilteredRead", "NtfsMount", "NtfspInitializeFileContext", "NtfspLookupAttributeVcnEx", "SC_DISK::IsVbr"]
+texts = ["NTFS    ", "NTFS    H", "NTFS    H9D$3", "NTFS    H9N", "NTFS: Attribute header not contained within file record segment, Header=0x%08p, ", "NTFS: Attribute type not contained in file record segment (0x%08p)!", "NTFS: Resident attribute value not contained within file record segment, Header=", "NTFS: Unaligned file attribute header, Header=0x%08p, FRS=0x%08p", "ntfs"]
+kind = "x64"
+category = "unreviewed"
+answer = "Btrfs"
+seen_on = "10.0.26300"
+
+[[file]]
+name = "winresume.exe"
+folder = "Windows\\System32"
+functions = ["FveCheckVolumeTypeEx", "FveFilteredRead", "NtfsMount", "NtfspInitializeFileContext", "NtfspLookupAttributeVcnEx", "SC_DISK::IsVbr"]
+texts = ["NTFS    ", "NTFS    H", "NTFS    H9D$3", "NTFS    H9N", "NTFS: Attribute header not contained within file record segment, Header=0x%08p, ", "NTFS: Attribute type not contained in file record segment (0x%08p)!", "NTFS: Resident attribute value not contained within file record segment, Header=", "NTFS: Unaligned file attribute header, Header=0x%08p, FRS=0x%08p", "ntfs"]
+kind = "x64"
+category = "unreviewed"
+answer = "Btrfs"
+seen_on = "10.0.26300"
+
+[[file]]
+name = "WorkFolders.exe"
+folder = "Windows\\System32"
+functions = ["CNtfsBaseFileConcurrencyBlob::Compare", "CNtfsBaseFileConcurrencyBlob::CreateInstance", "CNtfsBaseFileConcurrencyBlob::FinalConstruct", "CNtfsBaseFileConcurrencyBlob::GetConcurrencyString", "CNtfsBaseItemMetadata::GetChangeTime", "CNtfsBaseItemMetadata::GetConcurrencyBlob", "CNtfsBaseItemMetadata::GetFileIdColumn", "CNtfsBaseItemMetadata::GetUsn", "CNtfsBaseItemMetadata::MarkCustomFieldsAsDeleted", "CNtfsBaseItemMetadata::QueryInterface", "CNtfsBaseItemMetadata::SetFileIdColumn", "CNtfsBaseItemMetadata::Update", "CNtfsBaseReplicaMetadata::CreateFileMetadata", "CNtfsBaseReplicaMetadata::CreateInstance", "CNtfsBaseReplicaMetadata::DoExtensionPostRestoreFixup", "CNtfsBaseReplicaMetadata::GetCustomFieldsSchema", "CNtfsBaseReplicaMetadata::GetFileIdFromFileSystem", "CNtfsFileSystemApplier::ArchiveCurrentAndUpdate", "CNtfsFileSystemApplier::ArchiveStaged", "CNtfsFileSystemApplier::BuildSimpleSwapPlan", "CNtfsFileSystemApplier::CheckAccess", "CNtfsFileSystemApplier::CleanupSwapPlan", "CNtfsFileSystemApplier::CloseActionHandleAndGetConcurrencyBlob", "CNtfsFileSystemApplier::CompareFileContent", "CNtfsFileSystemApplier::Create", "CNtfsFileSystemApplier::CreateFromStaged", "CNtfsFileSystemApplier::CreateInPlace", "CNtfsFileSystemApplier::CreateInstance", "CNtfsFileSystemApplier::Delete", "CNtfsFileSystemApplier::DeleteExcludeListedChildren", "CNtfsFileSystemApplier::DeleteSingle", "CNtfsFileSystemApplier::FinalConstruct", "CNtfsFileSystemApplier::GetParentFileId", "CNtfsFileSystemApplier::GetTempSwapFilePath", "CNtfsFileSystemApplier::IsFileGhosted", "CNtfsFileSystemApplier::IsFileGhostedAndPresent", "CNtfsFileSystemApplier::OpenFileForCompare", "CNtfsFileSystemApplier::PerformSwapPlan", "CNtfsFileSystemApplier::ReconcileUpdate", "CNtfsFileSystemApplier::SwapUpdate", "CNtfsFileSystemApplier::Update", "CNtfsFileSystemApplier::UpdateFromStaged", "CNtfsFileSystemApplier::UpdateInPlace", "CNtfsFileSystemApplier::ValidateFileUnchanged", "CNtfsFileSystemApplier::ValidateReconcilable", "CNtfsFileSystemApplier::ValidateStagedFile", "CNtfsFileSystemInterface::CheckFileAgainstReparsePoint", "CNtfsFileSystemInterface::CreateConcurrencyBlob", "CNtfsFileSystemInterface::CreateFilePathUtilities", "CNtfsFileSystemInterface::CreateFileSystemApplier", "CNtfsFileSystemInterface::CreateLocalTransferInterface", "CNtfsFileSystemInterface::CreateRootItemInDb", "CNtfsFileSystemInterface::FinalConstruct", "CNtfsPathUtilities::CombinePaths", "CNtfsPathUtilities::CreateInstance", "CNtfsPathUtilities::GetAbsolutePath", "CreateNtfsFileSystemInterface", "NtfsBaseFileConcurrencyBlobCreateInstance"]
+texts = [".?AUINtfsBaseFileConcurrencyBlob@@", ".?AUINtfsBaseFileID128@@", ".?AUINtfsBaseItemMetadata@@", ".?AV?$CEcsUnkImpl@V?$CFileIDType@U_FILE_ID_128@@UINtfsBaseFileID128@@@@UINtfsBas", ".?AV?$CEcsUnkImpl@VCNtfsBaseFileConcurrencyBlob@@UIFileConcurrencyBlob@@UINtfsBa", ".?AV?$CEcsUnkImpl@VCNtfsFileInfoFromDisk@@UIFileInfoFromDisk@@UCNull@?A0x4a7e787", ".?AV?$CEcsUnkImpl@VCNtfsFileSystemApplier@@UISyncFileSystemApplier@@UCNull@?A0x3", ".?AV?$CEcsUnkImpl@VCNtfsFileSystemInterface@@UISyncFileSystemInterface@@UIFileSy", ".?AV?$CEcsUnkImpl@VCNtfsPathUtilities@@UIFspPathUtilities@@UCNull@?A0xd2e3b995@@", ".?AV?$CFileIDType@U_FILE_ID_128@@UINtfsBaseFileID128@@@@"]
+kind = "x64"
+category = "unreviewed"
+answer = "Btrfs"
+seen_on = "10.0.26300"
+
+[[file]]
+name = "FileCoAuth.exe"
+folder = "OneDriveSetup.exe payload"
+functions = ["unnamed (no public symbols)"]
+texts = ["OdfsNtfs"]
+kind = "x64"
+category = "unreviewed"
+answer = "Btrfs"
+seen_on = "10.0.26300"
+
+[[file]]
+name = "FileSyncClient.dll"
+folder = "OneDriveSetup.exe payload"
+functions = ["unnamed (no public symbols)"]
+texts = ["OdfsNtfs"]
+kind = "x64"
+category = "unreviewed"
+answer = "Btrfs"
+seen_on = "10.0.26300"
+
+[[file]]
+name = "FileSyncConfig.exe"
+folder = "OneDriveSetup.exe payload"
+functions = ["unnamed (no public symbols)"]
+texts = ["NTFS", "OdfsNtfs"]
+kind = "x64"
+category = "needs-feature"
+answer = "Btrfs"
+why = "Guess: the same FileSystemUtil code as SyncEngine.dll. It holds the same log texts, and the same list of names: NTFS, ReFS, FAT32, FAT."
+evidence = "guess"
+breaks = "See SyncEngine.dll."
+test_command = "missing"
+test_expect = "missing"
+seen_on = "10.0.26300"
+
+[[file]]
+name = "FileSyncCxP.dll"
+folder = "OneDriveSetup.exe payload"
+functions = ["unnamed (no public symbols)"]
+texts = ["OdfsNtfs"]
+kind = "x64"
+category = "unreviewed"
+answer = "Btrfs"
+seen_on = "10.0.26300"
+
+[[file]]
+name = "FileSyncCxPImpl.dll"
+folder = "OneDriveSetup.exe payload"
+functions = ["unnamed (no public symbols)"]
+texts = ["OdfsNtfs"]
+kind = "x64"
+category = "unreviewed"
+answer = "Btrfs"
+seen_on = "10.0.26300"
+
+[[file]]
+name = "FileSyncFS.dll"
+folder = "OneDriveSetup.exe payload"
+functions = ["unnamed (no public symbols)"]
+texts = ["FileSyncFSNtfsWB.dll", "OdfsNtfs", "bFileSyncFSNtfs", "ntfs"]
+kind = "x64"
+category = "unreviewed"
+answer = "Btrfs"
+seen_on = "10.0.26300"
+
+[[file]]
+name = "FileSyncFSDbfs.dll"
+folder = "OneDriveSetup.exe payload"
+functions = ["unnamed (no public symbols)"]
+texts = ["OdfsNtfs"]
+kind = "x64"
+category = "unreviewed"
+answer = "Btrfs"
+seen_on = "10.0.26300"
+
+[[file]]
+name = "FileSyncFSNtfs.dll"
+folder = "OneDriveSetup.exe payload"
+functions = ["unnamed (no public symbols)"]
+texts = [".?AU?$_InitialTaskHandle@XV<lambda_1>@?1???$?0V?$_Fake_no_copy_callable_adapter@", ".?AU?$_PPLTaskHandle@EU?$_InitialTaskHandle@XV<lambda_1>@?1???$?0V?$_Fake_no_cop", ".?AUVnode@Ntfs@Fs@Odfs@@", ".?AV<lambda_1>@?1???$?0V?$_Fake_no_copy_callable_adapter@V<lambda_1>@?N@??RaiseE", ".?AV<lambda_1>@?1???$InsertWithContext@AEAP6A?AVODResult@@AEAV?$shared_ptr@UNtfs", ".?AV<lambda_1>@?1???$InsertWithContext@AEAP6A?AVODResult@@AEBV?$shared_ptr@UNtfs", ".?AV<lambda_1>@?7??ConfigureOplockHandle@OplockManager@Ntfs@Fs@Odfs@@QEAA?AVODRe", ".?AV?$LambdaWorkItem@V<lambda_1>@?7??ConfigureOplockHandle@OplockManager@Ntfs@Fs", ".?AV?$_Fake_no_copy_callable_adapter@V<lambda_1>@?N@??RaiseEvent@RdcwVmonitor@Nt", ".?AV?$_Func_impl_no_alloc@V<lambda_1>@?1???$?0V?$_Fake_no_copy_callable_adapter@"]
+kind = "x64"
+category = "unreviewed"
+answer = "Btrfs"
+seen_on = "10.0.26300"
+
+[[file]]
+name = "FileSyncFSNtfsWB.dll"
+folder = "OneDriveSetup.exe payload"
+functions = ["unnamed (no public symbols)"]
+texts = [".?AV<lambda_1>@?1???$InsertWithContext@AEAP6A?AVODResult@@AEAV?$shared_ptr@UNtfs", ".?AV<lambda_1>@?L@??LoadObjects@NtfsWinboxLayer@Ntfs@Fs@Odfs@@AEAA?AVODResult@@P", ".?AV<lambda_2>@?L@??LoadObjects@NtfsWinboxLayer@Ntfs@Fs@Odfs@@AEAA?AVODResult@@P", ".?AV<lambda_3>@?L@??LoadObjects@NtfsWinboxLayer@Ntfs@Fs@Odfs@@AEAA?AVODResult@@P", ".?AV?$_Func_impl_no_alloc@V<lambda_1>@?1???$InsertWithContext@AEAP6A?AVODResult@", ".?AV?$_Ref_count_obj2@UHandle@Ntfs@Fs@Odfs@@@std@@", ".?AV?$_Ref_count_obj2@UNtfsFalObjects@Ntfs@Fs@Odfs@@@std@@", ".?AV?$_Ref_count_obj2@VNtfsWinboxLayer@Ntfs@Fs@Odfs@@@std@@", ".?AV?$_Ref_count_resource@PEAVIFilterCommunicationsPort@@V<lambda_1>@?L@??LoadOb", ".?AV?$_Ref_count_resource@PEAVIOneDriveSyncRootManager@@V<lambda_3>@?L@??LoadObj"]
+kind = "x64"
+category = "unreviewed"
+answer = "Btrfs"
+seen_on = "10.0.26300"
+
+[[file]]
+name = "FileSyncHelper.exe"
+folder = "OneDriveSetup.exe payload"
+functions = []
+texts = ["DNTFS"]
+kind = "x64"
+category = "unreviewed"
+answer = "Btrfs"
+seen_on = "10.0.26300"
+
+[[file]]
+name = "ipcfile.dll"
+folder = "OneDriveSetup.exe payload"
+functions = ["unnamed (no public symbols)"]
+texts = ["NTFS"]
+kind = "x64"
+category = "unreviewed"
+answer = "Btrfs"
+seen_on = "10.0.26300"
+
+[[file]]
+name = "LogUploader.dll"
+folder = "OneDriveSetup.exe payload"
+functions = ["unnamed (no public symbols)"]
+texts = ["NTFS", "OdfsNtfs"]
+kind = "x64"
+category = "unreviewed"
+answer = "Btrfs"
+seen_on = "10.0.26300"
+
+[[file]]
+name = "Microsoft.SharePoint.dll"
+folder = "OneDriveSetup.exe payload"
+functions = ["unnamed (no public symbols)"]
+texts = ["NTFS", "OdfsNtfs"]
+kind = "x64"
+category = "needs-feature"
+answer = "Btrfs"
+why = "Guess: the same FileSystemUtil code as SyncEngine.dll. It holds the same log texts, and the same list of names: NTFS, ReFS, FAT32, FAT."
+evidence = "guess"
+breaks = "See SyncEngine.dll."
+test_command = "missing"
+test_expect = "missing"
+seen_on = "10.0.26300"
+
+[[file]]
+name = "Qt5Core.dll"
+folder = "OneDriveSetup.exe payload"
+functions = []
+texts = ["?qt_ntfs_permission_lookup@@3HA"]
+kind = "x64"
+category = "unreviewed"
+answer = "Btrfs"
+seen_on = "10.0.26300"
+
+[[file]]
+name = "SyncEngine.dll"
+folder = "OneDriveSetup.exe payload"
+functions = ["unnamed (no public symbols)"]
+texts = ["NTFS", "OdfsNtfs"]
+kind = "x64"
+category = "needs-feature"
+answer = "Btrfs"
+why = "FileSystemUtil::DetermineMountPointFileSystemInformation (the name is in its own log text) asks the volume for its name. NTFS gives type 2, ReFS 1, FAT32 3, FAT 4. Any other name keeps type 0, NotSupported. The DLL also holds the errors SyncError::Error::UnSupportedFileSystem and InvalidMappingLocationUnsupportedVolume. Which types OneDrive then accepts was not traced. OneDrive also needs cldflt.sys for files on demand, and cldflt.sys only attaches to NTFS."
+evidence = "code"
+breaks = "Guess: OneDrive refuses a folder on btrfs, like it refuses ReFS (news sites quoted Microsoft). Answering NTFS would not help: cldflt.sys would still not attach."
+test_command = "missing"
+test_expect = "missing"
+seen_on = "10.0.26300"
+
+
+[[file]]
+name = "cldflt.sys"
+folder = "Windows\\System32\\drivers"
+functions = ["HsmFltInstanceSetup"]
+found_by = "reading: it compares Filter Manager's type number, not a text, so the scan can't find it"
+category = "needs-feature"
+answer = "any"
+why = "The cloud files filter, used by OneDrive files on demand. Its instance setup returns STATUS_FLT_DO_NOT_ATTACH (0xC01C000F) when Filter Manager's type is not 2, NTFS. Kernel callers always get Btrfs from our driver, and the number comes from Filter Manager."
+evidence = "code"
+breaks = "Guess: OneDrive files on demand and other cloud sync apps can't use a btrfs folder."
+test_command = "fltmc instances"
+test_expect = "Guess: this filter has no instance on C:."
+seen_on = "10.0.26300"
+
+[[file]]
+name = "wof.sys"
+folder = "Windows\\System32\\drivers"
+functions = ["WofInstanceSetup"]
+found_by = "reading: it compares Filter Manager's type number, not a text, so the scan can't find it"
+category = "needs-feature"
+answer = "any"
+why = "Compressed system files (CompactOS, compact /exe). Its instance setup goes on only for type 2 (NTFS) and 28 (ReFS). Kernel callers always get Btrfs from our driver, and the number comes from Filter Manager."
+evidence = "code"
+breaks = "Guess: compact /c /exe and CompactOS do not work on btrfs. btrfs has its own compression."
+test_command = "fltmc instances"
+test_expect = "Guess: this filter has no instance on C:."
+seen_on = "10.0.26300"
+
+[[file]]
+name = "wcifs.sys"
+folder = "Windows\\System32\\drivers"
+functions = ["WcInstanceSetup"]
+found_by = "reading: it compares Filter Manager's type number, not a text, so the scan can't find it"
+category = "needs-feature"
+answer = "any"
+why = "Containers and Windows Sandbox. Its instance setup accepts the types in the mask 0x10002044: NTFS, network (LANMAN, MUP) and ReFS. Kernel callers always get Btrfs from our driver, and the number comes from Filter Manager."
+evidence = "code"
+breaks = "Guess: Windows Sandbox and containers can't use btrfs."
+test_command = "fltmc instances"
+test_expect = "Guess: this filter has no instance on C:."
+seen_on = "10.0.26300"
+
+[[file]]
+name = "bindflt.sys"
+folder = "Windows\\System32\\drivers"
+functions = ["BfInstanceSetup"]
+found_by = "reading: it compares Filter Manager's type number, not a text, so the scan can't find it"
+category = "needs-feature"
+answer = "any"
+why = "Folder bindings for containers and Store apps. Its instance setup accepts the types in the mask 0x58002044: NTFS, network, CSVFS, ReFS and CimFS. Kernel callers always get Btrfs from our driver, and the number comes from Filter Manager."
+evidence = "code"
+breaks = "Guess: features that bind folders, like containers, can't use btrfs."
+test_command = "fltmc instances"
+test_expect = "Guess: this filter has no instance on C:."
+seen_on = "10.0.26300"

@@ -1,0 +1,3 @@
+summary = "The scan for the text NTFS finds it in small made-up files, and compares them with the inventory"
+layer = "quick"
+args = []

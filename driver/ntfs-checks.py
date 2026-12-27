@@ -13,27 +13,36 @@ import tomllib
 DATA = pathlib.Path(__file__).with_suffix(".toml")
 TEXTS = {"name", "why", "evidence", "seen_on", "breaks", "test_command", "test_expect"}
 CHOICES = {
-    "category": {"needs-feature", "raw-disk", "name-only", "text-only"},
+    "category": {"needs-feature", "raw-disk", "name-only", "text-only", "unreviewed"},
     "answer": {"NTFS", "Btrfs", "any"},
 }
-OPTIONAL = {"check", "untested"}
+OPTIONAL = {"check", "untested", "folder", "texts", "kind", "found_by"}
+# An entry that driver/ntfs-scan.py added, and nobody read yet.
+UNREVIEWED = {"name", "functions", "category", "answer", "seen_on"}
+SYSTEM32 = "Windows\\System32"
 
 
 def problems(files):
     seen = set()
     for file in files:
         name = file.get("name", "an entry without a name")
-        needed = TEXTS | CHOICES.keys() | {"functions"}
+        folder = file.get("folder", SYSTEM32)
+        unreviewed = file.get("category") == "unreviewed"
+        needed = UNREVIEWED if unreviewed else TEXTS | CHOICES.keys() | {"functions"}
         for field in sorted(needed - file.keys()):
             yield f"{name}: {field} is missing"
-        for field in sorted(file.keys() - needed - OPTIONAL):
+        for field in sorted(file.keys() - needed - OPTIONAL - (TEXTS if unreviewed else set())):
             yield f"{name}: unknown field {field}"
         for field, allowed in CHOICES.items():
             if field in file and file[field] not in allowed:
                 yield f"{name}: {field} is {file[field]!r}, not one of {', '.join(sorted(allowed))}"
-        if name.lower() in seen:
+        if unreviewed and file.get("answer") != "Btrfs":
+            yield f"{name}: nobody read it yet, so its answer must be Btrfs"
+        if file.get("answer") == "NTFS" and folder.lower() != SYSTEM32.lower():
+            yield f"{name}: the driver gives NTFS only to files in System32, and this one is in {folder}"
+        if f"{folder}\\{name}".lower() in seen:
             yield f"{name}: listed twice"
-        seen.add(name.lower())
+        seen.add(f"{folder}\\{name}".lower())
         if not name.isascii() or set(name) & set('\\/"'):
             yield f"{name}: not a plain file name"
         if file.get("answer") == "NTFS" and not ("check" in file) ^ ("untested" in file):
@@ -62,10 +71,13 @@ def main():
         print(tests(files))
     else:
         checked = sum("check" in f for f in files)
-        print(f"{len(files)} files, {sum(f['answer'] == 'NTFS' for f in files)} get the name NTFS, {checked} have a check")
+        unreviewed = sum(f["category"] == "unreviewed" for f in files)
+        print(f"{len(files)} files, {sum(f['answer'] == 'NTFS' for f in files)} get the name NTFS, {checked} have a check, "
+              f"{unreviewed} not reviewed yet")
         for file in files:
             if "untested" in file:
                 print(f"  {file['name']} is untested: {file['untested']}")
 
 
-main()
+if __name__ == "__main__":
+    main()
