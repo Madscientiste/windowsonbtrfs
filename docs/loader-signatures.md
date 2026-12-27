@@ -1,0 +1,115 @@
+# Signature checks in the boot loader
+
+With Secure Boot on, the firmware only starts a boot loader that a trusted key signed. Our loader then
+loads the Windows kernel, about 115 drivers, and our btrfs driver. Before this change it checked none of
+them, so one changed driver on the disk got full control of Windows.
+
+The loader now checks the signature of every program it loads. A program that fails is not loaded, and
+Windows does not start. With Secure Boot off, nothing is checked, as before.
+
+## What the loader checks
+
+Windows programs are signed with Authenticode: a signed hash of the file, stored at the end of the file.
+The loader checks four things for each program:
+
+1. The hash in the signature matches the file.
+2. The signature was made with the key of the signer's certificate.
+3. That certificate leads to one that the loader trusts.
+4. The signer's certificate is allowed to sign code.
+
+The check runs on the bytes read from the disk, before the loader reads the program's own headers.
+
+A good signature inside the file is enough. Without one, the loader looks for the file's hash in the
+catalog files of `System32\CatRoot`. A catalog is a signed list of file hashes. The loader checks the
+catalog's own signature in the same way.
+
+## Which boot files need a catalog
+
+None, on the Windows 11 of the lab (kernel 26100.10248). This was measured on the VM's disk:
+
+- **Boot files:** 117 programs. That is the kernel, the 96 boot drivers of the registry, and all they
+  import. Each one has a good signature inside.
+- **All drivers:** 422 files in `System32\drivers`. Of these, 251 are signed inside, and 170 only through
+  a catalog. None of those 170 is a boot driver.
+- **The stock WinBtrfs 1.10:** refused. Its certificate leads to an old Microsoft root for drivers of
+  other companies, which the loader does not trust.
+
+The catalog path is still there, for a driver that someone makes a boot driver later. It is slow: the
+folder holds 3037 catalogs, 76 MB. The loader reads them one by one and looks for the hash. It keeps a
+catalog that was useful in memory, and tries it first for the next file.
+
+## What the loader trusts
+
+- **Microsoft Root Certificate Authority 2010**, for Windows. Its SHA-1 is
+  `3B1EFD3A66EA28B16697394703A72CA340A05BD5`. The kernel's certificate leads to it, and so do drivers of
+  other companies that Microsoft signed. The file is `bootloader/keys/microsoft-root-2010.pem`.
+- **The certificate of our btrfs driver.** `bootloader/build.sh` puts it into the loader. The default is
+  the lab's test certificate. `DRIVER_CERT=FILE` gives another one, for the key Shaade makes later.
+
+Both are inside the loader, so Secure Boot covers them. Only RSA keys of 2048 bits or more and SHA-256,
+SHA-384 or SHA-512 are accepted. SHA-1 signatures are refused.
+
+The loader does not look at the dates of certificates. The certificate that signed this kernel is valid
+from August 2026 to August 2027, and Windows must still start after that. The clock of a computer is
+also easy to change.
+
+## The library
+
+The cryptography is Mbed TLS 3.6.8. Our code only walks through the signature's fields and applies the
+rules above. Hashes, RSA and certificate chains are the library's.
+
+- **Why this one:** it has a certificate checker with rules we can set, and a parser for the signature
+  format's building blocks. It is widely used in small devices, and it builds without an operating
+  system. Its licence is Apache 2.0, which can be combined with the LGPL 3 of Quibble.
+- **What is built:** 17 of its files, chosen in `bootloader/mbedtls-config.h`. No network code, no
+  random numbers, no clock. The loader grows by 155 KB.
+- **BearSSL** is smaller. From memory, not checked again: it does not show a certificate's issuer and
+  number, and it wants a date. We would have written more of the checks ourselves.
+- **The firmware's own checker** (a UEFI service for signed data) is missing on many computers.
+- **Limit:** the 3.6 branch gets fixes until March 2027. The next one is 4.1, which is built differently.
+  Moving to it is a job of its own.
+
+## What is protected, and what is not
+
+An attacker here can write to the disk while Windows is off, but has none of the keys.
+
+| What the attacker does | Result |
+| --- | --- |
+| Changes the kernel, a boot driver, or our btrfs driver | Refused, Windows does not start |
+| Puts an unsigned or self-signed driver in a boot driver's place | Refused |
+| Adds `TESTSIGNING` or `DEBUG` to `freeldr.ini` | The loader ignores the option when Secure Boot is on |
+| Puts back an older file that Microsoft signed | **Accepted** |
+| Changes the registry | **Accepted** |
+| Puts back an older loader that our key signed | **Accepted by the firmware** |
+| Changes a file that is not a program | **Accepted** |
+
+- **Older signed files:** the loader has no list of withdrawn files. An old driver with a known hole
+  still passes. Microsoft's loader has such a list.
+- **The registry:** it is not signed, on any Windows. An attacker can make any signed driver a boot
+  driver, or turn one off. Together with the point above, this is the largest gap. Disk encryption
+  closes it, not signatures.
+- **Older loaders:** every loader signed before this change checks nothing. The key that signed them
+  must not be the one on a real laptop. Make a new key there.
+- **Other files:** the loader also hands the registry, the language tables, two fonts and a few data
+  files to Windows. None has a signature that the loader checks.
+- **After the start:** Windows checks the drivers it loads later itself. With Secure Boot on and no
+  test mode, it only accepts Microsoft's signatures there.
+
+## Speed
+
+The check hashes 67 MB of programs. `tests/loader-signatures` needs 0.34 seconds for the 117 boot files
+on the devbox. The loader prints its own time on the screen at each start, and sends it to the serial
+port, where the VM tests read it.
+
+## Where it lives
+
+- **`bootloader/sigcheck.cpp`:** the check itself. It makes no firmware calls, so it also runs on Linux.
+- **`bootloader/sigload.cpp`:** the firmware side: is Secure Boot on, the catalogs folder, the messages.
+- **`bootloader/patches/verify-signatures.patch`:** the few lines that call them from Quibble.
+- **`tests/loader-signatures/test.sh DISK`:** runs the check on Linux, on the real files of a VM's disk and
+  on damaged copies.
+- **`tests/secure-boot/test.sh VM`:** starts a good Windows with Secure Boot on, then one with a changed
+  byte in a boot driver, which must be refused.
+
+The option `CHECKSIGNATURES` in `freeldr.ini` turns the check on without Secure Boot. Nothing turns it off
+when Secure Boot is on.
