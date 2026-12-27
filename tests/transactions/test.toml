@@ -1,0 +1,2 @@
+summary = "Change files inside a transaction, then commit, cancel, or kill the program"
+layer = "features"

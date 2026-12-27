@@ -76,6 +76,12 @@ Two computers never give the same speed, so a benchmark always compares NTFS and
   still be able to read every block.
 - **`ntfs-checks/test.sh VM`:** tries each Windows file that insists on the name "NTFS". The checks are
   written in `driver/ntfs-checks.toml`. Run it on the NTFS VM too, to know that the checks are right.
+- **`transactions/test.sh VM`:** changes files inside a transaction, a group of changes that all
+  happen or none does. After a commit the files must be the same as without a transaction. After a
+  rollback, or when the program dies, every file must be as it was. Run it on the NTFS VM too.
+- **`transactions-cut/test.sh VM [CUTS]`:** the power is cut in the middle of transactions. At the
+  next start, each folder must hold all the changes of its transaction or none of them. It must hold
+  all of them when Windows had confirmed the transaction.
 - **`link-list/job`:** makes 600 links, then compares the volume's hidden list of links with a walk
   through all folders. The setup of a new Windows reads that list.
 - **`same-name/test.sh VM [SECONDS]`:** four programs create the same file at once. Exactly one may
