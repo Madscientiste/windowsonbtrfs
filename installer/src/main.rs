@@ -49,6 +49,9 @@ struct Install {
     /// Erase the whole disk first
     #[arg(long, conflicts_with = "free_space")]
     erase_disk: bool,
+    /// Use only this many bytes for the new partitions, and leave the rest free
+    #[arg(long, value_name = "BYTES")]
+    size: Option<u64>,
     /// Which Windows of the install file, such as 1
     #[arg(long, default_value_t = 1)]
     image: u32,

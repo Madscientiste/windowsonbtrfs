@@ -84,7 +84,7 @@ impl Job<'_> {
             Some(start) => Target::FreeSpace(start),
             None => Target::WholeDisk,
         };
-        let plan = disk.plan(target)?;
+        let plan = disk.plan(target, options.size)?;
         writeln!(self.log, "{disk:?}\n{plan:?}")?;
         let made = windows::write_partitions(&disk, &plan)?;
         let of = |role| {

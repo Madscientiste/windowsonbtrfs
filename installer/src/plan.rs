@@ -101,7 +101,8 @@ impl Disk {
         free
     }
 
-    pub fn plan(&self, target: Target) -> Result<Plan> {
+    /// `size` is for all the new partitions together. Without it, they fill the space.
+    pub fn plan(&self, target: Target, size: Option<u64>) -> Result<Plan> {
         ensure!(
             !self.is_stick,
             "disk {} is the USB stick itself",
@@ -130,6 +131,21 @@ impl Disk {
                     ),
                 }
             }
+        };
+        let space = match size {
+            Some(size) => {
+                ensure!(
+                    size <= space.size,
+                    "{} GB do not fit in {} GB",
+                    size.div_ceil(GIB),
+                    space.size / GIB
+                );
+                Space {
+                    size: size / MIB * MIB,
+                    ..space
+                }
+            }
+            None => space,
         };
         ensure!(
             space.size >= SMALLEST,
@@ -225,7 +241,7 @@ mod tests {
     fn a_plan_stays_inside_the_free_space() {
         let disk = disk(&[(MIB, 200 * GIB), (400 * GIB, 100 * GIB)]);
         for space in disk.free() {
-            let plan = disk.plan(Target::FreeSpace(space.start)).unwrap();
+            let plan = disk.plan(Target::FreeSpace(space.start), None).unwrap();
             assert!(!plan.erase && !overlaps(&disk, &plan));
             let last = plan.new.last().unwrap();
             assert_eq!(
@@ -236,24 +252,39 @@ mod tests {
     }
 
     #[test]
+    fn a_chosen_size_leaves_the_rest_free() {
+        let disk = disk(&[(MIB, 200 * GIB)]);
+        let space = disk.free()[0];
+        for target in [Target::FreeSpace(space.start), Target::WholeDisk] {
+            let plan = disk.plan(target, Some(100 * GIB + 5)).unwrap();
+            let last = plan.new.last().unwrap();
+            assert_eq!(last.start + last.size - plan.new[0].start, 100 * GIB);
+        }
+        let target = Target::FreeSpace(space.start);
+        assert!(disk.plan(target, Some(space.size)).is_ok());
+        assert!(disk.plan(target, Some(space.size + 1)).is_err());
+        assert!(disk.plan(target, Some(SMALLEST - 1)).is_err());
+    }
+
+    #[test]
     fn a_place_that_is_not_free_is_refused() {
         let disk = disk(&[(MIB, 200 * GIB)]);
-        assert!(disk.plan(Target::FreeSpace(100 * GIB)).is_err());
-        assert!(disk.plan(Target::FreeSpace(MIB)).is_err());
+        assert!(disk.plan(Target::FreeSpace(100 * GIB), None).is_err());
+        assert!(disk.plan(Target::FreeSpace(MIB), None).is_err());
     }
 
     #[test]
     fn a_small_space_is_refused() {
         let disk = disk(&[(MIB, 990 * GIB)]);
         let space = disk.free()[0];
-        assert!(disk.plan(Target::FreeSpace(space.start)).is_err());
+        assert!(disk.plan(Target::FreeSpace(space.start), None).is_err());
     }
 
     #[test]
     fn the_stick_is_never_a_target() {
         let mut disk = disk(&[]);
         disk.is_stick = true;
-        assert!(disk.plan(Target::WholeDisk).is_err());
+        assert!(disk.plan(Target::WholeDisk, None).is_err());
     }
 
     #[test]
@@ -261,6 +292,6 @@ mod tests {
         let mut disk = disk(&[(MIB, 10 * GIB)]);
         disk.gpt = false;
         assert!(disk.free().is_empty());
-        assert!(disk.plan(Target::FreeSpace(20 * GIB)).is_err());
+        assert!(disk.plan(Target::FreeSpace(20 * GIB), None).is_err());
     }
 }

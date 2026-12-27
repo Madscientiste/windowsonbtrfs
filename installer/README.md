@@ -44,6 +44,7 @@ wob-install install --disk 0 --free-space 3221225472
   its label, such as `DATA`, and what it is for, such as `boot` or `recovery`.
 - **`--free-space START`:** installs in the free space that starts at that byte. `disks` prints the number.
 - **`--erase-disk`:** erases the whole disk first.
+- **`--size BYTES`:** uses only that much for the new partitions, and leaves the rest free.
 - **`--image N`:** picks the Windows edition in the install file. The default is 1.
 
 With `--json`, each line is one JSON object, for a program that shows the progress. Its `event` field is
