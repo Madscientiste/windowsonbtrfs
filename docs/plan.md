@@ -110,6 +110,15 @@ Before the first test on the laptop, this repository gets a clean-up with Shaade
 structure and common tools, so other people can work on it too. The first test puts a second Windows beside the
 current one, in about 150 GB of free space.
 
+**Installing on a real computer.** The Windows installer only knows NTFS. So Shaade installs a second
+Windows the usual way, then runs our installer from Linux. It shows the disks, turns the chosen one into
+btrfs, and adds the driver and the boot loader. It refuses to touch the current Windows. The lab already
+does these steps on VM disks, in `lab/to-btrfs.sh`.
+
+**Updating** is done by hand while the project is internal. Later, a small Windows program can look for
+new releases and ask before it installs one. It takes a snapshot first, keeps the old driver and loader
+beside the new ones, and goes back to them if Windows does not start.
+
 **9. Native feel**
 
 Things that make btrfs feel built in. Secure Boot stays on, and so does HVCI, a Windows
@@ -176,5 +185,6 @@ Steps 1 to 3 are realistic today, and step 4 can start. Steps 5 to 10 are the lo
 
 ## Not in scope
 
+- A driver signed by Microsoft. Windows accepts ours because our own boot loader starts it.
 - Real hardware or this laptop's own disks.
 - Getting the loader signed by Microsoft.
