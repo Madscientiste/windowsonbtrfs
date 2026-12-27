@@ -1,10 +1,16 @@
 #!/usr/bin/env bash
 # Build the WinBtrfs driver with our fixes, signed with a test certificate made on this machine.
-# Usage: lab/build-winbtrfs.sh
+# Usage: lab/build-winbtrfs.sh                  our fixes
+#        lab/build-winbtrfs.sh --experimental   adds lab/winbtrfs/experimental/, into .lab/winbtrfs-experimental/
 # Output: .lab/winbtrfs/btrfs.sys. Windows only loads it in test mode, with Secure Boot off.
 set -euo pipefail
 . "$(dirname "$0")/env.sh"
 OUT="$LAB/winbtrfs"
+patches=("$ROOT"/lab/winbtrfs/patches/*.patch)
+if [ "${1:-}" = --experimental ]; then
+    OUT+=-experimental
+    patches+=("$ROOT"/lab/winbtrfs/experimental/*.patch)
+fi
 SRC="$LAB/cache/winbtrfs-src"
 mkdir -p "$OUT" "$LAB/cache/test-signing"
 [ -d "$SRC" ] || git -c advice.detachedHead=false clone -q --depth 1 --branch v1.10 https://github.com/maharmstone/btrfs "$SRC"
@@ -12,18 +18,18 @@ mkdir -p "$OUT" "$LAB/cache/test-signing"
 git -C "$SRC" submodule update -q --init --depth 1
 # Start from clean sources, so a changed patch applies too.
 git -C "$SRC" checkout -q -- src
-for patch in "$ROOT"/lab/winbtrfs/patches/*.patch; do
+for patch in "${patches[@]}"; do
     git -C "$SRC" apply "$patch"
 done
 
 docker build -q -t lab-winbtrfs "$ROOT/lab/winbtrfs" >/dev/null
 docker run --rm --network none --cpus 4 --memory 4g --user "$(id -u):$(id -g)" \
-    -v "$SRC:/src:ro" -v "$OUT:/out" -v "$ROOT/lab/winbtrfs/compat.h:/compat.h:ro" \
+    -v "$SRC:/src:ro" -v "$OUT:/out" -v "$ROOT/lab/winbtrfs:/lab:ro" \
     -v "$LAB/cache/test-signing:/key" lab-winbtrfs bash -euc '
-    cmake -S /src -B /tmp/build -G Ninja -DCMAKE_TOOLCHAIN_FILE=/src/mingw-amd64.cmake \
+    cmake -S /src -B /tmp/build -G Ninja -DCMAKE_TOOLCHAIN_FILE=/lab/clang.cmake \
         -DCMAKE_BUILD_TYPE=Release -DWITH_TEST=OFF \
-        "-DCMAKE_C_FLAGS=-I/usr/share/mingw-w64/include/ddk -include /compat.h" >/dev/null
-    ninja -C /tmp/build btrfs.sys >/tmp/build.log 2>&1 || { grep -A8 "error:\|undefined reference" /tmp/build.log | head -60; exit 1; }
+        "-DCMAKE_C_FLAGS=-fms-extensions -fasync-exceptions -I/usr/share/mingw-w64/include/ddk -include /lab/compat.h" >/dev/null
+    ninja -C /tmp/build btrfs.sys >/tmp/build.log 2>&1 || { grep -A8 "error:\|undefined reference\|bin/ld:" /tmp/build.log | head -60; tail -n 4 /tmp/build.log | cut -c1-1500; exit 1; }
     if [ ! -f /key/key.pem ]; then
         openssl req -x509 -newkey rsa:2048 -nodes -days 3650 -subj "/CN=Windows on btrfs lab" \
             -addext extendedKeyUsage=codeSigning -keyout /key/key.pem -out /key/cert.pem 2>/dev/null

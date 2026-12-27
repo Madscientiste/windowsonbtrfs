@@ -44,6 +44,12 @@ Check 'deny rule' {
     try { 'y' | Set-Content acl.txt } catch { return 'write refused' }
     throw 'the write went through'
 }
+Check 'delete a file the folder lets us delete' {
+    New-Item -ItemType Directory child | Out-Null; 'x' | Set-Content child\f.txt
+    Run icacls @('child\f.txt', '/inheritance:r', '/grant', '*S-1-5-18:(F)', '/deny', '*S-1-1-0:(D)') | Out-Null
+    [IO.File]::Delete("$d\child\f.txt"); Need (-not (Test-Path child\f.txt)) 'still there'
+}
+Check 'compile C# from PowerShell' { Add-Type 'public class LabProbe { public static int Seven() { return 7; } }'; Need ([LabProbe]::Seven() -eq 7) 'wrong result' }
 Check 'sparse file' {
     [IO.File]::WriteAllBytes("$d\sparse.bin", (New-Object byte[] 1))
     Run fsutil @('sparse', 'setflag', "$d\sparse.bin") | Out-Null

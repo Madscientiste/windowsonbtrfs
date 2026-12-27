@@ -34,7 +34,8 @@ for ($n = $round * 100000; ; $n++) {
         $f.Write($b, 0, $b.Length)
         $f.Flush($true)
     } else {
-        $f = [IO.FileStream]::new("$dir\a$n.bin", 'Create', 'Write', 'None', 4096, 'WriteThrough')
+        # With plain strings, 'WriteThrough' would pick another constructor, and mean "asynchronous".
+        $f = [IO.FileStream]::new("$dir\a$n.bin", [IO.FileMode]::Create, [IO.FileAccess]::Write, [IO.FileShare]::None, 4096, [IO.FileOptions]::WriteThrough)
         $f.Write($b, 0, $b.Length)
     }
     $f.Close()

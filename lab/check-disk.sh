@@ -29,5 +29,7 @@ for _ in $(seq 50); do
     sleep 0.1
 done
 [ "$(stat -c %s "$TMP/windows")" = "$SIZE" ] || { cat "$TMP/log" >&2; die "QEMU did not show the partition"; }
-[ $# -gt 0 ] || set -- btrfs check --readonly --check-data-csum {}
+CHECK="$LAB/tools/btrfs-progs-lab/btrfs" # from lab/build-btrfs-progs.sh
+[ -x "$CHECK" ] || CHECK=btrfs
+[ $# -gt 0 ] || set -- "$CHECK" check --readonly --check-data-csum {}
 "${@//\{\}/$TMP/windows}" 2>&1

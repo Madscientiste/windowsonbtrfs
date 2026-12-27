@@ -29,10 +29,12 @@ sudo apt-get purge --autoremove -s ovmf swtpm wimtools cabextract \
 then run it again without `-s`.
 
 The project also downloaded two Docker images: `gcc:15` builds the converter, and
-`debian:trixie` ran a few one-off tools. `docker image rm gcc:15 debian:trixie` removes them.
+`debian:trixie` ran a few one-off tools. It made a third one, `lab-winbtrfs`, to build the
+driver. `docker image rm gcc:15 debian:trixie lab-winbtrfs` removes them.
 
 The ISOs, VMs and test runs are in `/home/projects/windows-on-btrfs/.lab`. That folder is
 on another filesystem than the trash, so `agent-trash` refuses it. Delete it by hand.
+Old test VMs wait in its `trash` subfolder.
 
 ## On the laptop (Arch)
 

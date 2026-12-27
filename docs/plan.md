@@ -101,6 +101,27 @@ Things that make btrfs feel built in. Secure Boot stays on, and so does HVCI, a 
 memory protection. Windows updates take a snapshot first. Linux and Windows share one btrfs
 partition. Each one gets its own test before any claim.
 
+**10. File transactions**
+
+Windows installs its own parts through "file transactions": a group of file changes that all
+happen, or none does. NTFS has them (Microsoft calls them TxF). The btrfs driver does not, so
+Windows features such as WSL can't be turned on, and updates are likely to fail too.
+
+btrfs already saves a group of changes in one go, so it is a good base. Four stages:
+
+1. **Accept them.** The driver says yes to a transaction, and makes the changes right away. A
+   cancelled transaction is not undone, so a snapshot has to come first. This is a patch in
+   `lab/winbtrfs/experimental/`, kept out of the normal driver.
+2. **Undo them.** Before the first change to a file, the driver keeps a cheap btrfs copy of it. The
+   driver registers with Windows' transaction manager, which tells it when to undo or confirm.
+3. **Survive a power cut.** The list of kept copies is saved on the disk. At the next start, the
+   driver undoes every transaction that was not confirmed.
+4. **Hide them until confirmed.** Other programs keep seeing the old files until then, as on
+   NTFS.
+
+It passes when Telnet and WSL install, a cancelled transaction leaves every file as it was,
+and a power cut in the middle does too.
+
 ## Tools
 
 **On the laptop, already installed:** QEMU with UEFI firmware (OVMF), swtpm for a virtual
@@ -135,7 +156,7 @@ symbol server.
 
 ## What today can cover
 
-Steps 1 to 3 are realistic today, and step 4 can start. Steps 5 to 9 are the long run.
+Steps 1 to 3 are realistic today, and step 4 can start. Steps 5 to 10 are the long run.
 
 ## Not in scope
 

@@ -61,6 +61,16 @@ turns them off.
   the run folder.
 - **`tests/boot/job`:** runs in a Windows that boots from btrfs. It checks that `C:` is Btrfs,
   writes a 50 MB file, reboots, and checks that the file is intact.
+- **`tests/features/job`:** tries the file features that Windows programs use, then Windows'
+  own repair and install tools. Run it on the NTFS VM too, to know which failures are normal.
+- **`tests/power-cut/test.sh VM [CUTS]`:** stops the VM dead while it writes, starts it again, and
+  checks that no file Windows had called safe is lost.
+- **`tests/full-disk/job`:** fills the disk. Windows must say that there is no space, keep the
+  older files, and work again after a delete.
+- **`tests/snapshot/test.sh VM`:** takes snapshots, breaks Windows on purpose, then picks a
+  snapshot in the boot menu. The old state must be back.
+- **`tests/benchmark/test.sh ROUNDS VM VM...`:** compares the speed of the same Windows in several
+  VMs. Run nothing else on the machine during it.
 
 ## Booting Windows from btrfs
 
@@ -71,3 +81,31 @@ turns them off.
 
 After a new Quibble build, `lab/update-quibble.sh win10-btrfs-master` puts it in that VM
 without converting again.
+
+## Our own btrfs driver
+
+The driver is WinBtrfs 1.10 with the fixes in `winbtrfs/patches/`. Its certificate is made on this
+machine, so Windows only loads it in test mode.
+
+1. `lab/build-winbtrfs.sh` builds the driver in a container.
+2. `lab/patch-driver.sh win11-btrfs-pr144` makes the base VM `win11-btrfs-pr144-patched` with it.
+3. `lab/build-btrfs-progs.sh` builds a `btrfs check` without a false error on snapshots.
+   `lab/check-disk.sh` uses it.
+
+`--experimental` on the first two adds the patches in `winbtrfs/experimental/`, which are not safe
+for daily use.
+
+## The boot menu and snapshots
+
+Quibble shows each Windows with its snapshots below it, newest first. The arrow keys and Enter pick
+one, and the normal Windows starts after 5 seconds.
+
+`lab/snapshot/build.sh snapshot.exe` builds a small Windows program that takes a snapshot of `C:`.
+The snapshot goes in `C:\Snapshots`. Starting a snapshot also changes it, like any Windows.
+
+## When Windows hangs or crashes
+
+- **A crash:** `lab/vm.sh` says "Windows crashed", and the error number is in the run's `crash.log`.
+  `CRASH=pause` keeps the VM frozen instead of closing it.
+- **A hang:** `lab/ram.py` saves the VM's memory, then `lab/stacks.py` shows what each thread waits for.
+- **Slowness:** `lab/profile.py` counts the functions where the processors spend their time.

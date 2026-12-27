@@ -21,7 +21,7 @@ $buf = New-Object byte[] 50000000
 (Get-FileHash $old).Hash | Set-Content "$job\hash.txt"
 Say "start: $(Free) MB free"
 $zero = New-Object byte[] 16MB
-$total = 0; $n = 0; $full = $false
+$total = 0; $n = @(Get-ChildItem C:\lab\fill-*.bin).Count; $full = $false
 while (-not $full) {
     $f = [IO.File]::Create("C:\lab\fill-$n.bin", 1)
     try { for ($i = 0; $i -lt 256; $i++) { $f.Write($zero, 0, $zero.Length); $total += 16 } }

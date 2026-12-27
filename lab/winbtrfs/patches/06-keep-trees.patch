@@ -1,0 +1,257 @@
+diff --git a/src/btrfs_drv.h b/src/btrfs_drv.h
+index 29cf486..026e602 100755
+--- a/src/btrfs_drv.h
++++ b/src/btrfs_drv.h
+@@ -1256,6 +1256,9 @@ bool find_next_item(_Requires_lock_held_(_Curr_->tree_lock) device_extension* Vc
+                     traverse_ptr* next_tp, bool ignore, PIRP Irp) __attribute__((nonnull(1,2,3)));
+ bool find_prev_item(_Requires_lock_held_(_Curr_->tree_lock) device_extension* Vcb, const traverse_ptr* tp,
+                     traverse_ptr* prev_tp, PIRP Irp) __attribute__((nonnull(1,2,3)));
++#define MAX_CACHED_TREE_BYTES 0x10000000
++
++void keep_trees(device_extension* Vcb);
+ void free_trees(device_extension* Vcb) __attribute__((nonnull(1)));
+ NTSTATUS insert_tree_item(_In_ _Requires_exclusive_lock_held_(_Curr_->tree_lock) device_extension* Vcb, _In_ root* r, _In_ uint64_t objectid,
+                           _In_ uint8_t type, _In_ uint64_t offset, _In_reads_bytes_opt_(size) _When_(return >= 0, __drv_aliasesMem) void* data,
+diff --git a/src/flushthread.c b/src/flushthread.c
+index 6e7edc2..4a9e29b 100644
+--- a/src/flushthread.c
++++ b/src/flushthread.c
+@@ -8102,10 +8102,12 @@ NTSTATUS do_flush(device_extension* Vcb) {
+     else
+         Status = STATUS_SUCCESS;
+ 
+-    free_trees(Vcb);
+-
+-    if (!NT_SUCCESS(Status))
++    if (NT_SUCCESS(Status))
++        keep_trees(Vcb);
++    else {
+         ERR("do_write returned %08lx\n", Status);
++        free_trees(Vcb);
++    }
+ 
+     ExReleaseResourceLite(&Vcb->tree_lock);
+ 
+@@ -8132,9 +8134,15 @@ void __stdcall flush_thread(void* context) {
+         if (!(devobj->Vpb->Flags & VPB_MOUNTED) || Vcb->removing)
+             break;
+ 
+-        if (!Vcb->locked)
++        if (!Vcb->locked) {
+             do_flush(Vcb);
+ 
++            ExAcquireResourceExclusiveLite(&Vcb->tree_lock, true);
++            reap_filerefs(Vcb);
++            reap_fcbs(Vcb);
++            ExReleaseResourceLite(&Vcb->tree_lock);
++        }
++
+         KeSetTimer(&Vcb->flush_thread_timer, due_time, NULL);
+     }
+ 
+diff --git a/src/treefuncs.c b/src/treefuncs.c
+index 4935b26..894656d 100644
+--- a/src/treefuncs.c
++++ b/src/treefuncs.c
+@@ -18,14 +18,76 @@
+ #include "btrfs_drv.h"
+ #include "crc32c.h"
+ 
++static void hash_tree(device_extension* Vcb, tree* t) {
++    uint8_t h;
++    bool inserted;
++    LIST_ENTRY* le;
++
++    h = t->hash >> 24;
++
++    if (!Vcb->trees_ptrs[h]) {
++        uint8_t h2 = h;
++
++        le = Vcb->trees_hash.Flink;
++
++        if (h2 > 0) {
++            h2--;
++            do {
++                if (Vcb->trees_ptrs[h2]) {
++                    le = Vcb->trees_ptrs[h2];
++                    break;
++                }
++
++                h2--;
++            } while (h2 > 0);
++        }
++    } else
++        le = Vcb->trees_ptrs[h];
++
++    inserted = false;
++    while (le != &Vcb->trees_hash) {
++        tree* t2 = CONTAINING_RECORD(le, tree, list_entry_hash);
++
++        if (t2->hash >= t->hash) {
++            InsertHeadList(le->Blink, &t->list_entry_hash);
++            inserted = true;
++            break;
++        }
++
++        le = le->Flink;
++    }
++
++    if (!inserted)
++        InsertTailList(&Vcb->trees_hash, &t->list_entry_hash);
++
++    if (!Vcb->trees_ptrs[h] || t->list_entry_hash.Flink == Vcb->trees_ptrs[h])
++        Vcb->trees_ptrs[h] = &t->list_entry_hash;
++}
++
++static void unhash_tree(tree* t) {
++    if (t->list_entry_hash.Flink) {
++        uint8_t h = t->hash >> 24;
++        if (t->Vcb->trees_ptrs[h] == &t->list_entry_hash) {
++            if (t->list_entry_hash.Flink != &t->Vcb->trees_hash) {
++                tree* t2 = CONTAINING_RECORD(t->list_entry_hash.Flink, tree, list_entry_hash);
++
++                if ((t2->hash >> 24) == h)
++                    t->Vcb->trees_ptrs[h] = &t2->list_entry_hash;
++                else
++                    t->Vcb->trees_ptrs[h] = NULL;
++            } else
++                t->Vcb->trees_ptrs[h] = NULL;
++        }
++
++        RemoveEntryList(&t->list_entry_hash);
++    }
++}
++
+ __attribute__((nonnull(1,3,4,5)))
+ NTSTATUS load_tree(device_extension* Vcb, uint64_t addr, uint8_t* buf, root* r, tree** pt) {
+     struct btrfs_header* th;
+     tree* t;
+     tree_data* td;
+-    uint8_t h;
+-    bool inserted;
+-    LIST_ENTRY* le;
+ 
+     th = (struct btrfs_header*)buf;
+ 
+@@ -143,45 +205,7 @@ NTSTATUS load_tree(device_extension* Vcb, uint64_t addr, uint8_t* buf, root* r,
+ 
+     InsertTailList(&Vcb->trees, &t->list_entry);
+ 
+-    h = t->hash >> 24;
+-
+-    if (!Vcb->trees_ptrs[h]) {
+-        uint8_t h2 = h;
+-
+-        le = Vcb->trees_hash.Flink;
+-
+-        if (h2 > 0) {
+-            h2--;
+-            do {
+-                if (Vcb->trees_ptrs[h2]) {
+-                    le = Vcb->trees_ptrs[h2];
+-                    break;
+-                }
+-
+-                h2--;
+-            } while (h2 > 0);
+-        }
+-    } else
+-        le = Vcb->trees_ptrs[h];
+-
+-    inserted = false;
+-    while (le != &Vcb->trees_hash) {
+-        tree* t2 = CONTAINING_RECORD(le, tree, list_entry_hash);
+-
+-        if (t2->hash >= t->hash) {
+-            InsertHeadList(le->Blink, &t->list_entry_hash);
+-            inserted = true;
+-            break;
+-        }
+-
+-        le = le->Flink;
+-    }
+-
+-    if (!inserted)
+-        InsertTailList(&Vcb->trees_hash, &t->list_entry_hash);
+-
+-    if (!Vcb->trees_ptrs[h] || t->list_entry_hash.Flink == Vcb->trees_ptrs[h])
+-        Vcb->trees_ptrs[h] = &t->list_entry_hash;
++    hash_tree(Vcb, t);
+ 
+     ExReleaseFastMutex(&Vcb->trees_list_mutex);
+ 
+@@ -292,22 +316,7 @@ void free_tree(tree* t) {
+     if (r)
+         r->treeholder.tree = NULL;
+ 
+-    if (t->list_entry_hash.Flink) {
+-        uint8_t h = t->hash >> 24;
+-        if (t->Vcb->trees_ptrs[h] == &t->list_entry_hash) {
+-            if (t->list_entry_hash.Flink != &t->Vcb->trees_hash) {
+-                tree* t2 = CONTAINING_RECORD(t->list_entry_hash.Flink, tree, list_entry_hash);
+-
+-                if ((t2->hash >> 24) == h)
+-                    t->Vcb->trees_ptrs[h] = &t2->list_entry_hash;
+-                else
+-                    t->Vcb->trees_ptrs[h] = NULL;
+-            } else
+-                t->Vcb->trees_ptrs[h] = NULL;
+-        }
+-
+-        RemoveEntryList(&t->list_entry_hash);
+-    }
++    unhash_tree(t);
+ 
+     if (t->buf)
+         ExFreePool(t->buf);
+@@ -853,6 +862,50 @@ void free_trees(device_extension* Vcb) {
+     reap_fcbs(Vcb);
+ }
+ 
++// After the trees are written, make the changed ones look as if they had just been read, so they
++// can stay in memory. Loading them again after every flush made opening and listing files slow.
++void keep_trees(device_extension* Vcb) {
++    unsigned int count = 0;
++
++    for (LIST_ENTRY* le = Vcb->trees.Flink; le != &Vcb->trees; le = le->Flink) {
++        tree* t = CONTAINING_RECORD(le, tree, list_entry);
++
++        count++;
++        t->uniqueness_determined = false;
++
++        if (!t->has_new_address)
++            continue;
++
++        t->has_address = true;
++        t->has_new_address = false;
++        t->new_address = 0;
++        t->updated_extents = false;
++
++        unhash_tree(t);
++        t->hash = calc_crc32c(0xffffffff, (uint8_t*)&t->header.bytenr, sizeof(uint64_t));
++        hash_tree(Vcb, t);
++
++        for (LIST_ENTRY* le2 = t->itemlist.Flink; le2 != &t->itemlist;) {
++            tree_data* td = CONTAINING_RECORD(le2, tree_data, list_entry);
++
++            le2 = le2->Flink;
++
++            if (!td->ignore || (t->header.level > 0 && td->treeholder.tree))
++                continue;
++
++            RemoveEntryList(&td->list_entry);
++
++            if (t->header.level == 0 && td->data && td->inserted)
++                ExFreePool(td->data);
++
++            ExFreeToPagedLookasideList(&Vcb->tree_data_lookaside, td);
++        }
++    }
++
++    if (count > MAX_CACHED_TREE_BYTES / Vcb->superblock.nodesize)
++        free_trees(Vcb);
++}
++
+ #ifdef _MSC_VER
+ #pragma warning(push)
+ #pragma warning(suppress: 28194)

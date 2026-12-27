@@ -38,6 +38,9 @@ for ((round = 0; round <= CUTS; round++)); do
     if kill -0 "$pid" 2>/dev/null; then
         [ "$t" -lt 1500 ] || { echo "round $round: stuck for 5 minutes"; "$ROOT/lab/vm.sh" shot "$RUN/vm" "$RUN/stuck.png"; failed=1; }
         python3 -I "$ROOT/lab/qmp.py" "$RUN/vm/qmp.sock" quit || true
+    elif [ "$round" != "$CUTS" ]; then
+        echo "round $round: Windows stopped by itself before the cut; see $RUN/vm.log and out/error.txt"
+        failed=1
     fi
     wait "$pid" || true
     tr -d '\r' <"$serial" >"$RUN/serial-$round.log"

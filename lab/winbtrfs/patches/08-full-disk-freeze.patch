@@ -1,0 +1,47 @@
+diff --git a/src/fastio.c b/src/fastio.c
+index 25cbbcd..2ceb28c 100644
+--- a/src/fastio.c
++++ b/src/fastio.c
+@@ -368,6 +368,11 @@ static BOOLEAN __stdcall fast_io_write(PFILE_OBJECT FileObject, PLARGE_INTEGER F
+     fcb* fcb = FileObject->FsContext;
+     bool ret;
+ 
++    // Never wait for the cache with tree_lock held: a flush needs that lock, and only a flush may be able
++    // to free the space that the cached data is waiting for. drv_write waits before it takes the lock.
++    if (!CcCanIWrite(FileObject, Length, false, false))
++        return false;
++
+     FsRtlEnterFileSystem();
+ 
+     if (!ExAcquireResourceSharedLite(&fcb->Vcb->tree_lock, Wait)) {
+@@ -375,7 +380,7 @@ static BOOLEAN __stdcall fast_io_write(PFILE_OBJECT FileObject, PLARGE_INTEGER F
+         return false;
+     }
+ 
+-    ret = FsRtlCopyWrite(FileObject, FileOffset, Length, Wait, LockKey, Buffer, IoStatus, DeviceObject);
++    ret = FsRtlCopyWrite(FileObject, FileOffset, Length, false, LockKey, Buffer, IoStatus, DeviceObject);
+ 
+     if (ret)
+         fcb->inode_item.size = fcb->Header.FileSize.QuadPart;
+diff --git a/src/write.c b/src/write.c
+index e5734ec..760151b 100755
+--- a/src/write.c
++++ b/src/write.c
+@@ -5075,8 +5075,16 @@ NTSTATUS write_file_safe(device_extension* Vcb, PIRP Irp, bool wait, bool deferr
+     PFILE_OBJECT FileObject = IrpSp->FileObject;
+     NTSTATUS Status = write_file(Vcb, Irp, wait, deferred_write);
+ 
+-    if (Irp->Flags & IRP_PAGING_IO)
++    if (Irp->Flags & IRP_PAGING_IO) {
++        // We can't write the trees here, but Windows tries again later. So have them written by then.
++        if (Status == STATUS_DISK_FULL && Vcb->need_write) {
++            LARGE_INTEGER now = { .QuadPart = -1 };
++
++            KeSetTimer(&Vcb->flush_thread_timer, now, NULL);
++        }
++
+         return Status;
++    }
+ 
+     // Space from deleted files only comes back once the trees are written.
+     if (Status == STATUS_DISK_FULL && wait && Vcb->need_write && NT_SUCCESS(do_flush(Vcb)))

@@ -1,0 +1,26 @@
+#!/usr/bin/env python3
+"""Save the memory of a running lab VM to a file. The VM stays paused while it does.
+Usage: ram.py RUNDIR OUT"""
+import os
+import re
+import sys
+
+import qmp
+
+f = qmp.connect(os.path.join(sys.argv[1], "qmp.sock"))
+f_out = os.path.abspath(sys.argv[2])
+
+
+def hmp(line):
+    return qmp.cmd(f, "human-monitor-command", **{"command-line": line})
+
+
+qmp.cmd(f, "stop")
+regs = hmp("info registers")
+size = qmp.cmd(f, "query-memory-size-summary")["base-memory"]
+below = min(size, 0x80000000)  # q35 puts what goes over 2 GB at 4 GB
+print("cr3", re.search(r"CR3=(\w+)", regs).group(1))
+print("gs", re.search(r"GS =\w+ (\w+)", regs).group(1))
+hmp(f'pmemsave 0 {below} "{f_out}.low"')
+if size > below:
+    hmp(f'pmemsave 0x100000000 {size - below} "{f_out}.high"')

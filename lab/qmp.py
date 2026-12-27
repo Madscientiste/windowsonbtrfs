@@ -17,7 +17,7 @@ import zlib
 
 def connect(path):
     s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-    s.settimeout(10)
+    s.settimeout(60)
     s.connect(path)
     f = s.makefile("rw")
     s.close()  # f keeps the connection; closing f then really ends it

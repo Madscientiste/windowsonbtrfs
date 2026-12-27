@@ -1,0 +1,16 @@
+diff --git a/src/btrfs_drv.h b/src/btrfs_drv.h
+index 026e602..2786ca2 100755
+--- a/src/btrfs_drv.h
++++ b/src/btrfs_drv.h
+@@ -112,6 +112,11 @@
+ 
+ #define BTRFS_VOLUME_PREFIX L"\\Device\\Btrfs{"
+ 
++#if defined(__clang__) && !defined(_MSC_VER)
++// Clang never inlines a call inside __try, and mingw's version of this one has no function behind it.
++#define IoMarkIrpPending(Irp) ((Irp)->Tail.Overlay.CurrentStackLocation->Control |= SL_PENDING_RETURNED)
++#endif
++
+ #if defined(_MSC_VER) || defined(__clang__)
+ #define try __try
+ #define except __except

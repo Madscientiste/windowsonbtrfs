@@ -12,6 +12,7 @@
 #   lab/vm.sh shot DIR OUT.png         screenshot of the VM running from DIR
 #
 # Watch any running VM with a VNC viewer on 127.0.0.1:5900+VNC (default VNC=1, port 5901).
+# When Windows crashes, the VM stops and DIR/crash.log has the error's code. CRASH=pause freezes it instead.
 # MEM sets the VM memory (default 6G). HYPERV=0 hides the Hyper-V features from Windows:
 # upstream Quibble can hang with them.
 set -euo pipefail
@@ -30,7 +31,7 @@ start_tpm() {
 # Prints the QEMU arguments shared by every lab VM, one per line.
 base_args() {
     local dir="$1" disk="$2" cpu=host
-    [ "${HYPERV:-1}" = 0 ] || cpu+=,hv_relaxed,hv_vapic,hv_spinlocks=0x1fff,hv_time
+    [ "${HYPERV:-1}" = 0 ] || cpu+=,hv_relaxed,hv_vapic,hv_spinlocks=0x1fff,hv_time,hv_crash
     printf '%s\n' \
         -name "lab-$(basename "$dir")" \
         -machine q35,accel=kvm \
@@ -44,6 +45,7 @@ base_args() {
         -device ide-hd,drive=sys,bus=ide.0,bootindex=1 \
         -nic user,model=e1000e,restrict=on \
         -device qemu-xhci -device usb-tablet \
+        -action "panic=${CRASH:-shutdown}" -d guest_errors -D "$dir/crash.log" \
         -display none -vnc "127.0.0.1:$VNC" \
         -qmp "unix:$dir/qmp.sock,server=on,wait=off" \
         -serial "file:$dir/serial.log"
@@ -141,6 +143,7 @@ boot_run() {
     local rc=0
     timeout "${RUN_TIMEOUT:-60m}" qemu-system-x86_64 "${args[@]}" || rc=$?
     mcopy -s -n -i "$run/job.img@@1M" ::/out "$run/" 2>/dev/null || true
+    ! grep -a "HV crash" "$run/crash.log" >&2 || die "Windows crashed; what the job wrote is in $run/out"
     [ "$rc" -eq 0 ] || die "QEMU exit $rc (124 means the run timed out); partial output in $run/out"
     echo "Run finished: $run"
     cat "$run/out/status.txt" 2>/dev/null || echo "(no status.txt)"

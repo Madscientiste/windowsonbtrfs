@@ -7,7 +7,7 @@ set -euo pipefail
 VM="${1:?usage: update-quibble.sh VM-btrfs-VERSION}"
 DISK="$LAB/vms/$VM/disk.qcow2"
 VERSION="${VM##*-btrfs-}"
-QUIBBLE="$LAB/quibble/${VERSION%-patched}"
+QUIBBLE="$LAB/quibble/${VERSION%%-patched*}"
 [ -f "$LAB/vms/$VM/freeldr.ini" ] || die "$VM was not made by lab/to-btrfs.sh"
 [ -f "$QUIBBLE/quibble.efi" ] || die "no Quibble build in $QUIBBLE"
 
