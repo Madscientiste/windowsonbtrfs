@@ -3,14 +3,18 @@ Resume a hibernated Windows, and give the kernel what it needs to hibernate.
 Windows refused to hibernate under Quibble: the kernel found no resume context and no boot
 entry of its own, two things Microsoft's loader passes on. Quibble now passes both. When
 hiberfil.sys holds a saved session, it starts Microsoft's boot manager, which reads the file
-through btrfs.efi and resumes. Before any other start, Quibble wipes the file's header. It
-also does when the boot manager gives up the resume and asks for winload.efi.
+through btrfs.efi and resumes. Before any other start, Quibble wipes the file's header.
+
+When the boot manager gives up the resume and asks for winload.efi, or returns, Quibble wipes
+the header and restarts the machine. A firmware variable keeps a fingerprint of the session handed
+over. Finding the same session at the next start means the last attempt never finished, so
+Quibble wipes it and Windows starts fresh. btrfs.efi writes only to \hiberfil.sys, and flushes.
 
 diff --git a/src/boot.cpp b/src/boot.cpp
-index b485844..2d29549 100644
+index 8b2f430..5f8caf7 100644
 --- a/src/boot.cpp
 +++ b/src/boot.cpp
-@@ -498,6 +498,83 @@ static std::optional<extension_block_variant> find_extension_block(loader_store*
+@@ -496,6 +496,83 @@ static std::optional<extension_block_variant> find_extension_block(loader_store*
      return std::nullopt;
  }
  
@@ -94,7 +98,7 @@ index b485844..2d29549 100644
  template<typename T>
  static EFI_STATUS initialize_extension_block(loader_store* store, T& extblock, uint16_t version, uint16_t build,
                                               uint16_t revision) {
-@@ -599,6 +676,9 @@ static EFI_STATUS initialize_extension_block(loader_store* store, T& extblock, u
+@@ -597,6 +674,9 @@ static EFI_STATUS initialize_extension_block(loader_store* store, T& extblock, u
          InitializeListHead(&extblock.BootApplicationPersistentData);
      }
  
@@ -104,7 +108,7 @@ index b485844..2d29549 100644
      if constexpr (requires { T::AttachedHives; }) {
          InitializeListHead(&extblock.AttachedHives);
      }
-@@ -4021,6 +4101,8 @@ static EFI_STATUS boot(EFI_HANDLE image_handle, EFI_BOOT_SERVICES* bs, EFI_FILE_
+@@ -4016,6 +4096,8 @@ static EFI_STATUS boot(EFI_HANDLE image_handle, EFI_BOOT_SERVICES* bs, EFI_FILE_
          goto end;
      }
  
@@ -113,7 +117,7 @@ index b485844..2d29549 100644
      std::visit([&](auto&& e) {
          Status = initialize_extension_block(store, *e, version, build, revision);
      }, extension_block);
-@@ -4381,6 +4463,18 @@ static EFI_STATUS boot(EFI_HANDLE image_handle, EFI_BOOT_SERVICES* bs, EFI_FILE_
+@@ -4369,6 +4451,18 @@ static EFI_STATUS boot(EFI_HANDLE image_handle, EFI_BOOT_SERVICES* bs, EFI_FILE_
          return Status;
      }
  
@@ -132,7 +136,7 @@ index b485844..2d29549 100644
      std::visit([&](auto&& b) {
          if constexpr (requires { b->FirmwareInformation.EfiInformation.EfiMemoryMap; }) {
              b->FirmwareInformation.EfiInformation.EfiMemoryMap = efi_runtime_map;
-@@ -5117,6 +5211,198 @@ end2:
+@@ -5106,6 +5200,260 @@ end2:
      return Status;
  }
  
@@ -170,12 +174,14 @@ index b485844..2d29549 100644
 +    return bs->StartImage(h, NULL, NULL);
 +}
 +
-+// Reads the first bytes of Windows' hibernation file. They are HIBR while a session waits in the file,
-+// and RSTR after a resume that did not finish.
-+static EFI_STATUS open_hiberfil(EFI_FILE_IO_INTERFACE* fs, EFI_FILE_HANDLE* file, char* signature) {
++// Reads the start of Windows' hibernation file. It begins with HIBR while a session waits in the file,
++// and with RSTR after a resume that did not finish.
++static uint8_t hiberfil_header[512];
++
++static EFI_STATUS open_hiberfil(EFI_FILE_IO_INTERFACE* fs, EFI_FILE_HANDLE* file) {
 +    EFI_STATUS Status;
 +    EFI_FILE_HANDLE root;
-+    UINTN size = 4;
++    UINTN size = sizeof(hiberfil_header);
 +
 +    Status = fs->OpenVolume(fs, &root);
 +    if (EFI_ERROR(Status))
@@ -186,8 +192,8 @@ index b485844..2d29549 100644
 +    if (EFI_ERROR(Status))
 +        return Status;
 +
-+    Status = (*file)->Read(*file, &size, signature);
-+    if (!EFI_ERROR(Status) && size != 4)
++    Status = (*file)->Read(*file, &size, hiberfil_header);
++    if (!EFI_ERROR(Status) && size != sizeof(hiberfil_header))
 +        Status = EFI_END_OF_FILE;
 +
 +    if (EFI_ERROR(Status))
@@ -251,25 +257,82 @@ index b485844..2d29549 100644
 +    return false;
 +}
 +
++/* A firmware variable keeps a fingerprint of the session that Quibble last handed to the boot manager.
++ * Finding the same session at the next start means that attempt never finished: the boot manager stopped
++ * on its own error screen, or Windows went down before it could mark the file as used. */
++static EFI_GUID resume_variable_guid = { 0x3b8f0c52, 0x9d47, 0x4e1a, { 0xb6, 0x2c, 0x71, 0x5e, 0x08, 0xd3, 0xa9, 0x46 } };
++static wchar_t resume_variable[] = L"QuibbleResumeTried";
++
++static uint64_t session_fingerprint() {
++    uint64_t hash = 0xcbf29ce484222325;
++
++    for (unsigned int i = 0; i < sizeof(hiberfil_header); i++) {
++        hash ^= hiberfil_header[i];
++        hash *= 0x100000001b3;
++    }
++
++    return hash;
++}
++
++static bool resume_tried(uint64_t fingerprint) {
++    uint64_t value;
++    UINTN size = sizeof(value);
++    UINT32 attributes;
++
++    if (EFI_ERROR(systable->RuntimeServices->GetVariable((CHAR16*)resume_variable, &resume_variable_guid, &attributes, &size, &value)))
++        return false;
++
++    return size == sizeof(value) && value == fingerprint;
++}
++
++static EFI_STATUS remember_resume(uint64_t fingerprint) {
++    return systable->RuntimeServices->SetVariable((CHAR16*)resume_variable, &resume_variable_guid,
++                                                   EFI_VARIABLE_NON_VOLATILE | EFI_VARIABLE_BOOTSERVICE_ACCESS,
++                                                   sizeof(fingerprint), &fingerprint);
++}
++
++static void forget_resume() {
++    uint64_t value;
++    UINTN size = sizeof(value);
++    UINT32 attributes;
++
++    if (EFI_ERROR(systable->RuntimeServices->GetVariable((CHAR16*)resume_variable, &resume_variable_guid, &attributes, &size, &value)))
++        return;
++
++    systable->RuntimeServices->SetVariable((CHAR16*)resume_variable, &resume_variable_guid, 0, 0, NULL);
++}
++
++// Wipes the session, then restarts the machine, so that Windows starts fresh from a clean firmware.
++// Powers off instead when the wipe fails: starting again would only come back here.
++static void discard_and_restart(EFI_BOOT_SERVICES* bs, EFI_FILE_IO_INTERFACE* fs) {
++    EFI_STATUS Status;
++    EFI_FILE_HANDLE file;
++
++    Status = open_hiberfil(fs, &file);
++
++    if (!EFI_ERROR(Status)) {
++        Status = discard_saved_session(bs, file);
++        file->Close(file);
++    }
++
++    if (EFI_ERROR(Status)) {
++        print_error("discard_saved_session", Status);
++        print_string("The hibernated session could not be discarded. Powering off.\n");
++    } else
++        print_string("The hibernated session was discarded. Restarting.\n");
++
++    bs->Stall(3000000);
++
++    systable->RuntimeServices->ResetSystem(EFI_ERROR(Status) ? EfiResetShutdown : EfiResetCold, Status, 0, NULL);
++}
++
 +static EFI_BOOT_SERVICES* resuming_bs;
 +static EFI_FILE_IO_INTERFACE* resuming_fs;
 +
 +// Microsoft's boot manager gave up the resume and now wants to start Windows itself. It can't from btrfs,
-+// and the session it left would come back at the next start. So the session goes, and the machine starts again.
++// and the session it left would come back at the next start.
 +static void EFIAPI resume_refused() {
-+    EFI_STATUS Status;
-+    EFI_FILE_HANDLE file;
-+    char signature[4];
-+
-+    Status = open_hiberfil(resuming_fs, &file, signature);
-+
-+    if (!EFI_ERROR(Status)) {
-+        Status = discard_saved_session(resuming_bs, file);
-+        file->Close(file);
-+    }
-+
-+    // Starting again with the session still there would only come back here.
-+    systable->RuntimeServices->ResetSystem(EFI_ERROR(Status) ? EfiResetShutdown : EfiResetCold, Status, 0, NULL);
++    discard_and_restart(resuming_bs, resuming_fs);
 +}
 +
 +// Resumes a hibernated Windows, or discards its saved session before anything else starts from this volume.
@@ -278,46 +341,49 @@ index b485844..2d29549 100644
 +                                       EFI_FILE_IO_INTERFACE* fs, bool may_resume) {
 +    EFI_STATUS Status;
 +    EFI_FILE_HANDLE file;
-+    UINTN Event;
-+    char signature[4];
 +    EFI_GUID watch_file_guid = EFI_WATCH_FILE_GUID;
 +    EFI_WATCH_FILE_PROTOCOL* watch_file;
++    uint64_t fingerprint;
 +
-+    if (EFI_ERROR(open_hiberfil(fs, &file, signature)))
-+        return EFI_SUCCESS;
-+
-+    if (memcmp(signature, "HIBR", 4) && memcmp(signature, "RSTR", 4)) {
-+        file->Close(file);
++    if (EFI_ERROR(open_hiberfil(fs, &file))) {
++        forget_resume();
 +        return EFI_SUCCESS;
 +    }
 +
-+    if (may_resume && !memcmp(signature, "HIBR", 4)) {
++    if (memcmp(hiberfil_header, "HIBR", 4) && memcmp(hiberfil_header, "RSTR", 4)) {
 +        file->Close(file);
++        forget_resume();
++        return EFI_SUCCESS;
++    }
 +
-+        print_string("Windows was hibernated. Resuming.\n");
++    fingerprint = session_fingerprint();
 +
-+        Status = bs->HandleProtocol(fs_handle, &watch_file_guid, (void**)&watch_file);
-+        if (EFI_ERROR(Status))
-+            watch_file = NULL;
++    if (may_resume && !memcmp(hiberfil_header, "HIBR", 4)) {
++        // Without the watch, a refused resume would leave the session in place.
++        if (resume_tried(fingerprint))
++            print_string("The last resume of this hibernated session did not finish.\n");
++        else if (EFI_ERROR(bs->HandleProtocol(fs_handle, &watch_file_guid, (void**)&watch_file)))
++            print_string("This btrfs driver can't watch a resume.\n");
++        else if (EFI_ERROR(remember_resume(fingerprint)))
++            print_string("The firmware did not keep the resume attempt.\n");
++        else {
++            file->Close(file);
 +
-+        if (watch_file) {
++            print_string("Windows was hibernated. Resuming.\n");
++
 +            resuming_bs = bs;
 +            resuming_fs = fs;
 +            watch_file->WatchFile(watch_file, (const CHAR16*)L"winload.efi", resume_refused);
-+        }
 +
-+        Status = chain_to_bootmgr(bs, image_handle);
++            Status = chain_to_bootmgr(bs, image_handle);
 +
-+        if (watch_file)
 +            watch_file->WatchFile(watch_file, NULL, NULL);
 +
-+        print_error("chain_to_bootmgr", Status);
-+        print_string("The resume failed. Press a key to start Windows without the saved session.\n");
-+        bs->WaitForEvent(1, &systable->ConIn->WaitForKey, &Event);
++            print_error("chain_to_bootmgr", Status);
++            discard_and_restart(bs, fs);
 +
-+        Status = open_hiberfil(fs, &file, signature);
-+        if (EFI_ERROR(Status))
-+            return Status;
++            return EFI_ABORTED;
++        }
 +    }
 +
 +    print_string("Discarding the hibernated session.\n");
@@ -331,7 +397,7 @@ index b485844..2d29549 100644
  static bool parse_arc_partition_name(const char* arc_name, unsigned int arc_name_len, unsigned int* disknum,
                                       unsigned int* partnum) {
      const char* s;
-@@ -5474,6 +5760,17 @@ static void EFIAPI stack_changed(EFI_BOOT_SERVICES* bs, EFI_HANDLE image_handle)
+@@ -5463,6 +5811,17 @@ static void EFIAPI stack_changed(EFI_BOOT_SERVICES* bs, EFI_HANDLE image_handle)
      if (opt->options)
          parse_options(opt->options, &cmdline);
  
@@ -526,10 +592,10 @@ index f2f629e..7be0ba1 100644
                           LIST_ENTRY& mdl_head, void* mdl_tree, void* va, uintptr_t* loader_pages_spanned) {
      EFI_STATUS Status;
 diff --git a/src/quibble.h b/src/quibble.h
-index fc6eda3..507ab1d 100644
+index a927c40..9955f52 100644
 --- a/src/quibble.h
 +++ b/src/quibble.h
-@@ -127,6 +127,7 @@ EFI_STATUS enable_paging(EFI_HANDLE image_handle, EFI_BOOT_SERVICES* bs, LIST_EN
+@@ -123,6 +123,7 @@ EFI_STATUS enable_paging(EFI_HANDLE image_handle, EFI_BOOT_SERVICES* bs, LIST_EN
                           LIST_ENTRY& mdl_head, void* mdl_tree, void* va, uintptr_t* loader_pages_spanned);
  EFI_STATUS process_memory_map(EFI_BOOT_SERVICES* bs, void** va, LIST_ENTRY* mappings);
  EFI_STATUS map_efi_runtime(EFI_BOOT_SERVICES* bs, LIST_ENTRY* mappings, void*& va, uint16_t version);
@@ -538,10 +604,10 @@ index fc6eda3..507ab1d 100644
  
  // hw.c
 diff --git a/src/quibbleproto.h b/src/quibbleproto.h
-index 0f94577..75e5d2e 100644
+index 9201616..5034d41 100644
 --- a/src/quibbleproto.h
 +++ b/src/quibbleproto.h
-@@ -84,3 +84,20 @@ typedef void (EFIAPI* EFI_QUIBBLE_INFO_PRINT) (
+@@ -61,3 +61,20 @@ typedef void (EFIAPI* EFI_QUIBBLE_INFO_PRINT) (
  typedef struct _EFI_QUIBBLE_INFO_PROTOCOL {
      EFI_QUIBBLE_INFO_PRINT Print;
  } EFI_QUIBBLE_INFO_PROTOCOL;
@@ -563,10 +629,10 @@ index 0f94577..75e5d2e 100644
 +    EFI_WATCH_FILE_FUNC WatchFile;
 +} EFI_WATCH_FILE_PROTOCOL;
 diff --git a/btrfs/src/btrfs.c b/btrfs/src/btrfs.c
-index 8c2df17..472496e 100644
+index 33da55b..04be8e9 100644
 --- a/btrfs/src/btrfs.c
 +++ b/btrfs/src/btrfs.c
-@@ -72,6 +72,9 @@ typedef struct {
+@@ -71,6 +71,9 @@ typedef struct {
      root* chunk_root;
      LIST_ENTRY list_entry;
      root* fsroot;
@@ -576,16 +642,62 @@ index 8c2df17..472496e 100644
  } volume;
  
  typedef struct {
-@@ -218,7 +221,7 @@ static EFI_STATUS bootstrap_roots(volume* vol) {
+@@ -94,6 +97,7 @@ typedef struct {
+     LIST_ENTRY extents;
+     LIST_ENTRY children;
+     bool children_found;
++    bool may_write;
+ } inode;
+ 
+ typedef struct {
+@@ -217,7 +221,45 @@ static EFI_STATUS bootstrap_roots(volume* vol) {
      return EFI_SUCCESS;
  }
  
 -static EFI_STATUS read_data(volume* vol, uint64_t address, uint32_t size, void* data) {
++// Firmware may refuse or damage a buffer that is not aligned to IoAlign, so such a buffer goes through an aligned copy.
++static EFI_STATUS block_io(volume* vol, bool write, EFI_LBA lba, uint32_t size, void* data) {
++    EFI_BLOCK_IO_PROTOCOL* block = vol->block;
++    uint32_t align = block->Media->IoAlign;
++    EFI_STATUS Status;
++    EFI_PHYSICAL_ADDRESS addr;
++    UINTN pages;
++    uint8_t* bounce;
++
++    if (align <= 1 || !((uintptr_t)data & (align - 1))) {
++        if (write)
++            return block->WriteBlocks(block, block->Media->MediaId, lba, size, data);
++
++        return block->ReadBlocks(block, block->Media->MediaId, lba, size, data);
++    }
++
++    pages = EFI_SIZE_TO_PAGES((UINTN)size + align);
++
++    Status = bs->AllocatePages(AllocateAnyPages, EfiBootServicesData, pages, &addr);
++    if (EFI_ERROR(Status))
++        return Status;
++
++    bounce = (uint8_t*)(((uintptr_t)addr + align - 1) & ~(uintptr_t)(align - 1));
++
++    if (write) {
++        memcpy(bounce, data, size);
++        Status = block->WriteBlocks(block, block->Media->MediaId, lba, size, bounce);
++    } else {
++        Status = block->ReadBlocks(block, block->Media->MediaId, lba, size, bounce);
++        if (!EFI_ERROR(Status))
++            memcpy(data, bounce, size);
++    }
++
++    bs->FreePages(addr, pages);
++
++    return Status;
++}
++
 +static EFI_STATUS io_data(volume* vol, bool write, uint64_t address, uint32_t size, void* data) {
      EFI_STATUS Status;
      LIST_ENTRY* le;
      chunk* c = NULL;
-@@ -267,6 +270,26 @@ static EFI_STATUS read_data(volume* vol, uint64_t address, uint32_t size, void*
+@@ -266,14 +308,32 @@ static EFI_STATUS read_data(volume* vol, uint64_t address, uint32_t size, void*
  
      stripes = (CHUNK_ITEM_STRIPE*)((uint8_t*)&c->chunk_item + sizeof(CHUNK_ITEM));
  
@@ -597,9 +709,8 @@ index 8c2df17..472496e 100644
 +        }
 +
 +        for (unsigned int i = 0; i < c->chunk_item.num_stripes; i++) {
-+            Status = vol->block->WriteBlocks(vol->block, vol->block->Media->MediaId,
-+                                             (stripes[i].offset + address - c->address) / vol->block->Media->BlockSize,
-+                                             size, data);
++            Status = block_io(vol, true, (stripes[i].offset + address - c->address) / vol->block->Media->BlockSize,
++                              size, data);
 +            if (EFI_ERROR(Status)) {
 +                do_print_error("WriteBlocks", Status);
 +                return Status;
@@ -612,7 +723,17 @@ index 8c2df17..472496e 100644
      for (unsigned int i = 0; i < c->chunk_item.num_stripes; i++) {
          // FIXME - support other devices
          // FIXME - use other stripe if csum error
-@@ -287,6 +310,60 @@ static EFI_STATUS read_data(volume* vol, uint64_t address, uint32_t size, void*
+ 
+         if (stripes[i].dev_id == vol->sb->dev_item.dev_id) {
+-            Status = vol->block->ReadBlocks(vol->block, vol->block->Media->MediaId,
+-                                            (stripes[i].offset + address - c->address) / vol->block->Media->BlockSize,
+-                                            size, data);
++            Status = block_io(vol, false, (stripes[i].offset + address - c->address) / vol->block->Media->BlockSize,
++                              size, data);
+             if (EFI_ERROR(Status)) {
+                 do_print_error("ReadBlocks", Status);
+                 continue;
+@@ -286,6 +346,60 @@ static EFI_STATUS read_data(volume* vol, uint64_t address, uint32_t size, void*
      return EFI_VOLUME_CORRUPTED;
  }
  
@@ -673,7 +794,7 @@ index 8c2df17..472496e 100644
  static int keycmp(KEY* key1, KEY* key2) {
      if (key1->obj_id < key2->obj_id)
          return -1;
-@@ -798,6 +875,86 @@ static EFI_STATUS load_chunks(volume* vol) {
+@@ -797,6 +911,86 @@ static EFI_STATUS load_chunks(volume* vol) {
      return EFI_SUCCESS;
  }
  
@@ -760,7 +881,7 @@ index 8c2df17..472496e 100644
  static EFI_STATUS find_file_in_dir(volume* vol, root* r, uint64_t inode_num, WCHAR* name, unsigned int name_len,
                                     root** out_r, uint64_t* out_inode) {
      EFI_STATUS Status;
-@@ -842,6 +999,7 @@ static EFI_STATUS find_file_in_dir(volume* vol, root* r, uint64_t inode_num, WCH
+@@ -841,6 +1035,7 @@ static EFI_STATUS find_file_in_dir(volume* vol, root* r, uint64_t inode_num, WCH
  
      Status = find_item(vol, r, &tp, &searchkey);
      if (Status == EFI_NOT_FOUND) {
@@ -768,7 +889,7 @@ index 8c2df17..472496e 100644
          bs->FreePool(fn);
          return Status;
      } else if (EFI_ERROR(Status)) {
-@@ -851,9 +1009,10 @@ static EFI_STATUS find_file_in_dir(volume* vol, root* r, uint64_t inode_num, WCH
+@@ -850,9 +1045,10 @@ static EFI_STATUS find_file_in_dir(volume* vol, root* r, uint64_t inode_num, WCH
      }
  
      if (keycmp(tp.key, &searchkey)) {
@@ -781,7 +902,7 @@ index 8c2df17..472496e 100644
      }
  
      di = (DIR_ITEM*)tp.item;
-@@ -906,11 +1065,13 @@ static EFI_STATUS find_file_in_dir(volume* vol, root* r, uint64_t inode_num, WCH
+@@ -905,11 +1101,13 @@ static EFI_STATUS find_file_in_dir(volume* vol, root* r, uint64_t inode_num, WCH
          di = (DIR_ITEM*)((uint8_t*)di + offsetof(DIR_ITEM, name[0]) + di->m + di->n);
      }
  
@@ -798,7 +919,7 @@ index 8c2df17..472496e 100644
  }
  
  static EFI_STATUS find_file_in_dir_cached(volume* vol, inode* ino, WCHAR* name, unsigned int name_len,
-@@ -990,6 +1151,16 @@ static EFI_STATUS find_file_in_dir_cached(volume* vol, inode* ino, WCHAR* name,
+@@ -989,6 +1187,16 @@ static EFI_STATUS find_file_in_dir_cached(volume* vol, inode* ino, WCHAR* name,
          le = le->Flink;
      }
  
@@ -815,7 +936,7 @@ index 8c2df17..472496e 100644
      bs->FreePool(fn);
  
      return EFI_NOT_FOUND;
-@@ -1126,6 +1297,28 @@ static EFI_STATUS find_children(inode* ino) {
+@@ -1125,6 +1333,28 @@ static EFI_STATUS find_children(inode* ino) {
      return EFI_SUCCESS;
  }
  
@@ -844,7 +965,7 @@ index 8c2df17..472496e 100644
  static EFI_STATUS EFIAPI file_open(struct _EFI_FILE_HANDLE* File, struct _EFI_FILE_HANDLE** NewHandle, CHAR16* FileName,
                                     UINT64 OpenMode, UINT64 Attributes) {
      EFI_STATUS Status;
-@@ -1140,6 +1333,9 @@ static EFI_STATUS EFIAPI file_open(struct _EFI_FILE_HANDLE* File, struct _EFI_FI
+@@ -1139,6 +1369,9 @@ static EFI_STATUS EFIAPI file_open(struct _EFI_FILE_HANDLE* File, struct _EFI_FI
  
      UNUSED(Attributes);
  
@@ -854,7 +975,16 @@ index 8c2df17..472496e 100644
      if (OpenMode & EFI_FILE_MODE_CREATE)
          return EFI_UNSUPPORTED;
  
-@@ -1559,11 +1755,32 @@ end:
+@@ -1289,6 +1522,8 @@ static EFI_STATUS EFIAPI file_open(struct _EFI_FILE_HANDLE* File, struct _EFI_FI
+     ino2->inode = inode_num;
+     ino2->vol = ino->vol;
+     ino2->name = path;
++    // Writes skip copy-on-write and checksums, so only Windows' hibernation file may get them.
++    ino2->may_write = r == ino->vol->fsroot && wcslen(path) == 13 && last_part_is(path, L"hiberfil.sys");
+ 
+     *NewHandle = &ino2->proto;
+ 
+@@ -1558,11 +1793,32 @@ end:
      return Status;
  }
  
@@ -890,7 +1020,7 @@ index 8c2df17..472496e 100644
      LIST_ENTRY* le;
  
      if (!ino->inode_loaded) {
-@@ -1576,250 +1793,210 @@ static EFI_STATUS read_file(inode* ino, UINTN* bufsize, void* buf) {
+@@ -1575,250 +1831,219 @@ static EFI_STATUS read_file(inode* ino, UINTN* bufsize, void* buf) {
  
      // FIXME - check is actually file (check st_mode)
  
@@ -903,17 +1033,17 @@ index 8c2df17..472496e 100644
      }
  
 -    to_read = *bufsize;
--
--    if (ino->position + to_read >= ino->inode_item.st_size)
--        to_read = ino->inode_item.st_size - ino->position;
 +    if (*bufsize > ino->inode_item.st_size - start)
 +        *bufsize = ino->inode_item.st_size - start;
+ 
+-    if (ino->position + to_read >= ino->inode_item.st_size)
+-        to_read = ino->inode_item.st_size - ino->position;
++    end = start + *bufsize;
  
 -    dest = (uint8_t*)buf;
 -    left = to_read;
 -    pos = ino->position;
-+    end = start + *bufsize;
- 
+-
 -    memset(dest, 0, to_read);
 +    // holes read as zeroes
 +    memset(buf, 0, *bufsize);
@@ -931,28 +1061,18 @@ index 8c2df17..472496e 100644
 -                ext->extent_data.compression != BTRFS_COMPRESSION_LZO &&
 -                ext->extent_data.compression != BTRFS_COMPRESSION_ZSTD) {
 -                char s[255], *p;
--
++        le = le->Flink;
+ 
 -                p = stpcpy(s, "unsupported compression type ");
 -                p = dec_to_str(p, ext->extent_data.compression);
 -                p = stpcpy(p, "\n");
--
--                do_print(s);
-+        le = le->Flink;
- 
--                return EFI_UNSUPPORTED;
--            }
 +        if (ext->offset >= end)
 +            break;
  
--            if (ext->extent_data.encryption != 0) {
--                do_print("encryption not supported\n");
--                return EFI_UNSUPPORTED;
--            }
+-                do_print(s);
 +        if (ext->offset + len <= start)
 +            continue;
  
--            if (ext->extent_data.encoding != 0) {
--                do_print("other encodings not supported\n");
 -                return EFI_UNSUPPORTED;
 -            }
 +        // the part of this extent that was asked for
@@ -960,57 +1080,39 @@ index 8c2df17..472496e 100644
 +        to = (end < ext->offset + len ? end : ext->offset + len) - ext->offset;
 +        dest = (uint8_t*)buf + ext->offset + from - start;
  
--            if (ext->extent_data.type == EXTENT_TYPE_INLINE) {
--                if (ext->extent_data.compression == BTRFS_COMPRESSION_NONE)
--                    memcpy(dest, &ext->extent_data.data[pos - ext->offset], ext->extent_data.decoded_size - pos + ext->offset);
--                else {
--                    uint8_t* decomp;
--                    bool decomp_alloc;
--                    uint32_t read;
--                    uint16_t inlen = ext->size - (uint16_t)offsetof(EXTENT_DATA, data[0]);
+-            if (ext->extent_data.encryption != 0) {
+-                do_print("encryption not supported\n");
+-                return EFI_UNSUPPORTED;
+-            }
 +        if (ed->compression != BTRFS_COMPRESSION_NONE && ed->compression != BTRFS_COMPRESSION_ZLIB &&
 +            ed->compression != BTRFS_COMPRESSION_LZO && ed->compression != BTRFS_COMPRESSION_ZSTD) {
 +            char s[255], *p;
  
--                    if (ext->extent_data.decoded_size == 0 || ext->extent_data.decoded_size > 0xffffffff) {
--                        char s[255], *p;
+-            if (ext->extent_data.encoding != 0) {
+-                do_print("other encodings not supported\n");
+-                return EFI_UNSUPPORTED;
 +            p = stpcpy(s, "unsupported compression type ");
 +            p = dec_to_str(p, ed->compression);
 +            p = stpcpy(p, "\n");
- 
--                        p = stpcpy(s, "ed->decoded_size was invalid (");
--                        p = hex_to_str(p, ext->extent_data.decoded_size);
--                        p = stpcpy(p, ")\n");
++
 +            do_print(s);
- 
--                        do_print(p);
++
 +            return EFI_UNSUPPORTED;
 +        }
- 
--                        return EFI_INVALID_PARAMETER;
--                    }
++
 +        if (ed->encryption != 0) {
 +            do_print("encryption not supported\n");
 +            return EFI_UNSUPPORTED;
 +        }
- 
--                    read = (uint32_t)ext->extent_data.decoded_size - pos;
++
 +        if (ed->encoding != 0) {
 +            do_print("other encodings not supported\n");
 +            return EFI_UNSUPPORTED;
 +        }
- 
--                    if (read > ino->inode_item.st_size)
--                        read = ino->inode_item.st_size;
++
 +        if (ed->type == EXTENT_TYPE_REGULAR && ed->compression == BTRFS_COMPRESSION_NONE) {
 +            EXTENT_DATA2* ed2 = (EXTENT_DATA2*)&ed->data[0];
- 
--                    if (pos > 0) {
--                        Status = bs->AllocatePool(EfiBootServicesData, ext->extent_data.decoded_size, (void**)&decomp);
--                        if (EFI_ERROR(Status)) {
--                            do_print("out of memory\n");
--                            return Status;
--                        }
++
 +            Status = io_range(ino->vol, false, ed2->address + ed2->offset + from, to - from, dest);
 +            if (EFI_ERROR(Status)) {
 +                do_print_error("io_range", Status);
@@ -1034,18 +1136,80 @@ index 8c2df17..472496e 100644
 +            if (ed->decoded_size == 0 || ed->decoded_size > 0xffffffff) {
 +                do_print("ed->decoded_size was invalid\n");
 +                return EFI_INVALID_PARAMETER;
+             }
+ 
+-            if (ext->extent_data.type == EXTENT_TYPE_INLINE) {
+-                if (ext->extent_data.compression == BTRFS_COMPRESSION_NONE)
+-                    memcpy(dest, &ext->extent_data.data[pos - ext->offset], ext->extent_data.decoded_size - pos + ext->offset);
+-                else {
+-                    uint8_t* decomp;
+-                    bool decomp_alloc;
+-                    uint32_t read;
+-                    uint16_t inlen = ext->size - (uint16_t)offsetof(EXTENT_DATA, data[0]);
++            Status = bs->AllocatePool(EfiBootServicesData, ed->decoded_size, (void**)&tmp);
++            if (EFI_ERROR(Status)) {
++                do_print_error("AllocatePool", Status);
++                return Status;
 +            }
+ 
+-                    if (ext->extent_data.decoded_size == 0 || ext->extent_data.decoded_size > 0xffffffff) {
+-                        char s[255], *p;
++            if (ed->type == EXTENT_TYPE_REGULAR) {
++                complen = ed2->size;
++                skip = ed2->offset;
+ 
+-                        p = stpcpy(s, "ed->decoded_size was invalid (");
+-                        p = hex_to_str(p, ext->extent_data.decoded_size);
+-                        p = stpcpy(p, ")\n");
++                Status = bs->AllocatePool(EfiBootServicesData, complen, (void**)&comp);
++                if (EFI_ERROR(Status)) {
++                    do_print_error("AllocatePool", Status);
++                    bs->FreePool(tmp);
++                    return Status;
++                }
+ 
+-                        do_print(p);
++                Status = read_data(ino->vol, ed2->address, complen, comp);
++                if (EFI_ERROR(Status)) {
++                    do_print_error("read_data", Status);
++                    bs->FreePool(comp);
++                    bs->FreePool(tmp);
++                    return Status;
++                }
++            }
+ 
+-                        return EFI_INVALID_PARAMETER;
+-                    }
++            Status = decompress(ed->compression, comp, complen, tmp, ed->decoded_size);
+ 
+-                    read = (uint32_t)ext->extent_data.decoded_size - pos;
++            if (ed->type == EXTENT_TYPE_REGULAR)
++                bs->FreePool(comp);
+ 
+-                    if (read > ino->inode_item.st_size)
+-                        read = ino->inode_item.st_size;
++            if (EFI_ERROR(Status)) {
++                do_print_error("decompress", Status);
++                bs->FreePool(tmp);
++                return Status;
++            }
+ 
+-                    if (pos > 0) {
+-                        Status = bs->AllocatePool(EfiBootServicesData, ext->extent_data.decoded_size, (void**)&decomp);
+-                        if (EFI_ERROR(Status)) {
+-                            do_print("out of memory\n");
+-                            return Status;
+-                        }
++            if (skip + to > ed->decoded_size)
++                to = ed->decoded_size > skip ? ed->decoded_size - skip : 0;
  
 -                        decomp_alloc = true;
 -                    } else {
 -                        decomp = dest;
 -                        decomp_alloc = false;
 -                    }
-+            Status = bs->AllocatePool(EfiBootServicesData, ed->decoded_size, (void**)&tmp);
-+            if (EFI_ERROR(Status)) {
-+                do_print_error("AllocatePool", Status);
-+                return Status;
-+            }
++            if (to > from)
++                memcpy(dest, tmp + skip + from, to - from);
  
 -                    if (ext->extent_data.compression == BTRFS_COMPRESSION_ZLIB) {
 -                        Status = zlib_decompress(ext->extent_data.data, inlen, decomp, (uint32_t)(read + pos));
@@ -1076,32 +1240,22 @@ index 8c2df17..472496e 100644
 -                            return Status;
 -                        }
 -                    }
-+            if (ed->type == EXTENT_TYPE_REGULAR) {
-+                complen = ed2->size;
-+                skip = ed2->offset;
++            bs->FreePool(tmp);
++        }
++    }
  
 -                    if (decomp_alloc) {
 -                        memcpy(dest, decomp + pos, read);
 -                        bs->FreePool(decomp);
 -                    }
-+                Status = bs->AllocatePool(EfiBootServicesData, complen, (void**)&comp);
-+                if (EFI_ERROR(Status)) {
-+                    do_print_error("AllocatePool", Status);
-+                    bs->FreePool(tmp);
-+                    return Status;
-                 }
+-                }
++    ino->position = end;
  
 -                dest += ext->extent_data.decoded_size - pos + ext->offset;
 -                left -= ext->extent_data.decoded_size - pos + ext->offset;
 -                pos = ext->extent_data.decoded_size + ext->offset;
-+                Status = read_data(ino->vol, ed2->address, complen, comp);
-+                if (EFI_ERROR(Status)) {
-+                    do_print_error("read_data", Status);
-+                    bs->FreePool(comp);
-+                    bs->FreePool(tmp);
-+                    return Status;
-+                }
-+            }
++    return EFI_SUCCESS;
++}
  
 -                if (left == 0)
 -                    break;
@@ -1115,28 +1269,35 @@ index 8c2df17..472496e 100644
 -                        pos = ext->offset;
 -                        break;
 -                    }
-+            Status = decompress(ed->compression, comp, complen, tmp, ed->decoded_size);
++// Only changes data in place, without checksums. The resume loader marks the hibernation file's header as used.
++static EFI_STATUS write_file(inode* ino, UINTN* bufsize, void* buf) {
++    EFI_STATUS Status;
++    uint64_t start, end, pos;
++    LIST_ENTRY* le;
  
 -                    dest += ext->offset - pos;
 -                    left -= ext->offset - pos;
 -                    pos = ext->offset;
 -                }
-+            if (ed->type == EXTENT_TYPE_REGULAR)
-+                bs->FreePool(comp);
++    if (!ino->may_write)
++        return EFI_WRITE_PROTECTED;
  
 -                // FIXME - only use tmp if necessary
 -                // FIXME - unaligned reads
-+            if (EFI_ERROR(Status)) {
-+                do_print_error("decompress", Status);
-+                bs->FreePool(tmp);
-+                return Status;
-+            }
++    if (!ino->inode_loaded) {
++        Status = load_inode(ino);
++        if (EFI_ERROR(Status)) {
++            do_print_error("load_inode", Status);
++            return Status;
++        }
++    }
  
 -                size = ed2->num_bytes - pos + ext->offset;
 -                if (size > left)
 -                    size = sector_align(left, ino->vol->block->Media->BlockSize);
-+            if (skip + to > ed->decoded_size)
-+                to = ed->decoded_size > skip ? ed->decoded_size - skip : 0;
++    if (ino->inode_item.st_mode & __S_IFDIR ||
++        (ino->inode_item.flags & (BTRFS_INODE_NODATACOW | BTRFS_INODE_NODATASUM)) != (BTRFS_INODE_NODATACOW | BTRFS_INODE_NODATASUM))
++        return EFI_UNSUPPORTED;
  
 -                if (ext->extent_data.compression == BTRFS_COMPRESSION_NONE) {
 -                    Status = bs->AllocatePool(EfiBootServicesData, size, (void**)&tmp);
@@ -1144,8 +1305,8 @@ index 8c2df17..472496e 100644
 -                        do_print_error("AllocatePool", Status);
 -                        return Status;
 -                    }
-+            if (to > from)
-+                memcpy(dest, tmp + skip + from, to - from);
++    start = pos = ino->position;
++    end = start + *bufsize;
  
 -                    Status = read_data(ino->vol, ed2->address + ed2->offset + pos - ext->offset, size, tmp);
 -                    if (EFI_ERROR(Status)) {
@@ -1153,22 +1314,23 @@ index 8c2df17..472496e 100644
 -                        bs->FreePool(tmp);
 -                        return Status;
 -                    }
-+            bs->FreePool(tmp);
-+        }
-+    }
++    if (end > ino->inode_item.st_size)
++        return EFI_UNSUPPORTED;
  
 -                    memcpy(dest, tmp, size);
 -                } else {
 -                    uint8_t* comp;
-+    ino->position = end;
++    // First make sure that all of it can be written, so that nothing is left half done.
++    for (le = ino->extents.Flink; le != &ino->extents && pos < end; le = le->Flink) {
++        extent* ext = _CR(le, extent, list_entry);
  
 -                    Status = bs->AllocatePool(EfiBootServicesData, ext->extent_data.decoded_size, (void**)&tmp);
 -                    if (EFI_ERROR(Status)) {
 -                        do_print_error("AllocatePool", Status);
 -                        return Status;
 -                    }
-+    return EFI_SUCCESS;
-+}
++        if (ext->offset + extent_length(ext) <= pos)
++            continue;
  
 -                    Status = bs->AllocatePool(EfiBootServicesData, ed2->size, (void**)&comp);
 -                    if (EFI_ERROR(Status)) {
@@ -1176,12 +1338,10 @@ index 8c2df17..472496e 100644
 -                        bs->FreePool(tmp);
 -                        return Status;
 -                    }
-+// Only changes data in place. That is right for a file with no checksums and no copy-on-write,
-+// like Windows' hibernation file, whose header the resume loader marks as used.
-+static EFI_STATUS write_file(inode* ino, UINTN* bufsize, void* buf) {
-+    EFI_STATUS Status;
-+    uint64_t start, end, pos;
-+    LIST_ENTRY* le;
++        if (ext->offset > pos || ext->extent_data.type != EXTENT_TYPE_REGULAR ||
++            ext->extent_data.compression != BTRFS_COMPRESSION_NONE || ext->extent_data.encryption != 0 ||
++            ext->extent_data.encoding != 0)
++            return EFI_UNSUPPORTED;
  
 -                    Status = read_data(ino->vol, ed2->address, ed2->size, comp);
 -                    if (EFI_ERROR(Status)) {
@@ -1190,12 +1350,7 @@ index 8c2df17..472496e 100644
 -                        bs->FreePool(tmp);
 -                        return Status;
 -                    }
-+    if (!ino->inode_loaded) {
-+        Status = load_inode(ino);
-+        if (EFI_ERROR(Status)) {
-+            do_print_error("load_inode", Status);
-+            return Status;
-+        }
++        pos = ext->offset + extent_length(ext);
 +    }
  
 -                    if (ext->extent_data.compression == BTRFS_COMPRESSION_ZLIB) {
@@ -1230,75 +1385,57 @@ index 8c2df17..472496e 100644
 -                            return Status;
 -                        }
 -                    }
-+    if (ino->inode_item.st_mode & __S_IFDIR ||
-+        (ino->inode_item.flags & (BTRFS_INODE_NODATACOW | BTRFS_INODE_NODATASUM)) != (BTRFS_INODE_NODATACOW | BTRFS_INODE_NODATASUM))
-+        return EFI_UNSUPPORTED;
- 
--                    memcpy(dest, tmp + ed2->offset, size);
-+    start = pos = ino->position;
-+    end = start + *bufsize;
- 
--                    bs->FreePool(comp);
--                }
-+    if (end > ino->inode_item.st_size)
-+        return EFI_UNSUPPORTED;
- 
--                bs->FreePool(tmp);
-+    // First make sure that all of it can be written, so that nothing is left half done.
-+    for (le = ino->extents.Flink; le != &ino->extents && pos < end; le = le->Flink) {
-+        extent* ext = _CR(le, extent, list_entry);
- 
--                dest += size;
--                pos += size;
--                left -= size;
-+        if (ext->offset + extent_length(ext) <= pos)
-+            continue;
- 
--                if (left == 0)
--                    break;
--            }
--        }
-+        if (ext->offset > pos || ext->extent_data.type != EXTENT_TYPE_REGULAR ||
-+            ext->extent_data.compression != BTRFS_COMPRESSION_NONE || ext->extent_data.encryption != 0 ||
-+            ext->extent_data.encoding != 0)
-+            return EFI_UNSUPPORTED;
- 
--        le = le->Flink;
-+        pos = ext->offset + extent_length(ext);
-     }
- 
--    ino->position = pos;
 +    if (pos < end)
 +        return EFI_UNSUPPORTED;
  
--    *bufsize = to_read;
+-                    memcpy(dest, tmp + ed2->offset, size);
 +    for (le = ino->extents.Flink; le != &ino->extents; le = le->Flink) {
 +        extent* ext = _CR(le, extent, list_entry);
 +        EXTENT_DATA2* ed2 = (EXTENT_DATA2*)&ext->extent_data.data[0];
 +        uint64_t len = extent_length(ext), from, to;
-+
+ 
+-                    bs->FreePool(comp);
+-                }
 +        if (ext->offset >= end)
 +            break;
-+
+ 
+-                bs->FreePool(tmp);
 +        if (ext->offset + len <= start)
 +            continue;
-+
+ 
+-                dest += size;
+-                pos += size;
+-                left -= size;
 +        from = start > ext->offset ? start - ext->offset : 0;
 +        to = (end < ext->offset + len ? end : ext->offset + len) - ext->offset;
-+
+ 
+-                if (left == 0)
+-                    break;
+-            }
 +        Status = io_range(ino->vol, true, ed2->address + ed2->offset + from, to - from,
 +                          (uint8_t*)buf + ext->offset + from - start);
 +        if (EFI_ERROR(Status)) {
 +            do_print_error("io_range", Status);
 +            return Status;
-+        }
+         }
+-
+-        le = le->Flink;
+     }
+ 
+-    ino->position = pos;
++    // A power cut must not lose the mark: the session would come back on a disk that moved on.
++    Status = ino->vol->block->FlushBlocks(ino->vol->block);
++    if (EFI_ERROR(Status)) {
++        do_print_error("FlushBlocks", Status);
++        return Status;
 +    }
-+
+ 
+-    *bufsize = to_read;
 +    ino->position = end;
  
      return EFI_SUCCESS;
  }
-@@ -1843,11 +2020,7 @@ static EFI_STATUS EFIAPI file_read(struct _EFI_FILE_HANDLE* File, UINTN* BufferS
+@@ -1842,11 +2067,7 @@ static EFI_STATUS EFIAPI file_read(struct _EFI_FILE_HANDLE* File, UINTN* BufferS
  }
  
  static EFI_STATUS EFIAPI file_write(struct _EFI_FILE_HANDLE* File, UINTN* BufferSize, VOID* Buffer) {
@@ -1311,22 +1448,22 @@ index 8c2df17..472496e 100644
  }
  
  static EFI_STATUS load_inode(inode* ino) {
-@@ -1985,12 +2158,9 @@ static EFI_STATUS EFIAPI file_set_position(struct _EFI_FILE_HANDLE* File, UINT64
+@@ -1984,12 +2205,9 @@ static EFI_STATUS EFIAPI file_set_position(struct _EFI_FILE_HANDLE* File, UINT64
  }
  
  static EFI_STATUS EFIAPI file_get_position(struct _EFI_FILE_HANDLE* File, UINT64* Position) {
 -    UNUSED(File);
 -    UNUSED(Position);
--
--    // FIXME
 +    *Position = _CR(File, inode, proto)->position;
  
+-    // FIXME
+-
 -    return EFI_UNSUPPORTED;
 +    return EFI_SUCCESS;
  }
  
  static EFI_STATUS EFIAPI file_get_info(struct _EFI_FILE_HANDLE* File, EFI_GUID* InformationType, UINTN* BufferSize, VOID* Buffer) {
-@@ -1998,8 +2168,6 @@ static EFI_STATUS EFIAPI file_get_info(struct _EFI_FILE_HANDLE* File, EFI_GUID*
+@@ -1997,8 +2215,6 @@ static EFI_STATUS EFIAPI file_get_info(struct _EFI_FILE_HANDLE* File, EFI_GUID*
      inode* ino = _CR(File, inode, proto);
      EFI_GUID guid = EFI_FILE_INFO_ID;
  
@@ -1335,7 +1472,7 @@ index 8c2df17..472496e 100644
      if (!memcmp(InformationType, &guid, sizeof(EFI_GUID))) {
          unsigned int size = offsetof(EFI_FILE_INFO, FileName[0]) + sizeof(CHAR16);
          EFI_FILE_INFO* info = (EFI_FILE_INFO*)Buffer;
-@@ -2052,11 +2220,7 @@ static EFI_STATUS EFIAPI file_get_info(struct _EFI_FILE_HANDLE* File, EFI_GUID*
+@@ -2051,20 +2267,17 @@ static EFI_STATUS EFIAPI file_get_info(struct _EFI_FILE_HANDLE* File, EFI_GUID*
  }
  
  static EFI_STATUS EFIAPI file_set_info(struct _EFI_FILE_HANDLE* File, EFI_GUID* InformationType, UINTN BufferSize, VOID* Buffer) {
@@ -1347,7 +1484,20 @@ index 8c2df17..472496e 100644
      return EFI_UNSUPPORTED;
  }
  
-@@ -2527,6 +2691,15 @@ static EFI_STATUS EFIAPI open_subvol(EFI_OPEN_SUBVOL_PROTOCOL* This, UINT64 Subv
+ static EFI_STATUS file_flush(struct _EFI_FILE_HANDLE* File) {
+-    UNUSED(File);
++    inode* ino = _CR(File, inode, proto);
+ 
+-    // nop
++    if (!ino->may_write)
++        return EFI_SUCCESS;
+ 
+-    return EFI_SUCCESS;
++    return ino->vol->block->FlushBlocks(ino->vol->block);
+ }
+ 
+ __inline static void populate_file_handle(EFI_FILE_PROTOCOL* h) {
+@@ -2463,6 +2676,15 @@ static EFI_STATUS EFIAPI open_subvol(EFI_OPEN_SUBVOL_PROTOCOL* This, UINT64 Subv
      return EFI_SUCCESS;
  }
  
@@ -1363,7 +1513,7 @@ index 8c2df17..472496e 100644
  static EFI_STATUS get_driver_name(EFI_QUIBBLE_PROTOCOL* This, CHAR16* DriverName, UINTN* DriverNameLen) {
      static const CHAR16 name[] = L"btrfs";
  
-@@ -2559,6 +2732,7 @@ static EFI_STATUS EFIAPI drv_start(EFI_DRIVER_BINDING_PROTOCOL* This, EFI_HANDLE
+@@ -2494,6 +2716,7 @@ static EFI_STATUS EFIAPI drv_start(EFI_DRIVER_BINDING_PROTOCOL* This, EFI_HANDLE
      volume* vol;
      LIST_ENTRY* le;
      EFI_DISK_IO_PROTOCOL* disk_io;
@@ -1371,7 +1521,7 @@ index 8c2df17..472496e 100644
  
      UNUSED(RemainingDevicePath);
  
-@@ -2671,6 +2845,12 @@ static EFI_STATUS EFIAPI drv_start(EFI_DRIVER_BINDING_PROTOCOL* This, EFI_HANDLE
+@@ -2604,6 +2827,12 @@ static EFI_STATUS EFIAPI drv_start(EFI_DRIVER_BINDING_PROTOCOL* This, EFI_HANDLE
          return Status;
      }
  
@@ -1385,10 +1535,10 @@ index 8c2df17..472496e 100644
      vol->controller = ControllerHandle;
      vol->block = block;
 diff --git a/btrfs/src/quibbleproto.h b/btrfs/src/quibbleproto.h
-index b26cd2a..c4a0eed 100644
+index ea87803..1a7ca68 100644
 --- a/btrfs/src/quibbleproto.h
 +++ b/btrfs/src/quibbleproto.h
-@@ -84,3 +84,20 @@ typedef void (EFIAPI* EFI_QUIBBLE_INFO_PRINT) (
+@@ -61,3 +61,20 @@ typedef void (EFIAPI* EFI_QUIBBLE_INFO_PRINT) (
  typedef struct _EFI_QUIBBLE_INFO_PROTOCOL {
      EFI_QUIBBLE_INFO_PRINT Print;
  } EFI_QUIBBLE_INFO_PROTOCOL;

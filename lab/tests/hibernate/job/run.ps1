@@ -1,13 +1,20 @@
-# Hibernation test (see test.sh). Hibernates twice: the host lets the first resume happen and
-# makes the second one fail. The host reads log.txt on the job disk each time the VM is off.
+# Hibernation test (see test.sh). Hibernates three times: the host cuts the power right after the
+# first resume, gives the second one less memory, and hides the boot manager's settings for the third.
+# The host reads each line on the serial port, and in log.txt on the job disk once the VM is off.
 param([string]$Out)
 $ErrorActionPreference = 'Stop'
 $marker = 'C:\lab\hibernating'
+$starts = 'C:\lab\fresh-starts.txt'
 $file = 'C:\lab\after-resume.bin'
 function Say($line) {
     Add-Content "$Out\log.txt" $line -Encoding Ascii
     # Hibernation does not save what Windows still holds back for this disk.
     Write-VolumeCache $Out.Substring(0, 1)
+    $port = New-Object System.IO.Ports.SerialPort 'COM1', 115200
+    $port.Open()
+    $port.Write("`n$line`n")
+    $port.BaseStream.Flush()
+    $port.Close()
 }
 function Hash($bytes) { [BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash($bytes)).Replace('-', '') }
 function Content {
@@ -17,17 +24,24 @@ function Content {
 }
 function Hibernate {
     New-Item -ItemType File -Force $marker | Out-Null
-    # "shutdown /h" only returns after the resume. The host knows whether the VM really went off.
+    Write-VolumeCache C
+    $before = Get-Date
     shutdown /h
-    Start-Sleep 10
-    Remove-Item $marker
+    # shutdown /h can return before Windows goes down. Each hibernation keeps the VM off for over a minute.
+    while (((Get-Date) - $before).TotalSeconds -lt 60) { Start-Sleep 1 }
 }
 
 if (Test-Path $marker) {
     # The marker is still there, so this Windows started fresh and the saved session is gone.
     Remove-Item $marker
+    $n = 1 + [int](Get-Content $starts -ErrorAction SilentlyContinue)
+    Set-Content $starts $n
     $same = (Test-Path $file) -and (Hash ([IO.File]::ReadAllBytes($file))) -eq (Hash (Content))
-    Say "FRESH pid $PID, file $(if ($same) { 'ok' } else { 'bad' })"
+    Say "FRESH $n pid $PID, file $(if ($same) { 'ok' } else { 'bad' })"
+    if ($n -lt 3) {
+        Hibernate
+        Say "RESUMED-AGAIN $n"
+    }
     return
 }
 
@@ -40,7 +54,8 @@ powercfg /h /type full
 $secret = [guid]::NewGuid().ToString()
 Say "HASH $(Hash ([Text.Encoding]::ASCII.GetBytes($secret))) pid $PID"
 Hibernate
-Say "RESUMED $secret pid $PID"
 [IO.File]::WriteAllBytes($file, (Content))
-Hibernate
-Say 'RESUMED-AGAIN'
+Write-VolumeCache C
+Say "RESUMED $secret pid $PID"
+# The host cuts the power here.
+Start-Sleep 600

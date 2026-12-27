@@ -74,7 +74,10 @@ turns them off.
 - **`tests/snapshot/test.sh VM`:** takes snapshots, breaks Windows on purpose, then picks a
   snapshot in the boot menu. The old state must be back.
 - **`tests/hibernate/test.sh VM`:** Windows hibernates, and must go on where it was at the next
-  start. It hibernates again, and the VM comes back with less memory: Windows must then start fresh.
+  start. The power is cut right after: the saved session must be unusable by then. Windows then
+  hibernates twice more. The first time, the VM comes back with less memory. The second time, the
+  boot manager's settings are hidden, so it stops on its error screen. Both times, Windows must
+  then start fresh.
 - **`tests/random-writes/test.sh VM [SECONDS]`:** four programs change files at random, and compare
   each file with a copy in memory. Then again after a reboot.
 - **`tests/benchmark/test.sh ROUNDS VM VM...`:** compares the speed of the same Windows in several
@@ -115,7 +118,8 @@ for daily use.
 
 ## Hibernation
 
-`shutdown /h` works with `C:` on btrfs. Leave Fast Startup off: nobody has tested it.
+`shutdown /h` works with `C:` on btrfs. `finish.ps1` and `to-btrfs.sh` turn Fast Startup off: it would
+make each shutdown a hibernation, and Linux could then change the disk under the saved session.
 
 - **Saving:** Windows asks the driver where `hiberfil.sys` is on the partition, then writes the saved
   session there itself. The driver only answers when each byte of the file has one fixed place:
@@ -123,13 +127,18 @@ for daily use.
   shrink and the removal of a disk.
 - **Resuming:** Quibble reads the start of `hiberfil.sys`. When a session waits there, it starts
   Microsoft's boot manager, `bootmgfw-microsoft.efi`. That one reads `winresume.efi` and the
-  session through Quibble's btrfs reader.
+  session through Quibble's btrfs reader. The reader writes only to `\hiberfil.sys`, where the
+  resume loader marks the session as used, and flushes the disk after each write.
 - **Any other start:** Quibble first wipes the start of the file, so the session can't come back
   later on a disk that has changed. This happens for a snapshot from the menu and for the option
   `/NORESUME` in `freeldr.ini`.
 - **A refused resume:** Microsoft's boot manager then asks for `winload.efi`, to start Windows
   itself. Quibble's btrfs reader sees that. Quibble wipes the session and restarts the machine,
-  and Windows starts fresh.
+  and Windows starts fresh. The same happens when the boot manager returns to Quibble.
+- **A resume that never finished:** before it starts the boot manager, Quibble keeps a fingerprint
+  of the session in a firmware variable. The same session at the next start means the attempt
+  never finished. The boot manager stopped on its own screen, or the machine went down before the
+  session was marked. Quibble then wipes it, and Windows starts fresh.
 - **The limit:** nothing stops Linux from mounting the partition while Windows is hibernated.
   A resume after that damages the disk.
 

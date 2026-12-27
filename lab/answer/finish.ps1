@@ -27,8 +27,10 @@ try {
     # The default 42-day expiry would stop the automatic logon.
     Set-LocalUser lab -PasswordNeverExpires $true
 
-    # Fast Startup leaves NTFS half-mounted, which breaks offline conversion to btrfs.
+    # Fast Startup leaves NTFS half-mounted, which breaks offline conversion to btrfs. It also turns
+    # each shutdown into a hibernation, and Linux could then change the disk under the saved session.
     powercfg /hibernate off
+    Set-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager\Power' HiberbootEnabled 0
     powercfg /change standby-timeout-ac 0
     powercfg /change monitor-timeout-ac 0
 
