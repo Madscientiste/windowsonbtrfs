@@ -4,6 +4,7 @@
 #   master: upstream, boots up to Windows 10 22H2
 #   pr144:  upstream pull request 144, adds Windows 11 24H2
 # Output: .lab/quibble/<version>/
+# BUILD=NAME keeps a build apart, in .lab/quibble/<version>-NAME/, so two people can build at once.
 set -euo pipefail
 
 VERSION="${1:?usage: build-quibble.sh master|pr144}"
@@ -14,8 +15,8 @@ pr144) COMMIT=c830ce7 ;;
 esac
 . "$(dirname "$0")/../lab/env.sh"
 CACHE="$LAB/cache"
-SRC="$CACHE/quibble-src-$VERSION"
-OUT="$LAB/quibble/$VERSION"
+SRC="$CACHE/quibble-src-$VERSION${BUILD:+-$BUILD}"
+OUT="$LAB/quibble/$VERSION${BUILD:+-$BUILD}"
 
 # Only gnu-efi's headers are needed, so take them from its source instead of a package.
 GNU_EFI="$CACHE/gnu-efi-4.0.4"

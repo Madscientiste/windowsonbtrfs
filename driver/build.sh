@@ -3,15 +3,16 @@
 # Usage: driver/build.sh                  our fixes
 #        driver/build.sh --experimental   adds driver/experimental/, into .lab/winbtrfs-experimental/
 # Output: .lab/winbtrfs/btrfs.sys
+# BUILD=NAME keeps a build apart, in .lab/winbtrfs-NAME/, so two people can build at once.
 set -euo pipefail
 . "$(dirname "$0")/../lab/env.sh"
-OUT="$LAB/winbtrfs"
+OUT="$LAB/winbtrfs${BUILD:+-$BUILD}"
 patches=("$ROOT"/driver/patches/*.patch)
 if [ "${1:-}" = --experimental ]; then
     OUT+=-experimental
     patches+=("$ROOT"/driver/experimental/*.patch)
 fi
-SRC="$LAB/cache/winbtrfs-src"
+SRC="$LAB/cache/winbtrfs-src${BUILD:+-$BUILD}"
 mkdir -p "$OUT" "$LAB/cache/test-signing"
 [ -d "$SRC" ] || git -c advice.detachedHead=false clone -q --depth 1 --branch v1.10 https://github.com/maharmstone/btrfs "$SRC"
 [ "$(git -C "$SRC" rev-parse HEAD)" = a0648190b4b238ebc016ce247d91ccc814a8633b ] || die "WinBtrfs v1.10 has moved"
