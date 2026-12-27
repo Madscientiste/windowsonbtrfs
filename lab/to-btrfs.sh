@@ -29,6 +29,11 @@ mkdir "$NEW"
 echo "[1/5] Installing WinBtrfs in a copy of $SRC"
 pack_winbtrfs "$TMP/job"
 mv "$TMP/job/install-winbtrfs.ps1" "$TMP/job/run.ps1"
+# Fast Startup turns each shutdown into a hibernation, and Linux could then change the disk under the
+# saved session. A VM made before finish.ps1 turned it off still has it on.
+cat >>"$TMP/job/run.ps1" <<'PS'
+Set-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager\Power' HiberbootEnabled 0
+PS
 RUN_DIR="$TMP/run" "$ROOT/lab/vm.sh" run "$SRC" "$TMP/job"
 if ! tr -d '\0' <"$TMP/run/out/status.txt" | grep -q exit-ok; then
     tr -d '\0' <"$TMP/run/out/error.txt" >&2
