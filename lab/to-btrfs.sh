@@ -3,7 +3,7 @@
 # Usage: lab/to-btrfs.sh VM master|pr144
 # Output: a new base VM named VM-btrfs-<quibble version>, for lab/vm.sh run
 #
-# Needs lab/build-quibble.sh and lab/build-ntfs2btrfs.sh first. Needs no root: every step
+# Needs bootloader/build.sh and converter/build.sh first. Needs no root: every step
 # works on disk image files.
 set -euo pipefail
 . "$(dirname "$0")/env.sh"
@@ -16,8 +16,8 @@ BASE="$LAB/vms/$SRC"
 DST="$LAB/vms/$SRC-btrfs-$QUIBBLE"
 N2B="$LAB/tools/ntfs2btrfs/ntfs2btrfs"
 [ -f "$BASE/os.txt" ] || die "no finished base VM named $SRC"
-[ -f "$LAB/quibble/$QUIBBLE/quibble.efi" ] || die "run lab/build-quibble.sh $QUIBBLE first"
-[ -x "$N2B" ] || die "run lab/build-ntfs2btrfs.sh first"
+[ -f "$LAB/quibble/$QUIBBLE/quibble.efi" ] || die "run bootloader/build.sh $QUIBBLE first"
+[ -x "$N2B" ] || die "run converter/build.sh first"
 [ ! -e "$DST" ] || die "$DST already exists"
 
 # Everything is built in a temp folder on the lab's own disk, removed however the script ends.
@@ -102,4 +102,4 @@ cp "$BASE/os.txt" "$NEW/os.txt"
 chmod a-w "$NEW/disk.qcow2" "$NEW/vars.fd"
 mv "$NEW" "$DST"
 echo "Base VM ready: $DST"
-echo "Next: HYPERV=0 lab/vm.sh run $(basename "$DST") lab/tests/boot/job"
+echo "Next: HYPERV=0 lab/vm.sh run $(basename "$DST") tests/boot/job"

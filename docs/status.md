@@ -50,7 +50,7 @@ The tests below ran on Windows 11, with our build of the btrfs driver.
 ## Speed
 
 Windows 11 in the same VM, on NTFS and on btrfs with our driver. Each number is the median of
-three rounds, measured on 2026-12-27 with `lab/tests/benchmark/test.sh`.
+three rounds, measured on 2026-12-27 with `tests/benchmark/test.sh`.
 
 | Test | NTFS | btrfs |
 | --- | --- | --- |
@@ -73,7 +73,7 @@ three rounds, measured on 2026-12-27 with `lab/tests/benchmark/test.sh`.
 
 ## The driver bugs
 
-Each fix is one patch in `lab/winbtrfs/patches/`. Our own driver will need the same rules.
+Each fix is one patch in `driver/patches/`. Our own driver will need the same rules.
 
 - **Lost files after a power cut** (01, 03): "flush" and write-through did not save the
   index of the disk. Files that Windows called safe were gone.
@@ -114,7 +114,7 @@ bytes where a file has a long run of zeros. It damaged 251 of the 253 signed dri
 `btrfs check` saw nothing, because it does not know what a file should contain.
 
 The cause is a copy loop that promises the compiler aligned addresses. At `-O3`, GCC 14 and 15
-then skip some bytes. `lab/ntfs2btrfs/patches/unaligned-copy.patch` fixes it.
+then skip some bytes. `converter/patches/unaligned-copy.patch` fixes it.
 `lab/to-btrfs.sh` now also compares system files with Microsoft's signatures. The Windows 10
 VM was not affected: all 837 signed files match.
 
@@ -124,7 +124,7 @@ driver opened each one to list a folder. `unpacked-attributes.patch` removes the
 
 ## The Quibble bugs
 
-The fixes are in `lab/quibble/patches/`, and `lab/build-quibble.sh` applies them. The first
+The fixes are in `bootloader/patches/`, and `bootloader/build.sh` applies them. The first
 three each stopped the boot before the next could show.
 
 - **A variable never set** (`loader-pages-spanned.patch`): Quibble wrote through an address
@@ -150,7 +150,7 @@ three each stopped the boot before the next could show.
   rules as Microsoft's loader. It then tells Windows to write the repaired registry back.
 
 To find where Windows stops, freeze the VM and read its registers and stack through QEMU's
-monitor. `lab/symbols.py` then turns the addresses into kernel function names.
+monitor. `lab/debug/symbols.py` then turns the addresses into kernel function names.
 
 ## The admin account problem, solved
 
@@ -164,7 +164,7 @@ Administrators group. The computer is now `LAB-VM`, and `lab` is an administrato
 - **swtpm on Ubuntu:** its AppArmor profile looked like it could block QEMU's connection
   to the virtual TPM. It did not on the devbox.
 - **Ntfs2btrfs:** version 20260810 needs CMake 3.28, and Ubuntu 22.04 has 3.22.
-  `lab/build-ntfs2btrfs.sh` builds it in a container.
+  `converter/build.sh` builds it in a container.
 - **Windows takes the boot back:** once it can read its boot partition, it makes its own loader
   the first choice again, and that loader can't read btrfs. The lab puts Quibble in that place
   too, and keeps the original as `bootmgfw-microsoft.efi`. A Windows update may undo this.

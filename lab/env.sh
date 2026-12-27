@@ -64,7 +64,7 @@ pack_winbtrfs() {
         python3 -I -m zipfile -e "$zip" "$src"
     fi
     mkdir -p "$dir"
-    cp -r "$src"/btrfs.inf "$src"/btrfs-vol.inf "$src"/btrfs.cat "$src"/amd64 "$ROOT/lab/tests/install-winbtrfs.ps1" "$dir/"
+    cp -r "$src"/btrfs.inf "$src"/btrfs-vol.inf "$src"/btrfs.cat "$src"/amd64 "$ROOT/tests/install-winbtrfs.ps1" "$dir/"
 }
 
 # put_quibble ESP DIR INI: installs the Quibble build in DIR on ESP, a FAT partition for mtools.

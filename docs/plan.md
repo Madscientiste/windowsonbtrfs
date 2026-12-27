@@ -126,7 +126,7 @@ btrfs already saves a group of changes in one go, so it is a good base. Four sta
 
 1. **Accept them.** The driver says yes to a transaction, and makes the changes right away. A
    cancelled transaction is not undone, so a snapshot has to come first. This is a patch in
-   `lab/winbtrfs/experimental/`, kept out of the normal driver.
+   `driver/experimental/`, kept out of the normal driver.
    Done on 2026-12-27: Telnet and WSL install and stay on after a reboot.
 2. **Undo them.** Before the first change to a file, the driver keeps a cheap btrfs copy of it. The
    driver registers with Windows' transaction manager, which tells it when to undo or confirm.

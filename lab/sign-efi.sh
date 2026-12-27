@@ -13,7 +13,7 @@ for name in PK KEK db; do
     [ -f "$KEYS/$name.crt" ] || openssl req -x509 -newkey rsa:2048 -sha256 -nodes -days 3650 \
         -subj "/CN=Windows on btrfs lab $name" -keyout "$KEYS/$name.key" -out "$KEYS/$name.crt" 2>/dev/null
 done
-docker build -q -t lab-winbtrfs "$ROOT/lab/winbtrfs" >/dev/null
+docker build -q -t lab-winbtrfs "$ROOT/driver" >/dev/null
 docker run --rm --network none --user "$(id -u):$(id -g)" \
     -v "$BUILD:/in:ro" -v "$OUT:/out" -v "$KEYS:/key:ro" lab-winbtrfs bash -euc '
     for name in quibble btrfs; do

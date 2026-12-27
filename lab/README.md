@@ -60,56 +60,16 @@ the VM is still needed, because Linux can change it.
 
 ## Tests
 
-- **`tests/data-drive/test.sh`:** Linux makes an 8 GiB btrfs disk with zstd compression
-  and 212 seed files. Windows installs WinBtrfs 1.10, reads the seed files, then writes,
-  renames, deletes, links and snapshots files. Linux then runs `btrfs check` with data
-  checksums and reads every file back with `btrfs restore`. The report is `report.md` in
-  the run folder.
-- **`tests/boot/job`:** runs in a Windows that boots from btrfs. It checks that `C:` is Btrfs,
-  writes a 50 MB file, reboots, and checks that the file is intact.
-- **`tests/features/job`:** tries the file features that Windows programs use, then Windows'
-  own repair and install tools. Run it on the NTFS VM too, to know which failures are normal.
-- **`tests/power-cut/test.sh VM [CUTS]`:** stops the VM dead while it writes, starts it again, and
-  checks that no file Windows had called safe is lost.
-- **`tests/registry-cut/test.sh VM [CUTS]`:** the same for a value in Windows' registry. With `WAIT=40`
-  the cut lands while Windows copies the registry, so the boot loader has to repair it.
-- **`tests/hive-log/test.sh DISK`:** runs the boot loader's registry repair on Linux. It uses the disk
-  of a VM that was stopped dead, then damaged copies of its registry.
-- **`tests/full-disk/job`:** fills the disk. Windows must say that there is no space, keep the
-  older files, and work again after a delete.
-- **`tests/snapshot/test.sh VM`:** takes snapshots, breaks Windows on purpose, then picks a
-  snapshot in the boot menu. The old state must be back.
-- **`tests/safe-write-cut/test.sh VM [CUTS]`:** three programs overwrite parts of their files, and
-  Windows confirms each write as safe. The power is cut, and every confirmed write must still be there.
-  When a cut leaves the driver's log on the disk, a real Linux kernel replays that log on a copy. It has
-  to find the same writes.
-- **`tests/linux-log/test.sh VM`:** the other way round. Linux writes to a file on the Windows disk
-  and crashes, so the change is only in Linux's log. Windows must find it.
-- **`tests/low-memory/test.sh VM [SECONDS]`:** a VM with 3 GB of memory runs a program that wants 4 GB,
-  while four others save files. Windows must not freeze. `KEEP=1` leaves a frozen VM running.
-- **`tests/hibernate/test.sh VM`:** Windows hibernates, and must go on where it was at the next
-  start. The power is cut right after: the saved session must be unusable by then. Windows then
-  hibernates twice more. The first time, the VM comes back with less memory. The second time, the
-  boot manager's settings are hidden, so it stops on its error screen. Both times, Windows must
-  then start fresh.
-- **`tests/changed-while-asleep/test.sh VM [--untouched]`:** Windows hibernates while it writes, and
-  Linux then adds 200 files to its disk. Windows must start fresh, and the 200 files must stay whole.
-  With `--untouched` Linux adds nothing, and Windows must go on where it was.
-- **`tests/windows-update/test.sh VM`:** installs a real monthly Windows update (a 5 GB download),
-  restarts, and compares the version number. Run it on an NTFS VM too, to know that the update is good.
-- **`tests/random-writes/test.sh VM [SECONDS]`:** four programs change files at random, and compare
-  each file with a copy in memory. Then again after a reboot.
-- **`tests/benchmark/test.sh ROUNDS VM VM...`:** compares the speed of the same Windows in several
-  VMs. Run nothing else on the machine during it.
+They are in [../tests](../tests/README.md).
 
 ## Booting Windows from btrfs
 
-1. `lab/build-quibble.sh master` builds the boot loader, with the fixes in `quibble/patches/`.
-2. `lab/build-ntfs2btrfs.sh` builds the tool that converts NTFS to btrfs.
+1. `bootloader/build.sh master` builds the boot loader, with the fixes in `quibble/patches/`.
+2. `converter/build.sh` builds the tool that converts NTFS to btrfs.
 3. `lab/to-btrfs.sh win10 master` makes the base VM `win10-btrfs-master`.
-4. `HYPERV=0 lab/vm.sh run win10-btrfs-master lab/tests/boot/job` runs the boot test.
+4. `HYPERV=0 lab/vm.sh run win10-btrfs-master tests/boot/job` runs the boot test.
 
-After a new Quibble build, `lab/update-quibble.sh win10-btrfs-master` puts it in that VM
+After a new Quibble build, `lab/update-bootloader.sh win10-btrfs-master` puts it in that VM
 without converting again.
 
 ## Secure Boot with our own keys
@@ -127,9 +87,9 @@ the boot loader and its btrfs reader, and turns test mode off. It needs `uv`.
 The driver is WinBtrfs 1.10 with the fixes in `winbtrfs/patches/`. Its certificate is made on this
 machine. These VMs use Windows' test mode, which also loads the driver later than at start-up.
 
-1. `lab/build-winbtrfs.sh` builds the driver in a container.
-2. `lab/patch-driver.sh win11-btrfs-pr144` makes the base VM `win11-btrfs-pr144-patched` with it.
-3. `lab/build-btrfs-progs.sh` builds a `btrfs check` without a false error on snapshots.
+1. `driver/build.sh` builds the driver in a container.
+2. `lab/update-driver.sh win11-btrfs-pr144` makes the base VM `win11-btrfs-pr144-patched` with it.
+3. `lab/btrfs-progs/build.sh` builds a `btrfs check` without a false error on snapshots.
    `lab/check-disk.sh` uses it.
 
 `--experimental` on the first two adds the patches in `winbtrfs/experimental/`, which are not safe
@@ -166,15 +126,15 @@ make each shutdown a hibernation, and Linux could then change the disk under the
 Quibble shows each Windows with its snapshots below it, newest first. The arrow keys and Enter pick
 one, and the normal Windows starts after 5 seconds.
 
-`lab/snapshot/build.sh snapshot.exe` builds a small Windows program that takes a snapshot of `C:`.
+`recovery/build.sh snapshot.exe` builds a small Windows program that takes a snapshot of `C:`.
 The snapshot goes in `C:\Snapshots`. Starting a snapshot also changes it, like any Windows.
 
 ## When Windows hangs or crashes
 
 - **A crash:** `lab/vm.sh` says "Windows crashed", and the error number is in the run's `crash.log`.
   `CRASH=pause` keeps the VM frozen instead of closing it.
-- **A hang:** `lab/ram.py` saves the VM's memory, then `lab/stacks.py` shows what each thread waits for.
+- **A hang:** `lab/debug/ram.py` saves the VM's memory, then `lab/debug/stacks.py` shows what each thread waits for.
 - **Wrong memory use:** `lab/verify-driver.sh VM` makes a copy of the VM where Windows watches our
   driver with Microsoft's Driver Verifier. Windows stops at the first wrong memory access. Run any
   test on that copy. It takes about 3 minutes to reach the desktop.
-- **Slowness:** `lab/profile.py` counts the functions where the processors spend their time.
+- **Slowness:** `lab/debug/profile.py` counts the functions where the processors spend their time.

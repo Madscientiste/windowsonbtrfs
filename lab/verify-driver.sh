@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
 # Make a base VM where Windows watches our btrfs driver (Microsoft's Driver Verifier). Windows then stops
 # at once when the driver uses memory that isn't its own, or leaks some. Run any test on that VM.
-# Usage: lab/verify-driver.sh VM     (a VM from lab/patch-driver.sh)
+# Usage: lab/verify-driver.sh VM     (a VM from lab/update-driver.sh)
 # Output: base VM named VM-verify. It is slower, and only stores its difference with VM, so keep both.
 set -euo pipefail
 . "$(dirname "$0")/env.sh"
 VM="${1:?usage: verify-driver.sh VM}"
 BASE="$LAB/vms/$VM"
 DST="$BASE-verify"
-[ -f "$BASE/freeldr.ini" ] || die "$VM was not made by lab/patch-driver.sh"
+[ -f "$BASE/freeldr.ini" ] || die "$VM was not made by lab/update-driver.sh"
 [ ! -e "$DST" ] || die "$DST already exists"
 
 TMP="$(mktemp -d -p "$LAB" verify-driver.XXXX)"

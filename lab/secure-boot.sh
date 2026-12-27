@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Make a base VM with Secure Boot on and our own keys, on top of one from lab/patch-driver.sh.
+# Make a base VM with Secure Boot on and our own keys, on top of one from lab/update-driver.sh.
 # Usage: lab/secure-boot.sh VM
 # Output: base VM named VM-secureboot, without test mode. It only stores its difference with VM, so keep both.
 # The firmware then only starts what our key or Microsoft's signed, like a laptop set up with sbctl.
@@ -9,7 +9,7 @@ VM="${1:?usage: secure-boot.sh VM}"
 BASE="$LAB/vms/$VM"
 DST="$BASE-secureboot"
 KEYS="$LAB/cache/secure-boot"
-[ -f "$BASE/freeldr.ini" ] || die "$VM was not made by lab/patch-driver.sh"
+[ -f "$BASE/freeldr.ini" ] || die "$VM was not made by lab/update-driver.sh"
 [ ! -e "$DST" ] || die "$DST already exists"
 find_ovmf
 [ -f "$OVMF_CODE_SECURE" ] || die "no firmware with Secure Boot at $OVMF_CODE_SECURE"
@@ -20,7 +20,7 @@ qemu-img create -q -f qcow2 -b "$BASE/disk.qcow2" -F qcow2 "$DST/disk.qcow2"
 cp -r "$BASE/tpm" "$DST/"
 grep -v TESTSIGNING "$BASE/freeldr.ini" >"$DST/freeldr.ini"
 echo "keys in $KEYS" >"$DST/secure-boot"
-"$ROOT/lab/update-quibble.sh" "$(basename "$DST")"
+"$ROOT/lab/update-bootloader.sh" "$(basename "$DST")"
 owner="$(uuidgen)"
 uvx --quiet --from virt-firmware==26.12.1 virt-fw-vars -i "$BASE/vars.fd" -o "$DST/vars.fd" \
     --enroll-cert "$KEYS/PK.crt" --add-kek "$owner" "$KEYS/KEK.crt" --add-db "$owner" "$KEYS/db.crt" --sb 2>/dev/null

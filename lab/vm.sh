@@ -23,6 +23,8 @@ JOB_MB=256
 
 start_tpm() {
     local dir="$1"
+    [ "$(printf %s "$dir/tpm.sock" | wc -c)" -le 107 ] ||
+        die "Linux refuses a socket path over 107 characters: set RUN_DIR or LAB to a shorter folder than $dir"
     mkdir -p "$dir/tpm"
     swtpm socket --tpm2 --tpmstate dir="$dir/tpm" \
         --ctrl type=unixio,path="$dir/tpm.sock" --daemon --terminate
