@@ -298,25 +298,26 @@ integrity scrub (`discan.dll`). All refuse btrfs. None matters on a home laptop.
 `vmrdvcore.dll`, `windlp.dll`, `WinREAgent.dll`, `wpx.dll`, `wsp_fs.dll`,
 `wsp_health.dll`, `wsp_sr.dll`, and the boot loader `winload.exe`, which Quibble replaces.
 
-## Places not searched yet
+## OneDrive and the filter drivers
 
-These were outside the search. Each is a guess until read.
+The scan reached these places on 2026-12-27. Entries are in the data file.
 
-- **OneDrive:** it refuses non-NTFS folders, ReFS included. News sites quoted Microsoft
-  ([ghacks](https://www.ghacks.net/2017/07/03/onedrive-blocks-all-non-ntfs-locations/),
-  [Windows Central](https://windowscentral.com/recent-onedrive-update-limiting-file-system-options-ntfs-was-intentional)).
-  Files On-Demand uses NTFS file attributes
-  ([Microsoft blog](https://techcommunity.microsoft.com/t5/microsoft-onedrive-blog/onedrive-files-on-demand-for-the-enterprise/ba-p/117234)).
-  Its filter `cldflt.sys` runs in the kernel, where our answer is always "Btrfs". For a
-  daily laptop, this is likely the most important gap.
-- **Drivers in `System32\drivers`:** `fltmgr.sys`, `volsnap.sys`, `wof.sys` (compressed
-  system files), `bindflt.sys` and `wcifs.sys` (containers, Sandbox), `bfs.sys`,
-  `cldflt.sys`.
-- **Windows Update and servicing:** `System32\` subfolders and `WinSxS`.
-- **Program Files and the Store:** Defender, Edge, game launchers, backup tools, and tools
-  like Everything that read the NTFS record list directly.
-- **Mixed-case text:** "Ntfs", as in `\FileSystem\Ntfs` in `ntoskrnl.exe`, which sits in a
-  table not traced yet.
+- **OneDrive:** `SyncEngine.dll`, in the OneDrive installer, asks the volume for its name. NTFS,
+  ReFS, FAT32 and FAT each get a type number. Any other name, so "Btrfs", is "NotSupported". What
+  OneDrive does next was not traced. Evidence: code.
+- **Files on demand:** OneDrive's kernel filter, `cldflt.sys`, refuses to attach unless Filter
+  Manager's type number is 2, NTFS. Evidence: code. So answering "NTFS" to OneDrive would not help.
+- **Other filters:** `wof.sys` (compressed system files) accepts NTFS and ReFS. `wcifs.sys`
+  (containers, Sandbox) and `bindflt.sys` (folder bindings) accept NTFS, ReFS and network types.
+  Evidence: code.
+- **Where the number comes from:** Filter Manager, `fltMgr.sys`, holds a table with
+  `\FileSystem\Ntfs` and "NTFS". Guess: it maps the driver's name to the number, so btrfs gets 0,
+  "unknown", whatever our driver answers.
+- **The text scan can't see these filters:** they compare a number, not a text. Their entries have
+  `found_by`, so the scan does not call them gone.
+
+Still to read: Defender (`WdFilter.sys`, `MsSense.dll`), Windows Update and servicing, and the other
+unreviewed files.
 
 ## Choosing who gets "NTFS"
 

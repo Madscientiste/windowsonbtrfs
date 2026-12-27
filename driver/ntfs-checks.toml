@@ -1566,8 +1566,13 @@ folder = "Windows\\System32\\drivers"
 functions = ["FltpGetNameSupportVolumeInfo", "FltpInitVolume"]
 texts = ["NTFS", "\\Driver\\Ntfs", "\\FileSystem\\Ntfs"]
 kind = "x64"
-category = "unreviewed"
-answer = "Btrfs"
+category = "name-only"
+answer = "any"
+why = "Filter Manager gives each filter a file system type number when it attaches to a volume. 2 is NTFS, 28 is ReFS. FltpInitVolume reaches a table that holds the names \\FileSystem\\Ntfs and NTFS. Guess: the table maps the file system driver's name to the number, as ReactOS does. Then btrfs gets 0, unknown, whatever our driver answers."
+evidence = "code"
+breaks = "Filters that want NTFS or ReFS skip btrfs: cldflt.sys, wof.sys, wcifs.sys, bindflt.sys."
+test_command = "fltmc volumes"
+test_expect = "Guess: C: shows an unknown type."
 seen_on = "10.0.26300"
 
 [[file]]
@@ -1686,8 +1691,13 @@ folder = "Windows\\System32\\drivers"
 functions = []
 texts = ["The shadow copy of volume %2 could not be created because volume %3, which is sp"]
 kind = "x64"
-category = "unreviewed"
-answer = "Btrfs"
+category = "text-only"
+answer = "any"
+why = "The text is only in an event message about shadow copy storage. No code uses it."
+evidence = "code"
+breaks = "Nothing from this text."
+test_command = "missing"
+test_expect = "missing"
 seen_on = "10.0.26300"
 
 [[file]]
@@ -2516,8 +2526,13 @@ folder = "OneDriveSetup.exe payload"
 functions = ["unnamed (no public symbols)"]
 texts = ["NTFS", "OdfsNtfs"]
 kind = "x64"
-category = "unreviewed"
+category = "needs-feature"
 answer = "Btrfs"
+why = "Guess: the same FileSystemUtil code as SyncEngine.dll. It holds the same log texts, and the same list of names: NTFS, ReFS, FAT32, FAT."
+evidence = "guess"
+breaks = "See SyncEngine.dll."
+test_command = "missing"
+test_expect = "missing"
 seen_on = "10.0.26300"
 
 [[file]]
@@ -2616,8 +2631,13 @@ folder = "OneDriveSetup.exe payload"
 functions = ["unnamed (no public symbols)"]
 texts = ["NTFS", "OdfsNtfs"]
 kind = "x64"
-category = "unreviewed"
+category = "needs-feature"
 answer = "Btrfs"
+why = "Guess: the same FileSystemUtil code as SyncEngine.dll. It holds the same log texts, and the same list of names: NTFS, ReFS, FAT32, FAT."
+evidence = "guess"
+breaks = "See SyncEngine.dll."
+test_command = "missing"
+test_expect = "missing"
 seen_on = "10.0.26300"
 
 [[file]]
@@ -2636,6 +2656,68 @@ folder = "OneDriveSetup.exe payload"
 functions = ["unnamed (no public symbols)"]
 texts = ["NTFS", "OdfsNtfs"]
 kind = "x64"
-category = "unreviewed"
+category = "needs-feature"
 answer = "Btrfs"
+why = "FileSystemUtil::DetermineMountPointFileSystemInformation (the name is in its own log text) asks the volume for its name. NTFS gives type 2, ReFS 1, FAT32 3, FAT 4. Any other name keeps type 0, NotSupported. The DLL also holds the errors SyncError::Error::UnSupportedFileSystem and InvalidMappingLocationUnsupportedVolume. Which types OneDrive then accepts was not traced. OneDrive also needs cldflt.sys for files on demand, and cldflt.sys only attaches to NTFS."
+evidence = "code"
+breaks = "Guess: OneDrive refuses a folder on btrfs, like it refuses ReFS (news sites quoted Microsoft). Answering NTFS would not help: cldflt.sys would still not attach."
+test_command = "missing"
+test_expect = "missing"
+seen_on = "10.0.26300"
+
+
+[[file]]
+name = "cldflt.sys"
+folder = "Windows\\System32\\drivers"
+functions = ["HsmFltInstanceSetup"]
+found_by = "reading: it compares Filter Manager's type number, not a text, so the scan can't find it"
+category = "needs-feature"
+answer = "any"
+why = "The cloud files filter, used by OneDrive files on demand. Its instance setup returns STATUS_FLT_DO_NOT_ATTACH (0xC01C000F) when Filter Manager's type is not 2, NTFS. Kernel callers always get Btrfs from our driver, and the number comes from Filter Manager."
+evidence = "code"
+breaks = "Guess: OneDrive files on demand and other cloud sync apps can't use a btrfs folder."
+test_command = "fltmc instances"
+test_expect = "Guess: this filter has no instance on C:."
+seen_on = "10.0.26300"
+
+[[file]]
+name = "wof.sys"
+folder = "Windows\\System32\\drivers"
+functions = ["WofInstanceSetup"]
+found_by = "reading: it compares Filter Manager's type number, not a text, so the scan can't find it"
+category = "needs-feature"
+answer = "any"
+why = "Compressed system files (CompactOS, compact /exe). Its instance setup goes on only for type 2 (NTFS) and 28 (ReFS). Kernel callers always get Btrfs from our driver, and the number comes from Filter Manager."
+evidence = "code"
+breaks = "Guess: compact /c /exe and CompactOS do not work on btrfs. btrfs has its own compression."
+test_command = "fltmc instances"
+test_expect = "Guess: this filter has no instance on C:."
+seen_on = "10.0.26300"
+
+[[file]]
+name = "wcifs.sys"
+folder = "Windows\\System32\\drivers"
+functions = ["WcInstanceSetup"]
+found_by = "reading: it compares Filter Manager's type number, not a text, so the scan can't find it"
+category = "needs-feature"
+answer = "any"
+why = "Containers and Windows Sandbox. Its instance setup accepts the types in the mask 0x10002044: NTFS, network (LANMAN, MUP) and ReFS. Kernel callers always get Btrfs from our driver, and the number comes from Filter Manager."
+evidence = "code"
+breaks = "Guess: Windows Sandbox and containers can't use btrfs."
+test_command = "fltmc instances"
+test_expect = "Guess: this filter has no instance on C:."
+seen_on = "10.0.26300"
+
+[[file]]
+name = "bindflt.sys"
+folder = "Windows\\System32\\drivers"
+functions = ["BfInstanceSetup"]
+found_by = "reading: it compares Filter Manager's type number, not a text, so the scan can't find it"
+category = "needs-feature"
+answer = "any"
+why = "Folder bindings for containers and Store apps. Its instance setup accepts the types in the mask 0x58002044: NTFS, network, CSVFS, ReFS and CimFS. Kernel callers always get Btrfs from our driver, and the number comes from Filter Manager."
+evidence = "code"
+breaks = "Guess: features that bind folders, like containers, can't use btrfs."
+test_command = "fltmc instances"
+test_expect = "Guess: this filter has no instance on C:."
 seen_on = "10.0.26300"

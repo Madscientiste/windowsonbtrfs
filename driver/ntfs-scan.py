@@ -441,7 +441,8 @@ def compare(found, entries):
     inventory = {entry_key(e): e for e in entries}
     files = {file_key(f): f for f in found if f["kind"] in LISTED or file_key(f) in inventory}
     added = [files[k] for k in sorted(files.keys() - inventory.keys())]
-    gone = [inventory[k] for k in sorted(inventory.keys() - files.keys())]
+    # An entry found by reading the code, like a check of Filter Manager's type number, has no text to find.
+    gone = [inventory[k] for k in sorted(inventory.keys() - files.keys()) if "found_by" not in inventory[k]]
     changed, not_compared = [], []
     for k in sorted(files.keys() & inventory.keys()):
         file, entry = files[k], inventory[k]

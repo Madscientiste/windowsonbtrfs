@@ -131,7 +131,8 @@ def found_file(path, functions):
 class Comparing(unittest.TestCase):
     entries = [entry("policy.dll", ["Policy::CheckVolume (called by Open)"]),
                entry("same.dll", ["Same"], answer="Btrfs"),
-               entry("old.dll", ["Old"], answer="Btrfs")]
+               entry("old.dll", ["Old"], answer="Btrfs"),
+               entry("typed.sys", [], answer="Btrfs", folder="Windows\\System32\\drivers", found_by="reading")]
     found = [found_file("Windows\\System32\\policy.dll", ["Policy::CheckVolume", "Policy::New"]),
              found_file("Windows\\System32\\same.dll", ["Same"]),
              found_file("Windows\\System32\\drivers\\new.sys", ["NewCheck"])]

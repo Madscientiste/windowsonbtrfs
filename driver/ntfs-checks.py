@@ -16,7 +16,7 @@ CHOICES = {
     "category": {"needs-feature", "raw-disk", "name-only", "text-only", "unreviewed"},
     "answer": {"NTFS", "Btrfs", "any"},
 }
-OPTIONAL = {"check", "untested", "folder", "texts", "kind"}
+OPTIONAL = {"check", "untested", "folder", "texts", "kind", "found_by"}
 # An entry that driver/ntfs-scan.py added, and nobody read yet.
 UNREVIEWED = {"name", "functions", "category", "answer", "seen_on"}
 SYSTEM32 = "Windows\\System32"
