@@ -733,6 +733,39 @@ index 48eae50..9cd21a9 100644
      // The file has to be where the last full save has it.
      while (fr) {
          if (fr->dirty || fr->created || fr->deleted)
+diff --git a/src/worker-thread.c b/src/worker-thread.c
+index 671a065..ccf28fd 100644
+--- a/src/worker-thread.c
++++ b/src/worker-thread.c
+@@ -67,14 +67,23 @@ NTSTATUS do_read_job(PIRP Irp) {
+ 
+ NTSTATUS do_write_job(device_extension* Vcb, PIRP Irp) {
+     bool top_level = is_top_level(Irp);
+-    NTSTATUS Status;
++    NTSTATUS Status = STATUS_SUCCESS;
++    txn* t = NULL;
+ 
+-    try {
+-        Status = write_file_safe(Vcb, Irp, true, true, NULL);
+-    } except (EXCEPTION_EXECUTE_HANDLER) {
+-        Status = GetExceptionCode();
++    // The transaction of this write may have ended while it waited for its turn.
++    if (!(Irp->Flags & IRP_PAGING_IO))
++        Status = txf_before_change(IoGetCurrentIrpStackLocation(Irp)->FileObject, &t);
++
++    if (NT_SUCCESS(Status)) {
++        try {
++            Status = write_file_safe(Vcb, Irp, true, true, NULL);
++        } except (EXCEPTION_EXECUTE_HANDLER) {
++            Status = GetExceptionCode();
++        }
+     }
+ 
++    txf_after_change(t);
++
+     if (!NT_SUCCESS(Status))
+         ERR("write_file returned %08lx\n", Status);
+ 
 diff --git a/src/write.c b/src/write.c
 index 0258ceb..baa463b 100755
 --- a/src/write.c

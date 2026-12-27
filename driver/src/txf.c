@@ -1713,6 +1713,9 @@ void txf_recover(device_extension* Vcb) {
                 if (dir->fcb->type == BTRFS_FT_DIR && !dir->deleted) {
                     finish_folder(Vcb, dir, false);
                     found = true;
+#ifdef TXF_LOG
+                    txf_log("\r\nTXF ended at the start\r\n");
+#endif
                 }
 
                 free_fileref(dir);
