@@ -49,14 +49,14 @@ rm -f "$RUN/vm/serial.log" "$RUN/vm/qmp.sock" # or the loop below reads the good
 "$ROOT/lab/vm.sh" again "$RUN/vm" >>"$RUN/vm.log" 2>&1 &
 pid=$!
 for _ in $(seq 120); do
-    ! grep -aq 'LOADER-SIGNATURES' "$RUN/vm/serial.log" 2>/dev/null || break
+    ! grep -aqE 'LOADER-SIGNATURES (refused|checked=)' "$RUN/vm/serial.log" 2>/dev/null || break
     kill -0 "$pid" 2>/dev/null || break
     sleep 1
 done
 sleep 2 # for the message on the screen
 tr -d '\0\r' <"$RUN/vm/serial.log" >"$RUN/changed-serial.txt"
 ! kill -0 "$pid" 2>/dev/null || "$ROOT/lab/vm.sh" shot "$RUN/vm" "$RUN/refused.png" || true
-grep -a 'LOADER-SIGNATURES' "$RUN/changed-serial.txt" || die "FAIL: the loader said nothing in 2 minutes"
+grep -aE 'LOADER-SIGNATURES (refused|checked=)' "$RUN/changed-serial.txt" || die "FAIL: the loader said nothing in 2 minutes"
 ! grep -aq 'LOADER-SIGNATURES checked=' "$RUN/changed-serial.txt" || die "FAIL: Windows started from a changed driver"
 grep -aq 'LOADER-SIGNATURES refused disk.sys: the file was changed' "$RUN/changed-serial.txt" ||
     die "FAIL: the loader stopped for another reason"
