@@ -19,13 +19,19 @@ pub enum Role {
     Windows,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
 pub struct Partition {
     pub number: u32,
     pub start: u64,
     pub size: u64,
     /// What is on it, such as "NTFS" or "LUKS". Empty when we don't know.
     pub content: String,
+    /// The name its owner gave it, such as "DATA" or "arch".
+    pub label: String,
+    /// Its name in the partition table, such as "Basic data partition".
+    pub name: String,
+    /// "boot", "reserved", "recovery", "swap", or empty for a place that holds files.
+    pub purpose: String,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -154,26 +160,6 @@ impl Disk {
     }
 }
 
-/// Names what a partition holds, from its first 128 KB.
-pub fn content(start: &[u8]) -> &'static str {
-    let at = |offset: usize, magic: &[u8]| start.get(offset..offset + magic.len()) == Some(magic);
-    if at(3, b"NTFS    ") {
-        "NTFS"
-    } else if at(3, b"-FVE-FS-") {
-        "BitLocker"
-    } else if at(65600, b"_BHRfS_M") {
-        "btrfs"
-    } else if at(0, b"LUKS\xba\xbe") {
-        "LUKS"
-    } else if at(1080, b"\x53\xef") {
-        "ext4"
-    } else if at(82, b"FAT32") {
-        "FAT32"
-    } else {
-        ""
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -193,7 +179,7 @@ mod tests {
                     number,
                     start,
                     size,
-                    content: String::new(),
+                    ..Default::default()
                 })
                 .collect(),
         }
@@ -276,16 +262,5 @@ mod tests {
         disk.gpt = false;
         assert!(disk.free().is_empty());
         assert!(disk.plan(Target::FreeSpace(20 * GIB)).is_err());
-    }
-
-    #[test]
-    fn known_contents_have_a_name() {
-        let mut start = vec![0; 128 << 10];
-        assert_eq!(content(&start), "");
-        assert_eq!(content(&[]), "");
-        start[65600..65608].copy_from_slice(b"_BHRfS_M");
-        assert_eq!(content(&start), "btrfs");
-        start[3..11].copy_from_slice(b"NTFS    ");
-        assert_eq!(content(&start), "NTFS");
     }
 }

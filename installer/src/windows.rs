@@ -43,9 +43,10 @@ use windows_sys::{
 };
 
 use crate::{
+    content::{Content, purpose},
     firmware::{self, BootPartition},
     gpt,
-    plan::{self, Disk, New, Partition, Plan, Role},
+    plan::{Disk, New, Partition, Plan, Role},
 };
 
 const BOOT_TYPE: GUID = GUID::from_u128(0xc12a7328_f81f_11d2_ba4b_00a0c93ec93b);
@@ -80,6 +81,19 @@ fn bytes(guid: GUID) -> [u8; 16] {
     all[6..8].copy_from_slice(&guid.data3.to_le_bytes());
     all[8..].copy_from_slice(&guid.data4);
     all
+}
+
+fn type_number(guid: GUID) -> u128 {
+    let rest = u64::from_be_bytes(guid.data4);
+    (u128::from(guid.data1) << 96)
+        | (u128::from(guid.data2) << 80)
+        | (u128::from(guid.data3) << 64)
+        | u128::from(rest)
+}
+
+fn text(name: &[u16]) -> String {
+    let end = name.iter().position(|&c| c == 0).unwrap_or(name.len());
+    String::from_utf16_lossy(&name[..end])
 }
 
 fn new_guid() -> Result<GUID> {
@@ -240,13 +254,25 @@ pub fn disks() -> Result<Vec<Disk>> {
         let partitions = layout
             .entries()
             .filter(|entry| entry.PartitionLength > 0)
-            .map(|entry| Partition {
-                number: entry.PartitionNumber,
-                start: entry.StartingOffset as u64,
-                size: entry.PartitionLength as u64,
-                content: read_at(&mut file, entry.StartingOffset as u64, 128 << 10)
-                    .map_or("", |start| plan::content(&start))
-                    .to_owned(),
+            .map(|entry| {
+                let start = entry.StartingOffset as u64;
+                let found =
+                    Content::find(|at, size| read_at(&mut file, start.checked_add(at)?, size).ok());
+                let (name, purpose) = if gpt {
+                    let entry = unsafe { entry.Anonymous.Gpt };
+                    (text(&entry.Name), purpose(type_number(entry.PartitionType)))
+                } else {
+                    (String::new(), "")
+                };
+                Partition {
+                    number: entry.PartitionNumber,
+                    start,
+                    size: entry.PartitionLength as u64,
+                    content: found.system.into(),
+                    label: found.label,
+                    name,
+                    purpose: purpose.into(),
+                }
             })
             .collect();
         let usable = if gpt {

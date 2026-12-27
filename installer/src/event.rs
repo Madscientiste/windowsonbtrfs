@@ -55,12 +55,20 @@ impl Reporter {
                     }
                 );
                 for p in &disk.partitions {
-                    println!(
-                        "  partition {}: {} GB {}",
-                        p.number,
-                        p.size >> 30,
-                        p.content
-                    );
+                    let label = match (&*p.label, &*p.name) {
+                        ("", "") => String::new(),
+                        ("", name) | (name, _) => format!("\"{name}\""),
+                    };
+                    let size = match p.size >> 30 {
+                        0 => format!("{} MB", p.size >> 20),
+                        size => format!("{size} GB"),
+                    };
+                    let about = [&*size, &label, &p.content, &p.purpose]
+                        .into_iter()
+                        .filter(|text| !text.is_empty())
+                        .collect::<Vec<_>>()
+                        .join(", ");
+                    println!("  partition {}: {about}", p.number);
                 }
                 for space in free {
                     println!("  free: {} GB, starts at {}", space.size >> 30, space.start);

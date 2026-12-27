@@ -3,6 +3,7 @@
 // The rules are tested on Linux too, where nothing calls them.
 #![cfg_attr(not(windows), allow(dead_code))]
 
+mod content;
 mod event;
 mod firmware;
 mod gpt;

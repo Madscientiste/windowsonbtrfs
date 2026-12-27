@@ -40,7 +40,8 @@ wob-install disks
 wob-install install --disk 0 --free-space 3221225472
 ```
 
-- **`disks`:** lists the disks, their partitions and their free space. It changes nothing.
+- **`disks`:** lists the disks, their partitions and their free space. It changes nothing. Each partition has
+  its label, such as `DATA`, and what it is for, such as `boot` or `recovery`.
 - **`--free-space START`:** installs in the free space that starts at that byte. `disks` prints the number.
 - **`--erase-disk`:** erases the whole disk first.
 - **`--image N`:** picks the Windows edition in the install file. The default is 1.
@@ -53,12 +54,14 @@ The log is `wob-install.log` on the new boot partition.
 ## The code
 
 - **`plan.rs`:** decides where the partitions go. No Windows calls, so its tests run on Linux.
+- **`content.rs`:** reads what is on a partition, and its label. No Windows calls either.
 - **`install.rs`:** the seven steps.
 - **`windows.rs`:** every call to Windows.
 - **`gpt.rs`:** checks the partition table that Windows wrote. On a disk made with Linux, Windows writes a
   wrong place in it, and this corrects it.
 - **`firmware.rs`:** builds the entry for the computer's boot list.
-- **`btrfs.inf`:** the driver's setup file. With it, Windows shows other btrfs disks and USB sticks.
+- **`btrfs.inf`:** the driver's setup file. With it, Windows shows other btrfs disks and USB sticks. The
+  installer does not use it yet: DISM can't start its helper process in the small Windows.
 - **`build.sh`:** makes the stick. **`start.cmd`** is what the small Windows runs first.
 
 Files you can add to the stick's `wob` folder: `start.cmd` starts by itself, `unattend.xml` answers Windows'
