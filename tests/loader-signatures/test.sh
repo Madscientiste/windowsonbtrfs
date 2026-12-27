@@ -69,6 +69,16 @@ else
     echo "(no driver of ours on this disk, so that part is skipped)"
 fi
 
+echo "A signer we trust still needs the code signing use."
+for use in code-use server-use no-use; do
+    mkdir "$TMP/$use"
+    openssl x509 -in "$HERE/fixtures/$use.pem" -outform DER -out "$TMP/$use/signer.der"
+done
+"$TMP/test" check "$TMP/code-use" "$catalogs" "$HERE/fixtures/code-use.exe" >/dev/null || fail "a code signer was refused"
+for use in server-use no-use; do
+    ! "$TMP/test" check "$TMP/$use" "$catalogs" "$HERE/fixtures/$use.exe" >/dev/null || fail "the signer $use passed"
+done
+
 echo "One changed byte: 300 times for two drivers, 20 for the kernel, 15 for a driver that a catalog vouches for."
 for f in hal.dll drivers/disk.sys; do
     "$TMP/test" damage "$TMP/all" "$catalogs" "$f" 300 || fail "a changed $f was accepted"

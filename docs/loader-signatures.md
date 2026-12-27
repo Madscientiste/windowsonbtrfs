@@ -48,7 +48,8 @@ that was useful in memory, and tries it first for the next file.
   the lab's test certificate. `DRIVER_CERT=FILE` gives another one, for the key Shaade makes later.
 
 Both are inside the loader, so the firmware's check of the loader covers them. Only RSA keys of 2048 bits or more and SHA-256,
-SHA-384 or SHA-512 are accepted. SHA-1 signatures are refused.
+SHA-384 or SHA-512 are accepted. SHA-1 signatures are refused. The signer's certificate must list code signing
+among its uses. A certificate with no list of uses is refused.
 
 The loader does not look at the dates of certificates. The certificate that signed this kernel is valid
 from August 2026 to August 2027, and Windows must still start after that. The clock of a computer is
@@ -124,7 +125,8 @@ the VM test reads it.
 - **`bootloader/sigload.cpp`:** the firmware side: is Secure Boot on, the catalogs folder, the messages.
 - **`bootloader/patches/verify-signatures.patch`:** the few lines that call them from Quibble.
 - **`tests/loader-signatures/test.sh DISK`:** runs the check on Linux, on the real files of a VM's disk and
-  on damaged copies.
+  on damaged copies. Its `fixtures` folder has three small programs, each signed by its own signer. Only
+  the signer with the code signing use passes.
 - **`tests/secure-boot/test.sh VM`:** starts a good Windows with Secure Boot on. Then one that asks for
   test mode and has a catalog driver as a boot driver. Then one with a changed byte in a boot driver,
   which must be refused.
@@ -137,5 +139,4 @@ is on.
 
 - **Windows 10:** only Windows 11 was tested. The lab had no Windows 10 on btrfs at the time.
 - **A real computer:** drivers of other makers were only seen in the VM's `System32\drivers`, not loaded.
-- **The rule on certificate uses:** no test has a certificate that may not sign code.
 - **A second Windows after a refusal:** the loader was not tried on a snapshot right after it refused one.

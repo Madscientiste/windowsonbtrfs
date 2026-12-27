@@ -48,7 +48,8 @@ Two computers never give the same speed, so a benchmark always compares NTFS and
   of a VM that was stopped dead, then damaged copies of its registry.
 - **`loader-signatures/test.sh DISK`:** runs the boot loader's signature check on Linux, on the boot
   files of a VM's disk. Every boot file must pass. Then it changes one byte at a time, and each changed
-  copy must be refused. It takes about 2 minutes.
+  copy must be refused. A signer without the code signing use must be refused too. It takes about
+  2 minutes.
 - **`secure-boot/test.sh VM`:** needs a VM from `lab/secure-boot.sh`. A good Windows must start. Then
   Windows asks for test mode, and the loader must ignore that. Windows also makes a driver without a
   signature inside a boot driver, and the loader must find it in a catalog. Last, Linux changes one
