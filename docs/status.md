@@ -40,6 +40,11 @@ The tests below ran on Windows 11, with our build of the btrfs driver.
 - **Undoing a transaction:** a cancelled Windows update could leave half of its files. Take a
   snapshot first.
 
+**One bad checksum, cause unknown.** After the first full setup of a new Windows on btrfs, one block of
+4 KB did not match its checksum. It is in a diagnostic log that Windows was still writing at shutdown.
+Windows can't read that block any more. One idea: Windows changes the data while the driver writes it.
+This is not proven, and it has to be solved before a real computer.
+
 ## Not tested yet
 
 - a yearly Windows version upgrade, and a real computer
@@ -115,6 +120,18 @@ Each fix is one patch in `driver/patches/`. Our own driver will need the same ru
 - **A backup program could not add files to a protected folder** (34): on NTFS, a program with the
   right to restore backups may add files to any folder. The driver refused. DISM, which unpacks Windows
   on a disk, stopped with "Access is denied". The original WinBtrfs does this too.
+- **A new Windows could not finish its setup, part 1** (35): NTFS keeps a hidden list of all the links
+  on a disk. The setup of a new Windows reads it, and stopped when the driver did not have it. The
+  driver now makes that list when an administrator asks for it.
+- **A new Windows could not finish its setup, part 2** (36): the service that keeps the list of apps
+  asks for the disk's sector sizes. WinBtrfs can answer, but that code was only built with Microsoft's
+  compiler. The service did not start, and setup stayed at "Getting ready".
+- **Store apps could not be installed** (37): the part of Windows that installs them only accepts a few
+  file system names, and Btrfs is not one of them. The driver now answers "NTFS" to it. The list of all
+  the places that ask is in [ntfs-checks.md](ntfs-checks.md). The original WinBtrfs does this too.
+- **Windows Search and some of Windows' own apps failed on a new Windows** (38): Search wants to mark its
+  files with the space they are reserved from, and stopped when the driver refused. The app installer
+  asks which parts of a file hold real data. The driver now answers both.
 - **One wrong byte in the index** (our own bug, in an early version of 19): a write finished its
   bookkeeping after it had let go of its locks. A save could free that memory first, and the write then
   changed one byte of something else. Rule: finish everything before the locks are released.
@@ -160,6 +177,9 @@ three each stopped the boot before the next could show.
   job from the log. Quibble did not. Once in about 60 cuts, Windows then showed a black screen,
   because its licence data was half old and half new. Quibble now repairs the registry with the same
   rules as Microsoft's loader. It then tells Windows to write the repaired registry back.
+
+- **A Windows that never started before** (`new-windows.patch`): Windows gives the computer a number at
+  its first start. Quibble refused to go on without one. It now loads every boot driver instead.
 
 To find where Windows stops, freeze the VM and read its registers and stack through QEMU's
 monitor. `lab/debug/symbols.py` then turns the addresses into kernel function names.

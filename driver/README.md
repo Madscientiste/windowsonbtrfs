@@ -6,6 +6,10 @@ WinBtrfs 1.10 with our fixes. Windows uses it to read and write btrfs, including
   explains each bug.
 - **`experimental/`:** changes that are not safe yet. Today, one that accepts file transactions, which
   Windows needs to install updates. It can't undo them.
+- **`debug/refusals.patch`:** for test builds only. The driver writes every request it refuses to the
+  serial port, with the name of the program that asked. It shows what Windows misses.
+- **`ntfs-checks.toml`:** the Windows files that ask for the file system's name, and what we answer.
+  [This page](../docs/ntfs-checks.md) explains it.
 - **`build.sh`:** downloads WinBtrfs, applies the patches and builds the driver in Docker.
 
 `cargo wob build driver` writes `.lab/winbtrfs/btrfs.sys`. Then `lab/update-driver.sh VM` puts it in a

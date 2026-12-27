@@ -110,10 +110,11 @@ Before the first test on the laptop, this repository gets a clean-up with Shaade
 structure and common tools, so other people can work on it too. The first test puts a second Windows beside the
 current one, in about 150 GB of free space.
 
-**Installing on a real computer.** The Windows installer only knows NTFS. So Shaade installs a second
-Windows the usual way, then runs our installer from Linux. It shows the disks, turns the chosen one into
-btrfs, and adds the driver and the boot loader. It refuses to touch the current Windows. The lab already
-does these steps on VM disks, in `lab/to-btrfs.sh`.
+**Installing on a real computer.** Microsoft's installer only knows NTFS, so we make our own USB stick.
+It starts a small Windows with our driver, formats the chosen disk as btrfs, and unpacks Windows on it
+with Microsoft's own tool, DISM. Then it adds the driver and the boot loader. It refuses to touch the
+current Windows. In the lab, a Windows unpacked this way starts, finishes its setup and reaches the
+desktop. It has never been NTFS. The unpacking still ran from a normal Windows, not from a USB stick.
 
 **Updating** is done by hand while the project is internal. Later, a small Windows program can look for
 new releases and ask before it installs one. It takes a snapshot first, keeps the old driver and loader
