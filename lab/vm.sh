@@ -146,7 +146,10 @@ boot_run() {
     local bus=2 disk
     for disk in "$@"; do
         [ "$bus" -le 5 ] || die "at most 4 extra disks"
-        args+=(-drive "if=none,id=x$bus,format=raw,file=$disk" -device "ide-hd,drive=x$bus,bus=ide.$bus")
+        case "$disk" in
+            *.iso) args+=(-drive "if=none,id=x$bus,media=cdrom,readonly=on,file=$disk" -device "ide-cd,drive=x$bus,bus=ide.$bus") ;;
+            *) args+=(-drive "if=none,id=x$bus,format=raw,file=$disk" -device "ide-hd,drive=x$bus,bus=ide.$bus") ;;
+        esac
         bus=$((bus + 1))
     done
 

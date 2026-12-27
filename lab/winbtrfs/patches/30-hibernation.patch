@@ -1,67 +1,39 @@
-diff --git a/src/balance.c b/src/balance.c
-index 3a1e2b4..f509c6e 100644
---- a/src/balance.c
-+++ b/src/balance.c
-@@ -3729,6 +3729,11 @@ NTSTATUS start_balance(device_extension* Vcb, void* data, ULONG length, KPROCESS
-         return STATUS_DEVICE_NOT_READY;
-     }
- 
-+    if (Vcb->pinned_fcb) {
-+        WARN("cannot balance while the hibernation file is in use\n");
-+        return STATUS_DEVICE_NOT_READY;
-+    }
-+
-     if (Vcb->readonly)
-         return STATUS_MEDIA_WRITE_PROTECTED;
- 
-@@ -4085,6 +4090,11 @@ NTSTATUS remove_device(device_extension* Vcb, void* data, ULONG length, KPROCESS
-         return STATUS_DEVICE_NOT_READY;
-     }
- 
-+    if (Vcb->pinned_fcb) {
-+        WARN("cannot remove a device while the hibernation file is in use\n");
-+        return STATUS_DEVICE_NOT_READY;
-+    }
-+
-     dev->reloc = true;
- 
-     RtlZeroMemory(Vcb->balance.opts, sizeof(btrfs_balance_opts) * 3);
-diff --git a/src/btrfs.c b/src/btrfs.c
-index 680784b..f3d4c9e 100755
---- a/src/btrfs.c
-+++ b/src/btrfs.c
-@@ -2534,6 +2534,9 @@ static NTSTATUS __stdcall drv_cleanup(_In_ PDEVICE_OBJECT DeviceObject, _In_ PIR
-             ERR("fileref %p: open_count now %i\n", fileref, oc);
- #endif
- 
-+            if (oc == 0 && fcb->Vcb->pinned_fcb == fcb)
-+                fcb->Vcb->pinned_fcb = NULL;
-+
-             if (oc == 0 || (fileref->delete_on_close && fileref->posix_delete)) {
-                 if (!fcb->Vcb->removing) {
-                     if (oc == 0 && fileref->fcb->inode_item.nlink == 0 && fileref != fcb->Vcb->root_fileref &&
-diff --git a/src/btrfs_drv.h b/src/btrfs_drv.h
-index 89def6e..474f86f 100755
---- a/src/btrfs_drv.h
-+++ b/src/btrfs_drv.h
-@@ -784,6 +784,7 @@ typedef struct _device_extension {
-     bool disallow_dismount;
-     bool direct_mount;
-     LONG page_file_count;
-+    struct _fcb* pinned_fcb; // the kernel writes to this file's blocks by itself, so they must not move
-     bool trim;
-     PFILE_OBJECT locked_fileobj;
-     fcb* volume_fcb;
 diff --git a/src/fsctl.c b/src/fsctl.c
-index 2db78b5..0150a2c 100644
+index ec5685a..8427cab 100644
 --- a/src/fsctl.c
 +++ b/src/fsctl.c
-@@ -4871,6 +4871,12 @@ static NTSTATUS resize_device(device_extension* Vcb, void* data, ULONG len, PIRP
+@@ -4788,6 +4788,25 @@ end:
+     return Status;
+ }
+ 
++static bool page_file_after(device_extension* Vcb, device* dev, uint64_t size) {
++    bool found = false;
++
++    ExAcquireResourceSharedLite(&Vcb->chunk_lock, true);
++
++    for (LIST_ENTRY* le = Vcb->chunks.Flink; le != &Vcb->chunks && !found; le = le->Flink) {
++        chunk* c = CONTAINING_RECORD(le, chunk, list_entry);
++
++        for (uint16_t i = 0; c->page_file && i < c->chunk_item->num_stripes; i++) {
++            if (c->devices[i] == dev && c->chunk_item->stripe[i].offset + c->chunk_item->length > size)
++                found = true;
++        }
++    }
++
++    ExReleaseResourceLite(&Vcb->chunk_lock);
++
++    return found;
++}
++
+ static NTSTATUS resize_device(device_extension* Vcb, void* data, ULONG len, PIRP Irp) {
+     btrfs_resize* br = (btrfs_resize*)data;
+     NTSTATUS Status;
+@@ -4871,6 +4890,12 @@ static NTSTATUS resize_device(device_extension* Vcb, void* data, ULONG len, PIRP
                  goto end;
              }
  
-+            if (Vcb->pinned_fcb) {
-+                WARN("cannot shrink while the hibernation file is in use\n");
++            if (page_file_after(Vcb, dev, br->size)) {
++                WARN("cannot shrink, a page file or the hibernation file is in the way\n");
 +                Status = STATUS_DEVICE_NOT_READY;
 +                goto end;
 +            }
@@ -69,13 +41,13 @@ index 2db78b5..0150a2c 100644
              RtlZeroMemory(Vcb->balance.opts, sizeof(btrfs_balance_opts) * 3);
  
              for (i = 0; i < 3; i++) {
-@@ -5080,6 +5086,133 @@ static NTSTATUS fsctl_oplock(device_extension* Vcb, PIRP* Pirp) {
+@@ -5080,6 +5105,134 @@ static NTSTATUS fsctl_oplock(device_extension* Vcb, PIRP* Pirp) {
      return Status;
  }
  
 +// Tells the kernel where the hibernation file is on the disk. The kernel then writes the image there
 +// itself, without the driver. So the answer is in bytes from the start of the partition, and the file
-+// is refused unless every byte of it has one fixed place that only this file uses.
++// is refused unless every byte of it has one fixed place.
 +static NTSTATUS query_retrieval_pointers(device_extension* Vcb, PIRP Irp) {
 +    PIO_STACK_LOCATION IrpSp = IoGetCurrentIrpStackLocation(Irp);
 +    PFILE_OBJECT FileObject = IrpSp->FileObject;
@@ -154,9 +126,10 @@ index 2db78b5..0150a2c 100644
 +        if (ext->ignore)
 +            continue;
 +
-+        // A hole, or data that is inline, compressed, not yet written, or shared with a snapshot.
++        // A hole, or data that is inline, compressed or not yet written. A snapshot may share the blocks:
++        // its copy of this file is worth nothing.
 +        if (ext->offset != pos || ed->type != BTRFS_FILE_EXTENT_REG || ed->compression != BTRFS_COMPRESS_NONE ||
-+            ed->encryption != 0 || ed->other_encoding != 0 || ed->disk_bytenr == 0 || ed->num_bytes == 0 || !ext->unique)
++            ed->encryption != 0 || ed->other_encoding != 0 || ed->disk_bytenr == 0 || ed->num_bytes == 0)
 +            break;
 +
 +        addr = ed->disk_bytenr + ed->offset;
@@ -188,8 +161,8 @@ index 2db78b5..0150a2c 100644
 +
 +    pairs[(num - 1) * 2].QuadPart -= pos - size;
 +    pairs[num * 2].QuadPart = 0;
++    pairs[num * 2 + 1].QuadPart = 0;
 +
-+    Vcb->pinned_fcb = fcb;
 +    *out = pairs;
 +    Status = STATUS_SUCCESS;
 +
@@ -203,15 +176,15 @@ index 2db78b5..0150a2c 100644
  static NTSTATUS get_retrieval_pointers(device_extension* Vcb, PFILE_OBJECT FileObject, STARTING_VCN_INPUT_BUFFER* in,
                                         ULONG inlen, RETRIEVAL_POINTERS_BUFFER* out, ULONG outlen, ULONG_PTR* retlen) {
      NTSTATUS Status;
-@@ -5489,10 +5622,22 @@ NTSTATUS fsctl_request(PDEVICE_OBJECT DeviceObject, PIRP* Pirp, uint32_t type) {
+@@ -5489,9 +5642,21 @@ NTSTATUS fsctl_request(PDEVICE_OBJECT DeviceObject, PIRP* Pirp, uint32_t type) {
              break;
  
          case FSCTL_QUERY_RETRIEVAL_POINTERS:
 -            WARN("STUB: FSCTL_QUERY_RETRIEVAL_POINTERS\n");
 -            Status = STATUS_INVALID_DEVICE_REQUEST;
 +            Status = query_retrieval_pointers(DeviceObject->DeviceExtension, Irp);
-             break;
- 
++            break;
++
 +        // The kernel asks this before it uses the hibernation file, and gives up on an error.
 +        // btrfs has nothing to prepare. The headers also call it FSCTL_SET_BOOTLOADER_ACCESSED.
 +        case FSCTL_MARK_AS_SYSTEM_HIVE: {
@@ -222,13 +195,12 @@ index 2db78b5..0150a2c 100644
 +            else
 +                Status = STATUS_INVALID_DEVICE_REQUEST;
 +
-+            break;
+             break;
 +        }
-+
+ 
          case FSCTL_GET_COMPRESSION:
              Status = get_compression(Irp);
-             break;
-@@ -5501,11 +5646,6 @@ NTSTATUS fsctl_request(PDEVICE_OBJECT DeviceObject, PIRP* Pirp, uint32_t type) {
+@@ -5501,11 +5666,6 @@ NTSTATUS fsctl_request(PDEVICE_OBJECT DeviceObject, PIRP* Pirp, uint32_t type) {
              Status = set_compression(Irp);
              break;
  
@@ -241,17 +213,17 @@ index 2db78b5..0150a2c 100644
              Status = invalidate_volumes(Irp);
              break;
 diff --git a/src/write.c b/src/write.c
-index 33045f1..cd2b939 100755
+index 6192cdd..d2bc35b 100755
 --- a/src/write.c
 +++ b/src/write.c
-@@ -4515,7 +4515,9 @@ NTSTATUS do_write_file(fcb* fcb, uint64_t start, uint64_t end_data, void* data,
+@@ -4532,7 +4532,9 @@ NTSTATUS do_write_file(fcb* fcb, uint64_t start, uint64_t end_data, void* data,
              if (ext->offset > start + written + length)
                  break;
  
 -            if ((fcb->inode_item.flags & BTRFS_INODE_NODATACOW || ed->type == BTRFS_FILE_EXTENT_PREALLOC) && ext->unique && ed->compression == BTRFS_COMPRESS_NONE) {
-+            // A snapshot shares the hibernation file's blocks, but the kernel still writes to the places it was told.
++            // A snapshot shares the blocks of a page file, but Windows still writes to the places it was told.
 +            if ((fcb->inode_item.flags & BTRFS_INODE_NODATACOW || ed->type == BTRFS_FILE_EXTENT_PREALLOC) &&
-+                (ext->unique || fcb == fcb->Vcb->pinned_fcb) && ed->compression == BTRFS_COMPRESS_NONE) {
++                (ext->unique || fcb->Header.Flags2 & FSRTL_FLAG2_IS_PAGING_FILE) && ed->compression == BTRFS_COMPRESS_NONE) {
                  if (max(last_cow_start, start + written) < ext->offset) {
                      uint64_t start_write = max(last_cow_start, start + written);
  

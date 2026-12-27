@@ -92,6 +92,11 @@ the VM is still needed, because Linux can change it.
   hibernates twice more. The first time, the VM comes back with less memory. The second time, the
   boot manager's settings are hidden, so it stops on its error screen. Both times, Windows must
   then start fresh.
+- **`tests/changed-while-asleep/test.sh VM [--untouched]`:** Windows hibernates while it writes, and
+  Linux then adds 200 files to its disk. Windows must start fresh, and the 200 files must stay whole.
+  With `--untouched` Linux adds nothing, and Windows must go on where it was.
+- **`tests/windows-update/test.sh VM`:** installs a real monthly Windows update (a 5 GB download),
+  restarts, and compares the version number. Run it on an NTFS VM too, to know that the update is good.
 - **`tests/random-writes/test.sh VM [SECONDS]`:** four programs change files at random, and compare
   each file with a copy in memory. Then again after a reboot.
 - **`tests/benchmark/test.sh ROUNDS VM VM...`:** compares the speed of the same Windows in several

@@ -20,6 +20,9 @@ The tests below ran on Windows 11, with our build of the btrfs driver.
 - **Low memory:** Windows works through a long shortage of memory, with its page file on btrfs.
 - **Secure Boot:** Windows starts with Secure Boot on and our own keys, without test mode. Our loader
   does not check the files it loads yet.
+- **Hibernation:** Windows hibernates and goes on where it was, even while programs write. If Linux
+  changed the disk in between, Windows starts fresh instead, and what Linux wrote stays whole. The
+  same happens when the resume itself fails.
 - **NVMe:** Windows starts from an NVMe disk.
 - **File features:** most work as on NTFS. The failures are listed below.
 - **Installing Windows parts:** Telnet and WSL install and stay on after a reboot, but only
@@ -36,6 +39,7 @@ The tests below ran on Windows 11, with our build of the btrfs driver.
 ## Not tested yet
 
 - a real Windows update, and a real computer
+- the light sleep of recent laptops (Modern Standby), and hibernation on a real computer
 - a power cut that also loses what the disk had in its own cache
 - Windows 10 with the current driver and boot menu
 
@@ -91,6 +95,10 @@ Each fix is one patch in `lab/winbtrfs/patches/`. Our own driver will need the s
 - **A crash on low memory** (23): Windows writes to its page file at any time, even in the middle of a
   save. The driver then looked for free space without a lock. It now keeps a fixed map of the page
   file in memory, as Linux does for swap files.
+- **A disk changed during hibernation** (30, 31): Windows woke up with an old idea of the disk, and its
+  first write destroyed what Linux had written. The driver now holds every write back until it has
+  compared the disk with what it wrote last. If they differ, the computer restarts and Windows starts
+  fresh.
 - **One wrong byte in the index** (our own bug, in an early version of 19): a write finished its
   bookkeeping after it had let go of its locks. A save could free that memory first, and the write then
   changed one byte of something else. Rule: finish everything before the locks are released.
