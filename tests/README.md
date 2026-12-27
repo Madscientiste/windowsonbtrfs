@@ -70,5 +70,9 @@ Two computers never give the same speed, so a benchmark always compares NTFS and
   restarts, and compares the version number. Run it on an NTFS VM too, to know that the update is good.
 - **`random-writes/test.sh VM [SECONDS]`:** four programs change files at random, and compare
   each file with a copy in memory. Then again after a reboot.
+- **`shrink-while-reading/test.sh VM [SECONDS]`:** 16 programs open, read, shorten and close the same
+  files, over and over. No program may get stuck, and what was cut off must come back as zeros.
+- **`same-name/test.sh VM [SECONDS]`:** four programs create the same file at once. Exactly one may
+  succeed each time.
 - **`benchmark/test.sh ROUNDS VM VM...`:** compares the speed of the same Windows in several
   VMs. Run nothing else on the machine during it.

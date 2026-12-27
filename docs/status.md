@@ -103,6 +103,15 @@ Each fix is one patch in `driver/patches/`. Our own driver will need the same ru
   first write destroyed what Linux had written. The driver now holds every write back until it has
   compared the disk with what it wrote last. If they differ, the computer restarts and Windows starts
   fresh.
+- **Windows freezes when a file is closed and opened at once** (32): when its last program closed a file,
+  the driver dropped the file from memory without a lock. If another program opened it at that moment,
+  Windows lost track of it. The next program that shortened the file then waited for ever, with the
+  driver's main lock in hand. The same gap could also lose what the other program had just written. The
+  original WinBtrfs does this too.
+- **Two files with the same name** (33): programs that created the same file at once could each get their
+  own. The driver looked for the name a second time, but compared capitals with small letters. The count
+  of who has a file open could also go wrong, and then "file in use" stayed for ever. The original
+  WinBtrfs does this too.
 - **One wrong byte in the index** (our own bug, in an early version of 19): a write finished its
   bookkeeping after it had let go of its locks. A save could free that memory first, and the write then
   changed one byte of something else. Rule: finish everything before the locks are released.
