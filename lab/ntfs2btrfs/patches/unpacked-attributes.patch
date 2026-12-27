@@ -1,0 +1,14 @@
+diff --git a/src/ntfs2btrfs.cpp b/src/ntfs2btrfs.cpp
+index 51fe727..20dbe11 100755
+--- a/src/ntfs2btrfs.cpp
++++ b/src/ntfs2btrfs.cpp
+@@ -2819,6 +2819,9 @@ static void add_inode(root& r, uint64_t inode, uint64_t ntfs_inode, bool& is_dir
+             reparse_point.clear();
+             mappings.clear();
+ 
++            // The file is unpacked, so it is a normal file now. Windows hides these two on NTFS as well.
++            atts &= ~(FILE_ATTRIBUTE_REPARSE_POINT | FILE_ATTRIBUTE_SPARSE_FILE);
++
+             auto wcdsv = string_view((char*)wof_compressed_data.data(), wof_compressed_data.size());
+ 
+             switch (fpei.Algorithm) {
