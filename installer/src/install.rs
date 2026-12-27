@@ -87,7 +87,6 @@ impl Job<'_> {
         };
         let plan = disk.plan(target)?;
         writeln!(self.log, "{disk:?}\n{plan:?}")?;
-        windows::start_driver(&self.files.join(r"driver\btrfs.sys"))?;
         let made = windows::write_partitions(&disk, &plan)?;
         let of = |role| {
             made.iter()
@@ -106,7 +105,10 @@ impl Job<'_> {
         )?;
         let format = self.files.join(r"system32\mkbtrfs.exe");
         self.run_tool(&format.to_string_lossy(), &[WINDOWS, "Windows"])?;
-        let id = windows::mount_btrfs(disk.number, main, WINDOWS)?;
+        // The driver reads its settings when it first sees a disk, so it starts after the format.
+        let id = windows::btrfs_id(disk.number, main)?;
+        windows::start_driver(&self.files.join(r"driver\btrfs.sys"), &id)?;
+        windows::mount_btrfs(&id, WINDOWS)?;
         writeln!(self.log, "btrfs {id}")?;
 
         self.step("windows files");

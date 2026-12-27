@@ -491,9 +491,8 @@ pub fn give_letter(disk: u32, partition: u32, letter: &str) -> Result<()> {
     set_letter(&volume, letter)
 }
 
-/// Our driver makes a volume of its own for a new btrfs disk. Gives it the letter of the bare partition,
-/// and returns the id of the file system.
-pub fn mount_btrfs(disk: u32, partition: &Made, letter: &str) -> Result<String> {
+/// The id of the btrfs that is now on a partition.
+pub fn btrfs_id(disk: u32, partition: &Made) -> Result<String> {
     let mut file = open_disk(disk, false)?;
     let superblock = read_at(&mut file, partition.start + (64 << 10), 4096)?;
     ensure!(
@@ -507,17 +506,25 @@ pub fn mount_btrfs(disk: u32, partition: &Made, letter: &str) -> Result<String> 
         }
         id += &format!("{byte:02x}");
     }
+    Ok(id)
+}
+
+/// Our driver makes a volume of its own for a btrfs disk. Gives it the letter of the bare partition.
+pub fn mount_btrfs(id: &str, letter: &str) -> Result<()> {
     let device = format!(r"\Device\Btrfs{{{id}}}");
-    set_driver_option(&id, "Readonly", 0)?;
-    announce(&device)?;
     wait_for("the btrfs volume", || {
         let volume = volumes()
             .into_iter()
-            .find(|volume| device_of(volume).is_some_and(|d| d.eq_ignore_ascii_case(&device)))?;
+            .find(|volume| device_of(volume).is_some_and(|d| d.eq_ignore_ascii_case(&device)));
+        let Some(volume) = volume else {
+            // Fails until the driver has seen the disk.
+            announce(&device).ok();
+            return None;
+        };
         set_letter(&volume, letter).ok()?;
         fs::read_dir(format!(r"{letter}\")).ok()
-    })?;
-    Ok(id)
+    })
+    .map(|_| ())
 }
 
 /// Tells Windows' list of volumes about a new one. In a normal Windows, installing the driver does that.
@@ -584,8 +591,8 @@ fn set_driver_option(id: &str, name: &str, value: u32) -> Result<()> {
     Ok(())
 }
 
-/// Starts our btrfs driver in the small Windows that runs now.
-pub fn start_driver(driver: &Path) -> Result<()> {
+/// Starts our btrfs driver in the small Windows that runs now. It may only write to the file system `id`.
+pub fn start_driver(driver: &Path, id: &str) -> Result<()> {
     fs::copy(driver, r"X:\Windows\System32\drivers\btrfs.sys").context("copy the driver")?;
     let (name, path) = (wide("btrfs"), wide(r"system32\drivers\btrfs.sys"));
     unsafe {
@@ -611,8 +618,9 @@ pub fn start_driver(driver: &Path) -> Result<()> {
         }
         // The small Windows can't set up new devices, so the driver has to make its volumes itself.
         set_driver_option("", "NoPNP", 1)?;
-        // A Linux on this computer may use btrfs too. Only the new partition is ours to write to.
+        // A Linux on this computer may use btrfs too.
         set_driver_option("", "Readonly", 1)?;
+        set_driver_option(id, "Readonly", 0)?;
         let started = StartServiceW(service, 0, null());
         if started == 0 && GetLastError() != ERROR_SERVICE_ALREADY_RUNNING {
             return Err(io::Error::last_os_error()).context("start the btrfs driver");
