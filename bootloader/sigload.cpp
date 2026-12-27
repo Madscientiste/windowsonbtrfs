@@ -20,7 +20,7 @@ struct catalog {
     size_t size;
 };
 
-static bool active;
+static bool active, started;
 static sig_trust* trust;
 static EFI_FILE_HANDLE system_dir, catalog_dir;
 static catalog kept[max_kept]; // catalogs that vouched for a program, to try first for the next one
@@ -122,6 +122,7 @@ static void forget_catalogs() {
 
 void sig_start(EFI_FILE_HANDLE system32, bool forced) {
     forget_catalogs();
+    started = true;
     active = false;
     if (!forced && !sig_secure_boot())
         return;
@@ -210,6 +211,9 @@ static bool get_catalog(void*, size_t index, const uint8_t** data, size_t* size)
 }
 
 EFI_STATUS sig_check_file(const uint8_t* data, size_t size) {
+    // A program loaded before the folder is known is still checked, without catalogs.
+    if (!started)
+        sig_start(nullptr, false);
     if (!active)
         return EFI_SUCCESS;
 

@@ -107,9 +107,9 @@ Measured in the lab's VM with Secure Boot on, by the loader's own count of proce
 
 | Start | Programs checked | Time |
 | --- | --- | --- |
-| First start of a fresh copy of the VM | 129 | 262 to 492 ms, in four runs |
-| Later starts | 72 | 237 to 349 ms, in three runs |
-| With one boot driver that needs a catalog | 73 | 1325 ms, one run |
+| First start of a fresh copy of the VM | 129 | 262 to 505 ms, in eight runs |
+| Later starts | 72 | 237 to 349 ms, in four runs |
+| With one boot driver that needs a catalog | 73 | 1325 to 1544 ms, in four runs |
 
 Almost all of the time is the hashing of about 67 MB of programs. A boot driver that needs a catalog
 adds about one second, because the loader reads catalogs until it finds the right one. If such drivers
@@ -129,5 +129,13 @@ the VM test reads it.
   test mode and has a catalog driver as a boot driver. Then one with a changed byte in a boot driver,
   which must be refused.
 
-The option `CHECKSIGNATURES` in `freeldr.ini` turns the check on without Secure Boot. Nothing turns it off
-when Secure Boot is on.
+The option `CHECKSIGNATURES` in `freeldr.ini` turns the check on without Secure Boot. It then also finds
+system files that a disk fault or a bad conversion damaged. Nothing turns the check off when Secure Boot
+is on.
+
+## Not proven yet
+
+- **Windows 10:** only Windows 11 was tested. The lab had no Windows 10 on btrfs at the time.
+- **A real computer:** drivers of other makers were only seen in the VM's `System32\drivers`, not loaded.
+- **The rule on certificate uses:** no test has a certificate that may not sign code.
+- **A second Windows after a refusal:** the loader was not tried on a snapshot right after it refused one.

@@ -197,8 +197,10 @@ sig_result check_signer(const sig_trust* trust, span info, span certs, span cont
     if (build_chain(chain, certs, issuer, serial)) {
         if (mbedtls_pk_verify(&chain.pk, type, digest, digest_len, sig.p, sig.len))
             result = sig_result::bad_signature;
+        // A certificate without a list of uses counts as good for any use. Ask for the list.
         else if (!mbedtls_x509_crt_verify_with_profile(&chain, (mbedtls_x509_crt*)&trust->roots, nullptr, &profile,
                                                        nullptr, &flags, nullptr, nullptr) &&
+                 mbedtls_x509_crt_has_ext_type(&chain, MBEDTLS_X509_EXT_EXTENDED_KEY_USAGE) &&
                  !mbedtls_x509_crt_check_extended_key_usage(&chain, MBEDTLS_OID_CODE_SIGNING,
                                                             MBEDTLS_OID_SIZE(MBEDTLS_OID_CODE_SIGNING)))
             result = sig_result::ok;
