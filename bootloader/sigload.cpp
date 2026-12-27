@@ -5,6 +5,7 @@
 #include <efiser.h>
 #include "sigcheck.h"
 #include "misc.h"
+#include "quibble.h"
 #include "print.h"
 
 // Made by bootloader/build.sh from the certificates in bootloader/keys and the driver's own.
@@ -93,6 +94,9 @@ void sig_filter_options(char* options) {
                 print_string("Secure Boot is on: the option ");
                 print_string(std::string_view(s, end - s));
                 print_string(" is ignored.\n");
+                serial("LOADER-SIGNATURES ignored ");
+                serial(name);
+                serial("\r\n");
                 memset(s, ' ', end - s);
                 break;
             }
@@ -143,8 +147,31 @@ static bool is_catalog(const EFI_FILE_INFO* info) {
     size_t len = wcslen((const wchar_t*)info->FileName);
 
     return !(info->Attribute & EFI_FILE_DIRECTORY) && len > 4 &&
-           !wcsicmp((const wchar_t*)info->FileName + len - 4, L".cat") && info->FileSize > 0 &&
-           info->FileSize < 64 * 1024 * 1024;
+           !wcsicmp((const wchar_t*)info->FileName + len - 4, L".cat");
+}
+
+// Reads one catalog into scanned. The btrfs reader gives no file size in a folder listing, so ask the file.
+static bool read_catalog(const wchar_t* name) {
+    EFI_GUID guid = EFI_FILE_INFO_ID;
+    wchar_t buf[1024];
+    UINTN len = sizeof(buf);
+    auto info = (EFI_FILE_INFO*)buf;
+    EFI_FILE_HANDLE file;
+    bool ok = false;
+
+    if (EFI_ERROR(catalog_dir->Open(catalog_dir, &file, (CHAR16*)name, EFI_FILE_MODE_READ, 0)))
+        return false;
+    if (!EFI_ERROR(file->GetInfo(file, &guid, &len, info)) && info->FileSize > 0 &&
+        info->FileSize < 64 * 1024 * 1024) {
+        len = info->FileSize;
+        scanned.data = (uint8_t*)sig_calloc(1, len);
+        scanned.size = len;
+        ok = scanned.data && !EFI_ERROR(file->Read(file, &len, scanned.data)) && len == scanned.size;
+    }
+    file->Close(file);
+    if (!ok)
+        drop(scanned);
+    return ok;
 }
 
 // Catalogs that were useful before come first, then the whole folder, one file in memory at a time.
@@ -158,8 +185,7 @@ static bool get_catalog(void*, size_t index, const uint8_t** data, size_t* size)
     if (index == kept_count) {
         if (!system_dir)
             return false;
-        if (!catalog_dir && EFI_ERROR(system_dir->Open(system_dir, &catalog_dir, (CHAR16*)catalog_path,
-                                                       EFI_FILE_MODE_READ, 0))) {
+        if (!catalog_dir && EFI_ERROR(open_file(system_dir, &catalog_dir, catalog_path))) {
             catalog_dir = nullptr;
             return false;
         }
@@ -172,24 +198,14 @@ static bool get_catalog(void*, size_t index, const uint8_t** data, size_t* size)
         wchar_t buf[1024];
         UINTN len = sizeof(buf);
         auto info = (EFI_FILE_INFO*)buf;
-        EFI_FILE_HANDLE file;
 
         if (EFI_ERROR(catalog_dir->Read(catalog_dir, &len, buf)) || len == 0)
             return false;
-        if (!is_catalog(info) || EFI_ERROR(catalog_dir->Open(catalog_dir, &file, info->FileName, EFI_FILE_MODE_READ, 0)))
-            continue;
-
-        len = info->FileSize;
-        scanned.data = (uint8_t*)sig_calloc(1, len);
-        if (scanned.data && !EFI_ERROR(file->Read(file, &len, scanned.data)) && len == info->FileSize) {
-            file->Close(file);
-            scanned.size = len;
+        if (is_catalog(info) && read_catalog((const wchar_t*)info->FileName)) {
             *data = scanned.data;
             *size = scanned.size;
             return true;
         }
-        file->Close(file);
-        drop(scanned);
     }
 }
 
@@ -228,7 +244,7 @@ EFI_STATUS sig_check_file(const uint8_t* data, size_t size) {
     p = stpcpy_utf16(p, current_name);
     p = stpcpy(p, " failed the signature check:\n");
     p = stpcpy(p, sig_reason(result));
-    p = stpcpy(p, ".\nStart a snapshot from the menu, or put the original file back.\n\n");
+    p = stpcpy(p, ".\nRestart and pick a snapshot in the menu, or put the original file back.\n\n");
     print_string(s);
     return EFI_SECURITY_VIOLATION;
 }
