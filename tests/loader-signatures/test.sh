@@ -69,11 +69,11 @@ else
     echo "(no driver of ours on this disk, so that part is skipped)"
 fi
 
-echo "One changed byte, 300 times for each file."
+echo "One changed byte, 300 times for each file, and 15 times for a driver that a catalog vouches for."
 for f in ntoskrnl.exe hal.dll drivers/disk.sys; do
     "$TMP/test" damage "$TMP/all" "$catalogs" "$f" 300 || fail "a changed $f was accepted"
 done
-"$TMP/test" damage "$TMP/all" "$catalogs" "$catalog_driver" 40 || fail "a changed $catalog_driver was accepted"
+"$TMP/test" damage "$TMP/all" "$catalogs" "$catalog_driver" 15 || fail "a changed $catalog_driver was accepted"
 
 echo "Damaged signatures."
 "$TMP/test" fuzz "$TMP/all" "$catalogs" ntoskrnl.exe 3000

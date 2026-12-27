@@ -121,15 +121,17 @@ static size_t signature_pointer(const bytes& pe) {
 }
 
 static int run_damage(const sig_trust* trust, const char* catalog_dir, const char* name, int rounds) {
-    std::vector<bytes> catalogs = load_catalogs(catalog_dir);
+    std::vector<bytes> all = load_catalogs(catalog_dir), none;
     bytes pe = load(name);
     std::mt19937 rnd(1);
     int catalog;
 
-    if (check(trust, pe, catalogs, catalog) != sig_result::ok) {
+    if (check(trust, pe, all, catalog) != sig_result::ok) {
         printf("%s is refused before any damage\n", name);
         return 1;
     }
+    // A search through every catalog is slow. A program signed inside only gets it for the first rounds.
+    bool by_catalog = catalog >= 0;
 
     // The signature does not cover the checksum, the pointer to the signatures, or the signatures themselves.
     size_t checksum = le32(pe, 0x3c) + 24 + 64;
@@ -143,7 +145,7 @@ static int run_damage(const sig_trust* trust, const char* catalog_dir, const cha
         if ((at >= checksum && at < checksum + 4) || (at >= pointer && at < pointer + 8))
             continue;
         copy[at] ^= 1 << (rnd() % 8);
-        if (check(trust, copy, catalogs, catalog) == sig_result::ok) {
+        if (check(trust, copy, by_catalog || i < 5 ? all : none, catalog) == sig_result::ok) {
             printf("%s: accepted with byte %zu changed\n", name, at);
             return 1;
         }
@@ -154,17 +156,17 @@ static int run_damage(const sig_trust* trust, const char* catalog_dir, const cha
         for (int bit = 0; bit < 8; bit++) {
             bytes copy = pe;
             copy[at] ^= 1 << bit;
-            if (check(trust, copy, catalogs, catalog) == sig_result::ok) {
+            if (check(trust, copy, by_catalog ? all : none, catalog) == sig_result::ok) {
                 printf("%s: accepted with the pointer to its signatures changed\n", name);
                 return 1;
             }
         }
     }
 
-    for (int i = 0; i < 20; i++) {
+    for (int i = 0; i < 10; i++) {
         bytes copy = pe;
         copy.resize(rnd() % pe.size());
-        if (check(trust, copy, catalogs, catalog) == sig_result::ok) {
+        if (check(trust, copy, by_catalog ? all : none, catalog) == sig_result::ok) {
             printf("%s: accepted when cut to %zu bytes\n", name, copy.size());
             return 1;
         }

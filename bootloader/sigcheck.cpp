@@ -21,24 +21,24 @@ struct span {
     bool is(const span& other) const { return len == other.len && !memcmp(p, other.p, len); }
 };
 
-template<size_t n>
-constexpr span oid(const char (&bytes)[n]) {
-    return {(const uint8_t*)bytes, n - 1};
-}
+// constexpr on purpose: a UEFI program runs no start-up code, so a table filled at start would stay empty.
+#define OID(name, ...) \
+    constexpr uint8_t name##_bytes[] = {__VA_ARGS__}; \
+    constexpr span name = {name##_bytes, sizeof(name##_bytes)}
 
-const span oid_signed_data = oid("\x2a\x86\x48\x86\xf7\x0d\x01\x07\x02");
-const span oid_content_type = oid("\x2a\x86\x48\x86\xf7\x0d\x01\x09\x03");
-const span oid_message_digest = oid("\x2a\x86\x48\x86\xf7\x0d\x01\x09\x04");
-const span oid_program_digest = oid("\x2b\x06\x01\x04\x01\x82\x37\x02\x01\x04"); // SPC_INDIRECT_DATA
-const span oid_catalog_list = oid("\x2b\x06\x01\x04\x01\x82\x37\x0a\x01");       // szOID_CTL
+OID(oid_signed_data, 0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x07, 0x02);
+OID(oid_content_type, 0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x09, 0x03);
+OID(oid_message_digest, 0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x09, 0x04);
+OID(oid_program_digest, 0x2b, 0x06, 0x01, 0x04, 0x01, 0x82, 0x37, 0x02, 0x01, 0x04); // SPC_INDIRECT_DATA
+OID(oid_catalog_list, 0x2b, 0x06, 0x01, 0x04, 0x01, 0x82, 0x37, 0x0a, 0x01);         // szOID_CTL
 
-const int SEQUENCE = MBEDTLS_ASN1_CONSTRUCTED | MBEDTLS_ASN1_SEQUENCE;
-const int SET = MBEDTLS_ASN1_CONSTRUCTED | MBEDTLS_ASN1_SET;
-const int CONTEXT_0 = MBEDTLS_ASN1_CONTEXT_SPECIFIC | MBEDTLS_ASN1_CONSTRUCTED;
-const int CONTEXT_1 = CONTEXT_0 | 1;
+constexpr int SEQUENCE = MBEDTLS_ASN1_CONSTRUCTED | MBEDTLS_ASN1_SEQUENCE;
+constexpr int SET = MBEDTLS_ASN1_CONSTRUCTED | MBEDTLS_ASN1_SET;
+constexpr int CONTEXT_0 = MBEDTLS_ASN1_CONTEXT_SPECIFIC | MBEDTLS_ASN1_CONSTRUCTED;
+constexpr int CONTEXT_1 = CONTEXT_0 | 1;
 
 // No SHA-1: Windows 8 and later sign with SHA-2.
-const mbedtls_x509_crt_profile profile = {
+constexpr mbedtls_x509_crt_profile profile = {
     MBEDTLS_X509_ID_FLAG(MBEDTLS_MD_SHA256) | MBEDTLS_X509_ID_FLAG(MBEDTLS_MD_SHA384) |
         MBEDTLS_X509_ID_FLAG(MBEDTLS_MD_SHA512),
     MBEDTLS_X509_ID_FLAG(MBEDTLS_PK_RSA),
