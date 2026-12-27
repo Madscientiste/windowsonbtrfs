@@ -14,7 +14,7 @@
 # Watch any running VM with a VNC viewer on 127.0.0.1:5900+VNC (default VNC=1, port 5901).
 # When Windows crashes, the VM stops and DIR/crash.log has the error's code. CRASH=pause freezes it instead.
 # MEM sets the VM memory (default 6G). HYPERV=0 hides the Hyper-V features from Windows:
-# upstream Quibble can hang with them.
+# upstream Quibble can hang with them. DISK_BUS=nvme makes the system disk an NVMe one, as in a laptop.
 set -euo pipefail
 
 . "$(dirname "$0")/env.sh"
@@ -38,6 +38,8 @@ base_args() {
         printf '%s\n' -global driver=cfi.pflash01,property=secure,value=on -global ICH9-LPC.disable_s3=1
         OVMF_CODE="$OVMF_CODE_SECURE"
     fi
+    local sysdev=ide-hd,bus=ide.0
+    [ "${DISK_BUS:-sata}" = sata ] || sysdev=nvme,serial=lab
     [ "${HYPERV:-1}" = 0 ] || cpu+=,hv_relaxed,hv_vapic,hv_spinlocks=0x1fff,hv_time,hv_crash
     printf '%s\n' \
         -name "lab-$(basename "$dir")" \
@@ -49,7 +51,7 @@ base_args() {
         -chardev "socket,id=chrtpm,path=$dir/tpm.sock" \
         -tpmdev emulator,id=tpm0,chardev=chrtpm -device tpm-tis,tpmdev=tpm0 \
         -drive "if=none,id=sys,file=$disk,format=qcow2,discard=unmap,detect-zeroes=unmap" \
-        -device ide-hd,drive=sys,bus=ide.0,bootindex=1 \
+        -device "$sysdev,drive=sys,bootindex=1" \
         -nic user,model=e1000e,restrict=on \
         -device qemu-xhci -device usb-tablet \
         -action "panic=${CRASH:-shutdown}" -d guest_errors -D "$dir/crash.log" \
