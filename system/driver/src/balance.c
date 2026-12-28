@@ -2391,6 +2391,9 @@ static bool should_balance_chunk(device_extension* Vcb, uint8_t sort, chunk* c) 
     if (!(opts->flags & BTRFS_BALANCE_OPTS_ENABLED))
         return false;
 
+    if (c->page_file)
+        return false;
+
     if (opts->flags & BTRFS_BALANCE_OPTS_PROFILES) {
         uint64_t type = get_chunk_dup_type(c);
 
@@ -4078,6 +4081,22 @@ NTSTATUS remove_device(device_extension* Vcb, void* data, ULONG length, KPROCESS
         }
     }
 
+    ExAcquireResourceSharedLite(&Vcb->chunk_lock, true);
+
+    for (le = Vcb->chunks.Flink; le != &Vcb->chunks; le = le->Flink) {
+        chunk* c = CONTAINING_RECORD(le, chunk, list_entry);
+
+        for (uint16_t j = 0; c->page_file && j < c->chunk_item->num_stripes; j++) {
+            if (c->devices[j] == dev) {
+                ExReleaseResourceLite(&Vcb->chunk_lock);
+                ExReleaseResourceLite(&Vcb->tree_lock);
+                WARN("not removing a device with a page file\n");
+                return STATUS_CANNOT_DELETE;
+            }
+        }
+    }
+
+    ExReleaseResourceLite(&Vcb->chunk_lock);
     ExReleaseResourceLite(&Vcb->tree_lock);
 
     if (Vcb->balance.thread) {
