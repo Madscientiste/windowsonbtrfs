@@ -41,6 +41,8 @@ The tests below ran on Windows 11, with our build of the btrfs driver.
   stay the same. When an installation fails, the stick gives the space back, and a second try works.
   It also works on two virtual disks laid out like Shaade's laptop: the older Windows still starts, and its
   disk check finds no errors.
+  The tests for hibernation, power cuts, the registry, safe writes and random writes also pass on a Windows
+  that this installer made. Windows Search runs on it.
 
 ## What does not work
 
