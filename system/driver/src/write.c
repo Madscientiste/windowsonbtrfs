@@ -3517,6 +3517,47 @@ static NTSTATUS insert_extent(device_extension* Vcb, fcb* fcb, uint64_t start_da
 }
 
 __attribute__((nonnull(1,4)))
+// What is left in the last block would come back if the file grew again, where Windows expects zeroes.
+static NTSTATUS zero_last_block(fcb* fcb, uint64_t end, PIRP Irp, LIST_ENTRY* rollback) {
+    uint32_t sectorsize = fcb->Vcb->superblock.sectorsize;
+    uint64_t start = end & ~(uint64_t)(sectorsize - 1);
+    LIST_ENTRY* le = find_extent(fcb, start, true);
+    extent* ext;
+    uint8_t* data;
+    NTSTATUS Status;
+
+    if (end == start || le == &fcb->extents)
+        return STATUS_SUCCESS;
+
+    ext = CONTAINING_RECORD(le, extent, list_entry);
+
+    // Holes and reserved space already read as zeroes.
+    if (ext->ignore || ext->extent_data.type != BTRFS_FILE_EXTENT_REG || ext->extent_data.disk_num_bytes == 0 ||
+        ext->offset > start || ext->offset + ext->extent_data.num_bytes <= start)
+        return STATUS_SUCCESS;
+
+    data = ExAllocatePoolWithTag(PagedPool, sectorsize, ALLOC_TAG);
+    if (!data) {
+        ERR("out of memory\n");
+        return STATUS_INSUFFICIENT_RESOURCES;
+    }
+
+    RtlZeroMemory(data, sectorsize);
+
+    Status = read_file(fcb, data, start, end - start, NULL, Irp);
+    if (!NT_SUCCESS(Status))
+        ERR("read_file returned %08lx\n", Status);
+    else {
+        Status = do_write_file(fcb, start, start + sectorsize, data, Irp, false, 0, rollback);
+        if (!NT_SUCCESS(Status))
+            ERR("do_write_file returned %08lx\n", Status);
+    }
+
+    ExFreePool(data);
+
+    return Status;
+}
+
 NTSTATUS truncate_file(fcb* fcb, uint64_t end, PIRP Irp, LIST_ENTRY* rollback) {
     NTSTATUS Status;
 
@@ -3612,6 +3653,10 @@ NTSTATUS truncate_file(fcb* fcb, uint64_t end, PIRP Irp, LIST_ENTRY* rollback) {
         ERR("excise_extents returned %08lx\n", Status);
         return Status;
     }
+
+    Status = zero_last_block(fcb, end, Irp, rollback);
+    if (!NT_SUCCESS(Status))
+        return Status;
 
     fcb->inode_item.size = end;
     fcb->inode_item_changed = true;
