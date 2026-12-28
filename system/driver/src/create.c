@@ -147,6 +147,8 @@ fcb* create_fcb(device_extension* Vcb, POOL_TYPE pool_type) {
     FsRtlInitializeOplock(fcb_oplock(fcb));
 
     InitializeListHead(&fcb->extents);
+    InitializeListHead(&fcb->changed_extents);
+    InitializeListHead(&fcb->removed_extents);
     InitializeListHead(&fcb->hardlinks);
     InitializeListHead(&fcb->xattrs);
 
@@ -1219,11 +1221,17 @@ NTSTATUS open_fcb(_Requires_lock_held_(_Curr_->tree_lock) _Requires_exclusive_lo
             ext->unique = unique;
             ext->ignore = false;
             ext->inserted = false;
+            ext->ondisk = true;
+            ext->indexed = ext->dead = false;
+            ext->changed.Flink = NULL;
             ext->csum = NULL;
+            fcb->extent_count++;
 
             InsertTailList(&fcb->extents, &ext->list_entry);
         }
     }
+
+    index_extents(fcb);
 
     if (fcb->type == BTRFS_FT_DIR) {
         Status = load_dir_children(Vcb, fcb, false, Irp);
@@ -3926,6 +3934,7 @@ static NTSTATUS open_file3(device_extension* Vcb, PIRP Irp, ACCESS_MASK granted_
 
         if (changed) {
             fileref->fcb->extents_changed = true;
+            fileref->fcb->rewrite_extents = true;
             mark_fcb_dirty(fileref->fcb);
         }
 

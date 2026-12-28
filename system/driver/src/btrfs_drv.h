@@ -95,6 +95,8 @@
 #define EA_PROP_COMPRESSION_HASH 0x20ccdf69
 
 #define MAX_EXTENT_SIZE 0x8000000 // 128 MB
+#define MAX_JOINED_EXTENT 0x1000000 // 16 MB
+#define FEW_EXTENTS 128 // a save rewrites the whole list of a file with fewer
 #define COMPRESSED_EXTENT_SIZE 0x20000 // 128 KB
 
 #define READ_AHEAD_GRANULARITY COMPRESSED_EXTENT_SIZE // really ought to be a multiple of COMPRESSED_EXTENT_SIZE
@@ -216,9 +218,13 @@ typedef struct {
     bool unique;
     bool ignore;
     bool inserted;
+    bool ondisk;  // the tree has an item at this offset
+    bool indexed; // fcb->extent_index points here
+    bool dead;    // no rollback can bring it back
     void* csum;
 
     LIST_ENTRY list_entry;
+    LIST_ENTRY changed; // in fcb->changed_extents or fcb->removed_extents, or zeroes
 
     struct btrfs_file_extent_item extent_data;
 } extent;
@@ -284,6 +290,12 @@ typedef struct _fcb {
     SHARE_ACCESS share_access;
     bool csum_loaded;
     LIST_ENTRY extents;
+    LIST_ENTRY changed_extents; // what the next save has to write
+    LIST_ENTRY removed_extents; // never saved, and no longer in use
+    extent** extent_index;      // some of the extents in order, so a lookup doesn't walk the whole list
+    ULONG extent_index_count;
+    ULONG extent_count;         // items in the tree at the last save
+    bool rewrite_extents;       // something changed the list without filling changed_extents
     ANSI_STRING reparse_xattr;
     ANSI_STRING ea_xattr;
     ULONG ealen;
@@ -1348,6 +1360,12 @@ bool find_data_address_in_chunk(device_extension* Vcb, chunk* c, uint64_t length
 void get_raid56_lock_range(chunk* c, uint64_t address, uint64_t length, uint64_t* lockaddr, uint64_t* locklen) __attribute__((nonnull(1,4,5)));
 NTSTATUS add_extent_to_fcb(_In_ fcb* fcb, _In_ uint64_t offset, _In_reads_bytes_(edsize) struct btrfs_file_extent_item* ed, _In_ uint16_t edsize,
                            _In_ bool unique, _In_opt_ _When_(return >= 0, __drv_aliasesMem) void* csum, _In_ LIST_ENTRY* rollback) __attribute__((nonnull(1,3)));
+void index_extents(fcb* fcb);
+void extent_changed(fcb* fcb, extent* ext);
+void unindex_ignored_extents(fcb* fcb);
+void free_extent(extent* ext);
+void free_removed_extents(fcb* fcb);
+LIST_ENTRY* find_extent(fcb* fcb, uint64_t offset, bool exclusive);
 void add_extent(_In_ fcb* fcb, _In_ LIST_ENTRY* prevextle, _In_ __drv_aliasesMem extent* newext) __attribute__((nonnull(1,2,3)));
 NTSTATUS compress_inline(fcb* fcb, uint8_t* buf, unsigned int length,
                          uint8_t* compress_type, unsigned int* inline_len);

@@ -1150,6 +1150,9 @@ void clear_rollback(LIST_ENTRY* rollback) {
     while (!IsListEmpty(rollback)) {
         rollback_item* ri = CONTAINING_RECORD(RemoveHeadList(rollback), rollback_item, list_entry);
 
+        if (ri->type == ROLLBACK_DELETE_EXTENT)
+            ri->extent.ext->dead = true;
+
         ExFreePool(ri);
     }
 }
@@ -1166,6 +1169,7 @@ void do_rollback(device_extension* Vcb, LIST_ENTRY* rollback) {
         switch (ri->type) {
             case ROLLBACK_INSERT_EXTENT:
                 ri->extent.ext->ignore = true;
+                extent_changed(ri->extent.fcb, ri->extent.ext);
 
                 switch (ri->extent.ext->extent_data.type) {
                     case BTRFS_FILE_EXTENT_REG:
@@ -1185,6 +1189,7 @@ void do_rollback(device_extension* Vcb, LIST_ENTRY* rollback) {
 
             case ROLLBACK_DELETE_EXTENT:
                 ri->extent.ext->ignore = false;
+                extent_changed(ri->extent.fcb, ri->extent.ext);
 
                 switch (ri->extent.ext->extent_data.type) {
                     case BTRFS_FILE_EXTENT_REG:

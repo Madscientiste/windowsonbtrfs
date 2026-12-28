@@ -899,6 +899,8 @@ NTSTATUS write_compressed(fcb* fcb, uint64_t start_data, uint64_t end_data, void
             type = BTRFS_COMPRESS_ZLIB;
     }
 
+    free_removed_extents(fcb);
+
     Status = excise_extents(fcb->Vcb, fcb, start_data, end_data, Irp, rollback);
     if (!NT_SUCCESS(Status)) {
         ERR("excise_extents returned %08lx\n", Status);

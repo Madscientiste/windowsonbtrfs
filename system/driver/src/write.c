@@ -2387,9 +2387,138 @@ void free_write_data_stripes(write_data_context* wtc) {
     }
 }
 
+#define EXTENT_INDEX_STEP 64
+
+// Needs the file's lock exclusively, like everything that changes the list of extents.
+void index_extents(fcb* fcb) {
+    ULONG num = 0, i = 0;
+
+    for (LIST_ENTRY* le = fcb->extents.Flink; le != &fcb->extents; le = le->Flink) {
+        CONTAINING_RECORD(le, extent, list_entry)->indexed = false;
+        num++;
+    }
+
+    if (fcb->extent_index) {
+        ExFreePool(fcb->extent_index);
+        fcb->extent_index = NULL;
+        fcb->extent_index_count = 0;
+    }
+
+    if (num < 2 * EXTENT_INDEX_STEP || fcb->Header.Flags2 & FSRTL_FLAG2_IS_PAGING_FILE)
+        return;
+
+    fcb->extent_index = ExAllocatePoolWithTag(fcb->pool_type, ((num / EXTENT_INDEX_STEP) + 1) * sizeof(extent*), ALLOC_TAG);
+    if (!fcb->extent_index)
+        return; // lookups are slower without it
+
+    for (LIST_ENTRY* le = fcb->extents.Flink; le != &fcb->extents; le = le->Flink) {
+        extent* ext = CONTAINING_RECORD(le, extent, list_entry);
+
+        if (!ext->ignore && i++ % EXTENT_INDEX_STEP == 0) {
+            ext->indexed = true;
+            fcb->extent_index[fcb->extent_index_count++] = ext;
+        }
+    }
+}
+
+// Call this before freeing ignored extents.
+void unindex_ignored_extents(fcb* fcb) {
+    ULONG num = 0;
+
+    for (ULONG i = 0; i < fcb->extent_index_count; i++) {
+        extent* ext = fcb->extent_index[i];
+
+        if (ext->ignore)
+            ext->indexed = false;
+        else
+            fcb->extent_index[num++] = ext;
+    }
+
+    fcb->extent_index_count = num;
+}
+
+void free_extent(extent* ext) {
+    RemoveEntryList(&ext->list_entry);
+
+    if (ext->changed.Flink)
+        RemoveEntryList(&ext->changed);
+
+    if (ext->csum)
+        ExFreePool(ext->csum);
+
+    ExFreePool(ext);
+}
+
+// Gives the last extent in use that starts at offset or before it, or the first extent of all.
+LIST_ENTRY* find_extent(fcb* fcb, uint64_t offset, bool exclusive) {
+    LIST_ENTRY *le = &fcb->extents, *found;
+    ULONG first = 0, last = fcb->extent_index_count, steps = 0;
+
+    while (first < last) {
+        ULONG mid = (first + last) / 2;
+
+        if (fcb->extent_index[mid]->offset <= offset)
+            first = mid + 1;
+        else
+            last = mid;
+    }
+
+    if (first > 0) {
+        le = &fcb->extent_index[first - 1]->list_entry;
+
+        while (le != &fcb->extents && CONTAINING_RECORD(le, extent, list_entry)->ignore) {
+            le = le->Blink;
+        }
+    }
+
+    found = le;
+
+    for (le = le->Flink; le != &fcb->extents; le = le->Flink) {
+        extent* ext = CONTAINING_RECORD(le, extent, list_entry);
+
+        if (ext->offset > offset)
+            break;
+
+        if (!ext->ignore)
+            found = le;
+
+        steps++;
+    }
+
+    if (exclusive && steps > 4 * EXTENT_INDEX_STEP)
+        index_extents(fcb);
+
+    return found == &fcb->extents ? found->Flink : found;
+}
+
+void extent_changed(fcb* fcb, extent* ext) {
+    if (ext->changed.Flink)
+        RemoveEntryList(&ext->changed);
+
+    if (ext->ignore && !ext->ondisk)
+        InsertTailList(&fcb->removed_extents, &ext->changed);
+    else
+        InsertTailList(&fcb->changed_extents, &ext->changed);
+}
+
+void free_removed_extents(fcb* fcb) {
+    LIST_ENTRY* le = fcb->removed_extents.Flink;
+
+    while (le != &fcb->removed_extents) {
+        extent* ext = CONTAINING_RECORD(le, extent, changed);
+
+        le = le->Flink;
+
+        if (ext->dead && !ext->indexed)
+            free_extent(ext);
+    }
+}
+
 __attribute__((nonnull(1,2,3)))
 void add_extent(_In_ fcb* fcb, _In_ LIST_ENTRY* prevextle, _In_ __drv_aliasesMem extent* newext) {
     LIST_ENTRY* le = prevextle->Flink;
+
+    extent_changed(fcb, newext);
 
     while (le != &fcb->extents) {
         extent* ext = CONTAINING_RECORD(le, extent, list_entry);
@@ -2445,7 +2574,7 @@ NTSTATUS excise_extents(device_extension* Vcb, fcb* fcb, uint64_t start_data,
     NTSTATUS Status;
     LIST_ENTRY* le;
 
-    le = fcb->extents.Flink;
+    le = find_extent(fcb, start_data, true);
 
     while (le != &fcb->extents) {
         LIST_ENTRY* le2 = le->Flink;
@@ -2459,6 +2588,9 @@ NTSTATUS excise_extents(device_extension* Vcb, fcb* fcb, uint64_t start_data,
                 len = ed->ram_bytes;
             else
                 len = ed->num_bytes;
+
+            if (ext->offset >= end_data)
+                break;
 
             if (ext->offset < end_data && ext->offset + len > start_data) {
                 if (ed->type == BTRFS_FILE_EXTENT_INLINE) {
@@ -2535,6 +2667,8 @@ NTSTATUS excise_extents(device_extension* Vcb, fcb* fcb, uint64_t start_data,
                         newext->unique = ext->unique;
                         newext->ignore = false;
                         newext->inserted = true;
+                        newext->ondisk = newext->indexed = newext->dead = false;
+                        newext->changed.Flink = NULL;
 
                         if (ext->csum) {
                             if (ed->compression == BTRFS_COMPRESS_NONE) {
@@ -2602,6 +2736,8 @@ NTSTATUS excise_extents(device_extension* Vcb, fcb* fcb, uint64_t start_data,
                         newext->unique = ext->unique;
                         newext->ignore = false;
                         newext->inserted = true;
+                        newext->ondisk = newext->indexed = newext->dead = false;
+                        newext->changed.Flink = NULL;
 
                         if (ext->csum) {
                             if (ed->compression == BTRFS_COMPRESS_NONE) {
@@ -2629,6 +2765,7 @@ NTSTATUS excise_extents(device_extension* Vcb, fcb* fcb, uint64_t start_data,
                             newext->csum = NULL;
 
                         InsertHeadList(&ext->list_entry, &newext->list_entry);
+                        extent_changed(fcb, newext);
 
                         Status = add_piece_rollback(rollback, fcb, newext);
                         if (!NT_SUCCESS(Status))
@@ -2705,12 +2842,16 @@ NTSTATUS excise_extents(device_extension* Vcb, fcb* fcb, uint64_t start_data,
                         newext1->unique = ext->unique;
                         newext1->ignore = false;
                         newext1->inserted = true;
+                        newext1->ondisk = newext1->indexed = newext1->dead = false;
+                        newext1->changed.Flink = NULL;
 
                         newext2->offset = end_data;
                         newext2->datalen = sizeof(struct btrfs_file_extent_item);
                         newext2->unique = ext->unique;
                         newext2->ignore = false;
                         newext2->inserted = true;
+                        newext2->ondisk = newext2->indexed = newext2->dead = false;
+                        newext2->changed.Flink = NULL;
 
                         if (ext->csum) {
                             if (ed->compression == BTRFS_COMPRESS_NONE) {
@@ -2765,6 +2906,7 @@ NTSTATUS excise_extents(device_extension* Vcb, fcb* fcb, uint64_t start_data,
                         }
 
                         InsertHeadList(&ext->list_entry, &newext1->list_entry);
+                        extent_changed(fcb, newext1);
                         add_extent(fcb, &newext1->list_entry, newext2);
 
                         Status = add_piece_rollback(rollback, fcb, newext1);
@@ -2817,11 +2959,13 @@ NTSTATUS add_extent_to_fcb(_In_ fcb* fcb, _In_ uint64_t offset, _In_reads_bytes_
     ext->unique = unique;
     ext->ignore = false;
     ext->inserted = true;
+    ext->ondisk = ext->indexed = ext->dead = false;
+    ext->changed.Flink = NULL;
     ext->csum = csum;
 
     RtlCopyMemory(&ext->extent_data, ed, edsize);
 
-    le = fcb->extents.Flink;
+    le = find_extent(fcb, offset, true);
     while (le != &fcb->extents) {
         extent* oldext = CONTAINING_RECORD(le, extent, list_entry);
 
@@ -2836,10 +2980,13 @@ NTSTATUS add_extent_to_fcb(_In_ fcb* fcb, _In_ uint64_t offset, _In_reads_bytes_
     InsertTailList(&fcb->extents, &ext->list_entry);
 
 end:
+    extent_changed(fcb, ext);
+
     if (rollback) {
         Status = add_insert_extent_rollback(rollback, fcb, ext);
         if (!NT_SUCCESS(Status)) {
             RemoveEntryList(&ext->list_entry);
+            RemoveEntryList(&ext->changed);
             ExFreePool(ext);
             return Status;
         }
@@ -2871,6 +3018,7 @@ static NTSTATUS remove_fcb_extent(fcb* fcb, extent* ext, LIST_ENTRY* rollback) {
         }
 
         ext->ignore = true;
+        extent_changed(fcb, ext);
     }
 
     return STATUS_SUCCESS;
@@ -2990,7 +3138,7 @@ static NTSTATUS try_extend_data(device_extension* Vcb, fcb* fcb, uint64_t start_
     LIST_ENTRY* le;
     extent* ext = NULL;
 
-    le = fcb->extents.Flink;
+    le = find_extent(fcb, start_data, true);
 
     while (le != &fcb->extents) {
         extent* nextext = CONTAINING_RECORD(le, extent, list_entry);
@@ -3874,6 +4022,8 @@ static NTSTATUS do_write_file_prealloc(fcb* fcb, extent* ext, uint64_t start_dat
         newext->unique = ext->unique;
         newext->ignore = false;
         newext->inserted = true;
+        newext->ondisk = newext->indexed = newext->dead = false;
+        newext->changed.Flink = NULL;
 
         if (rollback) {
             Status = add_insert_extent_rollback(rollback, fcb, newext);
@@ -3887,6 +4037,7 @@ static NTSTATUS do_write_file_prealloc(fcb* fcb, extent* ext, uint64_t start_dat
         }
 
         InsertHeadList(&ext->list_entry, &newext->list_entry);
+        extent_changed(fcb, newext);
 
         Status = remove_fcb_extent(fcb, ext, rollback);
         if (!NT_SUCCESS(Status))
@@ -3950,6 +4101,8 @@ static NTSTATUS do_write_file_prealloc(fcb* fcb, extent* ext, uint64_t start_dat
         newext1->unique = ext->unique;
         newext1->ignore = false;
         newext1->inserted = true;
+        newext1->ondisk = newext1->indexed = newext1->dead = false;
+        newext1->changed.Flink = NULL;
 
         if (rollback) {
             Status = add_insert_extent_rollback(rollback, fcb, newext1);
@@ -3964,12 +4117,15 @@ static NTSTATUS do_write_file_prealloc(fcb* fcb, extent* ext, uint64_t start_dat
         }
 
         InsertHeadList(&ext->list_entry, &newext1->list_entry);
+        extent_changed(fcb, newext1);
 
         newext2->offset = end_data;
         newext2->datalen = ext->datalen;
         newext2->unique = ext->unique;
         newext2->ignore = false;
         newext2->inserted = true;
+        newext2->ondisk = newext2->indexed = newext2->dead = false;
+        newext2->changed.Flink = NULL;
         newext2->csum = NULL;
 
         if (rollback) {
@@ -4059,6 +4215,8 @@ static NTSTATUS do_write_file_prealloc(fcb* fcb, extent* ext, uint64_t start_dat
         newext1->unique = ext->unique;
         newext1->ignore = false;
         newext1->inserted = true;
+        newext1->ondisk = newext1->indexed = newext1->dead = false;
+        newext1->changed.Flink = NULL;
         newext1->csum = NULL;
 
         if (rollback) {
@@ -4075,12 +4233,15 @@ static NTSTATUS do_write_file_prealloc(fcb* fcb, extent* ext, uint64_t start_dat
         }
 
         InsertHeadList(&ext->list_entry, &newext1->list_entry);
+        extent_changed(fcb, newext1);
 
         newext2->offset = start_data;
         newext2->datalen = ext->datalen;
         newext2->unique = ext->unique;
         newext2->ignore = false;
         newext2->inserted = true;
+        newext2->ondisk = newext2->indexed = newext2->dead = false;
+        newext2->changed.Flink = NULL;
 
         if (rollback) {
             Status = add_insert_extent_rollback(rollback, fcb, newext2);
@@ -4184,6 +4345,8 @@ static NTSTATUS do_write_file_prealloc(fcb* fcb, extent* ext, uint64_t start_dat
         newext1->unique = ext->unique;
         newext1->ignore = false;
         newext1->inserted = true;
+        newext1->ondisk = newext1->indexed = newext1->dead = false;
+        newext1->changed.Flink = NULL;
         newext1->csum = NULL;
 
         if (rollback) {
@@ -4201,12 +4364,15 @@ static NTSTATUS do_write_file_prealloc(fcb* fcb, extent* ext, uint64_t start_dat
         }
 
         InsertHeadList(&ext->list_entry, &newext1->list_entry);
+        extent_changed(fcb, newext1);
 
         newext2->offset = start_data;
         newext2->datalen = ext->datalen;
         newext2->unique = ext->unique;
         newext2->ignore = false;
         newext2->inserted = true;
+        newext2->ondisk = newext2->indexed = newext2->dead = false;
+        newext2->changed.Flink = NULL;
 
         if (rollback) {
             Status = add_insert_extent_rollback(rollback, fcb, newext2);
@@ -4227,6 +4393,8 @@ static NTSTATUS do_write_file_prealloc(fcb* fcb, extent* ext, uint64_t start_dat
         newext3->unique = ext->unique;
         newext3->ignore = false;
         newext3->inserted = true;
+        newext3->ondisk = newext3->indexed = newext3->dead = false;
+        newext3->changed.Flink = NULL;
         newext3->csum = NULL;
 
         if (rollback) {
@@ -4279,7 +4447,9 @@ NTSTATUS do_write_file(fcb* fcb, uint64_t start, uint64_t end_data, void* data, 
 
     last_cow_start = 0;
 
-    le = fcb->extents.Flink;
+    free_removed_extents(fcb);
+
+    le = find_extent(fcb, start, true);
     while (le != &fcb->extents) {
         extent* ext = CONTAINING_RECORD(le, extent, list_entry);
 
@@ -4348,6 +4518,7 @@ NTSTATUS do_write_file(fcb* fcb, uint64_t start, uint64_t end_data, void* data, 
                                     (uint8_t*)ext->csum + (((start + written - ext->offset) * fcb->Vcb->csum_size) >> fcb->Vcb->sector_shift));
 
                         ext->inserted = true;
+                        extent_changed(fcb, ext);
                         extents_changed = true;
                     }
 
@@ -5024,6 +5195,14 @@ end:
         TRACE("CurrentByteOffset now: %I64x\n", FileObject->CurrentByteOffset.QuadPart);
     }
 
+    // Not later: without the locks, a save can free the extents that the list points to.
+    if (write_irp) {
+        if (NT_SUCCESS(Status))
+            clear_rollback(rollback);
+        else
+            do_rollback(Vcb, rollback);
+    }
+
     if (acquired_fcb_lock)
         ExReleaseResourceLite(fcb->Header.Resource);
 
@@ -5101,11 +5280,6 @@ NTSTATUS write_file(device_extension* Vcb, PIRP Irp, bool wait, bool deferred_wr
     }
 
 exit:
-    if (NT_SUCCESS(Status))
-        clear_rollback(&rollback);
-    else
-        do_rollback(Vcb, &rollback);
-
     return Status;
 }
 

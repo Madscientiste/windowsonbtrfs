@@ -511,6 +511,8 @@ static NTSTATUS duplicate_fcb(fcb* oldfcb, fcb** pfcb) {
             ext2->unique = false;
             ext2->ignore = false;
             ext2->inserted = true;
+            ext2->ondisk = ext2->indexed = ext2->dead = false;
+            ext2->changed.Flink = NULL;
 
             if (ext->csum) {
                 ULONG len;
@@ -1007,6 +1009,7 @@ static NTSTATUS move_across_subvols(file_ref* fileref, ccb* ccb, file_ref* destd
                     me->dummyfcb->atts_changed = me->fileref->fcb->atts_changed;
                     me->dummyfcb->atts_deleted = me->fileref->fcb->atts_deleted;
                     me->dummyfcb->extents_changed = me->fileref->fcb->extents_changed;
+                    me->dummyfcb->rewrite_extents = true;
                     me->dummyfcb->reparse_xattr_changed = me->fileref->fcb->reparse_xattr_changed;
                     me->dummyfcb->ea_changed = me->fileref->fcb->ea_changed;
                 }
@@ -1032,6 +1035,7 @@ static NTSTATUS move_across_subvols(file_ref* fileref, ccb* ccb, file_ref* destd
                     me->fileref->fcb->sd_dirty = !!me->fileref->fcb->sd;
                     me->fileref->fcb->atts_changed = defda != me->fileref->fcb->atts;
                     me->fileref->fcb->extents_changed = !IsListEmpty(&me->fileref->fcb->extents);
+                    me->fileref->fcb->rewrite_extents = true;
                     me->fileref->fcb->reparse_xattr_changed = !!me->fileref->fcb->reparse_xattr.Buffer;
                     me->fileref->fcb->ea_changed = !!me->fileref->fcb->ea_xattr.Buffer;
                     me->fileref->fcb->xattrs_changed = !IsListEmpty(&me->fileref->fcb->xattrs);
@@ -1656,6 +1660,7 @@ static NTSTATUS rename_stream_to_file(device_extension* Vcb, file_ref* fileref, 
     fileref->fcb->atts_changed = ofr->fcb->atts_changed;
     fileref->fcb->atts_deleted = ofr->fcb->atts_deleted;
     fileref->fcb->extents_changed = true;
+    fileref->fcb->rewrite_extents = true;
     fileref->fcb->reparse_xattr_changed = ofr->fcb->reparse_xattr_changed;
     fileref->fcb->ea_changed = ofr->fcb->ea_changed;
     fileref->fcb->prop_compression_changed = ofr->fcb->prop_compression_changed;
@@ -2420,6 +2425,8 @@ static NTSTATUS rename_file_to_stream(device_extension* Vcb, file_ref* fileref, 
 
         le = le->Flink;
     }
+
+    fileref->fcb->rewrite_extents = true;
 
     while (!IsListEmpty(&fileref->fcb->dir_children_index)) {
         InsertTailList(&dummyfcb->dir_children_index, RemoveHeadList(&fileref->fcb->dir_children_index));
