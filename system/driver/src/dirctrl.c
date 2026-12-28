@@ -715,6 +715,13 @@ next:
         dc = CONTAINING_RECORD(dc->list_entry_index.Flink, dir_child, list_entry_index);
     }
 
+    while (txf_hidden(fileref, dc)) {
+        if (dc->list_entry_index.Flink == &fileref->fcb->dir_children_index)
+            return STATUS_NO_MORE_FILES;
+
+        dc = CONTAINING_RECORD(dc->list_entry_index.Flink, dir_child, list_entry_index);
+    }
+
     de->key = dc->key;
     de->name = dc->name;
     de->type = dc->type;

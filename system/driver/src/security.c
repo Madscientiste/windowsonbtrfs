@@ -849,6 +849,7 @@ NTSTATUS __stdcall drv_set_security(IN PDEVICE_OBJECT DeviceObject, IN PIRP Irp)
     device_extension* Vcb = DeviceObject->DeviceExtension;
     ULONG access_req = 0;
     bool top_level;
+    txn* t = NULL;
 
     FsRtlEnterFileSystem();
 
@@ -900,6 +901,10 @@ NTSTATUS __stdcall drv_set_security(IN PDEVICE_OBJECT DeviceObject, IN PIRP Irp)
         goto end;
     }
 
+    Status = txf_before_change(FileObject, &t);
+    if (!NT_SUCCESS(Status))
+        goto end;
+
     Status = set_file_security(DeviceObject->DeviceExtension, FileObject, IrpSp->Parameters.SetSecurity.SecurityDescriptor,
                                &IrpSp->Parameters.SetSecurity.SecurityInformation, Irp);
 
@@ -907,6 +912,8 @@ end:
     Irp->IoStatus.Status = Status;
 
     IoCompleteRequest(Irp, IO_NO_INCREMENT);
+
+    txf_after_change(t);
 
     TRACE("returning %08lx\n", Status);
 

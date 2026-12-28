@@ -391,6 +391,10 @@ static bool can_log_file(fcb* fcb, file_ref* fr) {
         fcb->subvol->dropped)
         return false;
 
+    // The log would bring back a change of a running transaction without the note that undoes it.
+    if (fcb->txn_id != 0 && txf_conflict(fcb, NULL))
+        return false;
+
     // The file has to be where the last full save has it.
     while (fr) {
         if (fr->dirty || fr->created || fr->deleted)

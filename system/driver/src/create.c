@@ -1374,6 +1374,8 @@ NTSTATUS open_fcb(_Requires_lock_held_(_Curr_->tree_lock) _Requires_exclusive_lo
 
     InsertTailList(&Vcb->all_fcbs, &fcb->list_entry_all);
 
+    txf_loaded(fcb);
+
     release_fcb_lock(Vcb);
 
     fcb->Header.IsFastIoPossible = fast_io_possible(fcb);
@@ -3121,9 +3123,9 @@ static __inline bool called_from_lxss() {
 #define called_from_lxss() false
 #endif
 
-static NTSTATUS file_create(PIRP Irp, _Requires_lock_held_(_Curr_->tree_lock) _Requires_exclusive_lock_held_(_Curr_->fcb_lock) device_extension* Vcb,
-                            PFILE_OBJECT FileObject, file_ref* related, bool loaded_related, PUNICODE_STRING fnus, ULONG disposition, ULONG options,
-                            LIST_ENTRY* rollback) {
+static NTSTATUS file_create_inner(PIRP Irp, _Requires_lock_held_(_Curr_->tree_lock) _Requires_exclusive_lock_held_(_Curr_->fcb_lock) device_extension* Vcb,
+                                  PFILE_OBJECT FileObject, file_ref* related, bool loaded_related, PUNICODE_STRING fnus, ULONG disposition, ULONG options,
+                                  LIST_ENTRY* rollback, txn* t, xattr** note) {
     NTSTATUS Status;
     file_ref *fileref, *parfileref = NULL;
     ULONG i, j;
@@ -3250,7 +3252,16 @@ static NTSTATUS file_create(PIRP Irp, _Requires_lock_held_(_Curr_->tree_lock) _R
         }
     }
 
-    if (stream.Length > 0) {
+    // Also for requests from the kernel: file servers send theirs that way.
+    if (txf_reserved(parfileref, &fpus)) {
+        Status = STATUS_ACCESS_DENIED;
+        goto end;
+    }
+
+    if (stream.Length > 0 && t) {
+        Status = STATUS_OPERATION_NOT_SUPPORTED_IN_TRANSACTION; // a stream can't be undone
+        goto end;
+    } else if (stream.Length > 0) {
         Status = create_stream(Vcb, &fileref, &parfileref, &fpus, &stream, Irp, options, pool_type, IrpSp->Flags & SL_CASE_SENSITIVE, rollback);
         if (!NT_SUCCESS(Status)) {
             if (Status != STATUS_OBJECT_NAME_COLLISION)
@@ -3285,6 +3296,13 @@ static NTSTATUS file_create(PIRP Irp, _Requires_lock_held_(_Curr_->tree_lock) _R
             }
         }
 
+        // All that can fail for the note of the new file happens before the file is made.
+        if (t) {
+            Status = txf_plan_created(t, parfileref, &fpus, note);
+            if (!NT_SUCCESS(Status))
+                goto end;
+        }
+
         Status = file_create2(Irp, FileObject, Vcb, &fpus, parfileref, options, Irp->AssociatedIrp.SystemBuffer, IrpSp->Parameters.Create.EaLength,
                               &fileref, IrpSp->Flags & SL_CASE_SENSITIVE, rollback);
 
@@ -3293,6 +3311,13 @@ static NTSTATUS file_create(PIRP Irp, _Requires_lock_held_(_Curr_->tree_lock) _R
                 ERR("file_create2 returned %08lx\n", Status);
 
             goto end;
+        }
+
+        // The file is there from here on, so its note is put now: what fails below is undone too.
+        // Still under the tree_lock of the create, so one save has the file and its note.
+        if (t) {
+            txf_note(t, *note, fileref->fcb, true);
+            *note = NULL;
         }
 
         send_notification_fileref(fileref, options & FILE_DIRECTORY_FILE ? FILE_NOTIFY_CHANGE_DIR_NAME : FILE_NOTIFY_CHANGE_FILE_NAME, FILE_ACTION_ADDED, NULL);
@@ -3396,6 +3421,35 @@ end:
 
     if (parfileref && !loaded_related)
         free_fileref(parfileref);
+
+    return Status;
+}
+
+// Creates a file, inside a transaction or not.
+static NTSTATUS file_create(PIRP Irp, device_extension* Vcb, PFILE_OBJECT FileObject, file_ref* related, bool loaded_related, PUNICODE_STRING fnus,
+                            ULONG disposition, ULONG options, LIST_ENTRY* rollback) {
+    NTSTATUS Status;
+    txn* t = txf_find(Vcb, FileObject);
+    xattr* note = NULL;
+
+    if (!t)
+        return file_create_inner(Irp, Vcb, FileObject, related, loaded_related, fnus, disposition, options, rollback, NULL, NULL);
+
+    if (!txf_enter(t)) {
+        txf_release(t);
+        return STATUS_TRANSACTION_NOT_ACTIVE;
+    }
+
+    Status = file_create_inner(Irp, Vcb, FileObject, related, loaded_related, fnus, disposition, options, rollback, t, &note);
+
+    if (NT_SUCCESS(Status))
+        txf_bind(t, FileObject->FsContext2, FileObject);
+    else {
+        txf_drop(t, note);
+        txf_release(t);
+    }
+
+    txf_leave(t);
 
     return Status;
 }
@@ -3647,7 +3701,7 @@ static NTSTATUS get_reparse_block(fcb* fcb, uint8_t** data) {
     return STATUS_SUCCESS;
 }
 
-static NTSTATUS fcb_load_csums(_Requires_lock_held_(_Curr_->tree_lock) device_extension* Vcb, fcb* fcb, PIRP Irp) {
+NTSTATUS fcb_load_csums(_Requires_lock_held_(_Curr_->tree_lock) device_extension* Vcb, fcb* fcb, PIRP Irp) {
     NTSTATUS Status;
 
     if (fcb->csum_loaded)
@@ -3699,7 +3753,7 @@ fail:
     return Status;
 }
 
-static NTSTATUS open_file3(device_extension* Vcb, PIRP Irp, ACCESS_MASK granted_access, file_ref* fileref, LIST_ENTRY* rollback) {
+static NTSTATUS open_file3_inner(device_extension* Vcb, PIRP Irp, ACCESS_MASK granted_access, file_ref* fileref, LIST_ENTRY* rollback) {
     NTSTATUS Status;
     PIO_STACK_LOCATION IrpSp = IoGetCurrentIrpStackLocation(Irp);
     ULONG options = IrpSp->Parameters.Create.Options & FILE_VALID_OPTION_FLAGS;
@@ -3957,6 +4011,59 @@ static NTSTATUS open_file3(device_extension* Vcb, PIRP Irp, ACCESS_MASK granted_
     InterlockedIncrement(&Vcb->open_files);
 
     return STATUS_SUCCESS;
+}
+
+// Opens an existing file, inside a transaction or not.
+static NTSTATUS open_file3(device_extension* Vcb, PIRP Irp, ACCESS_MASK granted_access, file_ref* fileref, LIST_ENTRY* rollback) {
+    NTSTATUS Status = STATUS_SUCCESS;
+    PIO_STACK_LOCATION IrpSp = IoGetCurrentIrpStackLocation(Irp);
+    ULONG disposition = (IrpSp->Parameters.Create.Options >> 24) & 0xff;
+    bool overwrite = disposition == FILE_OVERWRITE || disposition == FILE_OVERWRITE_IF || disposition == FILE_SUPERSEDE;
+    bool changes = overwrite || IrpSp->Parameters.Create.Options & FILE_DELETE_ON_CLOSE ||
+                   granted_access & (FILE_WRITE_DATA | FILE_APPEND_DATA | DELETE | FILE_WRITE_ATTRIBUTES | FILE_WRITE_EA | WRITE_DAC | WRITE_OWNER);
+    txn* t;
+
+    // Programs may look into the undo folders, and no more. File servers ask from the kernel, so that counts too.
+    // An administrator may remove what a rollback that stopped has left.
+    if (changes && txf_is_private(fileref) && !txf_may_clear(fileref, Irp))
+        return STATUS_ACCESS_DENIED;
+
+    t = txf_find(Vcb, IrpSp->FileObject);
+
+    if (changes && txf_conflict(fileref->fcb, t)) {
+        txf_release(t);
+        return STATUS_TRANSACTIONAL_CONFLICT;
+    }
+
+    if (!t)
+        return open_file3_inner(Vcb, Irp, granted_access, fileref, rollback);
+
+    if (!txf_enter(t)) {
+        txf_release(t);
+        return STATUS_TRANSACTION_NOT_ACTIVE;
+    }
+
+    // A rollback would also undo what a writer outside the transaction does meanwhile.
+    if (changes && fileref->fcb->type == BTRFS_FT_REG_FILE && txf_other_writers(t, fileref->fcb, IrpSp->FileObject))
+        Status = STATUS_TRANSACTIONAL_CONFLICT;
+
+    if (NT_SUCCESS(Status) && IrpSp->Parameters.Create.Options & FILE_DELETE_ON_CLOSE)
+        Status = txf_can_park(t, fileref);
+
+    if (NT_SUCCESS(Status) && overwrite)
+        Status = txf_has_streams(fileref->fcb) ? STATUS_OPERATION_NOT_SUPPORTED_IN_TRANSACTION : txf_save(t, fileref);
+
+    if (NT_SUCCESS(Status))
+        Status = open_file3_inner(Vcb, Irp, granted_access, fileref, rollback);
+
+    if (NT_SUCCESS(Status))
+        txf_bind(t, IrpSp->FileObject->FsContext2, IrpSp->FileObject);
+    else
+        txf_release(t);
+
+    txf_leave(t);
+
+    return Status;
 }
 
 static NTSTATUS check_share_access(ACCESS_MASK access, ULONG share, PFILE_OBJECT FileObject, fcb* fcb, bool update) {
@@ -4380,7 +4487,8 @@ NTSTATUS open_fileref_by_inode(_Requires_exclusive_lock_held_(_Curr_->fcb_lock) 
             while (le != &Vcb->dirty_filerefs) {
                 fr = CONTAINING_RECORD(le, file_ref, list_entry_dirty);
 
-                if (fr->fcb == fcb) {
+                // Not the deleted name that a move leaves behind.
+                if (fr->fcb == fcb && !fr->deleted) {
                     ExReleaseResourceLite(&Vcb->dirty_filerefs_lock);
                     increase_fileref_refcount(fr);
                     free_fcb(fcb);
@@ -5070,8 +5178,9 @@ NTSTATUS __stdcall drv_create(IN PDEVICE_OBJECT DeviceObject, IN PIRP Irp) {
     NTSTATUS Status;
     PIO_STACK_LOCATION IrpSp;
     device_extension* Vcb = DeviceObject->DeviceExtension;
-    bool top_level, locked = false;
+    bool top_level, locked = false, txf_held = false;
     oplock_context* opctx = NULL;
+    txn* t = NULL;
 
     FsRtlEnterFileSystem();
 
@@ -5242,6 +5351,11 @@ NTSTATUS __stdcall drv_create(IN PDEVICE_OBJECT DeviceObject, IN PIRP Irp) {
         if (IrpSp->FileObject->RelatedFileObject)
             TRACE("related file = %p\n", IrpSp->FileObject->RelatedFileObject);
 
+        // Joining a transaction talks to KTM, so it comes before our locks.
+        Status = txf_open(Vcb, IrpSp->FileObject, &t, &txf_held);
+        if (!NT_SUCCESS(Status))
+            goto exit;
+
         // Don't lock again if we're being called from within CcCopyRead etc.
         skip_lock = ExIsResourceAcquiredExclusiveLite(&Vcb->tree_lock);
 
@@ -5279,6 +5393,11 @@ exit:
     }
 
     TRACE("create returning %08lx\n", Status);
+
+    txf_release(t);
+
+    if (txf_held)
+        txf_drop_volume(Vcb);
 
     if (top_level)
         IoSetTopLevelIrp(NULL);

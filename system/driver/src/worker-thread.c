@@ -67,13 +67,22 @@ NTSTATUS do_read_job(PIRP Irp) {
 
 NTSTATUS do_write_job(device_extension* Vcb, PIRP Irp) {
     bool top_level = is_top_level(Irp);
-    NTSTATUS Status;
+    NTSTATUS Status = STATUS_SUCCESS;
+    txn* t = NULL;
 
-    try {
-        Status = write_file_safe(Vcb, Irp, true, true, NULL);
-    } except (EXCEPTION_EXECUTE_HANDLER) {
-        Status = GetExceptionCode();
+    // The transaction of this write may have ended while it waited for its turn.
+    if (!(Irp->Flags & IRP_PAGING_IO))
+        Status = txf_before_change(IoGetCurrentIrpStackLocation(Irp)->FileObject, &t);
+
+    if (NT_SUCCESS(Status)) {
+        try {
+            Status = write_file_safe(Vcb, Irp, true, true, NULL);
+        } except (EXCEPTION_EXECUTE_HANDLER) {
+            Status = GetExceptionCode();
+        }
     }
+
+    txf_after_change(t);
 
     if (!NT_SUCCESS(Status))
         ERR("write_file returned %08lx\n", Status);
