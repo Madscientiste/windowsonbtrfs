@@ -2704,6 +2704,52 @@ static NTSTATUS file_create2(_In_ PIRP Irp, _In_opt_ PFILE_OBJECT FileObject, _R
     return STATUS_SUCCESS;
 }
 
+static bool has_privilege(PSECURITY_SUBJECT_CONTEXT subjcont, KPROCESSOR_MODE processor_mode, ULONG privilege) {
+    PRIVILEGE_SET privset;
+
+    privset.PrivilegeCount = 1;
+    privset.Control = PRIVILEGE_SET_ALL_NECESSARY;
+    privset.Privilege[0].Luid = RtlConvertLongToLuid(privilege);
+    privset.Privilege[0].Attributes = 0;
+
+    return SePrivilegeCheck(&privset, subjcont, processor_mode) ? true : false;
+}
+
+// What a program that opens a file for backup may do, whatever the file's rules say.
+static ACCESS_MASK backup_access(ACCESS_STATE* access_state, KPROCESSOR_MODE processor_mode, ACCESS_MASK desired) {
+    static const ACCESS_MASK backup = READ_CONTROL | ACCESS_SYSTEM_SECURITY | FILE_GENERIC_READ | FILE_TRAVERSE;
+    static const ACCESS_MASK restore = WRITE_DAC | WRITE_OWNER | ACCESS_SYSTEM_SECURITY | FILE_GENERIC_WRITE | FILE_ADD_FILE |
+                                       FILE_ADD_SUBDIRECTORY | DELETE;
+    ACCESS_MASK granted = 0;
+
+    if (desired & (backup | MAXIMUM_ALLOWED) && has_privilege(&access_state->SubjectSecurityContext, processor_mode, SE_BACKUP_PRIVILEGE))
+        granted |= desired & MAXIMUM_ALLOWED ? backup & ~ACCESS_SYSTEM_SECURITY : desired & backup;
+
+    if (desired & (restore | MAXIMUM_ALLOWED) && has_privilege(&access_state->SubjectSecurityContext, processor_mode, SE_RESTORE_PRIVILEGE))
+        granted |= desired & MAXIMUM_ALLOWED ? restore & ~ACCESS_SYSTEM_SECURITY : desired & restore;
+
+    return granted;
+}
+
+// Whether a program may put something in a folder: the folder's rules say so, or it restores a backup.
+bool may_add_to(fcb* dir, PSECURITY_SUBJECT_CONTEXT subjcont, bool subjcont_locked, ACCESS_MASK want, bool for_backup,
+                KPROCESSOR_MODE processor_mode, NTSTATUS* Status) {
+    ACCESS_MASK granted;
+    BOOLEAN allowed;
+
+    if (for_backup && has_privilege(subjcont, processor_mode, SE_RESTORE_PRIVILEGE)) {
+        *Status = STATUS_SUCCESS;
+        return true;
+    }
+
+    ExAcquireResourceSharedLite(dir->Header.Resource, true);
+    allowed = SeAccessCheck(dir->sd, subjcont, subjcont_locked, want, 0, NULL, IoGetFileObjectGenericMapping(),
+                            processor_mode, &granted, Status);
+    ExReleaseResourceLite(dir->Header.Resource);
+
+    return allowed;
+}
+
 static NTSTATUS create_stream(_Requires_lock_held_(_Curr_->tree_lock) _Requires_exclusive_lock_held_(_Curr_->fcb_lock) device_extension* Vcb,
                               file_ref** pfileref, file_ref** pparfileref, PUNICODE_STRING fpus, PUNICODE_STRING stream, PIRP Irp,
                               ULONG options, POOL_TYPE pool_type, bool case_sensitive, LIST_ENTRY* rollback) {
@@ -2723,7 +2769,7 @@ static NTSTATUS create_stream(_Requires_lock_held_(_Curr_->tree_lock) _Requires_
     traverse_ptr tp;
     dir_child* dc;
     dir_child* existing_dc = NULL;
-    ACCESS_MASK granted_access;
+    bool allowed;
 #ifdef DEBUG_FCB_REFCOUNTS
     LONG rc;
 #endif
@@ -2760,21 +2806,15 @@ static NTSTATUS create_stream(_Requires_lock_held_(_Curr_->tree_lock) _Requires_
         RtlCopyMemory(fpus2.Buffer, fpus->Buffer, fpus2.Length);
 
         SeLockSubjectContext(&IrpSp->Parameters.Create.SecurityContext->AccessState->SubjectSecurityContext);
+        allowed = may_add_to(parfileref->fcb, &IrpSp->Parameters.Create.SecurityContext->AccessState->SubjectSecurityContext, true,
+                             options & FILE_DIRECTORY_FILE ? FILE_ADD_SUBDIRECTORY : FILE_ADD_FILE, options & FILE_OPEN_FOR_BACKUP_INTENT,
+                             IrpSp->Flags & SL_FORCE_ACCESS_CHECK ? UserMode : Irp->RequestorMode, &Status);
+        SeUnlockSubjectContext(&IrpSp->Parameters.Create.SecurityContext->AccessState->SubjectSecurityContext);
 
-        ExAcquireResourceSharedLite(parfileref->fcb->Header.Resource, true);
-
-        if (!SeAccessCheck(parfileref->fcb->sd, &IrpSp->Parameters.Create.SecurityContext->AccessState->SubjectSecurityContext,
-                           true, options & FILE_DIRECTORY_FILE ? FILE_ADD_SUBDIRECTORY : FILE_ADD_FILE, 0, NULL,
-                           IoGetFileObjectGenericMapping(), IrpSp->Flags & SL_FORCE_ACCESS_CHECK ? UserMode : Irp->RequestorMode,
-                           &granted_access, &Status)) {
-            ExReleaseResourceLite(parfileref->fcb->Header.Resource);
-            SeUnlockSubjectContext(&IrpSp->Parameters.Create.SecurityContext->AccessState->SubjectSecurityContext);
+        if (!allowed) {
+            ExFreePool(fpus2.Buffer);
             return Status;
         }
-
-        ExReleaseResourceLite(parfileref->fcb->Header.Resource);
-
-        SeUnlockSubjectContext(&IrpSp->Parameters.Create.SecurityContext->AccessState->SubjectSecurityContext);
 
         Status = file_create2(Irp, NULL, Vcb, &fpus2, parfileref, options, NULL, 0, &newpar, case_sensitive, rollback);
 
@@ -2816,21 +2856,15 @@ static NTSTATUS create_stream(_Requires_lock_held_(_Curr_->tree_lock) _Requires_
     }
 
     SeLockSubjectContext(&IrpSp->Parameters.Create.SecurityContext->AccessState->SubjectSecurityContext);
+    allowed = may_add_to(parfileref->fcb, &IrpSp->Parameters.Create.SecurityContext->AccessState->SubjectSecurityContext, true,
+                         FILE_WRITE_DATA, options & FILE_OPEN_FOR_BACKUP_INTENT,
+                         IrpSp->Flags & SL_FORCE_ACCESS_CHECK ? UserMode : Irp->RequestorMode, &Status);
+    SeUnlockSubjectContext(&IrpSp->Parameters.Create.SecurityContext->AccessState->SubjectSecurityContext);
 
-    ExAcquireResourceSharedLite(parfileref->fcb->Header.Resource, true);
-
-    if (!SeAccessCheck(parfileref->fcb->sd, &IrpSp->Parameters.Create.SecurityContext->AccessState->SubjectSecurityContext,
-                       true, FILE_WRITE_DATA, 0, NULL, IoGetFileObjectGenericMapping(), IrpSp->Flags & SL_FORCE_ACCESS_CHECK ? UserMode : Irp->RequestorMode,
-                       &granted_access, &Status)) {
-        ExReleaseResourceLite(parfileref->fcb->Header.Resource);
-        SeUnlockSubjectContext(&IrpSp->Parameters.Create.SecurityContext->AccessState->SubjectSecurityContext);
+    if (!allowed) {
         free_fileref(parfileref);
         return Status;
     }
-
-    ExReleaseResourceLite(parfileref->fcb->Header.Resource);
-
-    SeUnlockSubjectContext(&IrpSp->Parameters.Create.SecurityContext->AccessState->SubjectSecurityContext);
 
     if ((stream->Length == sizeof(DOSATTRIB) - sizeof(WCHAR) && RtlCompareMemory(stream->Buffer, DOSATTRIB, stream->Length) == stream->Length) ||
         (stream->Length == sizeof(EA) - sizeof(WCHAR) && RtlCompareMemory(stream->Buffer, EA, stream->Length) == stream->Length) ||
@@ -3226,28 +3260,20 @@ static NTSTATUS file_create(PIRP Irp, _Requires_lock_held_(_Curr_->tree_lock) _R
         }
 
     } else {
-        ACCESS_MASK granted_access;
+        bool allowed;
 
         Status = check_file_name_valid(&fpus, false, false);
         if (!NT_SUCCESS(Status))
             goto end;
 
         SeLockSubjectContext(&IrpSp->Parameters.Create.SecurityContext->AccessState->SubjectSecurityContext);
-
-        ExAcquireResourceSharedLite(parfileref->fcb->Header.Resource, true);
-
-        if (!SeAccessCheck(parfileref->fcb->sd, &IrpSp->Parameters.Create.SecurityContext->AccessState->SubjectSecurityContext,
-                           true, options & FILE_DIRECTORY_FILE ? FILE_ADD_SUBDIRECTORY : FILE_ADD_FILE, 0, NULL,
-                           IoGetFileObjectGenericMapping(), IrpSp->Flags & SL_FORCE_ACCESS_CHECK ? UserMode : Irp->RequestorMode,
-                           &granted_access, &Status)) {
-            ExReleaseResourceLite(parfileref->fcb->Header.Resource);
-            SeUnlockSubjectContext(&IrpSp->Parameters.Create.SecurityContext->AccessState->SubjectSecurityContext);
-            goto end;
-        }
-
-        ExReleaseResourceLite(parfileref->fcb->Header.Resource);
-
+        allowed = may_add_to(parfileref->fcb, &IrpSp->Parameters.Create.SecurityContext->AccessState->SubjectSecurityContext, true,
+                             options & FILE_DIRECTORY_FILE ? FILE_ADD_SUBDIRECTORY : FILE_ADD_FILE, options & FILE_OPEN_FOR_BACKUP_INTENT,
+                             IrpSp->Flags & SL_FORCE_ACCESS_CHECK ? UserMode : Irp->RequestorMode, &Status);
         SeUnlockSubjectContext(&IrpSp->Parameters.Create.SecurityContext->AccessState->SubjectSecurityContext);
+
+        if (!allowed)
+            goto end;
 
         if (Irp->AssociatedIrp.SystemBuffer && IrpSp->Parameters.Create.EaLength > 0) {
             ULONG offset;
@@ -4030,33 +4056,6 @@ static void __stdcall oplock_complete(PVOID Context, PIRP Irp) {
     ctx->Status = Status;
 
     KeSetEvent(&ctx->event, 0, false);
-}
-
-static bool has_privilege(ACCESS_STATE* access_state, KPROCESSOR_MODE processor_mode, ULONG privilege) {
-    PRIVILEGE_SET privset;
-
-    privset.PrivilegeCount = 1;
-    privset.Control = PRIVILEGE_SET_ALL_NECESSARY;
-    privset.Privilege[0].Luid = RtlConvertLongToLuid(privilege);
-    privset.Privilege[0].Attributes = 0;
-
-    return SePrivilegeCheck(&privset, &access_state->SubjectSecurityContext, processor_mode) ? true : false;
-}
-
-// What a program that opens a file for backup may do, whatever the file's rules say.
-static ACCESS_MASK backup_access(ACCESS_STATE* access_state, KPROCESSOR_MODE processor_mode, ACCESS_MASK desired) {
-    static const ACCESS_MASK backup = READ_CONTROL | ACCESS_SYSTEM_SECURITY | FILE_GENERIC_READ | FILE_TRAVERSE;
-    static const ACCESS_MASK restore = WRITE_DAC | WRITE_OWNER | ACCESS_SYSTEM_SECURITY | FILE_GENERIC_WRITE | FILE_ADD_FILE |
-                                       FILE_ADD_SUBDIRECTORY | DELETE;
-    ACCESS_MASK granted = 0;
-
-    if (desired & (backup | MAXIMUM_ALLOWED) && has_privilege(access_state, processor_mode, SE_BACKUP_PRIVILEGE))
-        granted |= desired & MAXIMUM_ALLOWED ? backup & ~ACCESS_SYSTEM_SECURITY : desired & backup;
-
-    if (desired & (restore | MAXIMUM_ALLOWED) && has_privilege(access_state, processor_mode, SE_RESTORE_PRIVILEGE))
-        granted |= desired & MAXIMUM_ALLOWED ? restore & ~ACCESS_SYSTEM_SECURITY : desired & restore;
-
-    return granted;
 }
 
 // What the rules of its folder allow on a file, whatever the file's own rules say. As on NTFS, a user who
