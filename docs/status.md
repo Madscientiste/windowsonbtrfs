@@ -29,9 +29,11 @@ The tests below ran on Windows 11, with our build of the btrfs driver.
   The checksum still matches what is on the disk. Before this fix, Windows could not read such a block
   any more.
 - **NVMe:** Windows starts from an NVMe disk.
-- **Resizing the Windows volume:** [`wob-resize`](../resize/README.md) shrank `C:` from 79 to 25 GiB while
-  programs wrote files, then grew it back. A power cut during a shrink left the disk clean. The page
-  file and memory dumps must be off for a shrink. It needs patches 45 and 46.
+- **Resizing the Windows volume:** [`wob-resize`](../resize/README.md) shrank `C:` from 64 to 25 GiB while
+  programs wrote files. It then grew `C:` to 67 GiB, the end of the disk, and 16 GiB of files filled the
+  new space at once. This ran on a disk made by our installer, with Linux in front of Windows. A power
+  cut during the data move, or right after the partition change, left the disk clean. The page file and
+  memory dumps must be off for a shrink. It needs patches 45 and 46.
 - **File features:** most work as on NTFS. The failures are listed below.
 - **Installing Windows parts:** Telnet and WSL install and stay on after a reboot, but only
   with the experimental driver. That driver accepts file transactions and can't undo them.
