@@ -1,7 +1,8 @@
 # File transactions on btrfs: the design
 
-Written on 2026-12-27. It covers stages 2 and 3 of step 10 in [plan.md](plan.md): undo a cancelled
-transaction, and undo an unconfirmed one after a power cut. Stage 4 is not built.
+Written on 2026-12-27, changed on 2026-12-28 after a review. It covers stages 2 and 3 of step 10 in
+[plan.md](plan.md): undo a cancelled transaction, and undo an unconfirmed one after a power cut.
+Stage 4 is not built.
 
 ## What a transaction is here
 
@@ -46,22 +47,62 @@ There are three kinds of notes:
 A delete inside a transaction is a move into the undo folder. A rename over an existing file first
 moves that file there. Only standard btrfs items are used, so Linux and `btrfs check` read the disk.
 
-A note names its file by path, from the top of the subvolume. A file number would not do. This
-driver gives a file a new number when it moves to another folder, and so do all files below a moved
-folder. The notes are undone from the last to the first, so each path is right again at its turn.
+A note names a file by its file number (the btrfs inode number), and a name by the number of its
+folder. These numbers stay the same when a file or a folder above it moves inside a subvolume, and a
+transaction stays in one subvolume. An undo step only runs when the number at the name is still the
+one in the note. So a note never touches a file that took the name later.
 
-Programs may look into the undo folders, but the driver refuses them every change there.
+Opening a file by its number is upstream code. For a folder that had moved, it gave the deleted old
+name until the next save. Patch 40 fixes that too: the rollback of a moved folder needs it.
+
+Everything that can fail for a note happens before its change: the undo folder is made and the note
+gets its memory. After the change, putting the note in place can't fail.
+
+## Who may touch the undo folders
+
+The driver runs the notes in `\$Txf` as the system. So no program may write any there:
+
+- **No change inside.** Every create, write, delete, rename and hard link in `\$Txf` is refused.
+  This holds for all users, and for requests that come from the kernel, such as a file server's.
+- **The name is taken.** No program can create, rename or link anything to `$Txf` at the top of a
+  subvolume, in any case of letters.
+- **Notes can't be written.** The driver's own "set attribute" request refuses the names of notes.
+- **Only its own folder counts.** The driver marks the `\$Txf` it makes, and gives it access rules for
+  the system and administrators only. One without the mark is never run. An empty one is taken over.
+  One that holds something is left alone, and transactions fail in that subvolume until it is removed
+  from Linux.
+- **Hidden.** `\$Txf` does not show in the list of its folder, so copy and backup tools pass it by.
+
+## When an undo step fails
+
+A step can fail: another program took the old name of a file, or the memory ran out. Then the driver
+stops at that step. The earlier changes count on it, so undoing them would hit the wrong files. The
+undo folder stays with its notes and kept files, and gets a "failed" mark. The driver never tries it
+again on its own: weeks later, the same numbers could be other files. Look at it from Linux, then
+delete it there.
+
+A transaction can also fail before its end: a change stops half way, or a delete can't be done. From
+then on the driver refuses its requests, and refuses its commit. KTM then cancels the transaction.
 
 ## Commit, rollback and power cut
 
 - **Rollback:** the driver reads the notes from the last to the first and undoes each one. Then it
   deletes the undo folder.
-- **Commit:** the driver writes the cached data of the transaction's files. It marks the folder as
-  confirmed and deletes it with the kept files. Then it saves the disk index, and only then tells KTM.
+- **Commit, first half:** KTM asks if the driver can commit. The driver stops new requests, writes
+  the cached data of the transaction's files and saves the disk index. If any of this fails, it
+  answers no, and the transaction is cancelled.
+- **Commit, second half:** the driver marks the folder as confirmed and deletes it with the kept
+  files. Then it saves the index again, and only then tells KTM.
 - **A program that dies:** KTM cancels its transactions, so this is a rollback.
 - **Power cut:** at the next start, the driver looks for undo folders in each writable subvolume. A
-  folder with the "confirmed" mark is deleted. Any other is rolled back, with the same code as above.
-- **Old handles:** after the end of a transaction, its file handles refuse every change.
+  folder with the "confirmed" mark is deleted. One with the "failed" mark stays. Any other is rolled
+  back, with the same code as above.
+- **Old handles:** after the end of a transaction, its file handles refuse every change. A delete
+  that such a handle still carries is dropped.
+- **Writes:** every write of a transaction takes the driver's normal path, where the old content is
+  copied first. The cache has a shorter path for writes, and the driver refuses it for these files.
+- **A delete while others have the file open:** the file moves to the undo folder when the handle
+  of the transaction closes. The other programs keep reading it.
 
 The log for safe small writes (patch 21) saves one file without the index. It would save a change
 without its note. So a file touched by a transaction gets a full save instead.
@@ -73,7 +114,9 @@ The driver's lock order stays: `tree_lock`, then `size_lock`, then the file's `H
 
 - **No new lock around operations.** A transaction counts the operations in flight (a Windows
   "rundown" counter). Commit and rollback wait for zero, and hold no file system lock while they wait.
-- **The undo list** has one small mutex. Nothing else is taken while it is held.
+- **The undo list** has one small mutex. Only the locks of the undo folders are taken inside it.
+- **Joining a transaction** calls KTM, and KTM calls the driver back at the end. The join has its own
+  lock, so the lock that the callback needs is never held across a call to KTM.
 - **Notes are written under the same `tree_lock` hold as their change.** A save takes `tree_lock`
   alone, so it sees both or neither.
 - **Each undo step takes its locks like a normal operation,** and removes its note in the same hold.
@@ -84,24 +127,40 @@ The driver's lock order stays: `tree_lock`, then `size_lock`, then the file's `H
 ## What it does not do
 
 - **Other programs see the changes before the commit.** This is stage 4. Until then a program
-  outside the transaction can read a half-installed file. The driver refuses to open a file for
-  writing when another transaction has changed it, as NTFS does.
-- **A file that someone else replaced in the meantime.** If a name is taken again when a file must
-  move back, the file stays in the undo folder. Nothing is deleted. Stage 4 removes this case.
+  outside the transaction can read a half-installed file.
+- **One writer side per file.** A program outside the transaction can't change, rename, replace or
+  delete a file that a running transaction changed. A transaction can't open a file for writing
+  while another program has it open for writing. NTFS has the same rule.
+- **A name that someone else took in the meantime.** If the old name of a file is taken when the
+  file must move back, the rollback stops there, as described above. Nothing is deleted.
 - **Registry and files together, at a power cut.** Windows updates change the registry in the same
   transaction. NTFS and the registry agree on the result through KTM's own log. Our driver decides
   alone: a transaction counts as confirmed once its index save is on the disk. A cut in the short
   time between the two can leave the registry confirmed and the files undone. Closing this gap means
   registering as a "durable" member with KTM, which is a later step.
-- **Extra data streams and moves between subvolumes** are refused inside a transaction. So is a
-  path longer than 1900 bytes, because a note must fit in one item of the index.
+- **Extra data streams and moves between subvolumes** are refused inside a transaction. So is an
+  overwrite of a file that has extra streams, because the overwrite deletes them.
 - **Writes through a memory map** are not noticed, so they are not undone.
+- **A subvolume that has a `\$Txf`** can't be removed like a folder from Windows any more. Delete it
+  as a subvolume.
 - **A file that another program holds in a memory map** can show the cancelled content to that
   program until it closes the file. The file on the disk is right.
 - **Folder times.** A rollback puts the names back, but the "last changed" time of the folders moves.
 - **A volume that is removed in the middle of a commit** is not handled with care. The next start
   finishes or undoes the transaction from the notes.
 - **Linux in between:** Linux does not undo anything. After a power cut, start Windows first.
+
+## Where NTFS answers differently
+
+Seen with tests/transactions on Windows build 26300:
+
+- **Extended attributes:** NTFS refuses them inside a transaction (status c000004f). The btrfs driver
+  takes them, and undoes them at a rollback.
+- **A writer outside the transaction:** NTFS says the file is in use (error 32). The btrfs driver
+  says there is a transaction conflict (error 6800).
+- **An overwrite of a file with extra streams:** NTFS accepts it. The btrfs driver refuses it. After
+  the rollback of one, Windows itself stopped on NTFS with error 0x34, so the test skips that case
+  there.
 
 ## Sizes
 
@@ -110,12 +169,13 @@ The whole update used three file transactions. The largest made 137 changes: 21 
 and 42 changed files. The two others made one change each. Windows moves most update files without a
 transaction.
 
-A note takes its paths plus 5 bytes, about 200 bytes for a Windows system file. It lives in memory
-and on the disk until the transaction ends. So the largest transaction needed about 30 kB. The kept
+A note takes its names plus 29 bytes, about 80 bytes for a Windows system file. It lives in memory
+and on the disk until the transaction ends. So the largest transaction needed about 11 kB. The kept
 files share their data with the originals, and take space only where the originals change.
 
-`DEFINE=TXF_LOG driver/build.sh` builds a driver that writes these counts to the serial port, one
-line per transaction.
+`DEFINE=TXF_TEST driver/build.sh` builds a test driver. It writes these counts to the serial port,
+one line per transaction. It also gives up on a transaction that creates a file named
+`txf-test-fail`, which is how the test of a failed commit works.
 
 ## What stage 4 would add
 

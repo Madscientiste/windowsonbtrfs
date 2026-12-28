@@ -33,7 +33,8 @@ The tests below ran on Windows 11, with our build of the btrfs driver.
 - **Installing Windows parts:** Telnet and WSL install and stay on after a reboot.
 - **File transactions:** Windows installs its parts inside them. A transaction is a group of file
   changes that all happen, or none does. A cancelled one is undone, also when its program dies or
-  the power is cut. [The design page](transactions.md) lists the limits.
+  the power is cut. No program can write into the driver's undo folders. [The design
+  page](transactions.md) lists the limits.
 - **A real Windows update:** the December 2026 update (KB5143899) installs. Windows restarts on the
   new version, and its own checks and the disk check are clean. The install step took 18 to 23
   minutes, and less than 7 on NTFS.
