@@ -165,7 +165,7 @@ Find the real cause with the driver's debug log while the service starts.
 **Test:** `Get-Service WSearch`. Expected: Running. Then the driver log must show no
 "unknown" line while it starts.
 
-### SysMain stops
+### SysMain stopped
 
 **What asks:** `sysmain.dll`, in `PfsVolumeGetInfo` and `DvcInfoGetFileSystemInfo`.
 Evidence: code.
@@ -174,17 +174,17 @@ Evidence: code.
 name is not NTFS, or the request fails, it asks the plain size question. Both ways work.
 `DvcInfoGetFileSystemInfo` only serves ReadyBoost cache sticks.
 
-**What a person sees:** SysMain stops with "Element not found" (1168). It is the service that
-preloads programs.
+**What a person saw:** SysMain stopped with "Element not found" (1168). It is the service that
+preloads programs. Patch 41 fixes it.
 
 **Cause:** not the name. SysMain keeps a list of volumes, made from Windows' list of devices with
 a "volume" interface. A device interface is how Windows announces a device to programs. The btrfs
-boot volume has none, so C: is missing from SysMain's list. Evidence: test, with
+boot volume had none, so C: was missing from SysMain's list. Evidence: test, with
 `tests/sysmain/job/Volumes.cs`, which lists volumes the same way.
 
 When it starts, SysMain sets up its part for hybrid drives (`HbDrvStart`). That part looks for the
-system volume in the list (`HbDrvGetSystemVolumeInfo`), finds nothing, and returns 1168. SysMain
-then stops with that error. Evidence: code.
+system volume in the list (`HbDrvGetSystemVolumeInfo`), found nothing, and returned 1168. SysMain
+then stopped with that error. Evidence: code.
 
 **Why only sometimes:** `HbDrvStart` gives up quietly when it can't open ReadyBoost's control
 device (`SmuGetControlDeviceHandle`). Only when that open works does it look for C:. Evidence:
@@ -192,29 +192,37 @@ code. Measured on btrfs: SysMain had stopped after each of 5 boots. In one resta
 times, then failed 37 times in a row. In another VM it ran 5 times out of 5. Guess: the open
 depends on what the previous SysMain still holds.
 
-**Why the boot volume has no interface:** WinBtrfs makes the boot volume's device itself, early,
-and never reports it to Plug and Play (`boot_add_device`). Windows refuses an interface for such a
-device. Other btrfs volumes have one.
+**Why the boot volume had no interface:** WinBtrfs makes the boot volume's device itself, early,
+and did not report it to Plug and Play (`boot_add_device`). Windows refuses an interface for such
+a device. Other btrfs volumes have one.
 
-**Fix: not found yet.** Four tries gave the driver's bus device a volume interface instead. Each
-time Windows created the interface, but the open still reached the bus device, not the volume.
-Evidence: test, with debug builds.
+**Fix, in patch 41:** the driver reports the boot volume to Plug and Play. It differs from other
+btrfs volumes in three ways, each for a measured reason. Evidence: test.
 
-- **Reparse:** the bus device sent the open on to the volume. Windows answered "access denied"
-  (`c0000022`), also for an administrator.
-- **New link right away:** Plug and Play made its own link later, to the bus device.
-- **New link at arrival:** deleting the old link succeeded, but creating the new one failed with
-  "name collision" (`c0000035`).
-- **Same, retried:** 50 tries over 5 seconds all gave "name collision". The link kept pointing to
-  the bus device.
+- **Which device is reported:** a volume has two devices. One is hidden and reported, with a made-up
+  name. The other is above it, has the name `\Device\Btrfs{...}` and holds the mount. An interface
+  always leads to the reported device, and SysMain compares that device's name with the name
+  behind C:. So for the boot volume the named device itself is reported, as Windows does for its
+  own volumes.
+- **No driver package:** the boot volume has its own hardware id, `BtrfsBootVolume`, and says it
+  needs no driver above it. With the id of other volumes, Windows installed `btrfs-vol.inf` for it
+  at the next boot. That set the driver's service up again, logged 150 warnings and asked for a
+  restart.
+- **Started before use:** Windows refuses every open on a new device until it has started it. So
+  the driver waits for the start. Only then does it give the volume its boot name and tell the
+  mount manager.
 
-Guess: Plug and Play still holds the link open, so the delete never takes effect. The real fix is
-likely to report the boot volume to Plug and Play, as other volumes are. That changes how the
-driver starts Windows, so it needs its own work. The four tries are in the commit history of
-`feat/native-gaps`, and they are not in the driver.
+Measured over three boots: the device is started with no problem code and no restart wanted.
+`Get-Volume` and `mountvol` show C: once. SysMain runs, and the driver's file stays the same.
 
-**Test:** `tests/sysmain`. The volume list must hold C:, and SysMain must run after boot and after
-5 restarts. It passes on NTFS and fails on btrfs today.
+**What did not work:** four earlier tries gave the driver's bus device a volume interface instead.
+The open then reached the bus device, not the volume. Sending it on gave "access denied"
+(`c0000022`). Replacing the interface's link gave "name collision" (`c0000035`), or Plug and Play
+made its own link again.
+
+**Test:** `tests/sysmain`. The volume list must hold C:, Windows must show C: once, and the boot
+volume must be a started device. SysMain must run after two boots and after 5 restarts. It passes
+on NTFS and on btrfs, and fails without patch 41.
 
 ### Junctions and fsutil
 
@@ -393,8 +401,9 @@ Measured with `fltmc` on 2026-12-27, the same Windows on NTFS and on btrfs. Evid
 
 `CldFlt` and `wcifs` had no instance on either VM. They attach when needed: CldFlt for a OneDrive
 folder, wcifs for a container. `luafv` is the filter that redirects old programs' writes away from
-`Program Files` (UAC virtualization). Its check was not read. Guess: it also wants NTFS, so those old
-programs get "access denied" on btrfs instead of a redirect.
+`Program Files` (UAC virtualization). It takes only the number 2, NTFS: `LuafvInstanceSetup` answers
+"do not attach" to any other. Evidence: code. On NTFS it then sets up its use of the change journal
+(`LuafvInitializeUsn`). Guess: on btrfs those old programs get "access denied" instead of a redirect.
 
 ### What each filter accepts
 
@@ -467,8 +476,8 @@ the safe route. One example is a virtual disk file on C: that holds the OneDrive
 tested. ReFS through the name `\FileSystem\Refsv1` is only worth a try in an experimental build, with
 a test for each of `wof`, `wcifs` and `bindflt` first.
 
-Still to read: Defender (`WdFilter.sys`, `MsSense.dll`), `luafv.sys`, Windows Update and servicing,
-and the other unreviewed files.
+Still to read: Defender (`WdFilter.sys`, `MsSense.dll`), Windows Update and servicing, and the other
+unreviewed files.
 
 ## Choosing who gets "NTFS"
 
@@ -544,8 +553,8 @@ Order of work:
 
 1. **Prove Store apps:** run the Notepad test with `AppXDeploymentServer.dll` in the list.
 2. **Find the Search cause:** start the service with the driver's debug log on. Record every
-   "unknown" or "not implemented" line. Then fix that request in the driver (option 3). SysMain's
-   cause is found, and `tests/sysmain` shows it. The fix is still open.
+   "unknown" or "not implemented" line. Then fix that request in the driver (option 3). SysMain
+   is fixed by patch 41, and `tests/sysmain` shows it.
 3. **Read the places not searched:** OneDrive first, then the drivers.
 4. **Bigger features later:** a change journal would help Search, backups and sync tools.
    Growing the volume would help Disk Management.

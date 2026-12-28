@@ -1,6 +1,6 @@
 # Status
 
-Updated on 2026-12-27. The plan is in [plan.md](plan.md), the lab guide in
+Updated on 2026-12-28. The plan is in [plan.md](plan.md), the lab guide in
 [../lab/README.md](../lab/README.md).
 
 ## Where it stands
@@ -27,6 +27,9 @@ The tests below ran on Windows 11, with our build of the btrfs driver.
   The checksum still matches what is on the disk. Before this fix, Windows could not read such a block
   any more.
 - **NVMe:** Windows starts from an NVMe disk.
+- **The boot volume is a device:** Windows now has C: in its list of devices, like its own volumes.
+  SysMain, the service that preloads programs, finds C: there and runs. Before, it stopped with
+  "Element not found". The original WinBtrfs has that gap.
 - **File features:** most work as on NTFS. The failures are listed below.
 - **Installing Windows parts:** Telnet and WSL install and stay on after a reboot, but only
   with the experimental driver. That driver accepts file transactions and can't undo them.
@@ -42,10 +45,6 @@ The tests below ran on Windows 11, with our build of the btrfs driver.
   (EFS), `chkdsk`, and the question "how far can this partition grow or shrink".
 - **Undoing a transaction:** a cancelled Windows update could leave half of its files. Take a
   snapshot first.
-- **SysMain stops with "Element not found":** SysMain is the service that preloads programs. It lists
-  volumes through Windows' device list, and the btrfs boot volume is not in it. The driver makes that
-  volume itself during boot, so Windows refuses it a device interface. Not fixed yet: see
-  `docs/ntfs-checks.md`. `tests/sysmain` fails until it is. The original WinBtrfs has the same gap.
 
 The NTFS tools we replace instead of repairing are in [alternatives.md](alternatives.md).
 
