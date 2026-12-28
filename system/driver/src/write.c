@@ -3075,7 +3075,8 @@ static NTSTATUS try_extend_data(device_extension* Vcb, fcb* fcb, uint64_t start_
 }
 
 __attribute__((nonnull(1)))
-static NTSTATUS insert_chunk_fragmented(fcb* fcb, uint64_t start, uint64_t length, uint8_t* data, bool prealloc, LIST_ENTRY* rollback) {
+static NTSTATUS insert_chunk_fragmented(fcb* fcb, uint64_t start, uint64_t length, uint8_t* data, bool prealloc,
+                                        PIRP Irp, bool file_write, uint64_t irp_offset, LIST_ENTRY* rollback) {
     LIST_ENTRY* le;
     uint64_t flags = fcb->Vcb->data_flags;
     bool page_file = fcb->Header.Flags2 & FSRTL_FLAG2_IS_PAGING_FILE;
@@ -3110,11 +3111,12 @@ static NTSTATUS insert_chunk_fragmented(fcb* fcb, uint64_t start, uint64_t lengt
                     uint64_t extlen = min(length, s->size);
 
                     Status = insert_extent_chunk(fcb->Vcb, fcb, c, start, extlen,
-                                                 prealloc && !page_file, data, NULL,
+                                                 prealloc && !page_file, data, Irp,
                                                  rollback, BTRFS_COMPRESS_NONE, extlen,
-                                                 false, 0);
+                                                 file_write, irp_offset);
                     if (NT_SUCCESS(Status)) {
                         start += extlen;
+                        irp_offset += extlen;
                         length -= extlen;
                         if (data)
                             data += extlen;
@@ -3189,32 +3191,36 @@ static NTSTATUS insert_prealloc_extent(fcb* fcb, uint64_t start, uint64_t length
 
         ExAcquireResourceExclusiveLite(&fcb->Vcb->chunk_lock, true);
 
+        c = NULL;
         Status = alloc_chunk(fcb->Vcb, flags, &c, false);
 
         ExReleaseResourceLite(&fcb->Vcb->chunk_lock);
 
-        if (!NT_SUCCESS(Status)) {
+        // Without room for a new chunk, the gaps in the others are still left.
+        if (!NT_SUCCESS(Status) && Status != STATUS_DISK_FULL) {
             ERR("alloc_chunk returned %08lx\n", Status);
             return Status;
         }
 
-        acquire_chunk_lock(c, fcb->Vcb);
+        if (c) {
+            acquire_chunk_lock(c, fcb->Vcb);
 
-        if (c->chunk_item->type == flags && (c->chunk_item->length - c->used) >= extlen) {
-            Status = insert_extent_chunk(fcb->Vcb, fcb, c, start, extlen, !page_file,
-                                         NULL, NULL, rollback, BTRFS_COMPRESS_NONE,
-                                         extlen, false, 0);
-            if (NT_SUCCESS(Status))
-                goto cont;
-            else if (Status != STATUS_DISK_FULL) {
-                release_chunk_lock(c, fcb->Vcb);
-                return Status;
+            if (c->chunk_item->type == flags && (c->chunk_item->length - c->used) >= extlen) {
+                Status = insert_extent_chunk(fcb->Vcb, fcb, c, start, extlen, !page_file,
+                                             NULL, NULL, rollback, BTRFS_COMPRESS_NONE,
+                                             extlen, false, 0);
+                if (NT_SUCCESS(Status))
+                    goto cont;
+                else if (Status != STATUS_DISK_FULL) {
+                    release_chunk_lock(c, fcb->Vcb);
+                    return Status;
+                }
             }
+
+            release_chunk_lock(c, fcb->Vcb);
         }
 
-        release_chunk_lock(c, fcb->Vcb);
-
-        Status = insert_chunk_fragmented(fcb, start, length, NULL, true, rollback);
+        Status = insert_chunk_fragmented(fcb, start, length, NULL, true, NULL, false, 0, rollback);
         if (!NT_SUCCESS(Status))
             ERR("insert_chunk_fragmented returned %08lx\n", Status);
 
@@ -3311,11 +3317,13 @@ static NTSTATUS insert_extent(device_extension* Vcb, fcb* fcb, uint64_t start_da
 
         ExAcquireResourceExclusiveLite(&Vcb->chunk_lock, true);
 
+        c = NULL;
         Status = alloc_chunk(Vcb, flags, &c, false);
 
         ExReleaseResourceLite(&Vcb->chunk_lock);
 
-        if (!NT_SUCCESS(Status)) {
+        // Without room for a new chunk, the gaps in the others are still left.
+        if (!NT_SUCCESS(Status) && Status != STATUS_DISK_FULL) {
             ERR("alloc_chunk returned %08lx\n", Status);
             return Status;
         }
@@ -3349,7 +3357,7 @@ static NTSTATUS insert_extent(device_extension* Vcb, fcb* fcb, uint64_t start_da
         }
 
         if (!done) {
-            Status = insert_chunk_fragmented(fcb, start_data, length, data, false, rollback);
+            Status = insert_chunk_fragmented(fcb, start_data, length, data, false, Irp, file_write, irp_offset, rollback);
             if (!NT_SUCCESS(Status))
                 ERR("insert_chunk_fragmented returned %08lx\n", Status);
 
