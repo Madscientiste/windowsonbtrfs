@@ -149,9 +149,14 @@ driver does not set the flag.
 
 **Why:** a real NTFS feature, not a name list.
 
-**What a person sees:** on btrfs, the WSearch service is not running. On a Windows
-installed on btrfs from the start, it stops with 0xD0000002. That value is the kernel code
-"not implemented" (STATUS_NOT_IMPLEMENTED) wrapped as an error number.
+**What a person sees:** on a Windows installed on btrfs from the start, the WSearch service
+stops with 0xD0000002. That value is the kernel code "not implemented"
+(STATUS_NOT_IMPLEMENTED) wrapped as an error number.
+
+**In the lab VM it runs.** Measured on 2026-12-28 in `win11-btrfs-pr144-patched`: WSearch
+started by itself about 3 minutes after each of 3 boots. It did so with patch 41 and without it.
+Windows starts this service late on purpose. Before that, it shows "stopped" with error 1077,
+which only means "not started yet in this boot". Evidence: test.
 
 **Cause:** not known. The name check is not it. Guess: some request our driver answers
 with "not implemented". The driver does that in four places. They are an unknown folder
