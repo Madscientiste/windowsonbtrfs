@@ -36,6 +36,9 @@ a btrfs folder tree that can be snapshotted. The folder holds two things:
   notes are numbered in the order of the changes.
 - **The kept files.** Deleted files, and the copies of changed files. Each is named by its number.
 
+A copy shares the data blocks of its file. It also takes over the checksums that the file has in
+memory. So an administrator can read a copy at once, also when its file is too new to be on the disk.
+
 There are three kinds of notes:
 
 | Note | Written when | How it is undone |
