@@ -183,7 +183,7 @@ is on.
 - **A second Windows after a refusal:** the loader was not tried on a snapshot right after it refused one.
 - **Old drivers of other makers:** a boot driver that leads to Microsoft's old root for other companies
   is refused. The stock WinBtrfs 1.10 is one. As far as we know, Windows itself still starts them.
-- **Drivers signed twice:** only a small program made for the test was tried, not a maker's driver.
+- **Drivers signed twice:** Windows' own `disk.sys` is one, and it passes. No other maker's driver was tried.
 - **A driver from Microsoft's hardware program:** none was loaded. Its signer should lead to the 2010
   root and have the code signing use. One start with such a boot driver would show it.
 - **Catalogs with SHA-1 hashes only:** the loader skips them, so a driver they list is refused.

@@ -92,12 +92,14 @@ linux_hash() {
     part "$two" 0 "$ESP" "$TMP/linux.part"
     sha256sum <"$TMP/linux.part"
 }
+# Windows keeps its own copy of the computer's boot entries in the file BCD, and refreshes it at each start. So that
+# file and its logs may change. The old Windows has to start from it at the end.
 boot_files() {
     local dir
     dir="$(mktemp -d -p "$TMP")"
     part "$two" "$ESP" "$((512 * MIB))" "$TMP/linux.boot"
     mcopy -s -i "$TMP/linux.boot" ::/ "$dir/"
-    (cd "$dir" && find . -printf '%p %s\n' -type f -exec sha256sum {} + | sort)
+    (cd "$dir" && find . -printf '%p %s\n' -type f ! -name 'BCD*' -exec sha256sum {} + | grep -v '/BCD' | sort)
 }
 # same WHEN: stops when disk 1 is not as it was before the installation.
 same() {

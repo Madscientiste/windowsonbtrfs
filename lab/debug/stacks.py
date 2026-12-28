@@ -5,10 +5,12 @@ Usage: stacks.py RAM CR3 NTOSKRNL.EXE NT.PDB [DRIVER.SYS [CONTEXT]]
 RAM and CR3 come from ram.py. DRIVER.SYS is our driver as we built it, with its symbols.
 Prints the threads that have DRIVER.SYS on their stack, or every thread without it. The stacks
 are scanned, not unwound, so a line can be left over from an older call.
+IDT=ADDRESS in the environment, also from ram.py, finds a kernel that Quibble did not start.
 CONTEXT is the address of a crash's registers, the fourth number of error 0x3b: prints only that stack.
 """
 import bisect
 import mmap
+import os
 import re
 import struct
 import subprocess
@@ -114,6 +116,12 @@ def main():
     mem = Memory(sys.argv[1], int(sys.argv[2], 16))
     image, pdb = (open(p, "rb").read() for p in sys.argv[3:5])
     nt = 0xFFFFF80800000000  # where Quibble puts the kernel
+    if "IDT" in os.environ:
+        # The first interrupt handler is inside the kernel, and the kernel's file starts with "MZ".
+        low, middle, high = struct.unpack("<HxxxxHI", mem.read(int(os.environ["IDT"], 16), 12))
+        nt = (high << 32 | middle << 16 | low) & ~0xFFF
+        while mem.read(nt, 2) != b"MZ":
+            nt -= 0x1000
     table, size = symbols.load(image, pdb)
     address = {name: nt + rva for rva, name in table}
     types = fields(pdb, {"_KTHREAD", "_EPROCESS", "_KPROCESS", "_LDR_DATA_TABLE_ENTRY", "_ETHREAD"})
@@ -171,13 +179,15 @@ def main():
         while entry and entry != first:
             thread = entry - thread_t["ThreadListEntry"]
             top, stack = mem.word(thread + thread_t["StackBase"]), mem.word(thread + thread_t["KernelStack"])
+            if mem.word(thread + thread_t["State"], "<B") == 2:
+                stack = top - 0x6000  # it runs now, so its saved position is old
             found = list(scan(stack, min(top, stack + 0x8000)))
             lines = [line for _, line in found]
             hit = driver is None or any(module == driver[2] for module, _ in found)
             if hit and lines:
                 state, why = mem.word(thread + thread_t["State"], "<B"), mem.word(thread + thread_t["WaitReason"], "<B")
                 print(f"{title} thread {thread:x} state {state} wait reason {why}")
-                print("\n".join(lines[:60]))
+                print("\n".join(lines if state == 2 else lines[:60]))
             entry = mem.word(entry)
         link = mem.word(link)
 

@@ -21,6 +21,7 @@ regs = hmp("info registers")
 size = qmp.cmd(f, "query-memory-size-summary")["base-memory"]
 below = min(size, 0x80000000)  # q35 puts what goes over 2 GB at 4 GB
 print("cr3", re.search(r"CR3=(\w+)", regs).group(1))
+print("idt", re.search(r"IDT=\s+(\w+)", regs).group(1))
 print("gs", re.search(r"GS =\w+ (\w+)", regs).group(1))
 hmp(f'pmemsave 0 {below} "{f_out}.low"')
 if size > below:
