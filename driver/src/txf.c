@@ -66,10 +66,18 @@ static LONG txf_marking; // transactions that have a table. With none, txf_loade
 
 #ifdef TXF_TEST
 void txf_log(const char* text) {
+    static KSPIN_LOCK lock; // zero means free
+    KIRQL irql;
+
+    // Two threads at once would mix their lines, and the tests count lines.
+    KeAcquireSpinLock(&lock, &irql);
+
     for (const char* c = text; *c; c++) {
         for (unsigned int i = 0; i < 10000 && !(__inbyte(0x3fd) & 0x20); i++) { }
         __outbyte(0x3f8, *c);
     }
+
+    KeReleaseSpinLock(&lock, irql);
 }
 #endif
 
@@ -133,13 +141,16 @@ static file_mark* find_mark(file_mark* marks, ULONG size, uint64_t inode) {
 }
 
 // Makes room for one more file, before its change. The mark after the change then can't fail.
-static NTSTATUS reserve_mark(txn* t) {
+// The table is for one subvolume, as the undo folder is: a file of another one is refused here.
+static NTSTATUS reserve_mark(txn* t, root* subvol) {
     NTSTATUS Status = STATUS_SUCCESS;
 
     ExAcquireResourceExclusiveLite(&txf_lock, true);
 
     if (!t->listed)
         Status = STATUS_TRANSACTION_NOT_ACTIVE;
+    else if (t->mark_count + t->mark_spare > 0 && t->subvol != subvol->id)
+        Status = STATUS_OPERATION_NOT_SUPPORTED_IN_TRANSACTION;
     else if ((t->mark_count + t->mark_spare + 1) * 2 > t->mark_size) {
         ULONG size = t->mark_size ? t->mark_size * 2 : 64;
         file_mark* marks = ExAllocatePoolWithTag(PagedPool, size * sizeof(file_mark), ALLOC_TAG);
@@ -164,8 +175,10 @@ static NTSTATUS reserve_mark(txn* t) {
         }
     }
 
-    if (NT_SUCCESS(Status))
+    if (NT_SUCCESS(Status)) {
         t->mark_spare++;
+        t->subvol = subvol->id;
+    }
 
     ExReleaseResourceLite(&txf_lock);
 
@@ -194,7 +207,6 @@ static void set_mark(txn* t, fcb* fcb, bool saved) {
 
     m->saved = m->saved || saved;
     t->mark_spare--;
-    t->subvol = fcb->subvol->id;
 
     ExReleaseResourceLite(&txf_lock);
 
@@ -206,7 +218,7 @@ static void set_mark(txn* t, fcb* fcb, bool saved) {
 
 // Marks a file that t is about to change without a note. The caller holds the file's lock.
 NTSTATUS txf_mark(txn* t, fcb* fcb) {
-    NTSTATUS Status = reserve_mark(t);
+    NTSTATUS Status = reserve_mark(t, fcb->subvol);
 
     if (NT_SUCCESS(Status))
         set_mark(t, fcb, false);
@@ -593,6 +605,18 @@ static NTSTATUS undo_folder(txn* t, root* subvol, file_ref** pdir) {
     KeWaitForSingleObject(&t->mutex, Executive, KernelMode, false, NULL);
 
     if (!t->dir) {
+        bool other;
+
+        // A delete that waits for its handles has no note yet, but its file is in the table.
+        ExAcquireResourceSharedLite(&txf_lock, true);
+        other = t->mark_count + t->mark_spare > 0 && t->subvol != subvol->id;
+        ExReleaseResourceLite(&txf_lock);
+
+        if (other) {
+            Status = STATUS_OPERATION_NOT_SUPPORTED_IN_TRANSACTION;
+            goto end;
+        }
+
         // The callers hold fileref_lock shared, so two transactions can come here at once.
         KeWaitForSingleObject(&txf_folder_mutex, Executive, KernelMode, false, NULL);
 
@@ -725,13 +749,13 @@ static void put_note(txn* t, xattr* xa) {
 }
 
 // A note is ready, or NULL: makes room for the mark of its file too.
-static NTSTATUS plan(txn* t, xattr** pxa) {
+static NTSTATUS plan(txn* t, root* subvol, xattr** pxa) {
     NTSTATUS Status;
 
     if (!*pxa)
         return STATUS_INSUFFICIENT_RESOURCES;
 
-    Status = reserve_mark(t);
+    Status = reserve_mark(t, subvol);
 
     if (!NT_SUCCESS(Status)) {
         ExFreePool(*pxa);
@@ -787,7 +811,7 @@ NTSTATUS txf_plan_created(txn* t, file_ref* parent, PUNICODE_STRING name, xattr*
     }
 #endif
 
-    return plan(t, pxa);
+    return plan(t, parent->fcb->subvol, pxa);
 }
 
 static bool can_move(file_ref* fileref) {
@@ -811,7 +835,7 @@ NTSTATUS txf_plan_moved(txn* t, file_ref* fileref, file_ref* to, PANSI_STRING na
 
     *pxa = new_note(NOTE_MOVED, fileref->fcb->inode, to->fcb->inode, name, fileref->parent->fcb->inode, &fileref->dc->utf8);
 
-    return plan(t, pxa);
+    return plan(t, fileref->fcb->subvol, pxa);
 }
 
 // The change of a note was made. `fcb` is the file that was created or moved.
@@ -872,7 +896,7 @@ NTSTATUS txf_park(txn* t, file_ref* fileref, PIRP Irp) {
     if (!xa)
         return STATUS_INSUFFICIENT_RESOURCES;
 
-    Status = reserve_mark(t);
+    Status = reserve_mark(t, fileref->fcb->subvol);
     if (!NT_SUCCESS(Status)) {
         ExFreePool(xa);
         return Status;
@@ -1080,7 +1104,7 @@ NTSTATUS txf_save(txn* t, file_ref* fileref) {
     if (!xa)
         return STATUS_INSUFFICIENT_RESOURCES;
 
-    Status = reserve_mark(t);
+    Status = reserve_mark(t, fcb->subvol);
     if (!NT_SUCCESS(Status)) {
         ExFreePool(xa);
         return Status;
@@ -1401,11 +1425,17 @@ static NTSTATUS join(device_extension* Vcb, void* object, txn** pt) {
 
     InitializeObjectAttributes(&oa, NULL, OBJ_KERNEL_HANDLE, NULL, NULL);
 
+    // The transaction counts as an open file from here on. The caller holds a count of its own, so
+    // the volume is not on its way out. txf_finish gives the count back: KTM can call it at once.
+    InterlockedIncrement(&Vcb->open_files);
+    t->held = true;
+
     Status = ZwCreateEnlistment(&t->enlistment, ENLISTMENT_ALL_ACCESS, txf_rm, transaction, &oa, 0,
                                 TRANSACTION_NOTIFY_PREPREPARE | TRANSACTION_NOTIFY_PREPARE | TRANSACTION_NOTIFY_COMMIT | TRANSACTION_NOTIFY_ROLLBACK, t);
     ZwClose(transaction);
 
     if (!NT_SUCCESS(Status)) {
+        InterlockedDecrement(&Vcb->open_files);
         t->enlistment = NULL;
         txf_free(t);
         return Status;
@@ -1433,12 +1463,45 @@ static NTSTATUS join(device_extension* Vcb, void* object, txn** pt) {
     return STATUS_SUCCESS;
 }
 
+// Counts as one open file of the volume: nothing frees the volume before txf_drop_volume. False if
+// the volume is going away. `removing` is only set with tree_lock held, and whoever sets it looks
+// at the count after that.
+static bool hold_volume(device_extension* Vcb) {
+    bool ok;
+
+    ExAcquireResourceSharedLite(&Vcb->tree_lock, true);
+
+    ok = !Vcb->removing;
+
+    if (ok)
+        InterlockedIncrement(&Vcb->open_files);
+
+    ExReleaseResourceLite(&Vcb->tree_lock);
+
+    return ok;
+}
+
+// Gives back a count on the volume. As when the last handle closes, this frees a volume that was
+// removed in the meantime. Call it without locks.
+void txf_drop_volume(device_extension* Vcb) {
+    // Read first: once the count is given back, another close can free the volume.
+    bool removing = Vcb->removing;
+    LONG left = InterlockedDecrement(&Vcb->open_files);
+
+    if (left == 0 && Vcb->removing)
+        uninit(Vcb);
+    else if (removing)
+        TXF_LOG("\r\nTXF volume kept: %ld files open\r\n", left);
+}
+
 // The transaction this open belongs to, or NULL. Joins it at the first open. Call it without locks.
-NTSTATUS txf_open(device_extension* Vcb, PFILE_OBJECT FileObject, txn** pt) {
+// `held`: the caller must call txf_drop_volume when its open is over.
+NTSTATUS txf_open(device_extension* Vcb, PFILE_OBJECT FileObject, txn** pt, bool* held) {
     NTSTATUS Status = STATUS_SUCCESS;
     PTXN_PARAMETER_BLOCK block = IoGetTransactionParameterBlock(FileObject);
 
     *pt = NULL;
+    *held = false;
 
     if (!block || !block->TransactionObject)
         return STATUS_SUCCESS;
@@ -1446,6 +1509,11 @@ NTSTATUS txf_open(device_extension* Vcb, PFILE_OBJECT FileObject, txn** pt) {
     *pt = find(Vcb, 0, block->TransactionObject);
     if (*pt)
         return STATUS_SUCCESS;
+
+    if (!hold_volume(Vcb))
+        return STATUS_ACCESS_DENIED;
+
+    *held = true;
 
     ExAcquireResourceExclusiveLite(&txf_join_lock, true);
 
@@ -1882,6 +1950,29 @@ static void delete_xattr_note(fcb* dir, xattr* xa) {
     mark_fcb_dirty(dir);
 }
 
+#ifdef TXF_TEST
+// Says so if a file that got its old blocks back has no checksums for them in memory.
+static void check_csums(fcb* fcb) {
+    LIST_ENTRY* le;
+
+    if (fcb->inode_item.flags & BTRFS_INODE_NODATASUM)
+        return;
+
+    for (le = fcb->extents.Flink; le != &fcb->extents; le = le->Flink) {
+        extent* ext = CONTAINING_RECORD(le, extent, list_entry);
+
+        if (!ext->ignore && ext->extent_data.type == BTRFS_FILE_EXTENT_REG && !ext->csum) {
+            TXF_LOG("\r\nTXF file %I64x restored without checksums\r\n", fcb->inode);
+            return;
+        }
+    }
+}
+
+#define TXF_CHECK_CSUMS(fcb) check_csums(fcb)
+#else
+#define TXF_CHECK_CSUMS(fcb)
+#endif
+
 // Puts a changed file back as its copy in the undo folder has it. Takes its own locks.
 // `xa` is the note: it goes in the same tree_lock hold as the change.
 static NTSTATUS undo_saved(device_extension* Vcb, file_ref* dir, note_data* note, xattr* xa) {
@@ -1940,10 +2031,18 @@ static NTSTATUS undo_saved(device_extension* Vcb, file_ref* dir, note_data* note
         if (old_size > 0)
             Status = excise_extents(Vcb, fcb, 0, sector_align((uint64_t)old_size, Vcb->superblock.sectorsize), NULL, &rollback);
 
+        // A copy that was read from the disk again has no checksums in memory yet. The file needs
+        // them with its old blocks: its reads are checked, and nothing loads them later.
+        if (NT_SUCCESS(Status))
+            Status = fcb_load_csums(Vcb, saved, NULL);
+
         if (NT_SUCCESS(Status))
             Status = share_extents(saved, fcb, &rollback);
 
-        if (!NT_SUCCESS(Status))
+        if (NT_SUCCESS(Status)) {
+            fcb->csum_loaded = true;
+            TXF_CHECK_CSUMS(fcb);
+        } else
             free_properties(&props);
     }
 
@@ -2329,14 +2428,35 @@ static bool txf_prepare(txn* t) {
     IO_STATUS_BLOCK iosb;
     bool ok;
 
-    ExAcquireResourceSharedLite(&txf_lock, true);
+    ExAcquireResourceExclusiveLite(&txf_lock, true);
     Vcb = t->Vcb;
+    t->working = true;
     open = open_files(t, &count);
     ExReleaseResourceLite(&txf_lock);
 
     ExWaitForRundownProtectionRelease(&t->rundown);
 
-    ok = open && Vcb && !t->failed && !Vcb->readonly;
+#ifdef TXF_TEST
+    {
+        // For the log of a Windows update: what does its installer still have open at a commit?
+        ULONG twice = 0;
+
+        for (ULONG i = 1; open && i < count; i++) {
+            for (ULONG j = 0; j < i; j++) {
+                if (open[i] == open[j]) {
+                    twice++;
+                    break;
+                }
+            }
+        }
+
+        TXF_LOG("\r\nTXF prepare: %lu handles open, %lu on a file that has another\r\n", count, twice);
+    }
+#endif
+
+    // Nothing is written to a volume that was dismounted. Read `removing` after `working` is set:
+    // see txf_wait_ends.
+    ok = open && Vcb && !t->failed && !Vcb->readonly && !Vcb->removing;
 
     FsRtlEnterFileSystem();
 
@@ -2368,13 +2488,17 @@ static bool txf_prepare(txn* t) {
     if (open)
         ExFreePool(open);
 
+    ExAcquireResourceExclusiveLite(&txf_lock, true);
+    t->working = false;
+    ExReleaseResourceLite(&txf_lock);
+
     return ok;
 }
 
 // Commit or rollback, as KTM tells us. Runs without locks. Returns false if it ran before.
 static bool txf_finish(txn* t, bool commit) {
     device_extension* Vcb;
-    bool again, stuck = false;
+    bool again, held, stuck = false;
 
     ExAcquireResourceExclusiveLite(&txf_lock, true);
 
@@ -2382,6 +2506,9 @@ static bool txf_finish(txn* t, bool commit) {
     Vcb = t->Vcb;
     again = t->ended;
     t->ended = true;
+
+    if (!again)
+        t->working = true;
 
     ExReleaseResourceLite(&txf_lock);
 
@@ -2391,7 +2518,17 @@ static bool txf_finish(txn* t, bool commit) {
     // After this, every request through a handle of the transaction is refused.
     ExWaitForRundownProtectionRelease(&t->rundown);
 
-    if (Vcb && t->dir) {
+    if (Vcb && t->dir && Vcb->removing) {
+        // The volume was dismounted or its disk removed, and nothing may be written to it any more.
+        // The notes on the disk end the transaction at the next mount. Read `removing` after
+        // `working` is set: see txf_wait_ends.
+        FsRtlEnterFileSystem();
+        free_fileref(t->dir);
+        FsRtlExitFileSystem();
+        t->dir = NULL;
+        stuck = true;
+        TXF_LOG("\r\nTXF end left to the next mount\r\n");
+    } else if (Vcb && t->dir) {
         NTSTATUS Status;
         xattr* done = NULL;
 
@@ -2426,17 +2563,28 @@ static bool txf_finish(txn* t, bool commit) {
     ExAcquireResourceExclusiveLite(&txf_lock, true);
 
     // A transaction whose end is not on the disk stays in the list, with a reference of its own,
-    // until the volume goes away.
+    // until the volume goes away. Its files stay closed to everyone in the meantime.
     if (stuck) {
         t->stuck = true;
         InterlockedIncrement(&t->refcount);
     } else
         unlist(t);
 
+    t->working = false;
+    held = t->held;
+    t->held = false;
+
     ExReleaseResourceLite(&txf_lock);
 
     TXF_LOG("\r\nTXF %s created %lu moved %lu saved %lu\r\n", commit ? "commit" : "rollback",
             t->counts[NOTE_CREATED], t->counts[NOTE_MOVED], t->counts[NOTE_SAVED]);
+
+    // Last: this can free the volume.
+    if (held) {
+        FsRtlEnterFileSystem();
+        txf_drop_volume(Vcb);
+        FsRtlExitFileSystem();
+    }
 
     return true;
 }
@@ -2536,6 +2684,8 @@ void txf_forget_volume(device_extension* Vcb) {
 
     InitializeListHead(&stuck);
 
+    TXF_LOG("\r\nTXF volume freed\r\n");
+
     ExAcquireResourceExclusiveLite(&txf_lock, true);
 
     le = txf_list.Flink;
@@ -2547,6 +2697,7 @@ void txf_forget_volume(device_extension* Vcb) {
 
         if (t->Vcb == Vcb) {
             t->Vcb = NULL;
+            t->held = false;
 
             if (t->stuck) {
                 unlist(t);
@@ -2559,6 +2710,47 @@ void txf_forget_volume(device_extension* Vcb) {
 
     while (!IsListEmpty(&stuck)) {
         txf_release(CONTAINING_RECORD(RemoveHeadList(&stuck), txn, list_entry));
+    }
+}
+
+// True if a commit or a rollback works on the volume right now (`working`), or if a transaction
+// has changes that its rollback would take back (`changes`).
+static bool in_use(device_extension* Vcb, bool changes) {
+    LIST_ENTRY* le;
+    bool found = false;
+
+    ExAcquireResourceSharedLite(&txf_lock, true);
+
+    for (le = txf_list.Flink; le != &txf_list; le = le->Flink) {
+        txn* t = CONTAINING_RECORD(le, txn, list_entry);
+
+        if (t->Vcb == Vcb && !t->stuck && (t->working || (changes && t->dir))) {
+            found = true;
+            break;
+        }
+    }
+
+    ExReleaseResourceLite(&txf_lock);
+
+    return found;
+}
+
+// A volume with a transaction that changed something can't be locked, as with an open file. The end
+// of the transaction changes the volume and saves it, under the program that locked it.
+bool txf_busy(device_extension* Vcb) {
+    return in_use(Vcb, true);
+}
+
+// Waits until no commit and no rollback works on the volume. dismount_volume calls it once
+// `removing` is set. An end that starts later sees `removing` and leaves the volume alone. So nothing
+// is written after the dismount has returned. The last end may free the volume: Vcb is only compared.
+void txf_wait_ends(device_extension* Vcb) {
+    LARGE_INTEGER delay;
+
+    delay.QuadPart = -100000; // 10 ms
+
+    while (in_use(Vcb, false)) {
+        KeDelayExecutionThread(KernelMode, false, &delay);
     }
 }
 

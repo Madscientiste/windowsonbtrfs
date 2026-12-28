@@ -19,7 +19,9 @@ typedef struct _txn {
     ULONG counts[4];
     bool listed;
     bool ended;
-    bool stuck;                    // its end could not be saved: it stays in the list
+    bool stuck;                    // its end is not on the disk: it stays in the list
+    bool held;                     // it counts as an open file of the volume, which so stays until the end is done
+    bool working;                  // a commit or a rollback works on the volume right now
     xattr* stopped;                // the mark of a rollback that stopped, ready since the transaction began
     uint64_t subvol;               // the subvolume of the files below
     struct _file_mark* marks;       // the files that the transaction changed, by number: a hash table
@@ -35,7 +37,10 @@ void txf_log(const char* text);
 #endif
 
 void txf_init(void);
-NTSTATUS txf_open(struct _device_extension* Vcb, PFILE_OBJECT FileObject, txn** pt);
+NTSTATUS txf_open(struct _device_extension* Vcb, PFILE_OBJECT FileObject, txn** pt, bool* held);
+void txf_drop_volume(struct _device_extension* Vcb);
+bool txf_busy(struct _device_extension* Vcb);
+void txf_wait_ends(struct _device_extension* Vcb);
 txn* txf_find(struct _device_extension* Vcb, PFILE_OBJECT FileObject);
 void txf_release(txn* t);
 void txf_bind(txn* t, struct _ccb* ccb, PFILE_OBJECT FileObject);
