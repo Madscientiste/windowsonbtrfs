@@ -2027,9 +2027,7 @@ static NTSTATUS undo_saved(device_extension* Vcb, file_ref* dir, note_data* note
 
     if (NT_SUCCESS(Status) && file) {
         old_size = max(fcb->Header.FileSize.QuadPart, fcb->Header.AllocationSize.QuadPart);
-
-        if (old_size > 0)
-            Status = excise_extents(Vcb, fcb, 0, sector_align((uint64_t)old_size, Vcb->superblock.sectorsize), NULL, &rollback);
+        Status = excise_extents(Vcb, fcb, 0, WHOLE_FILE, NULL, &rollback);
 
         // A copy that was read from the disk again has no checksums in memory yet. The file needs
         // them with its old blocks: its reads are checked, and nothing loads them later.

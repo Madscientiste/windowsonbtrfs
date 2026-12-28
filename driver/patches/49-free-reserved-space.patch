@@ -42,10 +42,23 @@ index f0f4146..8e024ff 100644
      while (find_next_item(Vcb, &tp, &next_tp, false, Irp)) {
          tp = next_tp;
 diff --git a/src/fileinfo.c b/src/fileinfo.c
-index 83270f3..aaef595 100755
+index 83270f3..70ae087 100755
 --- a/src/fileinfo.c
 +++ b/src/fileinfo.c
-@@ -2432,9 +2432,8 @@ static NTSTATUS rename_file_to_stream(device_extension* Vcb, file_ref* fileref,
+@@ -1635,6 +1635,12 @@ static NTSTATUS rename_stream_to_file(device_extension* Vcb, file_ref* fileref,
+         return STATUS_INVALID_PARAMETER;
+     }
+ 
++    Status = excise_extents(Vcb, ofr->fcb, 0, WHOLE_FILE, Irp, rollback);
++    if (!NT_SUCCESS(Status)) {
++        ERR("excise_extents returned %08lx\n", Status);
++        return Status;
++    }
++
+     dummyfcb = create_fcb(Vcb, PagedPool);
+     if (!dummyfcb) {
+         ERR("out of memory\n");
+@@ -2432,9 +2438,8 @@ static NTSTATUS rename_file_to_stream(device_extension* Vcb, file_ref* fileref,
      dummyfcb->inode = fileref->fcb->inode;
      dummyfcb->hash = fileref->fcb->hash;
  
@@ -73,6 +86,53 @@ index 90a7995..141aa65 100644
                          if (!NT_SUCCESS(Status)) {
                              ERR("excise_extents returned %08lx\n", Status);
                              return Status;
+diff --git a/src/fsctl.c b/src/fsctl.c
+index 4df9d42..56bec3d 100644
+--- a/src/fsctl.c
++++ b/src/fsctl.c
+@@ -3817,7 +3817,7 @@ static NTSTATUS duplicate_extents(device_extension* Vcb, PFILE_OBJECT FileObject
+             unsigned int inline_len;
+             struct btrfs_file_extent_item* ed;
+ 
+-            Status = excise_extents(Vcb, fcb, 0, sector_align(fcb->inode_item.size, Vcb->superblock.sectorsize), Irp, &rollback);
++            Status = excise_extents(Vcb, fcb, 0, WHOLE_FILE, Irp, &rollback);
+             if (!NT_SUCCESS(Status)) {
+                 ERR("excise_extents returned %08lx\n", Status);
+                 ExFreePool(data2);
+diff --git a/src/treelog.c b/src/treelog.c
+index 5f7d4dc..a4baf0b 100644
+--- a/src/treelog.c
++++ b/src/treelog.c
+@@ -1348,7 +1348,7 @@ static NTSTATUS replay_file(device_extension* Vcb, log_tree* t, log_pos pos, PIR
+     NTSTATUS Status;
+     struct btrfs_item* item = log_item(t, &pos);
+     struct btrfs_inode_item* ii = log_item_data(t, &pos);
+-    uint64_t inode = item->key.objectid, nbytes, old_size;
++    uint64_t inode = item->key.objectid, nbytes;
+     fcb* fcb;
+ 
+     // Linux also logs that a file merely exists, with generation 0.
+@@ -1359,17 +1359,14 @@ static NTSTATUS replay_file(device_extension* Vcb, log_tree* t, log_pos pos, PIR
+     if (!NT_SUCCESS(Status))
+         return Status;
+ 
+-    old_size = fcb->inode_item.size;
+     nbytes = fcb->inode_item.nbytes;
+     ii->nlink = fcb->inode_item.nlink;
+     RtlCopyMemory(&fcb->inode_item, ii, sizeof(struct btrfs_inode_item));
+     fcb->inode_item.nbytes = nbytes;
+ 
+-    if (ii->size < old_size) {
+-        Status = excise_extents(Vcb, fcb, sector_align(ii->size, Vcb->superblock.sectorsize), sector_align(old_size, Vcb->superblock.sectorsize), Irp, NULL);
+-        if (!NT_SUCCESS(Status))
+-            goto end;
+-    }
++    Status = excise_extents(Vcb, fcb, sector_align(ii->size, Vcb->superblock.sectorsize), WHOLE_FILE, Irp, NULL);
++    if (!NT_SUCCESS(Status))
++        goto end;
+ 
+     for (pos.slot++; (item = log_item(t, &pos)) && item->key.objectid == inode; pos.slot++) {
+         if (item->key.type != BTRFS_EXTENT_DATA_KEY)
 diff --git a/src/write.c b/src/write.c
 index bccea1c..25b461f 100755
 --- a/src/write.c
