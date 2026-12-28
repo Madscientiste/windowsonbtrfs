@@ -47,7 +47,6 @@ The tests below ran on Windows 11, with our build of the btrfs driver.
   volumes through Windows' device list, and the btrfs boot volume is not in it. The driver makes that
   volume itself during boot, so Windows refuses it a device interface. Not fixed yet: see
   `docs/ntfs-checks.md`. `tests/sysmain` fails until it is. The original WinBtrfs has the same gap.
-
 - **Hiding a transaction:** other programs see the changes of a file transaction before it is
   confirmed. NTFS hides them until then.
 
