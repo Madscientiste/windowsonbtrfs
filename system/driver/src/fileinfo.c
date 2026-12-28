@@ -3360,6 +3360,8 @@ static NTSTATUS set_end_of_file_information(device_extension* Vcb, PIRP Irp, PFI
     bool set_size = false;
     ULONG filter;
     uint64_t new_end_of_file;
+    LARGE_INTEGER purge_offset;
+    bool purge = false;
 
     if (!fileref) {
         ERR("fileref is NULL\n");
@@ -3441,6 +3443,16 @@ static NTSTATUS set_end_of_file_information(device_extension* Vcb, PIRP Irp, PFI
             goto end;
         }
 
+        // The cache still has the end of the last page. It has to be read again, with zeroes there.
+        purge_offset.QuadPart = new_end_of_file & ~(uint64_t)(PAGE_SIZE - 1);
+        purge = (uint64_t)purge_offset.QuadPart != new_end_of_file && fcb->nonpaged->segment_object.DataSectionObject;
+
+        if (purge) {
+            IO_STATUS_BLOCK iosb;
+
+            CcFlushCache(&fcb->nonpaged->segment_object, &purge_offset, PAGE_SIZE, &iosb);
+        }
+
         Status = truncate_file(fcb, new_end_of_file, Irp, &rollback);
         if (!NT_SUCCESS(Status)) {
             ERR("error - truncate_file failed\n");
@@ -3489,6 +3501,9 @@ end:
     if (set_size) {
         try {
             CcSetFileSizes(FileObject, &ccfs);
+
+            if (purge)
+                CcPurgeCacheSection(&fcb->nonpaged->segment_object, &purge_offset, PAGE_SIZE, false);
         } except (EXCEPTION_EXECUTE_HANDLER) {
             Status = GetExceptionCode();
         }

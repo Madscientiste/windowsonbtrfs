@@ -1936,8 +1936,11 @@ static NTSTATUS set_zero_data(device_extension* Vcb, PFILE_OBJECT FileObject, vo
         return STATUS_INVALID_PARAMETER;
     }
 
-    if (fzdi->BeyondFinalZero.QuadPart <= fzdi->FileOffset.QuadPart) {
-        WARN("BeyondFinalZero was less than or equal to FileOffset (%I64x <= %I64x)\n", fzdi->BeyondFinalZero.QuadPart, fzdi->FileOffset.QuadPart);
+    if (fzdi->BeyondFinalZero.QuadPart == fzdi->FileOffset.QuadPart)
+        return STATUS_SUCCESS;
+
+    if (fzdi->BeyondFinalZero.QuadPart < fzdi->FileOffset.QuadPart) {
+        WARN("BeyondFinalZero was less than FileOffset (%I64x < %I64x)\n", fzdi->BeyondFinalZero.QuadPart, fzdi->FileOffset.QuadPart);
         return STATUS_INVALID_PARAMETER;
     }
 
