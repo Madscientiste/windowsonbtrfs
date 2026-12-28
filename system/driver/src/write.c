@@ -19,6 +19,10 @@
 
 #define MAX_WRITE_COPY 0x1000000
 #define MIN_WRITE_COPY 0x10000
+#define KEPT_COPY_SIZE 0x100000
+
+// Windows is slow at handing out large blocks of kernel memory and taking them back, so a few stay here.
+static void* kept_copies[8];
 
 typedef struct {
     uint64_t start;
@@ -4766,15 +4770,50 @@ NTSTATUS compress_inline(fcb* fcb, uint8_t* buf, unsigned int length,
     return Status;
 }
 
+static void* take_kept_copy() {
+    for (unsigned int i = 0; i < sizeof(kept_copies) / sizeof(*kept_copies); i++) {
+        void* copy = InterlockedExchangePointer(&kept_copies[i], NULL);
+
+        if (copy)
+            return copy;
+    }
+
+    return ExAllocatePoolWithTag(NonPagedPool, KEPT_COPY_SIZE, ALLOC_TAG);
+}
+
+static void keep_copy(void* copy) {
+    for (unsigned int i = 0; i < sizeof(kept_copies) / sizeof(*kept_copies); i++) {
+        if (!InterlockedCompareExchangePointer(&kept_copies[i], copy, NULL))
+            return;
+    }
+
+    ExFreePool(copy);
+}
+
+void free_kept_copies() {
+    for (unsigned int i = 0; i < sizeof(kept_copies) / sizeof(*kept_copies); i++) {
+        void* copy = InterlockedExchangePointer(&kept_copies[i], NULL);
+
+        if (copy)
+            ExFreePool(copy);
+    }
+}
+
 // A program, or a mapped file, can change the memory while it's being written. The checksum has to match what
 // reaches the disk, so both are made from our own copy.
 __attribute__((nonnull(1,4,5,7)))
 static NTSTATUS write_file_copied(fcb* fcb, uint64_t start, uint64_t end, uint8_t* data, PIRP Irp, bool paging_io, LIST_ENTRY* rollback) {
     NTSTATUS Status = STATUS_SUCCESS;
     ULONG size = (ULONG)min(end - start, MAX_WRITE_COPY);
-    uint8_t* copy;
+    uint8_t* copy = NULL;
+    bool kept = false;
 
-    while (!(copy = ExAllocatePoolWithTag(NonPagedPool, size, ALLOC_TAG)) && size > MIN_WRITE_COPY) {
+    if (size >= MIN_WRITE_COPY && size <= KEPT_COPY_SIZE) {
+        copy = take_kept_copy();
+        kept = copy != NULL;
+    }
+
+    while (!copy && !(copy = ExAllocatePoolWithTag(NonPagedPool, size, ALLOC_TAG)) && size > MIN_WRITE_COPY) {
         size = (ULONG)sector_align(size / 2, fcb->Vcb->superblock.sectorsize);
     }
 
@@ -4807,7 +4846,10 @@ static NTSTATUS write_file_copied(fcb* fcb, uint64_t start, uint64_t end, uint8_
         data += len;
     }
 
-    ExFreePool(copy);
+    if (kept)
+        keep_copy(copy);
+    else
+        ExFreePool(copy);
 
     return Status;
 }
