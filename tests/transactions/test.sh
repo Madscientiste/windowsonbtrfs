@@ -20,7 +20,7 @@ tr -d '\r' <"$RUN/vm/out/results.txt" >"$RUN/results.txt" || die "FAIL: see $RUN
 cat "$RUN/results.txt"
 ! grep -q '^FAIL\|^undo folders left: .' "$RUN/results.txt" || die "FAIL: see above"
 # A case may be skipped where it can't run. On btrfs those are only the ones that need a test build of the driver.
-[ "$(grep -c '^PASS\|^SKIP' "$RUN/results.txt")" -ge 26 ] || die "FAIL: some cases did not run"
+[ "$(grep -c '^PASS\|^SKIP' "$RUN/results.txt")" -ge 27 ] || die "FAIL: some cases did not run"
 if on_btrfs "$VM"; then
     ! grep '^SKIP' "$RUN/results.txt" | grep -qv 'a failed transaction\|a rollback that stops' || die "FAIL: a case was skipped on btrfs"
 fi

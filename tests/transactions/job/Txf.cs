@@ -56,6 +56,8 @@ public static class Txf
     static extern bool SetFileAttributes(string name, uint attributes);
     [DllImport("kernel32.dll", SetLastError = true)]
     static extern bool FlushFileBuffers(SafeFileHandle handle);
+    [DllImport("kernel32.dll", SetLastError = true)]
+    static extern bool SetFileTime(SafeFileHandle handle, IntPtr creation, IntPtr access, ref long write);
     [DllImport("ntdll.dll")]
     static extern int NtFsControlFile(SafeFileHandle handle, IntPtr ev, IntPtr apc, IntPtr context, out IoStatus status, uint code, byte[] input, int inputLength, IntPtr output, int outputLength);
     [DllImport("ntdll.dll")]
@@ -464,6 +466,7 @@ public static class Txf
             new KeyValuePair<string, Func<string, string>>("two transactions, one file", TwoTransactions),
             new KeyValuePair<string, Func<string, string>>("symbolic links", Links),
             new KeyValuePair<string, Func<string, string>>("a delete on close that is dropped", DroppedDelete),
+            new KeyValuePair<string, Func<string, string>>("the kept copy of a changed file can be read", KeptCopy),
             new KeyValuePair<string, Func<string, string>>("other programs wait as long as the transaction runs", LongTransaction),
             new KeyValuePair<string, Func<string, string>>("a delete that is taken back", DeleteTakenBack),
             new KeyValuePair<string, Func<string, string>>("requests that can't be undone", NoUndo),
@@ -660,7 +663,13 @@ public static class Txf
         if (!Xattr(name, "trusted.lab")) return "SKIP Windows 26300 stops with error 0x34 when its NTFS driver does this";
         byte[] data = Bytes(124, 3000);
         using (var f = new FileStream(CreateFile(stream, Read | Write, ShareAll, IntPtr.Zero, CreateNew, 0, IntPtr.Zero), FileAccess.ReadWrite))
+        {
+            // The btrfs driver sets the file's write time again about a second after a stream was written,
+            // with or without a transaction. A write time of -1 asks this handle to leave the time alone.
+            long leave = -1;
+            Need(SetFileTime(f.SafeFileHandle, IntPtr.Zero, IntPtr.Zero, ref leave), "leave the write time alone");
             f.Write(data, 0, data.Length);
+        }
         string before = State(d, true);
         IntPtr t = Begin();
         using (SafeFileHandle h = Open(name, CreateAlways, t))
@@ -969,6 +978,35 @@ public static class Txf
                 Need(!h.IsInvalid, "open the empty folder with delete on close");
         }
         return Directory.Exists(folder) ? "a later delete on close, without a transaction, was dropped too" : null;
+    }
+
+    /// The undo folder keeps the old content of a changed file. An administrator can read it at once,
+    /// also when the file is so new that the driver has not saved it yet. The rollback still works after that.
+    static string KeptCopy(string d)
+    {
+        string before = State(d, true), name = Path.Combine(d, "fresh.txt"), problem = null;
+        string old = Convert.ToBase64String(Bytes(151, 30000));
+        var folders = new List<string>(UndoList(d));
+        bool kept = false;
+        File.WriteAllBytes(name, Bytes(151, 30000));
+        IntPtr t = Begin();
+        WriteAt(name, t, OpenExisting, -1, Bytes(150, 500), -1);
+        foreach (string folder in UndoList(d))
+        {
+            if (folders.Contains(folder)) continue;
+            foreach (string file in Directory.GetFiles(folder))
+            {
+                try { kept |= Convert.ToBase64String(File.ReadAllBytes(file)) == old; }
+                catch (IOException x) { problem = "the kept copy can't be read: " + x.Message.Trim(); }
+            }
+        }
+        Need(RollbackTransaction(t), "rollback");
+        CloseHandle(t);
+        if (problem == null && Convert.ToBase64String(File.ReadAllBytes(name)) != old) problem = "the file is not as it was";
+        File.Delete(name);
+        if (problem == null && !kept)
+            return Directory.Exists(Path.Combine(Path.GetPathRoot(d), "$Txf")) ? "the old content is not in the undo folder" : "SKIP no undo folder to look into";
+        return problem ?? Same(before, d);
     }
 
     /// The btrfs driver forgets the files that nobody has open at each save, every 30 seconds.
