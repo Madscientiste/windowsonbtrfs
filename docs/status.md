@@ -152,6 +152,11 @@ Each fix is one patch in `driver/patches/`. Our own driver will need the same ru
 - **A crash after a disk was let go** (44): Windows and the driver share a small record that ties a disk to its
   file system. When a disk was dismounted and later removed, that record was freed twice, and Windows
   crashed soon after. The original WinBtrfs has the same bug.
+- **A shrink that moved data failed** (45): at the end of a shrink, the driver checks that no
+  chunk lies past the new end. The chunks it had just emptied were still listed until the next commit,
+  so it gave up with "disk full". It now commits first. The volume also kept the partition size it saw
+  at the start, so programs got the old size after a resize. It now asks the partition each time. The
+  original WinBtrfs has both bugs.
 - **One wrong byte in the index** (our own bug, in an early version of 19): a write finished its
   bookkeeping after it had let go of its locks. A save could free that memory first, and the write then
   changed one byte of something else. Rule: finish everything before the locks are released.

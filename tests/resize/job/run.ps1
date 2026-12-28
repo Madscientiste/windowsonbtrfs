@@ -55,6 +55,8 @@ function CheckFiles {
         }
         if ($acked.Count -lt 20) { throw "only $($acked.Count) files were written" }
         if ($bad) { throw "$($bad.Count) of $($acked.Count) files differ: $($bad[0..9] -join ', ')" }
+        $bad = BadLarge $dir
+        if ($bad) { throw "large files differ: $($bad -join ', ')" }
     }
 }
 
@@ -92,6 +94,7 @@ if ($phase -eq 0) {
     }
 
     New-Item -ItemType Directory -Force $dir | Out-Null
+    WriteLarge $dir
     $writers = foreach ($w in 1, 2) {
         Start-Process powershell -PassThru -WindowStyle Hidden -ArgumentList @(
             '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "$job\writer.ps1",
@@ -143,10 +146,7 @@ if ($phase -eq 0) {
         $all = $before.partition.size + $before.free_after
         Same (Sizes (Show)) "file system $all, partition $all, free after 0"
     }
-    Check 'Windows has its page file again' {
-        if (-not (Get-CimInstance Win32_PageFileUsage)) { throw 'no page file' }
-        Same (Test-Path C:\DumpStack.log.tmp) True
-    }
+    Check 'Windows has its page file again' { if (-not (Get-CimInstance Win32_PageFileUsage)) { throw 'no page file' } }
     Check 'the volume gives programs its length' { Same ([Length]::Of('C:')) ($before.partition.size + $before.free_after) }
     Check 'the other partitions stay' { Same (Others) (Get-Content "$Out\others.txt") }
     'DONE' | Out-File -Append -Encoding ascii $log

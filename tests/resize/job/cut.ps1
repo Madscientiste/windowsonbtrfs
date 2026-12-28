@@ -1,7 +1,7 @@
 # The power cut test of a shrink (see tests/resize-cut/test.sh).
 # First start: turns the page file and the other paging files off, as a shrink needs, and restarts.
 # Second start: deletes the crash dump log of the first start, and restarts once more.
-# Third start: writes 300 files, then shrinks C:. The host cuts the power while the driver moves data.
+# Third start: writes 300 small and 12 large files, then shrinks C:. The host cuts the power while the driver moves data.
 # Fourth start (job\target.txt, from the host): checks the files and the sizes, then runs the same shrink to its end.
 # Lines for the host go to the serial port, because a cut can lose what Windows wrote to the job disk.
 param([string]$Out)
@@ -36,6 +36,7 @@ if (-not (Test-Path "$job\target.txt")) {
         $f.Flush($true)
         $f.Close()
     }
+    WriteLarge $dir
     $s = Show
     Say "BEFORE $($s.file_system) $($s.partition.size)"
     $target = [int64](Get-Content "$job\size-gib.txt") * 1GB
@@ -54,7 +55,7 @@ for ($n = 0; $n -lt 300; $n++) {
     catch { $same = $false }
     if (-not $same) { $bad++ }
 }
-Say "FILES-BAD $bad"
+Say "FILES-BAD $($bad + @(BadLarge $dir).Count)"
 $s = Show
 Say "AFTER $($s.file_system) $($s.partition.size)"
 $target = [int64](Get-Content "$job\target.txt")
