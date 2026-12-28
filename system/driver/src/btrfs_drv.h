@@ -374,6 +374,11 @@ typedef struct {
     LIST_ENTRY list_entry;
 } send_info;
 
+typedef struct {
+    ULONG tag;
+    uint64_t inode;
+} reparse_entry;
+
 typedef struct _ccb {
     USHORT NodeType;
     CSHORT NodeSize;
@@ -398,6 +403,10 @@ typedef struct _ccb {
     bool lxss;
     send_info* send;
     NTSTATUS send_status;
+    bool reparse_list;
+    reparse_entry* reparse_entries;
+    ULONG reparse_count;
+    ULONG reparse_pos;
 } ccb;
 
 struct _device_extension;
