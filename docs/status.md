@@ -18,10 +18,14 @@ The tests below ran on Windows 11, with our build of the btrfs driver.
 - **Safe small writes:** the driver now writes them to a small log, like Linux does. After a cut,
   Windows replays the log. A real Linux replays our log too, and Windows replays the log of Linux.
 - **Low memory:** Windows works through a long shortage of memory, with its page file on btrfs.
-- **Secure Boot:** Windows starts with Secure Boot on and our own keys, without test mode. Our loader
-  checks the signature of each program it loads, in about 0.3 to 0.5 seconds. A boot driver with one
-  changed byte stops the start, with a message on the screen. The registry and older signed files are
-  not protected: see [loader-signatures.md](loader-signatures.md).
+- **Microsoft's own loader:** our loader shows the menu, then Microsoft's starts Windows. Windows then runs
+  memory integrity and Hyper-V, and gets processor fixes and a random kernel address. See
+  [the boot loader](../system/bootloader/README.md).
+- **Secure Boot:** Windows starts with Secure Boot on and our own keys, without test mode. A policy file, signed
+  with the PC's own key, tells Microsoft's loader to trust our driver:
+  [custom-driver-signers.md](research/custom-driver-signers.md). The backup start uses our own loader. It
+  checks the signature of each program it loads, and refuses a driver with one changed byte. The registry and
+  older signed files are not protected there: see [loader-signatures.md](loader-signatures.md).
 - **Hibernation:** Windows hibernates and goes on where it was, even while programs write. If Linux
   changed the disk in between, Windows starts fresh instead, and what Linux wrote stays whole. The
   same happens when the resume itself fails.
