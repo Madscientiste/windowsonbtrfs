@@ -325,12 +325,16 @@ NTSTATUS vol_write(IN PDEVICE_OBJECT DeviceObject, IN PIRP Irp) {
 
     IoSetCompletionRoutine(Irp2, vol_read_completion, &context, true, true, true);
 
+    begin_disk_write();
+
     Status = IoCallDriver(vc->devobj, Irp2);
 
     if (Status == STATUS_PENDING) {
         KeWaitForSingleObject(&context.Event, Executive, KernelMode, false, NULL);
         Status = context.iosb.Status;
     }
+
+    end_disk_write();
 
     IoFreeIrp(Irp2);
 
@@ -707,6 +711,7 @@ static NTSTATUS vol_ioctl_passthrough(volume_device_extension* vde, PIRP Irp) {
     PIO_STACK_LOCATION IrpSp, IrpSp2;
     KEVENT Event;
     pdo_device_extension* pdode = vde->pdode;
+    bool trim = IoGetCurrentIrpStackLocation(Irp)->Parameters.DeviceIoControl.IoControlCode == IOCTL_STORAGE_MANAGE_DATA_SET_ATTRIBUTES;
 
     TRACE("(%p, %p)\n", vde, Irp);
 
@@ -753,12 +758,18 @@ static NTSTATUS vol_ioctl_passthrough(volume_device_extension* vde, PIRP Irp) {
 
     IoSetCompletionRoutine(Irp2, vol_ioctl_completion, &Event, true, true, true);
 
+    if (trim)
+        begin_disk_write();
+
     Status = IoCallDriver(vc->devobj, Irp2);
 
     if (Status == STATUS_PENDING) {
         KeWaitForSingleObject(&Event, Executive, KernelMode, false, NULL);
         Status = Irp2->IoStatus.Status;
     }
+
+    if (trim)
+        end_disk_write();
 
     Irp->IoStatus.Status = Irp2->IoStatus.Status;
     Irp->IoStatus.Information = Irp2->IoStatus.Information;

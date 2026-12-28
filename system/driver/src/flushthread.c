@@ -135,12 +135,16 @@ NTSTATUS write_data_phys(_In_ PDEVICE_OBJECT device, _In_ PFILE_OBJECT fileobj, 
 
     IoSetCompletionRoutine(Irp, write_completion, &context, true, true, true);
 
+    begin_disk_write();
+
     Status = IoCallDriver(device, Irp);
 
     if (Status == STATUS_PENDING) {
         KeWaitForSingleObject(&context.Event, Executive, KernelMode, false, NULL);
         Status = context.iosb.Status;
     }
+
+    end_disk_write();
 
     if (!NT_SUCCESS(Status)) {
         ERR("IoCallDriver returned %08lx\n", Status);
@@ -464,6 +468,8 @@ static void send_trims(device_extension* Vcb) {
         }
 
         RtlZeroMemory(context.stripes, sizeof(trim_context_stripe) * context.left);
+
+        begin_disk_write();
 #endif
 
         le = Vcb->devices.Flink;
@@ -552,6 +558,8 @@ nextdev:
 
 #ifndef DEBUG_TRIM_EMULATION
         KeWaitForSingleObject(&context.Event, Executive, KernelMode, false, NULL);
+
+        end_disk_write();
 
         for (num = 0; num < total_num; num++) {
             if (context.stripes[num].dmdsa)
@@ -1813,6 +1821,8 @@ NTSTATUS do_tree_writes(device_extension* Vcb, LIST_ENTRY* tree_writes, bool no_
         le = le->Flink;
     }
 
+    begin_disk_write();
+
     for (i = 0; i < num_bits; i++) {
         if (wtc[i].stripes.Flink != &wtc[i].stripes) {
             // launch writes and wait
@@ -1834,6 +1844,8 @@ NTSTATUS do_tree_writes(device_extension* Vcb, LIST_ENTRY* tree_writes, bool no_
         if (wtc[i].need_wait)
             KeWaitForSingleObject(&wtc[i].Event, Executive, KernelMode, false, NULL);
     }
+
+    end_disk_write();
 
     for (i = 0; i < num_bits; i++) {
         le = wtc[i].stripes.Flink;
@@ -2506,6 +2518,9 @@ static NTSTATUS prepare_superblocks(device_extension* Vcb, write_superblocks_con
 
 static NTSTATUS write_superblocks(device_extension* Vcb, write_superblocks_context* context) {
     LIST_ENTRY* le;
+    NTSTATUS Status = STATUS_SUCCESS;
+
+    begin_disk_write();
 
     le = context->stripes.Flink;
     while (le != &context->stripes) {
@@ -2525,13 +2540,18 @@ static NTSTATUS write_superblocks(device_extension* Vcb, write_superblocks_conte
         if (!NT_SUCCESS(stripe->Status)) {
             ERR("device %I64x returned %08lx\n", stripe->device->devitem.devid, stripe->Status);
             log_device_error(Vcb, stripe->device, BTRFS_DEV_STAT_WRITE_ERRS);
-            return stripe->Status;
+            Status = stripe->Status;
         }
+
+        if (NT_SUCCESS(stripe->Status) && ((struct btrfs_super_block*)stripe->buf)->bytenr == superblock_addrs[0])
+            RtlCopyMemory(stripe->device->written_csum, stripe->buf, sizeof(stripe->device->written_csum));
 
         le = le->Flink;
     }
 
-    return STATUS_SUCCESS;
+    end_disk_write();
+
+    return Status;
 }
 
 static NTSTATUS flush_changed_extent(device_extension* Vcb, chunk* c, changed_extent* ce,

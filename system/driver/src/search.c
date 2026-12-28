@@ -728,7 +728,7 @@ bool volume_arrival(PUNICODE_STRING devpath, bool fve_callback) {
 
     // make sure we're not processing devices we've created ourselves
 
-    if (devobj->DriverObject == drvobj)
+    if (devobj->DriverObject == drvobj && *(uint32_t*)devobj->DeviceExtension != VCB_TYPE_WATCHER)
         goto end;
 
     Status = dev_ioctl(devobj, IOCTL_VOLUME_ONLINE, NULL, 0, NULL, 0, true, NULL);

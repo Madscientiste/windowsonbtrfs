@@ -110,6 +110,7 @@ set(SRC_FILES src/balance.c
     src/treefuncs.c
     src/treelog.c
     src/pagefile.c
+    src/sleep.c
     src/volume.c
     src/worker-thread.c
     src/write.c

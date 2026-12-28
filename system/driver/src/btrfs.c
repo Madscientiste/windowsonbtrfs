@@ -2046,8 +2046,11 @@ void uninit(_In_ device_extension* Vcb) {
     IoReleaseVpbSpinLock(irql);
 
     // FIXME - needs global_loading_lock to be held
-    if (Vcb->list_entry.Flink)
+    if (Vcb->list_entry.Flink) {
+        begin_disk_write(); // the check after sleep may be using the list
         RemoveEntryList(&Vcb->list_entry);
+        end_disk_write();
+    }
 
     if (Vcb->balance.thread) {
         Vcb->balance.paused = false;
@@ -3440,6 +3443,8 @@ void init_device(_In_ device_extension* Vcb, _Inout_ device* dev, _In_ bool get_
     STORAGE_PROPERTY_QUERY spq;
     DEVICE_TRIM_DESCRIPTOR dtd;
 
+    watch_sleep(dev->devobj);
+    remember_superblock(dev);
     dev->removable = is_device_removable(dev->devobj);
     dev->change_count = dev->removable ? get_device_change_count(dev->devobj) : 0;
 
@@ -4399,6 +4404,7 @@ static void calculate_sector_shift(device_extension* Vcb) {
 static NTSTATUS mount_vol(_In_ PDEVICE_OBJECT DeviceObject, _In_ PIRP Irp) {
     uint64_t log_root = 0;
     uint8_t log_root_level = 0;
+    LONG naps = sleep_count();
     PIO_STACK_LOCATION IrpSp;
     PDEVICE_OBJECT NewDeviceObject = NULL;
     PDEVICE_OBJECT DeviceToMount, readobj;
@@ -5141,7 +5147,15 @@ exit:
             IoDeleteDevice(NewDeviceObject);
     } else {
         ExAcquireResourceExclusiveLite(&global_loading_lock, true);
+        begin_disk_write();
         InsertTailList(&VcbList, &Vcb->list_entry);
+
+        if (naps != sleep_count()) { // the check after sleep did not see this volume
+            WARN("mounting read-only, because the computer slept during the mount\n");
+            Vcb->readonly = true;
+        }
+
+        end_disk_write();
         ExReleaseResourceLite(&global_loading_lock);
 
         FsRtlNotifyVolumeEvent(Vcb->root_file, FSRTL_VOLUME_MOUNT);
@@ -5586,119 +5600,6 @@ end:
     return Status;
 }
 
-static bool device_still_valid(device* dev, uint64_t expected_generation) {
-    NTSTATUS Status;
-    unsigned int to_read;
-    struct btrfs_super_block* sb;
-
-    to_read = (unsigned int)(dev->devobj->SectorSize == 0 ? sizeof(struct btrfs_super_block) : sector_align(sizeof(struct btrfs_super_block), dev->devobj->SectorSize));
-
-    sb = ExAllocatePoolWithTag(NonPagedPool, to_read, ALLOC_TAG);
-    if (!sb) {
-        ERR("out of memory\n");
-        return false;
-    }
-
-    Status = sync_read_phys(dev->devobj, dev->fileobj, superblock_addrs[0], to_read, (PUCHAR)sb, false);
-    if (!NT_SUCCESS(Status)) {
-        ERR("sync_read_phys returned %08lx\n", Status);
-        ExFreePool(sb);
-        return false;
-    }
-
-    if (sb->magic != BTRFS_MAGIC) {
-        ERR("magic not found\n");
-        ExFreePool(sb);
-        return false;
-    }
-
-    if (!check_superblock_checksum(sb)) {
-        ExFreePool(sb);
-        return false;
-    }
-
-    if (sb->generation > expected_generation) {
-        ERR("generation was %I64x, expected %I64x\n", sb->generation, expected_generation);
-        ExFreePool(sb);
-        return false;
-    }
-
-    ExFreePool(sb);
-
-    return true;
-}
-
-_Function_class_(IO_WORKITEM_ROUTINE)
-static void __stdcall check_after_wakeup(PDEVICE_OBJECT DeviceObject, PVOID con) {
-    device_extension* Vcb = (device_extension*)con;
-    LIST_ENTRY* le;
-
-    UNUSED(DeviceObject);
-
-    ExAcquireResourceExclusiveLite(&Vcb->tree_lock, true);
-
-    le = Vcb->devices.Flink;
-
-    // FIXME - do reads in parallel?
-
-    while (le != &Vcb->devices) {
-        device* dev = CONTAINING_RECORD(le, device, list_entry);
-
-        if (dev->devobj) {
-            if (!device_still_valid(dev, Vcb->superblock.generation - 1)) {
-                PDEVICE_OBJECT voldev = Vcb->Vpb->RealDevice;
-                KIRQL irql;
-                PVPB newvpb;
-
-                WARN("forcing remount\n");
-
-                newvpb = ExAllocatePoolWithTag(NonPagedPool, sizeof(VPB), ALLOC_TAG);
-                if (!newvpb) {
-                    ERR("out of memory in check_after_wakeup, going readonly rather than unmounting\n");
-
-                    Vcb->readonly = true;
-                    FsRtlNotifyVolumeEvent(Vcb->root_file, FSRTL_VOLUME_FORCED_CLOSED);
-
-                    ExReleaseResourceLite(&Vcb->tree_lock);
-                    return;
-                }
-
-                RtlZeroMemory(newvpb, sizeof(VPB));
-
-                newvpb->Type = IO_TYPE_VPB;
-                newvpb->Size = sizeof(VPB);
-                newvpb->RealDevice = voldev;
-                newvpb->Flags = VPB_DIRECT_WRITES_ALLOWED;
-
-                Vcb->removing = true;
-
-                IoAcquireVpbSpinLock(&irql);
-                voldev->Vpb = newvpb;
-                IoReleaseVpbSpinLock(irql);
-
-                Vcb->vde = NULL;
-
-                ExReleaseResourceLite(&Vcb->tree_lock);
-
-                if (Vcb->open_files == 0)
-                    uninit(Vcb);
-                else { // remove from VcbList
-                    ExAcquireResourceExclusiveLite(&global_loading_lock, true);
-                    RemoveEntryList(&Vcb->list_entry);
-                    Vcb->list_entry.Flink = NULL;
-                    ExReleaseResourceLite(&global_loading_lock);
-                }
-
-                return;
-            }
-        }
-
-        le = le->Flink;
-    }
-
-    ExReleaseResourceLite(&Vcb->tree_lock);
-}
-
 _Dispatch_type_(IRP_MJ_POWER)
 _Function_class_(DRIVER_DISPATCH)
 static NTSTATUS __stdcall drv_power(_In_ PDEVICE_OBJECT DeviceObject, _In_ PIRP Irp) {
@@ -5723,36 +5624,11 @@ static NTSTATUS __stdcall drv_power(_In_ PDEVICE_OBJECT DeviceObject, _In_ PIRP 
             /* If power state is about to go to sleep or hibernate, do a flush. We do this on IRP_MJ_QUERY_POWER
             * rather than IRP_MJ_SET_POWER because we know that the hard disks are still awake. */
 
-            if (Vcb2) {
-                ExAcquireResourceExclusiveLite(&Vcb2->tree_lock, true);
-
-                if (Vcb2->need_write && !Vcb2->readonly) {
-                    TRACE("doing protective flush on power state change\n");
-                    Status = do_write(Vcb2, NULL);
-                } else
-                    Status = STATUS_SUCCESS;
-
-                free_trees(Vcb2);
+            if (Vcb2 && !Vcb2->readonly) {
+                Status = do_flush(Vcb2);
 
                 if (!NT_SUCCESS(Status))
-                    ERR("do_write returned %08lx\n", Status);
-
-                ExReleaseResourceLite(&Vcb2->tree_lock);
-            }
-        } else if (IrpSp->MinorFunction == IRP_MN_SET_POWER && IrpSp->Parameters.Power.Type == SystemPowerState &&
-            IrpSp->Parameters.Power.State.SystemState == PowerSystemWorking && vde->mounted_device) {
-            device_extension* Vcb2 = vde->mounted_device->DeviceExtension;
-
-            /* If waking up, make sure that the FS hasn't been changed while we've been out (e.g., by dual-boot Linux) */
-
-            if (Vcb2) {
-                PIO_WORKITEM work_item;
-
-                work_item = IoAllocateWorkItem(DeviceObject);
-                if (!work_item) {
-                    ERR("out of memory\n");
-                } else
-                    IoQueueWorkItem(work_item, check_after_wakeup, DelayedWorkQueue, Vcb2);
+                    ERR("do_flush returned %08lx\n", Status);
             }
         }
 
@@ -6533,6 +6409,7 @@ NTSTATUS __stdcall DriverEntry(_In_ PDRIVER_OBJECT DriverObject, _In_ PUNICODE_S
     init_cache();
 
     InitializeListHead(&VcbList);
+    init_sleep(DeviceObject);
     ExInitializeResourceLite(&global_loading_lock);
     ExInitializeResourceLite(&pdo_list_lock);
 
