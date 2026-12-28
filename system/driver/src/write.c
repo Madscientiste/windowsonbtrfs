@@ -4532,7 +4532,9 @@ NTSTATUS do_write_file(fcb* fcb, uint64_t start, uint64_t end_data, void* data, 
             if (ext->offset > start + written + length)
                 break;
 
-            if ((fcb->inode_item.flags & BTRFS_INODE_NODATACOW || ed->type == BTRFS_FILE_EXTENT_PREALLOC) && ext->unique && ed->compression == BTRFS_COMPRESS_NONE) {
+            // A snapshot shares the blocks of a page file, but Windows still writes to the places it was told.
+            if ((fcb->inode_item.flags & BTRFS_INODE_NODATACOW || ed->type == BTRFS_FILE_EXTENT_PREALLOC) &&
+                (ext->unique || fcb->Header.Flags2 & FSRTL_FLAG2_IS_PAGING_FILE) && ed->compression == BTRFS_COMPRESS_NONE) {
                 if (max(last_cow_start, start + written) < ext->offset) {
                     uint64_t start_write = max(last_cow_start, start + written);
 
