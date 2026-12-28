@@ -44,7 +44,7 @@ The tests below ran on Windows 11, with our build of the btrfs driver.
   the power is cut. No program can write into the driver's undo folders. [The design
   page](transactions.md) lists the limits.
 - **A real Windows update:** the December 2026 update (KB5143899) installs. Windows restarts on the
-  new version, and its own checks and the disk check are clean. The install step took 18 to 23
+  new version, and its own checks and the disk check are clean. The install step took 9 to 11
   minutes, and less than 7 on NTFS.
 - **Our own installer:** a USB stick installs Windows 11 in the free space of a disk, beside a Linux. The
   copy takes about 8 minutes in a VM, then Windows sets itself up and reaches the desktop. The Linux files

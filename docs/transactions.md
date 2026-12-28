@@ -1,6 +1,6 @@
 # File transactions on btrfs: the design
 
-Written on 2026-12-27, changed on 2026-12-28 after two reviews. It covers stages 2 and 3 of step 10 in
+Written on 2026-12-27, changed on 2026-12-28 after three reviews. It covers stages 2 and 3 of step 10 in
 [plan.md](plan.md): undo a cancelled transaction, and undo an unconfirmed one after a power cut.
 Stage 4 is not built.
 
@@ -60,7 +60,8 @@ Opening a file by its number is upstream code. For a folder that had moved, it g
 name until the next save. Patch 40 fixes that too: the rollback of a moved folder needs it.
 
 Everything that can fail for a note happens before its change: the undo folder is made and the note
-gets its memory. After the change, putting the note in place can't fail.
+gets its memory. After the change, putting the note in place can't fail. The note of a new file is
+put as soon as the file exists. So a create that fails after that point is undone too.
 
 ## Who may touch the undo folders
 
@@ -81,15 +82,25 @@ The driver runs the notes in `\$Txf` as the system. So no program may write any 
 
 ## When an undo step fails
 
-A step can fail: another program took the old name of a file, or the memory ran out. Then the driver
-stops at that step. The earlier changes count on it, so undoing them would hit the wrong files. The
-undo folder stays with its notes and kept files. What comes next depends on the reason:
+A step can fail: another program took the old name of a file, or the memory ran out. Low memory
+often passes, so a step that fails for it is tried again, up to five times, 200 ms apart. A move
+that failed after it began is not tried again: nobody knows how far it got.
 
-- **Low memory:** the folder gets no mark. The next start of Windows tries the rest again.
-- **Any other reason:** the folder gets a "failed" mark. The driver never tries it again on its own:
-  weeks later, the same numbers could be other files.
+Then the driver stops at that step. The earlier changes count on it, so undoing them would hit the
+wrong files. The undo folder stays with its notes and kept files, and gets a "failed" mark. The
+driver never tries a folder with this mark again on its own, whatever the reason was:
 
-Both write an error into Windows' system event log, with the source `btrfs` and the event number
+- **Programs work on the files again** once the transaction is over. A later try would undo their
+  work without a word.
+- **The numbers may mean other files** weeks later.
+
+The mark can't get lost for low memory: its memory is set aside when the transaction begins. It is
+saved on the disk before other programs get to the files.
+
+A moved folder can't go back when its old folder now lies inside it: the way back would be a loop.
+The rollback stops there too.
+
+The stop writes an error into Windows' system event log, with the source `btrfs` and the event number
 1000. Its text names the folder, for example
 `\$Txf\000000000000002a: the rollback of a file transaction stopped`. Its data holds the status code
 of the step that failed. The driver has no text file for its events, so the Event Viewer first says
@@ -114,12 +125,11 @@ rd /s /q C:\$Txf\000000000000002a
 The driver allows this only for a folder with the "failed" mark. The person must be allowed to
 delete it by its access rules, which name the system and administrators. Every other undo folder
 stays closed.
-A folder that stopped for low memory has no mark, so it can't be removed: restart Windows.
 
 ## Commit, rollback and power cut
 
 - **Rollback:** the driver reads the notes from the last to the first and undoes each one. Then it
-  deletes the undo folder.
+  deletes the undo folder and saves the disk index.
 - **Commit, first half:** KTM asks if the driver can commit. The driver stops new requests, writes
   the cached data of the transaction's files and saves the disk index. If any of this fails, it
   answers no, and the transaction is cancelled.
@@ -128,16 +138,46 @@ A folder that stopped for low memory has no mark, so it can't be removed: restar
 - **A program that dies:** KTM cancels its transactions, so this is a rollback.
 - **Power cut:** at the next start, the driver looks for undo folders in each writable subvolume. A
   folder with the "confirmed" mark is deleted. One with the "failed" mark stays. Any other is rolled
-  back, with the same code as above.
+  back, with the same code as above. Without the memory for a "failed" mark, nothing is undone and
+  the volume is read-only until the next start.
 - **Old handles:** after the end of a transaction, its file handles refuse every change. A delete
   that such a handle still carries is dropped.
 - **Writes:** every write of a transaction takes the driver's normal path, where the old content is
   copied first. The cache has a shorter path for writes, and the driver refuses it for these files.
-- **A delete while others have the file open:** the file moves to the undo folder when the handle
-  of the transaction closes. The other programs keep reading it.
+- **A delete while others have the file open:** the file moves to the undo folder when the last
+  handle of the transaction on it closes. The other programs keep reading it. Until then the
+  transaction can take the delete back through one of its handles.
 
 The log for safe small writes (patch 21) saves one file without the index. It would save a change
 without its note. So a file touched by a transaction gets a full save instead.
+
+## How the files stay closed to others
+
+Other programs and other transactions can't change a file that a running transaction created,
+changed, moved or deleted. This holds until the end of the transaction is saved on the disk, so
+also during its rollback. Otherwise a rollback would throw their work away. Two things keep it so:
+
+- **A mark on the file in memory.** Every open for writing and every change looks at it.
+- **A list in the transaction:** the file numbers of all its files, in a hash table. The driver
+  forgets a file that nobody has open at each save, every 30 seconds, and the mark goes with it.
+  When such a file is read from the disk again, the driver looks its number up in the running
+  transactions, and puts the mark back.
+
+The room for a number is set aside before the change, so marking the file after it can't fail.
+
+The other way would be to keep every marked file in memory until the end. The list won for these
+reasons:
+
+- **Unmount and a removed volume:** a list of numbers holds nothing that must be let go in time. It
+  is only freed.
+- **A file deleted in the transaction** keeps its number in the undo folder, so the list still fits.
+- **Hundreds of thousands of files:** a number takes 16 bytes, and 32 to 64 with the free room of the
+  table. That is 16 MB for 300 000 files. A file kept in memory takes about 1 kB, as an estimate.
+- **No transaction, no cost:** reading a file from the disk first reads one counter. It is zero as
+  long as no transaction has changed a file.
+
+If the end of a transaction can't be saved, its files stay closed until the volume is mounted again.
+The next start then undoes or finishes it from the disk, before any program runs.
 
 ## Locks
 
@@ -147,6 +187,9 @@ The driver's lock order stays: `tree_lock`, then `size_lock`, then the file's `H
 - **No new lock around operations.** A transaction counts the operations in flight (a Windows
   "rundown" counter). Commit and rollback wait for zero, and hold no file system lock while they wait.
 - **The undo list** has one small mutex. Only the locks of the undo folders are taken inside it.
+- **The list of transactions,** with their handles and their file numbers, has one lock. Nothing is
+  taken inside it. Reading a file from the disk looks a number up there, under the lock of the
+  volume's list of files.
 - **The first undo folder of a subvolume** is looked for and made under one mutex. So two
   transactions that start together can't both make `\$Txf`.
 - **Joining a transaction** calls KTM, and KTM calls the driver back at the end. The join has its own
@@ -178,6 +221,12 @@ The driver's lock order stays: `tree_lock`, then `size_lock`, then the file's `H
   alone: a transaction counts as confirmed once its index save is on the disk. A cut in the short
   time between the two can leave the registry confirmed and the files undone. Closing this gap means
   registering as a "durable" member with KTM, which is a later step.
+- **Two requests of the btrfs driver** can't be undone: "set inode info" and "set attribute", which
+  its own Explorer pages use. They are refused inside a transaction. Other programs can't use them on
+  a file that a running transaction changed.
+- **A rollback waits for a save of the disk index,** as a commit does.
+- **A delete still asked for at the commit** is dropped, when the transaction has the file open under
+  another handle at that time.
 - **Extra data streams and moves between subvolumes** are refused inside a transaction. So is an
   overwrite of a file that has extra streams, because the overwrite deletes them.
 - **Writes through a memory map** are not noticed, so they are not undone.
@@ -224,13 +273,13 @@ and on the disk until the transaction ends. So the largest transaction needed ab
 files share their data with the originals, and take space only where the originals change.
 
 `DEFINE=TXF_TEST driver/build.sh` builds a test driver. It writes these counts to the serial port,
-one line per transaction. Three file names make it fail on purpose, which is how the tests see a
+one line per transaction. Four file names make it fail on purpose, which is how the tests see a
 failure:
 
 - **`txf-test-fail`:** a transaction that creates this file fails, so its commit is refused.
 - **`txf-test-undo-fail`:** the rollback can't undo the creation of this file, and stops there.
-- **`txf-test-undo-nomem`:** the same, but the step fails like low memory, and only until the next
-  start of Windows.
+- **`txf-test-undo-nomem`:** the same, but the step fails like low memory, at each of the five tries.
+- **`txf-test-undo-retry`:** the step fails like low memory twice, and works at the third try.
 
 ## What stage 4 would add
 
