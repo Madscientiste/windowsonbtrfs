@@ -103,7 +103,7 @@ All of this was tested on Windows 11, in virtual machines.
   to reach the disk waits about ten times longer.
 - **NTFS-only features:** file encryption (EFS), shadow copies, NTFS compression and `chkdsk`.
 - **Linux disks:** the new Windows does not show the btrfs disks of a Linux yet.
-- **Docker Desktop:** it fails to start once, at the second start after its installation. Later starts work.
+- **Docker Desktop:** it can fail at the second start after its installation. Later starts work.
 - **Crash dumps:** when Windows crashes, it can't save its memory for later study.
 - **Windows' own recovery screen:** the installer does not set it up.
 
