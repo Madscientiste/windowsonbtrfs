@@ -4382,8 +4382,13 @@ NTSTATUS __stdcall drv_set_information(IN PDEVICE_OBJECT DeviceObject, IN PIRP I
             Status = set_case_sensitive_information(Irp);
             break;
 
+        // The mark says which reserved space the file counts against. We reserve none, so there is nothing
+        // to keep, but Windows Search stops when it can't set it.
         case FileStorageReserveIdInformation:
-            WARN("unimplemented FileInformationClass FileStorageReserveIdInformation\n");
+            if (IrpSp->Parameters.SetFile.Length < sizeof(ULONG))
+                Status = STATUS_INFO_LENGTH_MISMATCH;
+            else
+                Status = *(ULONG*)Irp->AssociatedIrp.SystemBuffer <= 3 ? STATUS_SUCCESS : STATUS_INVALID_PARAMETER;
             break;
 
 #ifndef _MSC_VER
@@ -5620,6 +5625,17 @@ static NTSTATUS query_info(device_extension* Vcb, PFILE_OBJECT FileObject, PIRP 
 
             break;
         }
+
+        case FileStorageReserveIdInformation:
+            if (length < (LONG)sizeof(ULONG)) {
+                Status = STATUS_INFO_LENGTH_MISMATCH;
+                break;
+            }
+
+            *(ULONG*)Irp->AssociatedIrp.SystemBuffer = 0; // no reserve
+            length -= sizeof(ULONG);
+            Status = STATUS_SUCCESS;
+            break;
 
         case FileStatInformation:
         {
