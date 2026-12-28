@@ -559,6 +559,7 @@ typedef struct {
     LIST_ENTRY space;
     LIST_ENTRY space_size;
     LIST_ENTRY deleting;
+    LIST_ENTRY committing;
     LIST_ENTRY changed_extents;
     LIST_ENTRY range_locks;
     ERESOURCE range_locks_lock;
@@ -581,6 +582,7 @@ typedef struct {
 
     LIST_ENTRY list_entry;
     LIST_ENTRY list_entry_balance;
+    LIST_ENTRY list_entry_committing;
 } chunk;
 
 typedef struct {
@@ -780,6 +782,12 @@ typedef struct _device_extension {
     ERESOURCE fileref_lock;
     ERESOURCE load_lock;
     _Has_lock_level_(tree_lock) ERESOURCE tree_lock;
+    ERESOURCE commit_lock; // taken before tree_lock
+    volatile LONG commits;
+    NTSTATUS commit_status;
+    bool commit_alone;
+    volatile bool saving; // the disk does not use the trees in memory yet
+    LIST_ENTRY committing_chunks;
     PNOTIFY_SYNC NotifySync;
     LIST_ENTRY DirNotifyList;
     bool need_write;
