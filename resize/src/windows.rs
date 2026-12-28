@@ -151,8 +151,8 @@ impl Volume {
             driver::STATUS_DEVICE_NOT_READY => bail!(
                 "the driver can't shrink {} below {size} bytes: Windows uses a file past that point as \
                  memory, and the driver can't move it. Turn off the page file, hibernation \
-                 (powercfg /h off) and memory dumps (Startup and Recovery: none). Then restart, and \
-                 try again",
+                 (powercfg /h off) and memory dumps (Startup and Recovery: none), and restart. Then \
+                 delete C:\\DumpStack.log.tmp if it is there, restart once more, and try again",
                 self.drive
             ),
             status => bail!(

@@ -1,8 +1,9 @@
 # The resize test (see test.sh). Each start of Windows runs the next phase:
 #   0. turns the page file and the other paging files off, as a shrink needs, then restarts;
-#   1. shrinks C: while two programs write files, then restarts;
-#   2. checks the files, grows C: back, turns the paging files on again, then restarts;
-#   3. checks the files and the sizes once more.
+#   1. deletes the crash dump log of the last start, then restarts once more;
+#   2. shrinks C: while two programs write files, then restarts;
+#   3. checks the files, grows C: back, turns the paging files on again, then restarts;
+#   4. checks the files and the sizes once more.
 # Every result goes to out\results.txt as PASS or FAIL.
 param([string]$Out)
 $ErrorActionPreference = 'Stop'
@@ -67,8 +68,11 @@ if ($phase -eq 0) {
     & "$job\paging-files.ps1" -On $false
     $next = 1
 } elseif ($phase -eq 1) {
-    # A log of an older start can stay behind. It is not in use when it can be deleted.
+    # Windows opens a log that an older start left behind as memory, and the driver then keeps its
+    # place until the next restart.
     Remove-Item -Force -ErrorAction SilentlyContinue C:\DumpStack.log.tmp
+    $next = 2
+} elseif ($phase -eq 2) {
     Check 'Windows runs without paging files' {
         Same (Get-ChildItem C:\ -Force -Filter *.sys).Name ''
         Same (Test-Path C:\DumpStack.log.tmp) False
@@ -112,8 +116,8 @@ if ($phase -eq 0) {
     Check 'the other partitions stay' { Same (Others) (Get-Content "$Out\others.txt") }
     CheckFiles
     $after | ConvertTo-Json -Depth 4 | Out-File -Encoding ascii "$Out\shrunk.json"
-    $next = 2
-} elseif ($phase -eq 2) {
+    $next = 3
+} elseif ($phase -eq 3) {
     $before = Get-Content "$Out\before.json" | ConvertFrom-Json
     $shrunk = Get-Content "$Out\shrunk.json" | ConvertFrom-Json
     CheckFiles
@@ -130,7 +134,7 @@ if ($phase -eq 0) {
     }
     Check 'the other partitions stay' { Same (Others) (Get-Content "$Out\others.txt") }
     & "$job\paging-files.ps1" -On $true
-    $next = 3
+    $next = 4
 } else {
     $before = Get-Content "$Out\before.json" | ConvertFrom-Json
     CheckFiles

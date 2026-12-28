@@ -1,7 +1,8 @@
 # The power cut test of a shrink (see tests/resize-cut/test.sh).
 # First start: turns the page file and the other paging files off, as a shrink needs, and restarts.
-# Second start: writes 300 files, then shrinks C:. The host cuts the power while the driver moves data.
-# Third start (job\target.txt, from the host): checks the files and the sizes, then runs the same shrink to its end.
+# Second start: deletes the crash dump log of the first start, and restarts once more.
+# Third start: writes 300 files, then shrinks C:. The host cuts the power while the driver moves data.
+# Fourth start (job\target.txt, from the host): checks the files and the sizes, then runs the same shrink to its end.
 # Lines for the host go to the serial port, because a cut can lose what Windows wrote to the job disk.
 param([string]$Out)
 $ErrorActionPreference = 'Stop'
@@ -14,6 +15,11 @@ if (-not (Test-Path "$job\paging-files-off.txt")) {
     New-Item -ItemType File "$job\paging-files-off.txt", "$job\reboot" | Out-Null
     return
 }
+if (-not (Test-Path "$job\log-deleted.txt")) {
+    Remove-Item -Force -ErrorAction SilentlyContinue C:\DumpStack.log.tmp
+    New-Item -ItemType File "$job\log-deleted.txt", "$job\reboot" | Out-Null
+    return
+}
 $port = New-Object System.IO.Ports.SerialPort 'COM1', 115200
 $port.NewLine = "`n"
 $port.Open()
@@ -22,7 +28,6 @@ function Say($text) { $port.WriteLine($text) }
 function Show { & $resize show C: --json | ConvertFrom-Json }
 
 if (-not (Test-Path "$job\target.txt")) {
-    Remove-Item -Force -ErrorAction SilentlyContinue C:\DumpStack.log.tmp
     New-Item -ItemType Directory -Force $dir | Out-Null
     for ($n = 0; $n -lt 300; $n++) {
         $b = Content $n

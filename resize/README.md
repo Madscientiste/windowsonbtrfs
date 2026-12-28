@@ -35,11 +35,14 @@ spread out. The driver then stops, and the sizes stay as they were.
 
 The driver can't move a file that Windows writes as memory. These are the page file, the hibernation
 file, and the files Windows keeps ready for a memory dump, such as `C:\DumpStack.log.tmp`. When one of
-them lies past the new end, the shrink is refused. Turn them off first, restart, and try again:
+them lies past the new end, the shrink is refused. Turn them off first, and restart:
 
 - **Page file:** System properties, Advanced, Performance settings, Virtual memory: no paging file.
 - **Hibernation:** `powercfg /h off`.
 - **Memory dumps:** System properties, Advanced, Startup and Recovery, Write debugging information: none.
+
+Then delete `C:\DumpStack.log.tmp` if it is still there, and restart once more. Windows opens that old
+log at the start, and the driver keeps its place until the next restart. `tests/resize` does all this.
 
 Turn them on again after the shrink.
 
