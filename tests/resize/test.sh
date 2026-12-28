@@ -3,7 +3,7 @@
 # space and fills it with files before the next restart. Linux then checks the whole btrfs, and that
 # no other partition changed.
 # Usage: tests/resize/test.sh VM [GIB]     (GIB: the new size of C:, 25 by default)
-# On win11-stick, the last data lies past 25 GiB, so the driver has to move some.
+# On win11-btrfs, the last data lies past 25 GiB, so the driver has to move some.
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 . "$HERE/../../lab/env.sh"

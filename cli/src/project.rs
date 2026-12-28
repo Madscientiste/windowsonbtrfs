@@ -8,7 +8,7 @@ use anyhow::{Context, Result, bail};
 use clap::ValueEnum;
 use serde::{Deserialize, Serialize};
 
-pub const DEFAULT_VM: &str = "win11-stick-patched";
+pub const DEFAULT_VM: &str = "win11-btrfs";
 
 /// Where the repository and its large files are.
 pub struct Project {

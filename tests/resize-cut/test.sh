@@ -3,7 +3,7 @@
 # must not be smaller than the file system. The same shrink then runs to its end. Linux checks the
 # whole btrfs after the cut, and at the end.
 # Usage: tests/resize-cut/test.sh VM [GIB] [WHEN]
-#   GIB: the new size of C:, 25 by default. On win11-stick, the last data lies past 25 GiB.
+#   GIB: the new size of C:, 25 by default. On win11-btrfs, the last data lies past 25 GiB.
 #   WHEN: "move" cuts up to 2 seconds after the driver starts to move data (the default).
 #         "partition" cuts right after wob-resize says that the partition changes.
 set -euo pipefail

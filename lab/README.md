@@ -66,18 +66,18 @@ They are in [../tests](../tests/README.md).
 
 1. `installer/build.sh` builds our install stick. [../installer/README.md](../installer/README.md) says what
    it needs first.
-2. `tests/install/test.sh win11-stick` installs Windows from it, next to a small Linux. It keeps the result
-   as the base VM `win11-stick`.
-3. `lab/update-driver.sh win11-stick` makes the base VM `win11-stick-patched`, with the driver from
-   `driver/build.sh`. The tests use this one.
+2. `tests/install/test.sh win11-btrfs` installs Windows from it, next to a small Linux. It keeps the result
+   as the base VM `win11-btrfs`.
+3. `lab/update-driver.sh win11-btrfs` makes the base VM `win11-btrfs-patched`, with the driver from
+   `driver/build.sh`. Tests run on `win11-btrfs`; give them `--vm win11-btrfs-patched` to try a new driver.
 
-After a new Quibble build, `lab/update-bootloader.sh win11-stick` puts it in that VM without installing again.
+After a new Quibble build, `lab/update-bootloader.sh win11-btrfs` puts it in that VM without installing again.
 
 `lab/to-btrfs.sh win10 master` converts an NTFS base VM instead, into `win10-btrfs-master`.
 
 ## Secure Boot with our own keys
 
-`lab/secure-boot.sh win11-stick-patched` makes the base VM `win11-stick-patched-secureboot`.
+`lab/secure-boot.sh win11-btrfs-patched` makes the base VM `win11-btrfs-patched-secureboot`.
 Its firmware has Secure Boot on, and only starts what our own key or Microsoft's signed. The script signs
 the boot loader and its btrfs reader, and turns test mode off. It needs `uv`.
 
@@ -97,7 +97,7 @@ The driver is WinBtrfs 1.10 with the fixes in `driver/patches/`. Its certificate
 machine. These VMs use Windows' test mode, which also loads the driver later than at start-up.
 
 1. `driver/build.sh` builds the driver in a container.
-2. `lab/update-driver.sh win11-stick` makes the base VM `win11-stick-patched` with it.
+2. `lab/update-driver.sh win11-btrfs` makes the base VM `win11-btrfs-patched` with it.
 3. `lab/btrfs-progs/build.sh` builds a `btrfs check` without a false error on snapshots.
    `lab/check-disk.sh` uses it.
 
