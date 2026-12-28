@@ -25,7 +25,9 @@ static BOOLEAN __stdcall acquire_for_lazy_write(PVOID Context, BOOLEAN Wait) {
 
     TRACE("(%p, %u)\n", Context, Wait);
 
-    if (!ExAcquireResourceSharedLite(&fcb->Vcb->tree_lock, Wait))
+    // A program can hold tree_lock while Windows makes it wait for this very write. So don't queue
+    // behind a flush that waits for that program: all three would wait for ever.
+    if (!ExAcquireSharedStarveExclusive(&fcb->Vcb->tree_lock, Wait))
         return false;
 
     if (!ExAcquireResourceExclusiveLite(fcb->Header.Resource, Wait)) {
