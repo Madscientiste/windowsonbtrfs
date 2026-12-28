@@ -43,6 +43,9 @@ accepts such a policy, so turn Secure Boot on right after the installation, befo
 The boot menu gets two entries for the new Windows. The normal one uses Microsoft's loader. "Backup start" uses only
 ours, for when the normal one stops on an error screen.
 
+The installer turns off Fast Startup. With it, each shutdown is a hibernation: Linux could change the disk under the
+saved session, and a snapshot could come back at the next normal start.
+
 ## The commands
 
 ```sh

@@ -29,8 +29,10 @@ try {
 
     # Fast Startup leaves NTFS half-mounted, which breaks offline conversion to btrfs. It also turns
     # each shutdown into a hibernation, and Linux could then change the disk under the saved session.
+    $power = 'HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager\Power'
+    (Get-ItemProperty $power).HiberbootEnabled | Set-Content C:\lab\fast-startup.txt # for tests/install
     powercfg /hibernate off
-    Set-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager\Power' HiberbootEnabled 0
+    Set-ItemProperty $power HiberbootEnabled 0
     powercfg /change standby-timeout-ac 0
     powercfg /change monitor-timeout-ac 0
 
