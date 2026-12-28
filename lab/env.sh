@@ -77,6 +77,9 @@ pack_winbtrfs() {
     cp -r "$src"/btrfs.inf "$src"/btrfs-vol.inf "$src"/btrfs.cat "$src"/amd64 "$ROOT/tests/install-winbtrfs.ps1" "$dir/"
 }
 
+# on_btrfs VM: whether this base VM starts from btrfs. Only those have a freeldr.ini.
+on_btrfs() { [ -f "$LAB/vms/$1/freeldr.ini" ]; }
+
 # find_windows DISK.qcow2: sets WIN_NUMBER, WIN_START and WIN_SIZE to the first partition of the type "basic data",
 # and ESP_START and ESP_SIZE to the last boot partition in front of it. Another system may have its own before those.
 # Without a Windows on the disk, they are empty.

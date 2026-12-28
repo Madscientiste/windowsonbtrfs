@@ -60,7 +60,7 @@ for ((round = 0; round <= CUTS; round++)); do
         losses=$((losses + 1))
     fi
     sed -n 's/^ACK \([0-9]*\)$/\1/p' "$RUN/serial-$round.log" >>"$RUN/acked.txt"
-    if [[ "$VM" == *btrfs* ]]; then
+    if on_btrfs "$VM"; then
         if "$ROOT/lab/check-disk.sh" "$RUN/vm/disk.qcow2" >"$RUN/check-$round.txt" 2>&1; then
             echo "round $round: btrfs check: no error"
         else

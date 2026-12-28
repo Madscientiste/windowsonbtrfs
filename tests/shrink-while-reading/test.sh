@@ -15,7 +15,7 @@ RUN_DIR="$RUN/vm" RUN_TIMEOUT="$((SECONDS_IN_VM + 200))s" "$ROOT/lab/vm.sh" run 
     die "FAIL: Windows is frozen or crashed; see $RUN/vm.log"
 cat "$RUN/vm/out/results.txt" || die "FAIL: see $RUN/vm/out"
 grep -q '^PASS' "$RUN/vm/out/results.txt" || die "FAIL: a program got stuck or read a wrong byte"
-if [[ "$VM" == *btrfs* ]]; then
+if on_btrfs "$VM"; then
     "$ROOT/lab/check-disk.sh" "$RUN/vm/disk.qcow2" >"$RUN/check.txt" 2>&1 || die "FAIL: btrfs check, see $RUN/check.txt"
 fi
 echo "PASS: shrink while reading"

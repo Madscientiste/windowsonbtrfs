@@ -58,7 +58,7 @@ for ((round = 0; round <= CUTS; round++)); do
     fi
     ack="$(sed -n 's/^ACK \([0-9]*\)$/\1/p' "$RUN/serial-$round.log" | tail -1)"
     last="${ack:-$last}"
-    [[ "$VM" != *btrfs* ]] || "$ROOT/lab/check-disk.sh" "$RUN/vm/disk.qcow2" >"$RUN/check-$round.txt" 2>&1 ||
+    ! on_btrfs "$VM" || "$ROOT/lab/check-disk.sh" "$RUN/vm/disk.qcow2" >"$RUN/check-$round.txt" 2>&1 ||
         { echo "round $round: btrfs check: ERRORS, see $RUN/check-$round.txt"; failed=1; }
 done
 [ "$failed" = 0 ] || { echo "FAIL: see $RUN"; exit 1; }
