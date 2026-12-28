@@ -17,6 +17,9 @@
 
 #include "btrfs_drv.h"
 
+#define MAX_WRITE_COPY 0x1000000
+#define MIN_WRITE_COPY 0x10000
+
 typedef struct {
     uint64_t start;
     uint64_t end;
@@ -4763,6 +4766,52 @@ NTSTATUS compress_inline(fcb* fcb, uint8_t* buf, unsigned int length,
     return Status;
 }
 
+// A program, or a mapped file, can change the memory while it's being written. The checksum has to match what
+// reaches the disk, so both are made from our own copy.
+__attribute__((nonnull(1,4,5,7)))
+static NTSTATUS write_file_copied(fcb* fcb, uint64_t start, uint64_t end, uint8_t* data, PIRP Irp, bool paging_io, LIST_ENTRY* rollback) {
+    NTSTATUS Status = STATUS_SUCCESS;
+    ULONG size = (ULONG)min(end - start, MAX_WRITE_COPY);
+    uint8_t* copy;
+
+    while (!(copy = ExAllocatePoolWithTag(NonPagedPool, size, ALLOC_TAG)) && size > MIN_WRITE_COPY) {
+        size = (ULONG)sector_align(size / 2, fcb->Vcb->superblock.sectorsize);
+    }
+
+    if (!copy) {
+        // Windows writes mapped files to get memory back, so that has to work without any.
+        if (paging_io)
+            return do_write_file(fcb, start, end, data, Irp, Irp->MdlAddress != NULL, 0, rollback);
+
+        ERR("out of memory\n");
+        return STATUS_INSUFFICIENT_RESOURCES;
+    }
+
+    while (start < end) {
+        ULONG len = (ULONG)min(end - start, size);
+
+        try {
+            RtlCopyMemory(copy, data, len);
+        } except (EXCEPTION_EXECUTE_HANDLER) {
+            Status = GetExceptionCode();
+        }
+
+        if (!NT_SUCCESS(Status))
+            break;
+
+        Status = do_write_file(fcb, start, start + len, copy, Irp, false, 0, rollback);
+        if (!NT_SUCCESS(Status))
+            break;
+
+        start += len;
+        data += len;
+    }
+
+    ExFreePool(copy);
+
+    return Status;
+}
+
 __attribute__((nonnull(1,2,4,5,11)))
 NTSTATUS write_file2(device_extension* Vcb, PIRP Irp, LARGE_INTEGER offset, void* buf, ULONG* length, bool paging_io, bool no_cache,
                      bool wait, bool deferred_write, bool write_irp, LIST_ENTRY* rollback) {
@@ -5146,7 +5195,9 @@ NTSTATUS write_file2(device_extension* Vcb, PIRP Irp, LARGE_INTEGER offset, void
                 goto end;
             }
         } else {
-            if (write_irp && Irp->MdlAddress && no_buf) {
+            if (write_irp && no_buf && !pagefile && !(fcb->inode_item.flags & BTRFS_INODE_NODATASUM) && !Irp->AssociatedIrp.SystemBuffer) {
+                Status = write_file_copied(fcb, start_data, end_data, data, Irp, paging_io, rollback);
+            } else if (write_irp && Irp->MdlAddress && no_buf) {
                 bool locked = Irp->MdlAddress->MdlFlags & (MDL_PAGES_LOCKED | MDL_PARTIAL);
 
                 if (!locked) {
