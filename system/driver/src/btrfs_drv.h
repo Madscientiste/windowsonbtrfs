@@ -802,6 +802,7 @@ typedef struct _device_extension {
     LONG open_files;
     _Has_lock_level_(fcb_lock) ERESOURCE fcb_lock;
     ERESOURCE fileref_lock;
+    ERESOURCE share_lock; // for fcb->share_access; held only while it changes
     ERESOURCE load_lock;
     _Has_lock_level_(tree_lock) ERESOURCE tree_lock;
     ERESOURCE commit_lock; // taken before tree_lock
@@ -1465,6 +1466,7 @@ NTSTATUS __stdcall drv_create(IN PDEVICE_OBJECT DeviceObject, IN PIRP Irp);
 
 ACCESS_MASK folder_access(file_ref* fileref, PSECURITY_SUBJECT_CONTEXT subjcont, bool subjcont_locked, KPROCESSOR_MODE processor_mode);
 
+void remove_share_access(PFILE_OBJECT FileObject, fcb* fcb);
 NTSTATUS open_fileref(_Requires_lock_held_(_Curr_->tree_lock) _Requires_exclusive_lock_held_(_Curr_->fcb_lock) _In_ device_extension* Vcb, _Out_ file_ref** pfr,
                       _In_ PUNICODE_STRING fnus, _In_opt_ file_ref* related, _In_ bool parent, _Out_opt_ USHORT* parsed, _Out_opt_ ULONG* fn_offset, _In_ POOL_TYPE pooltype,
                       _In_ bool case_sensitive, _In_opt_ PIRP Irp);
