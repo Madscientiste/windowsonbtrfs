@@ -1,7 +1,7 @@
 # Usage guide
 
-How to install Windows on btrfs, update it, go back to a snapshot, and change the size of `C:`. The last part
-says what to do [when Windows doesn't start](#when-windows-doesnt-start).
+How to install Windows on btrfs, update it, go back to a snapshot, change the size of `C:`, and use Secure
+Boot. The last part says what to do [when Windows doesn't start](#when-windows-doesnt-start).
 
 > [!WARNING]
 > **Virtual machines only.** Nothing was tried on a real computer yet. This guide uses the project's test
@@ -61,6 +61,12 @@ RUN_TIMEOUT=8h tools/lab/vm.sh again .lab/runs/my-windows
 ```
 
 After 8 hours, the script stops the VM as if the power was cut. Shut Windows down before that.
+
+**One VM at a time:** shut this Windows down before you run another command of this guide that starts a VM. Both
+would use the same screen address, and the second one would stop with an error.
+
+**For Hyper-V or WSL 2:** put `NESTED=1` in front of the command that starts Windows. The VM can then run
+virtual machines itself.
 
 ## Take a snapshot
 
@@ -125,7 +131,8 @@ cargo wob build bootloader
 tools/lab/update-driver.sh win11-btrfs
 ```
 
-It starts from the Windows you installed. What you changed in `my-windows` is not in it.
+It starts from the Windows you installed. What you changed in `my-windows` is not in it. The script
+stops if `win11-btrfs-patched` already exists.
 
 ## Resize C:
 
@@ -163,17 +170,20 @@ A shrink can take minutes, because it moves files first.
 Secure Boot is a setting of the computer. It only lets signed programs start. Our driver is not signed by
 Microsoft, so two things are needed:
 
-- **Your own keys,** which sign our boot loader. The computer must trust them.
-- **A policy file,** signed with your main key. It tells Microsoft's loader to trust our driver.
+- **Your own keys,** which sign our boot loader. The computer must trust them. The first one is called the
+  platform key.
+- **A policy file,** signed with the platform key. It tells Microsoft's loader to trust our driver.
 
 The order matters:
 
-1. Install with Secure Boot **off**.
-2. Turn it **on** before Windows starts for the first time. Windows decides at that start whether it accepts
+1. Put the signed boot loader and the policy file on the stick.
+2. Install with Secure Boot **off**.
+3. Turn it **on** before Windows starts for the first time. Windows decides at that start whether it accepts
    the policy.
 
-In the lab, one command makes the keys and the policy, and follows that order. It also needs
-[uv](https://docs.astral.sh/uv/), a tool that runs Python programs.
+In the lab, one command does all of this. First install [uv](https://docs.astral.sh/uv/), a tool that runs
+Python programs, and `xxd`, which often comes with the editor Vim. Without them, the command stops, and the error
+does not say why.
 
 ```sh
 SECURE_BOOT=1 tests/install/test.sh win11-btrfs-sb
@@ -201,14 +211,41 @@ it works, run `snapshot.exe --keep` in it.
 
 ### 3. No boot menu at all
 
-Open the computer's own boot list, and choose **Windows on btrfs**. The installer adds that line.
+Open the computer's own boot list, and choose **Windows on btrfs**. The installer adds that line. In the
+lab, press Esc as soon as the VM starts to open that list.
 
 ### It stopped after you turned on Secure Boot
 
-Windows may have refused the policy file. That happens when Secure Boot was still off at its first start. The
+Windows may have refused the policy file. That happens when the file was missing, or Secure Boot was still off,
+at its first start. The
 backup start doesn't need the policy. For the normal start, install again in the order above.
 
 ### Get your files out
 
-Linux can read the disk, even when Windows doesn't start. In the lab, shut the VM down, then use
-[the small Linux of the lab](../tools/lab/README.md#asking-a-real-linux).
+Linux can read the disk, even when Windows doesn't start. In the lab, a small Linux copies the files for you.
+This example takes the documents of the account `lab`.
+
+1. Shut the VM down.
+2. Make a second disk file. It keeps every change, so the real disk stays as it is.
+
+   ```sh
+   qemu-img create -f qcow2 -F qcow2 -b "$PWD/.lab/runs/my-windows/disk.qcow2" .lab/rescue.qcow2
+   ```
+
+3. Write the small script that Linux runs.
+
+   ```sh
+   cat > .lab/rescue.sh <<'END'
+   mount -t btrfs $WINDOWS /mnt || exit 1
+   tar -cf /dev/vdb -C /mnt/Users/lab Documents
+   END
+   ```
+
+4. Run it. The files end up in `rescue.tar`, which can hold 1 GB.
+
+   ```sh
+   tools/lab/linux-vm.sh .lab/rescue.qcow2 .lab/rescue.sh .lab/rescue.tar
+   tar -xf .lab/rescue.tar
+   ```
+
+5. Delete `rescue.qcow2` before you start that Windows again.

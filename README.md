@@ -97,7 +97,8 @@ All of this was tested on Windows 11, in virtual machines.
 - **The installer's screens:** they only install into free space. They can't delete an old Windows or load a
   driver yet.
 - **Secure Boot:** this setting of the computer only lets signed programs start. It must be off during the
-  installation. To turn it on after, you need your own keys and a few more steps.
+  installation. Turn it on before Windows starts for the first time. The
+  [guide](docs/guide.md#use-secure-boot) explains how.
 - **Speed:** Windows starts in 38 seconds, against 33 on NTFS. A program that waits for each small write
   to reach the disk waits about ten times longer.
 - **NTFS-only features:** file encryption (EFS), shadow copies, NTFS compression and `chkdsk`.

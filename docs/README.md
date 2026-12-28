@@ -4,7 +4,8 @@ Start with the [README](../README.md) of the project. These pages go further.
 
 ## Use it
 
-- **[Usage guide](guide.md):** install, update, go back to a snapshot, resize `C:`.
+- **[Usage guide](guide.md):** install, update, go back to a snapshot, resize `C:`, use Secure Boot, and
+  what to do when Windows doesn't start.
 - **[Status](status.md):** what works, what doesn't, the speed, and each bug we fixed.
 - **[NTFS tools we replace](alternatives.md):** what to use instead of tools such as `chkdsk`.
 
