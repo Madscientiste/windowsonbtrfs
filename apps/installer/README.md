@@ -12,7 +12,7 @@ does seven steps:
 2. **Format:** the boot partition gets FAT32, and the Windows partition gets btrfs.
 3. **Windows files:** unpacks Windows from Microsoft's install file, with Microsoft's tool DISM.
 4. **Driver:** adds our btrfs driver to the new Windows.
-5. **Boot loader:** puts our boot loader on the new boot partition.
+5. **Boot loader:** puts our boot loader on the new boot partition, in front of Microsoft's.
 6. **Settings:** copies an answer file, if the stick has one.
 7. **Boot entry:** adds "Windows on btrfs" to the computer's own boot list.
 
@@ -35,6 +35,10 @@ The result is `.lab/installer/stick.img`, about 9 GB. It holds Microsoft's files
 
 The small Windows runs in test mode, because our driver has a test signature. Secure Boot must be off
 while you install.
+
+To turn Secure Boot on after the installation, sign our loader with your own key. Also put a driver policy in the
+stick's `wob/policy` folder. `system/driver/policy/make.sh` makes it. Windows decides at its first start whether it
+accepts such a policy, so the file has to be there from the beginning.
 
 ## The commands
 

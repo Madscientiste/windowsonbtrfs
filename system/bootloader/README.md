@@ -1,7 +1,27 @@
 # The boot loader
 
-Quibble with our fixes. It takes the place of the Windows boot loader, because Microsoft's can't read
-btrfs.
+Quibble with our fixes. It shows the boot menu, then hands over to Microsoft's own loader, which can't read
+btrfs by itself.
+
+## What happens at a start
+
+1. **The menu:** ours takes the place of `EFI\Microsoft\Boot\bootmgfw.efi`. Microsoft's loader is kept beside it
+   as `bootmgfw-microsoft.efi`, unchanged.
+2. **The files:** our small `btrfs.efi` gives the firmware access to btrfs, and Microsoft's loader reads Windows
+   through the firmware. For a snapshot, it shows the snapshot as if it were the whole disk.
+3. **The note:** Microsoft's loader only tells Windows on which partition it starts. So we leave the disk's
+   ID and the snapshot's number in the firmware's memory. Our driver reads that note.
+4. **The hand-over:** Microsoft's loader starts Windows. Windows then gets the hypervisor, processor fixes, a
+   random kernel address and the TPM's record of the start.
+
+A menu entry does this with `/MSLOADER` in the `Options=` line of `freeldr.ini`. Without it, our own loader starts
+Windows itself, without those four things. It also does so in two other cases:
+
+- Microsoft's loader comes back with an error. When it shows its own error screen instead, it does not come back.
+- Secure Boot is on, and the [driver policy](../driver/policy/make.sh) is missing from the boot partition.
+  Microsoft's loader would then refuse our driver.
+
+## The files
 
 - **`picker.cpp`:** the boot menu, with each Windows and its snapshots.
 - **`hivelog.cpp`:** repairs the Windows registry after a power cut.
