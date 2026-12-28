@@ -16,9 +16,12 @@ does seven steps:
 6. **Settings:** copies an answer file, if the stick has one.
 7. **Boot entry:** adds "Windows on btrfs" to the computer's own boot list.
 
-It has its own boot partition, so it never changes the files of another Windows or of a Linux. The new Windows
-can read the btrfs disks of a Linux, but it can't write to them. To allow one, set `Readonly` to 0 in
-`HKLM\SYSTEM\CurrentControlSet\Services\btrfs\<id of that disk>`.
+It has its own boot partition, so it never changes the system files of another Windows or of a Linux. One file may
+change: each Windows keeps a copy of the computer's boot entries in `BCD`, and refreshes it when it starts.
+
+The new Windows does not show the btrfs disks of a Linux yet, because the driver's setup file is still missing (see
+`btrfs.inf` below). The installer already sets the rule for later: Windows may read such a disk, but not write to it.
+To allow one, set `Readonly` to 0 in `HKLM\SYSTEM\CurrentControlSet\Services\btrfs\<id of that disk>`.
 
 ## Make a stick
 
@@ -50,7 +53,8 @@ wob-install install --disk 0 --free-space 3221225472
 With `--json`, each line is one JSON object, for a program that shows the progress. Its `event` field is
 `disk`, `step`, `progress`, `done` or `error`.
 
-The log is `wob-install.log` on the new boot partition.
+The log is `wob-install.log`, on the stick and on the new boot partition. When something fails, the installer
+removes its new partitions, so you can try again.
 
 ## The code
 

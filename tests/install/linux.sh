@@ -5,5 +5,6 @@ sync
 echo "from Linux" >/mnt/last
 sync /mnt/last || fsync /mnt/last
 echo READY
+sleep 1 # the line needs time to leave the VM
 echo b >/proc/sysrq-trigger
 sleep 60

@@ -12,24 +12,20 @@ TMP="$(mktemp -d)"
 DAEMON=
 trap '[ -z "$DAEMON" ] || { kill "$DAEMON"; wait "$DAEMON" || true; }; rm -rf "$TMP"' EXIT
 
-qemu-img convert -O raw --image-opts \
-    "driver=raw,offset=0,size=1048576,file.driver=qcow2,file.file.filename=$DISK" "$TMP/head"
-truncate -s "$(qemu-img info --output=json "$DISK" | jq '."virtual-size"')" "$TMP/head"
-# Windows is on the first partition of the type "basic data".
-read -r START SIZE < <(sfdisk --json "$TMP/head" 2>/dev/null |
-    jq -r '[.partitiontable.partitions[] | select(.type == "EBD0A0A2-B9E5-4433-87C0-68B6B72699C7")][0] | "\(.start * 512) \(.size * 512)"')
+find_windows "$DISK"
+[ -n "$WIN_NUMBER" ] || die "no Windows partition on $DISK"
 touch "$TMP/windows"
 qemu-storage-daemon \
     --blockdev "driver=file,node-name=file,filename=$DISK,read-only=on" \
     --blockdev driver=qcow2,node-name=disk,file=file,read-only=on \
-    --blockdev "driver=raw,node-name=part,file=disk,offset=$START,size=$SIZE,read-only=on" \
+    --blockdev "driver=raw,node-name=part,file=disk,offset=$WIN_START,size=$WIN_SIZE,read-only=on" \
     --export "type=fuse,id=e,node-name=part,mountpoint=$TMP/windows" >"$TMP/log" 2>&1 &
 DAEMON=$!
 for _ in $(seq 50); do
-    [ "$(stat -c %s "$TMP/windows")" != "$SIZE" ] || break
+    [ "$(stat -c %s "$TMP/windows")" != "$WIN_SIZE" ] || break
     sleep 0.1
 done
-[ "$(stat -c %s "$TMP/windows")" = "$SIZE" ] || { cat "$TMP/log" >&2; die "QEMU did not show the partition"; }
+[ "$(stat -c %s "$TMP/windows")" = "$WIN_SIZE" ] || { cat "$TMP/log" >&2; die "QEMU did not show the partition"; }
 CHECK="$LAB/tools/btrfs-progs-lab/btrfs" # from lab/btrfs-progs/build.sh
 [ -x "$CHECK" ] || CHECK=btrfs
 [ $# -gt 0 ] || set -- "$CHECK" check --readonly --check-data-csum {}

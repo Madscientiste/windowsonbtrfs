@@ -27,10 +27,25 @@ part() {
     qemu-img convert -O raw --image-opts \
         "driver=raw,offset=$1,size=$2,file.driver=qcow2,file.file.filename=$disk" "$3"
 }
-# The Linux partitions, without the partition table in front of them.
+# The two partitions of the Linux itself, byte for byte.
 linux_hash() {
-    part "$MIB" "$((FREE - MIB))" "$TMP/linux.part"
+    part "$((512 * MIB))" "$((FREE - 512 * MIB))" "$TMP/linux.part"
     sha256sum <"$TMP/linux.part"
+}
+# The files on the Linux's boot partition. Windows adds an empty folder
+# "System Volume Information" to each disk it sees, and must leave the rest alone.
+boot_files() {
+    local dir
+    dir="$(mktemp -d -p "$TMP")"
+    part "$MIB" "$((511 * MIB))" "$TMP/linux.boot"
+    mcopy -s -i "$TMP/linux.boot" ::/ "$dir/"
+    (cd "$dir" && find . -path './System Volume Information' -prune -o -type d -print -o -type f -printf '%p %s\n' -exec sha256sum {} + | sort)
+}
+# same WHEN: stops when the Linux is not as it was before the installation.
+same() {
+    [ "$before" = "$(linux_hash)" ] || die "FAIL: the Linux has changed $1"
+    boot_files >"$RUN/boot-files-now.txt"
+    diff "$RUN/boot-files.txt" "$RUN/boot-files-now.txt" || die "FAIL: the Linux's boot partition has changed $1"
 }
 
 # A disk with a boot partition and a btrfs that spans two partitions, all with files on them.
@@ -52,11 +67,16 @@ qemu-img convert -O qcow2 "$TMP/disk.raw" "$disk"
 "$ROOT/lab/linux-vm.sh" "$disk" "$HERE/linux.sh" >"$RUN/linux.log" 2>&1 || true
 grep -aq '^READY' "$RUN/linux.log" || die "the Linux did not write its files, see $RUN/linux.log"
 before="$(linux_hash)"
+boot_files >"$RUN/boot-files.txt"
 
 # The stick, with the lab's answers to Windows' questions.
 stick="$TMP/stick.img"
 cp --reflink=auto "$STICK" "$stick"
-printf '@"%%~dp0wob-install.exe" install --disk 0 --free-space %s\r\n@wpeutil shutdown\r\n' "$FREE" >"$TMP/start.cmd"
+# The first try fails, because the stick has no Windows number 99. It must give the free space back.
+# The stick itself can be disk 0 or 1, and has no free space.
+printf '%s\r\n' "@set install=\"%~dp0wob-install.exe\" install --free-space $FREE" \
+    '@for %%d in (0 1) do @%install% --disk %%d --image 99 & type "%~dp0..\wob-install.log" >>"%~dp0first-try.log"' \
+    '@%install% --size 68719476736 --disk 0 || %install% --size 68719476736 --disk 1' '@wpeutil shutdown' >"$TMP/start.cmd"
 mcopy -o -i "$stick@@1M" "$TMP/start.cmd" ::/wob/
 mcopy -o -i "$stick@@1M" "$ROOT/lab/answer/autounattend.xml" ::/wob/unattend.xml
 mmd -i "$stick@@1M" ::/wob/extra
@@ -69,14 +89,13 @@ timeout 40m qemu-system-x86_64 -name lab-install -machine q35,accel=kvm -cpu hos
     -drive "if=pflash,format=raw,readonly=on,file=$OVMF_CODE" -drive "if=pflash,format=raw,file=$RUN/vm/vars.fd" \
     -drive "if=none,id=disk,file=$disk,format=qcow2,discard=unmap,detect-zeroes=unmap" \
     -device ide-hd,drive=disk,bus=ide.0 \
-    -device qemu-xhci -drive "if=none,id=stick,file=$stick,format=raw,snapshot=on" \
+    -device qemu-xhci -drive "if=none,id=stick,file=$stick,format=raw" \
     -device usb-storage,drive=stick,removable=on,bootindex=1 -device usb-tablet \
     -display none -vnc "127.0.0.1:${VNC:-1}" -nic none -serial "file:$RUN/serial.log" \
     -qmp "unix:$RUN/vm/qmp.sock,server=on,wait=off" || die "FAIL: the stick did not finish"
 
-# The installer leaves its log on the partition it starts Windows from.
-part "$FREE" "$((300 * MIB))" "$TMP/boot.raw"
-mcopy -n -i "$TMP/boot.raw" ::/wob-install.log "$RUN/" || die "FAIL: the installer did not get as far as its log"
+mcopy -n -i "$stick@@1M" ::/wob/first-try.log ::/wob-install.log "$RUN/" || die "FAIL: the installer left no log"
+grep -q '^removed the new partitions' "$RUN/first-try.log" || die "FAIL: the first try left its partitions, see $RUN/first-try.log"
 ! grep '^error:' "$RUN/wob-install.log" || die "FAIL: see $RUN/wob-install.log"
 echo "installed in $((SECONDS - start)) s"
 "$ROOT/lab/check-disk.sh" "$disk" >"$RUN/check-1.txt" || die "FAIL: btrfs check, see $RUN/check-1.txt"
@@ -85,15 +104,19 @@ ln -s "$RUN/vm" "$LAB/vms/$name"
 xorriso -as mkisofs -quiet -J -V LABANSWER -o "$RUN/vm/answer.iso" "$ROOT/lab/answer"
 "$ROOT/lab/vm.sh" resume "$name" >"$RUN/first-start.log" 2>&1 ||
     die "FAIL: Windows did not finish its setup, see $RUN/first-start.log"
-[ "$before" = "$(linux_hash)" ] || die "FAIL: the Linux has changed"
+same "during the setup of Windows"
 "$ROOT/lab/check-disk.sh" "$disk" >"$RUN/check-2.txt" || die "FAIL: btrfs check, see $RUN/check-2.txt"
 
 RUN_DIR="$RUN/beside" "$ROOT/lab/vm.sh" run "$name" "$HERE/job" >"$RUN/beside.log" 2>&1 ||
     die "FAIL: Windows and the Linux disk, see $RUN/beside.log"
 disk="$RUN/beside/disk.qcow2"
-[ "$before" = "$(linux_hash)" ] || die "FAIL: Windows has changed the Linux while it read it"
+same "while Windows read it"
 if [ -n "$VM" ]; then
     unlink "$LAB/vms/$VM"
+    disk="$RUN/vm/disk.qcow2"
+    find_windows "$disk"
+    part "$ESP_START" "$ESP_SIZE" "$TMP/new.boot"
+    mcopy -i "$TMP/new.boot" ::/EFI/Microsoft/Boot/freeldr.ini "$RUN/vm/" # for lab/update-driver.sh
     mv "$RUN/vm" "$LAB/vms/$VM"
 fi
 echo "PASS: Windows is installed in $((SECONDS - start)) s, and the Linux beside it did not change"

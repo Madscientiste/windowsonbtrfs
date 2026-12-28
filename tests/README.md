@@ -36,8 +36,13 @@ with `KEEP=1` to look at the disks. A test makes small disks on top of a base VM
 
 - **`install/test.sh [VM]`:** starts our USB stick in a VM, on a disk that already holds a Linux. Windows must
   install in the free space, start from its own entry in the firmware's list, and leave the Linux as it was.
-  That Linux spans two partitions and has crashed, so its last file is only in its log. Windows then reads its
-  files, and must be refused when it writes.
+  That Linux spans two partitions and has crashed, so its last file is only in its log. If Windows
+  shows that Linux disk, it must read its files, and must be refused when it writes. Today Windows does not
+  show it, so that part is skipped.
+- **`install-laptop/test.sh [VM]`:** the same installation on a computer with two disks. The first disk holds
+  an older Windows on NTFS and a free space. The second disk holds an Arch Linux and the only boot
+  partition, which all systems share. The new Windows must reach the desktop, the Linux must not change,
+  and the older Windows must still start.
 - **`data-drive/test.sh`:** Linux makes an 8 GiB btrfs disk with zstd compression
   and 212 seed files. Windows installs WinBtrfs 1.10, reads the seed files, then writes,
   renames, deletes, links and snapshots files. Linux then runs `btrfs check` with data
@@ -54,6 +59,17 @@ with `KEEP=1` to look at the disks. A test makes small disks on top of a base VM
   the cut lands while Windows copies the registry, so the boot loader has to repair it.
 - **`hive-log/test.sh DISK`:** runs the boot loader's registry repair on Linux. It uses the disk
   of a VM that was stopped dead, then damaged copies of its registry.
+- **`loader-signatures/test.sh DISK`:** runs the boot loader's signature check on Linux, on the boot
+  files of a VM's disk. Every boot file must pass. Then it changes one byte at a time, and each changed
+  copy must be refused. It takes about 2 minutes.
+- **`loader-rules/test.sh`:** checks the boot loader's rules that need no Windows disk, on Linux. Test
+  mode must not pass in any spelling. A signer without the code signing use must be refused. A second
+  signature inside the first must count. A 250-letter name must stay inside its message. It takes about
+  15 seconds, and needs the boot loader's sources from one build.
+- **`secure-boot/test.sh VM`:** needs a VM from `lab/secure-boot.sh`. A good Windows must start. Then
+  Windows asks for test mode, and the loader must ignore that. Windows also makes a driver without a
+  signature inside a boot driver, and the loader must find it in a catalog. Last, Linux changes one
+  byte of a boot driver, and the loader must refuse to start.
 - **`full-disk/job`:** fills the disk. Windows must say that there is no space, keep the
   older files, and work again after a delete.
 - **`snapshot/test.sh VM`:** takes snapshots, breaks Windows on purpose, then picks a
@@ -89,6 +105,8 @@ with `KEEP=1` to look at the disks. A test makes small disks on top of a base VM
 - **`sysmain/job`:** lists volumes the way SysMain does, and C: must be in the list. Windows must show C:
   once, as a started device. SysMain must run after two boots and after 5 restarts. It fails without
   patch 41, which makes the boot volume a device that Windows knows.
+- **`kernel-marks/job`:** a program writes named marks on files. Its own must stay, those of Windows' kernel
+  must be dropped, and more than 64 KB must be refused. Run it on the NTFS VM too: both must pass.
 - **`link-list/job`:** makes 600 links, then compares the volume's hidden list of links with a walk
   through all folders. The setup of a new Windows reads that list.
 - **`same-name/test.sh VM [SECONDS]`:** four programs create the same file at once. Exactly one may

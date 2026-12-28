@@ -17,6 +17,7 @@ set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 . "$HERE/../../lab/env.sh"
 VM="${1:?usage: test.sh VM}"
+export ASLEEP=1 # most starts here end in hibernation
 RUN="${RUN_DIR:-$LAB/runs/$(date +%Y%m%d-%H%M%S)-$VM-hibernate}"
 export MEM="${MEM:-4G}" RUN_TIMEOUT="${RUN_TIMEOUT:-15m}"
 [[ "$MEM" =~ ^[2-9]G$ ]] || die "MEM must be 2G to 9G"
@@ -66,16 +67,12 @@ power_cut() {
 }
 # rename_bcd FROM TO: renames the boot manager's settings file on the VM's EFI partition.
 rename_bcd() {
-    local disk="$RUN/vm/disk.qcow2" start size
+    local disk="$RUN/vm/disk.qcow2"
+    find_windows "$disk"
     qemu-img convert -O raw --image-opts \
-        "driver=raw,offset=0,size=1048576,file.driver=qcow2,file.file.filename=$disk" "$RUN/head.raw"
-    truncate -s "$(qemu-img info --output=json "$disk" | jq '."virtual-size"')" "$RUN/head.raw"
-    read -r start size < <(sfdisk --json "$RUN/head.raw" 2>/dev/null |
-        jq -r '.partitiontable.partitions[0] | "\(.start * 512) \(.size * 512)"')
-    qemu-img convert -O raw --image-opts \
-        "driver=raw,offset=$start,size=$size,file.driver=qcow2,file.file.filename=$disk" "$RUN/esp.raw"
+        "driver=raw,offset=$ESP_START,size=$ESP_SIZE,file.driver=qcow2,file.file.filename=$disk" "$RUN/esp.raw"
     mren -i "$RUN/esp.raw" "::/EFI/Microsoft/Boot/$1" "::/EFI/Microsoft/Boot/$2"
-    qemu-io -f qcow2 -c "write -q -s $RUN/esp.raw $start $size" "$disk"
+    qemu-io -f qcow2 -c "write -q -s $RUN/esp.raw $ESP_START $ESP_SIZE" "$disk"
 }
 # said NAME WORD: the job's line that starts with WORD, in its log as it was after that start.
 said() { grep -a "^$2" "$RUN/log-$1.txt" | head -1 || true; }

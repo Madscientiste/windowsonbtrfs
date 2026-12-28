@@ -52,7 +52,9 @@ cp "$DRIVER" "$wob/driver/"
 sed 's/$/\r/' "$ROOT/installer/btrfs.inf" >"$wob/driver/btrfs.inf"
 cp "$LOADER"/{quibble,btrfs}.efi "$wob/loader/"
 cp "$ROOT/target/x86_64-pc-windows-gnu/release/wob-install.exe" "$wob/"
-size=$(($(du -sm "$disc" | cut -f1) - $(du -cm "$disc/sources/boot.wim" | tail -1 | cut -f1) + 400))
+# Real sizes: a compressed or shared file takes less room here than on the stick.
+rm "$disc/sources/boot.wim"
+size=$(($(du -scm --apparent-size "$disc" "$WORK/boot.wim" "$wob" | tail -1 | cut -f1) + 200))
 stick="$WORK/stick.img"
 truncate -s "${size}M" "$stick"
 # Like Microsoft's sticks. Windows gives no drive letter to an EFI system partition.

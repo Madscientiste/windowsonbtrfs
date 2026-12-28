@@ -1,0 +1,80 @@
+diff --git a/src/create.c b/src/create.c
+index b7e3808..91c7cf2 100644
+--- a/src/create.c
++++ b/src/create.c
+@@ -2026,7 +2026,7 @@ uint32_t inherit_mode(fcb* parfcb, bool is_dir) {
+ static NTSTATUS file_create_parse_ea(fcb* fcb, FILE_FULL_EA_INFORMATION* ea) {
+     NTSTATUS Status;
+     LIST_ENTRY ealist, *le;
+-    uint16_t size = 0;
++    uint32_t size = 0;
+     char* buf;
+ 
+     InitializeListHead(&ealist);
+@@ -2181,11 +2181,16 @@ static NTSTATUS file_create_parse_ea(fcb* fcb, FILE_FULL_EA_INFORMATION* ea) {
+         if (size % 4 > 0)
+             size += 4 - (size % 4);
+ 
+-        size += (uint16_t)offsetof(FILE_FULL_EA_INFORMATION, EaName[0]) + item->name.Length + 1 + item->value.Length;
++        size += (uint32_t)offsetof(FILE_FULL_EA_INFORMATION, EaName[0]) + item->name.Length + 1 + item->value.Length;
+ 
+         le = le->Flink;
+     }
+ 
++    if (size > 0xffff) {
++        Status = STATUS_EA_TOO_LARGE;
++        goto end;
++    }
++
+     buf = ExAllocatePoolWithTag(PagedPool, size, ALLOC_TAG);
+     if (!buf) {
+         ERR("out of memory\n");
+@@ -2193,7 +2198,7 @@ static NTSTATUS file_create_parse_ea(fcb* fcb, FILE_FULL_EA_INFORMATION* ea) {
+         goto end;
+     }
+ 
+-    fcb->ea_xattr.Length = fcb->ea_xattr.MaximumLength = size;
++    fcb->ea_xattr.Length = fcb->ea_xattr.MaximumLength = (USHORT)size;
+     fcb->ea_xattr.Buffer = buf;
+ 
+     fcb->ealen = 4;
+diff --git a/src/fileinfo.c b/src/fileinfo.c
+index 74287cb..2aee927 100755
+--- a/src/fileinfo.c
++++ b/src/fileinfo.c
+@@ -6271,7 +6271,7 @@ NTSTATUS __stdcall drv_set_ea(IN PDEVICE_OBJECT DeviceObject, IN PIRP Irp) {
+         fcb->ea_xattr.Length = fcb->ea_xattr.MaximumLength = 0;
+         fcb->ea_xattr.Buffer = NULL;
+     } else {
+-        uint16_t size = 0;
++        uint32_t size = 0;
+         char *buf, *oldbuf;
+ 
+         le = ealist.Flink;
+@@ -6281,11 +6281,16 @@ NTSTATUS __stdcall drv_set_ea(IN PDEVICE_OBJECT DeviceObject, IN PIRP Irp) {
+             if (size % 4 > 0)
+                 size += 4 - (size % 4);
+ 
+-            size += (uint16_t)offsetof(FILE_FULL_EA_INFORMATION, EaName[0]) + item->name.Length + 1 + item->value.Length;
++            size += (uint32_t)offsetof(FILE_FULL_EA_INFORMATION, EaName[0]) + item->name.Length + 1 + item->value.Length;
+ 
+             le = le->Flink;
+         }
+ 
++        if (size > 0xffff) {
++            Status = STATUS_EA_TOO_LARGE;
++            goto end2;
++        }
++
+         buf = ExAllocatePoolWithTag(PagedPool, size, ALLOC_TAG);
+         if (!buf) {
+             ERR("out of memory\n");
+@@ -6295,7 +6300,7 @@ NTSTATUS __stdcall drv_set_ea(IN PDEVICE_OBJECT DeviceObject, IN PIRP Irp) {
+ 
+         oldbuf = fcb->ea_xattr.Buffer;
+ 
+-        fcb->ea_xattr.Length = fcb->ea_xattr.MaximumLength = size;
++        fcb->ea_xattr.Length = fcb->ea_xattr.MaximumLength = (USHORT)size;
+         fcb->ea_xattr.Buffer = buf;
+ 
+         fcb->ealen = 4;

@@ -1,0 +1,4 @@
+summary = "Check the signatures of the boot files as the boot loader does, without a VM"
+layer = "quick"
+args = []
+needs = "DISK.qcow2"

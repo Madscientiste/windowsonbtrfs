@@ -15,6 +15,8 @@
 # When Windows crashes, the VM stops and DIR/crash.log has the error's code. CRASH=pause freezes it instead.
 # MEM sets the VM memory (default 6G). HYPERV=0 hides the Hyper-V features from Windows:
 # upstream Quibble can hang with them. DISK_BUS=nvme makes the system disk an NVMe one, as in a laptop.
+# DISK2=FILE.qcow2 adds a second NVMe disk. The firmware's own boot list then decides what starts, or
+# BOOT_DISK2=1 starts the second disk's default loader. "run" writes to FILE itself, not to a copy.
 set -euo pipefail
 
 . "$(dirname "$0")/env.sh"
@@ -42,6 +44,7 @@ base_args() {
     fi
     local sysdev=ide-hd,bus=ide.0
     [ "${DISK_BUS:-sata}" = sata ] || sysdev=nvme,serial=lab
+    [ -n "${DISK2:-}" ] || sysdev+=,bootindex=1
     [ "${HYPERV:-1}" = 0 ] || cpu+=,hv_relaxed,hv_vapic,hv_spinlocks=0x1fff,hv_time,hv_crash
     printf '%s\n' \
         -name "lab-$(basename "$dir")" \
@@ -53,13 +56,16 @@ base_args() {
         -chardev "socket,id=chrtpm,path=$dir/tpm.sock" \
         -tpmdev emulator,id=tpm0,chardev=chrtpm -device tpm-tis,tpmdev=tpm0 \
         -drive "if=none,id=sys,file=$disk,format=qcow2,discard=unmap,detect-zeroes=unmap" \
-        -device "$sysdev,drive=sys,bootindex=1" \
+        -device "$sysdev,drive=sys" \
         -nic user,model=e1000e,restrict=on \
         -device qemu-xhci -device usb-tablet \
         -action "panic=${CRASH:-shutdown}" -d guest_errors -D "$dir/crash.log" \
         -display none -vnc "127.0.0.1:$VNC" \
         -qmp "unix:$dir/qmp.sock,server=on,wait=off" \
         -serial "file:$dir/serial.log"
+    [ -z "${DISK2:-}" ] || printf '%s\n' \
+        -drive "if=none,id=sys2,file=$DISK2,format=qcow2,discard=unmap,detect-zeroes=unmap" \
+        -device "nvme,serial=lab2,drive=sys2${BOOT_DISK2:+,bootindex=1}"
 }
 
 cmd_install() {
@@ -161,8 +167,11 @@ boot_run() {
     ! grep -a "HV crash" "$run/crash.log" >&2 || die "Windows crashed; what the job wrote is in $run/out"
     [ "$rc" -eq 0 ] || die "QEMU exit $rc (124 means the run timed out); partial output in $run/out"
     echo "Run finished: $run"
-    # A job that hibernates Windows has no status yet.
-    [ -f "$run/out/status.txt" ] || { echo "(no status.txt)"; return 0; }
+    if [ ! -f "$run/out/status.txt" ]; then
+        # ASLEEP=1: the job hibernates Windows, so it has not finished yet.
+        [ -n "${ASLEEP:-}" ] || die "the VM stopped, but the job never finished; see $run"
+        return 0
+    fi
     # Windows PowerShell writes UTF-16.
     ! tr -d '\0\r' <"$run/out/status.txt" | grep -a 'exit-error' >&2 || die "the job failed; see $run/out"
 }

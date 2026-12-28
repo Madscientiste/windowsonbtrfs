@@ -1,0 +1,200 @@
+diff --git a/src/btrfs_drv.h b/src/btrfs_drv.h
+index eedd7ff..8ebdf62 100755
+--- a/src/btrfs_drv.h
++++ b/src/btrfs_drv.h
+@@ -1321,6 +1321,17 @@ typedef struct {
+     LIST_ENTRY list_entry;
+ } ea_item;
+ 
++// Name in capitals. As on NTFS, $KERNEL. marks are trusted, so programs can't set them, and are told nothing.
++// $KERNEL.PURGE. marks must vanish when the file changes. We don't do that, so nobody can set those.
++static __inline bool ignore_ea(const ANSI_STRING* name, KPROCESSOR_MODE mode) {
++    static const char kernel[] = "$KERNEL.", purge[] = "$KERNEL.PURGE.";
++
++    if (name->Length >= sizeof(purge) - 1 && RtlCompareMemory(name->Buffer, purge, sizeof(purge) - 1) == sizeof(purge) - 1)
++        return true;
++
++    return mode != KernelMode && name->Length >= sizeof(kernel) - 1 && RtlCompareMemory(name->Buffer, kernel, sizeof(kernel) - 1) == sizeof(kernel) - 1;
++}
++
+ static const char lxuid[] = "$LXUID";
+ static const char lxgid[] = "$LXGID";
+ static const char lxmod[] = "$LXMOD";
+diff --git a/src/create.c b/src/create.c
+index 91c7cf2..f43d8b6 100644
+--- a/src/create.c
++++ b/src/create.c
+@@ -2023,7 +2023,7 @@ uint32_t inherit_mode(fcb* parfcb, bool is_dir) {
+     return mode;
+ }
+ 
+-static NTSTATUS file_create_parse_ea(fcb* fcb, FILE_FULL_EA_INFORMATION* ea) {
++static NTSTATUS file_create_parse_ea(fcb* fcb, FILE_FULL_EA_INFORMATION* ea, KPROCESSOR_MODE mode, bool new_file) {
+     NTSTATUS Status;
+     LIST_ENTRY ealist, *le;
+     uint32_t size = 0;
+@@ -2033,15 +2033,16 @@ static NTSTATUS file_create_parse_ea(fcb* fcb, FILE_FULL_EA_INFORMATION* ea) {
+ 
+     do {
+         STRING s;
+-        bool found = false;
++        bool found;
+ 
+         s.Length = s.MaximumLength = ea->EaNameLength;
+         s.Buffer = ea->EaName;
+ 
+         RtlUpperString(&s, &s);
++        found = ignore_ea(&s, mode);
+ 
+         le = ealist.Flink;
+-        while (le != &ealist) {
++        while (!found && le != &ealist) {
+             ea_item* item = CONTAINING_RECORD(le, ea_item, list_entry);
+ 
+             if (item->name.Length == s.Length && RtlCompareMemory(item->name.Buffer, s.Buffer, s.Length) == s.Length) {
+@@ -2125,7 +2126,7 @@ static NTSTATUS file_create_parse_ea(fcb* fcb, FILE_FULL_EA_INFORMATION* ea) {
+             fcb->inode_item.mode &= ~allowed;
+             fcb->inode_item.mode |= val & allowed;
+ 
+-            if (fcb->type != BTRFS_FT_DIR) {
++            if (new_file && fcb->type != BTRFS_FT_DIR) {
+                 if (__S_ISTYPE(val, __S_IFCHR)) {
+                     fcb->type = BTRFS_FT_CHRDEV;
+                     fcb->inode_item.mode &= ~__S_IFMT;
+@@ -2501,7 +2502,7 @@ static NTSTATUS file_create2(_In_ PIRP Irp, _In_opt_ PFILE_OBJECT FileObject, _R
+     fcb->sd_dirty = true;
+ 
+     if (ea && ealen > 0) {
+-        Status = file_create_parse_ea(fcb, ea);
++        Status = file_create_parse_ea(fcb, ea, Irp->RequestorMode, true);
+         if (!NT_SUCCESS(Status)) {
+             ERR("file_create_parse_ea returned %08lx\n", Status);
+             free_fcb(fcb);
+@@ -3755,53 +3756,28 @@ static NTSTATUS open_file3(device_extension* Vcb, PIRP Irp, ACCESS_MASK granted_
+ 
+             if (Irp->AssociatedIrp.SystemBuffer && IrpSp->Parameters.Create.EaLength > 0) {
+                 ULONG offset;
+-                FILE_FULL_EA_INFORMATION* eainfo;
+ 
+                 Status = IoCheckEaBufferValidity(Irp->AssociatedIrp.SystemBuffer, IrpSp->Parameters.Create.EaLength, &offset);
+                 if (!NT_SUCCESS(Status)) {
+                     ERR("IoCheckEaBufferValidity returned %08lx (error at offset %lu)\n", Status, offset);
+                     return Status;
+                 }
++            }
+ 
+-                fileref->fcb->ealen = 4;
+-
+-                // capitalize EA name
+-                eainfo = Irp->AssociatedIrp.SystemBuffer;
+-                do {
+-                    STRING s;
+-
+-                    s.Length = s.MaximumLength = eainfo->EaNameLength;
+-                    s.Buffer = eainfo->EaName;
+-
+-                    RtlUpperString(&s, &s);
+-
+-                    fileref->fcb->ealen += 5 + eainfo->EaNameLength + eainfo->EaValueLength;
+-
+-                    if (eainfo->NextEntryOffset == 0)
+-                        break;
+-
+-                    eainfo = (FILE_FULL_EA_INFORMATION*)(((uint8_t*)eainfo) + eainfo->NextEntryOffset);
+-                } while (true);
+-
+-                if (fileref->fcb->ea_xattr.Buffer)
+-                    ExFreePool(fileref->fcb->ea_xattr.Buffer);
+-
+-                fileref->fcb->ea_xattr.Buffer = ExAllocatePoolWithTag(pool_type, IrpSp->Parameters.Create.EaLength, ALLOC_TAG);
+-                if (!fileref->fcb->ea_xattr.Buffer) {
+-                    ERR("out of memory\n");
+-                    return STATUS_INSUFFICIENT_RESOURCES;
+-                }
++            if (fileref->fcb->ea_xattr.Length > 0) {
++                ExFreePool(fileref->fcb->ea_xattr.Buffer);
++                fileref->fcb->ea_xattr.Buffer = NULL;
++                fileref->fcb->ea_xattr.Length = fileref->fcb->ea_xattr.MaximumLength = 0;
+ 
+-                fileref->fcb->ea_xattr.Length = fileref->fcb->ea_xattr.MaximumLength = (USHORT)IrpSp->Parameters.Create.EaLength;
+-                RtlCopyMemory(fileref->fcb->ea_xattr.Buffer, Irp->AssociatedIrp.SystemBuffer, fileref->fcb->ea_xattr.Length);
+-            } else {
+-                if (fileref->fcb->ea_xattr.Length > 0) {
+-                    ExFreePool(fileref->fcb->ea_xattr.Buffer);
+-                    fileref->fcb->ea_xattr.Buffer = NULL;
+-                    fileref->fcb->ea_xattr.Length = fileref->fcb->ea_xattr.MaximumLength = 0;
++                fileref->fcb->ea_changed = true;
++                fileref->fcb->ealen = 0;
++            }
+ 
+-                    fileref->fcb->ea_changed = true;
+-                    fileref->fcb->ealen = 0;
++            if (Irp->AssociatedIrp.SystemBuffer && IrpSp->Parameters.Create.EaLength > 0) {
++                Status = file_create_parse_ea(fileref->fcb, Irp->AssociatedIrp.SystemBuffer, Irp->RequestorMode, false);
++                if (!NT_SUCCESS(Status)) {
++                    ERR("file_create_parse_ea returned %08lx\n", Status);
++                    return Status;
+                 }
+             }
+ 
+diff --git a/src/fileinfo.c b/src/fileinfo.c
+index 2aee927..2fb6a5d 100755
+--- a/src/fileinfo.c
++++ b/src/fileinfo.c
+@@ -6141,15 +6141,16 @@ NTSTATUS __stdcall drv_set_ea(IN PDEVICE_OBJECT DeviceObject, IN PIRP Irp) {
+ 
+     do {
+         STRING s;
+-        bool found = false;
++        bool found;
+ 
+         s.Length = s.MaximumLength = ea->EaNameLength;
+         s.Buffer = ea->EaName;
+ 
+         RtlUpperString(&s, &s);
++        found = ignore_ea(&s, Irp->RequestorMode);
+ 
+         le = ealist.Flink;
+-        while (le != &ealist) {
++        while (!found && le != &ealist) {
+             item = CONTAINING_RECORD(le, ea_item, list_entry);
+ 
+             if (item->name.Length == s.Length &&
+diff --git a/src/fsctl.c b/src/fsctl.c
+index ed0b104..b7bd27a 100644
+--- a/src/fsctl.c
++++ b/src/fsctl.c
+@@ -2586,6 +2586,22 @@ static NTSTATUS is_volume_dirty(device_extension* Vcb, PIRP Irp) {
+     return STATUS_SUCCESS;
+ }
+ 
++static NTSTATUS query_persistent_volume_state(PIRP Irp) {
++    PIO_STACK_LOCATION IrpSp = IoGetCurrentIrpStackLocation(Irp);
++    FILE_FS_PERSISTENT_VOLUME_INFORMATION* info = Irp->AssociatedIrp.SystemBuffer;
++
++    if (!info || IrpSp->Parameters.FileSystemControl.InputBufferLength < sizeof(*info) ||
++        IrpSp->Parameters.FileSystemControl.OutputBufferLength < sizeof(*info) || info->Version != 1)
++        return STATUS_INVALID_PARAMETER;
++
++    info->VolumeFlags = info->FlagMask & PERSISTENT_VOLUME_STATE_SHORT_NAME_CREATION_DISABLED;
++    info->Reserved = 0;
++
++    Irp->IoStatus.Information = sizeof(*info);
++
++    return STATUS_SUCCESS;
++}
++
+ static NTSTATUS get_compression(PIRP Irp) {
+     PIO_STACK_LOCATION IrpSp = IoGetCurrentIrpStackLocation(Irp);
+     USHORT* compression;
+@@ -5800,6 +5816,10 @@ NTSTATUS fsctl_request(PDEVICE_OBJECT DeviceObject, PIRP* Pirp, uint32_t type) {
+             Status = is_volume_dirty(DeviceObject->DeviceExtension, Irp);
+             break;
+ 
++        case FSCTL_QUERY_PERSISTENT_VOLUME_STATE:
++            Status = query_persistent_volume_state(Irp);
++            break;
++
+         case FSCTL_ALLOW_EXTENDED_DASD_IO:
+             Status = allow_extended_dasd_io(DeviceObject->DeviceExtension, IrpSp->FileObject);
+             break;

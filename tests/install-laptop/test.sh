@@ -1,0 +1,157 @@
+#!/usr/bin/env bash
+# Installs Windows on btrfs on a computer with two disks, laid out like Shaade's laptop:
+#   disk 0: free space where an NTFS partition was, and the current Windows on NTFS
+#   disk 1: an Arch Linux on one btrfs over two partitions, swap, and the only boot partition, which both systems share
+# The new Windows must reach the desktop from its own boot entry. The Linux must not change, and the old Windows must start.
+# Usage: tests/install-laptop/test.sh [VM]     (needs installer/build.sh first)
+#   VM: the base VM that plays the current Windows, win11 by default
+set -euo pipefail
+HERE="$(cd "$(dirname "$0")" && pwd)"
+. "$HERE/../../lab/env.sh"
+find_ovmf
+use_btrfs_progs
+STICK="$LAB/installer/stick.img"
+[ -f "$STICK" ] || die "run installer/build.sh first"
+BASE="$LAB/vms/${1:-win11}"
+[ -f "$BASE/os.txt" ] || die "no finished base VM at $BASE"
+RUN="${RUN_DIR:-$LAB/runs/$(date +%Y%m%d-%H%M%S)-install-laptop}"
+mkdir -p "$RUN/vm"
+TMP="$(mktemp -d -p "$RUN")"
+name="install-laptop-$$"
+DAEMON=
+stop_daemon() {
+    [ -n "$DAEMON" ] || return 0
+    kill "$DAEMON"
+    wait "$DAEMON" || true
+    DAEMON=
+}
+trap 'stop_daemon; rm -rf "$TMP"; [ ! -L "$LAB/vms/$name" ] || unlink "$LAB/vms/$name"' EXIT
+MIB=$((1 << 20))
+one="$RUN/vm/disk.qcow2"
+two="$RUN/vm/disk2.qcow2"
+export DISK_BUS=nvme DISK2="$two"
+
+# part DISK START SIZE FILE: copies a part of a VM's disk to a file.
+part() {
+    qemu-img convert -O raw --image-opts \
+        "driver=raw,offset=$2,size=$3,file.driver=qcow2,file.file.filename=$1" "$4"
+}
+
+# Disk 0: the base VM's disk with 64 GiB more, which start with what is left of an NTFS partition.
+SIZE="$(qemu-img info --output=json "$BASE/disk.qcow2" | jq '."virtual-size"')"
+part "$BASE/disk.qcow2" 0 "$MIB" "$TMP/table"
+truncate -s "$SIZE" "$TMP/table"
+read -r BOOT_START BOOT_SIZE BOOT_ID < <(sfdisk --json "$TMP/table" 2>/dev/null |
+    jq -r '.partitiontable.partitions[] | select(.type | startswith("C12A7328")) | "\(.start * 512) \(.size * 512) \(.uuid)"')
+part "$BASE/disk.qcow2" "$BOOT_START" "$BOOT_SIZE" "$TMP/esp.raw"
+qemu-img create -q -f qcow2 -b "$BASE/disk.qcow2" -F qcow2 "$one" "$((SIZE + (64 << 30)))"
+touch "$TMP/one"
+qemu-storage-daemon --blockdev "driver=file,node-name=file,filename=$one" \
+    --blockdev driver=qcow2,node-name=disk,file=file \
+    --export "type=fuse,id=e,node-name=disk,mountpoint=$TMP/one,writable=on" >"$TMP/daemon.log" 2>&1 &
+DAEMON=$!
+for _ in $(seq 50); do
+    [ "$(stat -c %s "$TMP/one")" != "$((SIZE + (64 << 30)))" ] || break
+    sleep 0.1
+done
+sgdisk -e -d 1 "$TMP/one" >/dev/null # its boot partition moves to disk 1
+OLD="$(sfdisk --json "$TMP/one" | jq '[.partitiontable.partitions[] | select(.type | startswith("EBD0A0A2"))][0].start * 512')"
+FREE="$(sfdisk --json "$TMP/one" | jq '[.partitiontable.partitions[] | (.start + .size) * 512] | max')"
+FREE=$(((FREE + MIB - 1) / MIB * MIB))
+dd if="$TMP/one" of="$TMP/ntfs" bs=1M iflag=skip_bytes skip="$OLD" count=64 status=none
+dd if="$TMP/ntfs" of="$TMP/one" bs=1M oflag=seek_bytes seek="$FREE" conv=notrunc status=none
+stop_daemon
+
+# Disk 1. The boot partition keeps its unique number, because the firmware and the old Windows look for it.
+truncate -s 3500M "$TMP/two.raw"
+sfdisk -q "$TMP/two.raw" <<PARTITIONS
+label: gpt
+1: start=1MiB, size=16MiB, type=EBD0A0A2-B9E5-4433-87C0-68B6B72699C7
+2: start=17MiB, size=1280MiB, type=0FC63DAF-8483-4772-8E79-3D69D8477DE4
+5: start=1297MiB, size=1280MiB, type=0FC63DAF-8483-4772-8E79-3D69D8477DE4
+3: start=2577MiB, size=256MiB, type=0657FD6D-A4AB-43C4-84E5-0933C84B4F4F
+4: start=2833MiB, size=512MiB, type=C12A7328-F81F-11D2-BA4B-00A0C93EC93B, uuid=$BOOT_ID
+PARTITIONS
+ESP=$((2833 * MIB))
+mformat -i "$TMP/two.raw@@$ESP" -F -v ARCH -T $((512 * 2048)) ::
+mkdir "$TMP/files"
+mcopy -s -i "$TMP/esp.raw" ::/ "$TMP/files/"
+echo "Limine" >"$TMP/files/limine.conf"
+mcopy -s -i "$TMP/two.raw@@$ESP" "$TMP/files"/* ::/
+truncate -s 1280M "$TMP/root1.raw" "$TMP/root2.raw"
+mkfs.btrfs -q -L arch -d single -m dup "$TMP/root1.raw" "$TMP/root2.raw" 2>/dev/null
+dd if="$TMP/root2.raw" of="$TMP/two.raw" bs=1M seek=17 conv=notrunc,sparse status=none
+dd if="$TMP/root1.raw" of="$TMP/two.raw" bs=1M seek=1297 conv=notrunc,sparse status=none
+qemu-img convert -O qcow2 "$TMP/two.raw" "$two"
+sed 's/vda3/vda5/g' "$HERE/../install/linux.sh" >"$TMP/linux.sh"
+"$ROOT/lab/linux-vm.sh" "$two" "$TMP/linux.sh" >"$RUN/linux.log" 2>&1 || true
+grep -aq '^READY' "$RUN/linux.log" || die "the Linux did not write its files, see $RUN/linux.log"
+
+# Everything in front of the boot partition: the partition table, the Linux and its swap.
+linux_hash() {
+    part "$two" 0 "$ESP" "$TMP/linux.part"
+    sha256sum <"$TMP/linux.part"
+}
+# Windows keeps its own copy of the computer's boot entries in the file BCD, and refreshes it at each start. So that
+# file and its logs may change. The old Windows has to start from it at the end. Windows also adds an empty folder
+# "System Volume Information" to each disk it sees.
+boot_files() {
+    local dir
+    dir="$(mktemp -d -p "$TMP")"
+    part "$two" "$ESP" "$((512 * MIB))" "$TMP/linux.boot"
+    mcopy -s -i "$TMP/linux.boot" ::/ "$dir/"
+    (cd "$dir" && find . -path './System Volume Information' -prune -o -type d -print -o -type f -printf '%p %s\n' ! -name 'BCD*' -exec sha256sum {} + | grep -v '/BCD' | sort)
+}
+# same WHEN: stops when disk 1 is not as it was before the installation.
+same() {
+    [ "$before" = "$(linux_hash)" ] || die "FAIL: the Linux has changed $1"
+    boot_files >"$RUN/boot-files-now.txt"
+    diff "$RUN/boot-files.txt" "$RUN/boot-files-now.txt" || die "FAIL: the shared boot partition has changed $1"
+}
+before="$(linux_hash)"
+boot_files >"$RUN/boot-files.txt"
+
+# The stick, with the lab's answers to Windows' questions.
+stick="$TMP/stick.img"
+cp --reflink=auto "$STICK" "$stick"
+printf '%s\r\n' "@\"%~dp0wob-install.exe\" disks --json >\"%~dp0disks.json\"" \
+    "@for %%d in (0 1 2) do @if not exist %~dp0done \"%~dp0wob-install.exe\" install --disk %%d --free-space $FREE && echo x>%~dp0done" '@wpeutil shutdown' >"$TMP/start.cmd"
+mcopy -o -i "$stick@@1M" "$TMP/start.cmd" ::/wob/
+mcopy -o -i "$stick@@1M" "$ROOT/lab/answer/autounattend.xml" ::/wob/unattend.xml
+mmd -i "$stick@@1M" ::/wob/extra
+mcopy -i "$stick@@1M" "$ROOT"/lab/answer/{specialize,finish,lab-runner}.ps1 ::/wob/extra/
+
+echo "Installing. Watch: VNC 127.0.0.1:$((5900 + ${VNC:-1}))"
+cp "$BASE/vars.fd" "$RUN/vm/vars.fd"
+chmod u+w "$RUN/vm/vars.fd"
+cp -r "$BASE/tpm" "$RUN/vm/tpm"
+start=$SECONDS
+timeout 40m qemu-system-x86_64 -name lab-install-laptop -machine q35,accel=kvm -cpu host -smp 4 -m "${MEM:-4G}" \
+    -drive "if=pflash,format=raw,readonly=on,file=$OVMF_CODE" -drive "if=pflash,format=raw,file=$RUN/vm/vars.fd" \
+    -drive "if=none,id=one,file=$one,format=qcow2,discard=unmap,detect-zeroes=unmap" -device nvme,serial=lab,drive=one \
+    -drive "if=none,id=two,file=$two,format=qcow2" -device nvme,serial=lab2,drive=two \
+    -device qemu-xhci -drive "if=none,id=stick,file=$stick,format=raw" \
+    -device usb-storage,drive=stick,removable=on,bootindex=1 -device usb-tablet \
+    -display none -vnc "127.0.0.1:${VNC:-1}" -nic none -serial "file:$RUN/serial.log" \
+    -qmp "unix:$RUN/vm/qmp.sock,server=on,wait=off" || die "FAIL: the stick did not finish"
+mcopy -n -i "$stick@@1M" ::/wob/disks.json ::/wob-install.log "$RUN/" || die "FAIL: the installer left no log"
+! grep '^error:' "$RUN/wob-install.log" || die "FAIL: see $RUN/wob-install.log"
+echo "installed in $((SECONDS - start)) s"
+same "during the installation"
+
+ln -s "$RUN/vm" "$LAB/vms/$name"
+xorriso -as mkisofs -quiet -J -V LABANSWER -o "$RUN/vm/answer.iso" "$ROOT/lab/answer"
+"$ROOT/lab/vm.sh" resume "$name" >"$RUN/first-start.log" 2>&1 ||
+    die "FAIL: Windows did not finish its setup, see $RUN/first-start.log"
+same "during the setup of Windows"
+for job in boot install; do
+    RUN_DIR="$RUN/$job" "$ROOT/lab/vm.sh" run "$name" "$HERE/../$job/job" >"$RUN/$job.log" 2>&1 ||
+        die "FAIL: the $job job in the new Windows, see $RUN/$job.log"
+    same "in the $job job"
+done
+# The second disk's own loader is Microsoft's, and starts the old Windows. That one was installed on a SATA disk,
+# and Windows can't start when its disk becomes an NVMe one.
+DISK_BUS=sata BOOT_DISK2=1 RUN_DIR="$RUN/old" "$ROOT/lab/vm.sh" run "$name" "$HERE/old" >"$RUN/old.log" 2>&1 ||
+    die "FAIL: the old Windows, see $RUN/old.log"
+[ "$before" = "$(linux_hash)" ] || die "FAIL: the old Windows has changed the Linux"
+echo "PASS: both Windows start, and the Linux did not change ($((SECONDS - start)) s)"

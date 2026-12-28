@@ -19,7 +19,9 @@ The tests below ran on Windows 11, with our build of the btrfs driver.
   Windows replays the log. A real Linux replays our log too, and Windows replays the log of Linux.
 - **Low memory:** Windows works through a long shortage of memory, with its page file on btrfs.
 - **Secure Boot:** Windows starts with Secure Boot on and our own keys, without test mode. Our loader
-  does not check the files it loads yet.
+  checks the signature of each program it loads, in about 0.3 to 0.5 seconds. A boot driver with one
+  changed byte stops the start, with a message on the screen. The registry and older signed files are
+  not protected: see [loader-signatures.md](loader-signatures.md).
 - **Hibernation:** Windows hibernates and goes on where it was, even while programs write. If Linux
   changed the disk in between, Windows starts fresh instead, and what Linux wrote stays whole. The
   same happens when the resume itself fails.
@@ -37,6 +39,13 @@ The tests below ran on Windows 11, with our build of the btrfs driver.
   driver. Windows restarts on the new version, and its own checks and the disk check are clean. The
   normal driver refuses it at the last step, with error 6832. The install step took 18 minutes, and
   less than 7 on NTFS.
+- **Our own installer:** a USB stick installs Windows 11 in the free space of a disk, beside a Linux. The
+  copy takes about 8 minutes in a VM, then Windows sets itself up and reaches the desktop. The Linux files
+  stay the same. When an installation fails, the stick gives the space back, and a second try works.
+  It also works on two virtual disks laid out like Shaade's laptop: the older Windows still starts, and its
+  disk check finds no errors.
+  The tests for hibernation, power cuts, the registry, safe writes and random writes also pass on a Windows
+  that this installer made. Windows Search runs on it.
 
 ## What does not work
 
@@ -45,6 +54,12 @@ The tests below ran on Windows 11, with our build of the btrfs driver.
   (EFS), `chkdsk`, and the question "how far can this partition grow or shrink".
 - **Undoing a transaction:** a cancelled Windows update could leave half of its files. Take a
   snapshot first.
+
+- **Crash dumps:** when Windows crashes, it can't save its memory for later study (event 46, "not supported").
+  Windows itself works without it.
+- **Very old scheduled tasks:** the part that reads the task format from before Windows Vista does not
+  start (event 701). Normal scheduled tasks work.
+- **Windows' own recovery screen:** our installer does not set up the recovery partition of Windows.
 
 The NTFS tools we replace instead of repairing are in [alternatives.md](alternatives.md).
 
@@ -139,6 +154,16 @@ Each fix is one patch in `driver/patches/`. Our own driver will need the same ru
   writes it. Windows' own trace logs do. The checksum was made from the first version, and the disk got
   the second. The driver now copies the data first, then uses the copy for both. The page file and files
   without checksums are not copied. The original WinBtrfs has the same bug.
+- **Too many marks on one file** (42): a program can put small named values on a file. Windows calls them
+  extended attributes. Above 64 KB in total the driver counted wrong, and wrote past the end of its
+  memory. It now refuses, as NTFS does. The original WinBtrfs has the same bug.
+- **Marks that only Windows may write** (43): names that start with `$Kernel.` belong to Windows' kernel, which
+  trusts them. The driver let every program write them. It now drops those, as NTFS does. Marks
+  given while a file is emptied were never saved, and now they are. Windows can also ask if the disk
+  makes short names such as `PROGRA~1`, and the driver answers no.
+- **A crash after a disk was let go** (44): Windows and the driver share a small record that ties a disk to its
+  file system. When a disk was dismounted and later removed, that record was freed twice, and Windows
+  crashed soon after. The original WinBtrfs has the same bug.
 - **One wrong byte in the index** (our own bug, in an early version of 19): a write finished its
   bookkeeping after it had let go of its locks. A save could free that memory first, and the write then
   changed one byte of something else. Rule: finish everything before the locks are released.
