@@ -167,8 +167,11 @@ boot_run() {
     ! grep -a "HV crash" "$run/crash.log" >&2 || die "Windows crashed; what the job wrote is in $run/out"
     [ "$rc" -eq 0 ] || die "QEMU exit $rc (124 means the run timed out); partial output in $run/out"
     echo "Run finished: $run"
-    # A job that hibernates Windows has no status yet.
-    [ -f "$run/out/status.txt" ] || { echo "(no status.txt)"; return 0; }
+    if [ ! -f "$run/out/status.txt" ]; then
+        # ASLEEP=1: the job hibernates Windows, so it has not finished yet.
+        [ -n "${ASLEEP:-}" ] || die "the VM stopped, but the job never finished; see $run"
+        return 0
+    fi
     # Windows PowerShell writes UTF-16.
     ! tr -d '\0\r' <"$run/out/status.txt" | grep -a 'exit-error' >&2 || die "the job failed; see $run/out"
 }

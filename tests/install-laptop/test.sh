@@ -93,13 +93,14 @@ linux_hash() {
     sha256sum <"$TMP/linux.part"
 }
 # Windows keeps its own copy of the computer's boot entries in the file BCD, and refreshes it at each start. So that
-# file and its logs may change. The old Windows has to start from it at the end.
+# file and its logs may change. The old Windows has to start from it at the end. Windows also adds an empty folder
+# "System Volume Information" to each disk it sees.
 boot_files() {
     local dir
     dir="$(mktemp -d -p "$TMP")"
     part "$two" "$ESP" "$((512 * MIB))" "$TMP/linux.boot"
     mcopy -s -i "$TMP/linux.boot" ::/ "$dir/"
-    (cd "$dir" && find . -printf '%p %s\n' -type f ! -name 'BCD*' -exec sha256sum {} + | grep -v '/BCD' | sort)
+    (cd "$dir" && find . -path './System Volume Information' -prune -o -type d -print -o -type f -printf '%p %s\n' ! -name 'BCD*' -exec sha256sum {} + | grep -v '/BCD' | sort)
 }
 # same WHEN: stops when disk 1 is not as it was before the installation.
 same() {
@@ -148,8 +149,9 @@ for job in boot install; do
         die "FAIL: the $job job in the new Windows, see $RUN/$job.log"
     same "in the $job job"
 done
-# The second disk's own loader is Microsoft's, and starts the old Windows.
-BOOT_DISK2=1 RUN_DIR="$RUN/old" "$ROOT/lab/vm.sh" run "$name" "$HERE/old" >"$RUN/old.log" 2>&1 ||
+# The second disk's own loader is Microsoft's, and starts the old Windows. That one was installed on a SATA disk,
+# and Windows can't start when its disk becomes an NVMe one.
+DISK_BUS=sata BOOT_DISK2=1 RUN_DIR="$RUN/old" "$ROOT/lab/vm.sh" run "$name" "$HERE/old" >"$RUN/old.log" 2>&1 ||
     die "FAIL: the old Windows, see $RUN/old.log"
 [ "$before" = "$(linux_hash)" ] || die "FAIL: the old Windows has changed the Linux"
 echo "PASS: both Windows start, and the Linux did not change ($((SECONDS - start)) s)"

@@ -36,8 +36,13 @@ with `KEEP=1` to look at the disks. A test makes small disks on top of a base VM
 
 - **`install/test.sh [VM]`:** starts our USB stick in a VM, on a disk that already holds a Linux. Windows must
   install in the free space, start from its own entry in the firmware's list, and leave the Linux as it was.
-  That Linux spans two partitions and has crashed, so its last file is only in its log. Windows then reads its
-  files, and must be refused when it writes.
+  That Linux spans two partitions and has crashed, so its last file is only in its log. If Windows
+  shows that Linux disk, it must read its files, and must be refused when it writes. Today Windows does not
+  show it, so that part is skipped.
+- **`install-laptop/test.sh [VM]`:** the same installation on a computer with two disks. The first disk holds
+  an older Windows on NTFS and a free space. The second disk holds an Arch Linux and the only boot
+  partition, which all systems share. The new Windows must reach the desktop, the Linux must not change,
+  and the older Windows must still start.
 - **`data-drive/test.sh`:** Linux makes an 8 GiB btrfs disk with zstd compression
   and 212 seed files. Windows installs WinBtrfs 1.10, reads the seed files, then writes,
   renames, deletes, links and snapshots files. Linux then runs `btrfs check` with data

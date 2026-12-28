@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Start a small Linux on a lab VM's disk and run a script in it, to see what a real Linux kernel makes of our btrfs.
 # Usage: lab/linux-vm.sh DISK.qcow2 SCRIPT [OUT]   (the Windows VM must be off; Linux may change the disk)
-# The Windows partition is /dev/vda3, not mounted yet. What SCRIPT writes to /dev/vdb ends up in the file OUT.
+# The Windows partition is $WINDOWS, not mounted yet. What SCRIPT writes to /dev/vdb ends up in the file OUT.
 # SCRIPT's text goes to this script's output, kernel messages included. The exit code is SCRIPT's.
 set -euo pipefail
 . "$(dirname "$0")/env.sh"
@@ -29,7 +29,8 @@ if [ ! -f "$CACHE/base.cpio" ]; then
 fi
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
-cp "$SCRIPT" "$TMP/script"
+find_windows "$DISK"
+{ echo "WINDOWS=/dev/vda$WIN_NUMBER"; cat "$SCRIPT"; } >"$TMP/script"
 cat >"$TMP/init" <<'I'
 #!/bin/busybox sh
 /bin/busybox --install -s /bin

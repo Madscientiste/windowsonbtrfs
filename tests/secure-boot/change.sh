@@ -1,5 +1,5 @@
 # Runs in the small Linux: flips one bit of a boot driver, inside its code.
-mount -t btrfs /dev/vda3 /mnt || exit 1
+mount -t btrfs "$WINDOWS" /mnt || exit 1
 file="$(find /mnt/Windows/System32/drivers -iname disk.sys)"
 [ -f "$file" ] || exit 1
 old="$(dd if="$file" bs=1 skip=8192 count=1 2>/dev/null | od -An -tu1 | tr -d ' ')"

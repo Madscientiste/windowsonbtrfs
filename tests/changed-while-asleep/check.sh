@@ -1,5 +1,5 @@
 # Runs in the small Linux at the end: every file that Linux wrote must still be whole.
-mount -t btrfs -o ro /dev/vda3 /mnt || exit 1
+mount -t btrfs -o ro "$WINDOWS" /mnt || exit 1
 i=0
 bad=0
 while [ $i -lt 200 ]; do

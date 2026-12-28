@@ -1,5 +1,5 @@
 # Runs in the small Linux while Windows hibernates: writes 200 files, and takes space Windows thinks is free.
-mount -t btrfs /dev/vda3 /mnt || exit 1
+mount -t btrfs "$WINDOWS" /mnt || exit 1
 mkdir -p /mnt/lab/linux
 i=0
 while [ $i -lt 200 ]; do
