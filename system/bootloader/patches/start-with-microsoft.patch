@@ -2,7 +2,7 @@ Start Windows with Microsoft's own loader when its menu entry has the option /MS
 
 --- a/src/boot.cpp
 +++ b/src/boot.cpp
-@@ -5285,6 +5285,107 @@
+@@ -5285,6 +5285,138 @@
      return bs->StartImage(h, NULL, NULL);
  }
  
@@ -20,7 +20,7 @@ Start Windows with Microsoft's own loader when its menu entry has the option /MS
 +    struct {
 +        uint8_t uuid[16];
 +        uint64_t subvol;
-+    } note;
++    } note = {};
 +
 +    if (strnicmp(arc_name, prefix, sizeof(prefix) - 1))
 +        return EFI_UNSUPPORTED;
@@ -81,10 +81,34 @@ Start Windows with Microsoft's own loader when its menu entry has the option /MS
 +    return true;
 +}
 +
++// A snapshot that hibernated keeps its session while another Windows changes the disk. Microsoft's loader would
++// resume it. We can't wipe it either: a snapshot can share the blocks of its file with others.
++static bool snapshot_sleeps(EFI_FILE_IO_INTERFACE* fs) {
++    EFI_STATUS Status;
++    EFI_FILE_HANDLE root, file;
++    char signature[4] = {};
++    UINTN size = sizeof(signature);
++
++    if (EFI_ERROR(fs->OpenVolume(fs, &root)))
++        return true;
++
++    Status = root->Open(root, &file, (CHAR16*)L"hiberfil.sys", EFI_FILE_MODE_READ, 0);
++    root->Close(root);
++    if (Status == EFI_NOT_FOUND)
++        return false;
++    if (EFI_ERROR(Status))
++        return true;
++
++    Status = file->Read(file, &size, signature);
++    file->Close(file);
++
++    return EFI_ERROR(Status) || !memcmp(signature, "HIBR", 4) || !memcmp(signature, "RSTR", 4);
++}
++
 +// Lets Microsoft's own loader start Windows, so that Windows gets all it does: the hypervisor, processor fixes,
 +// a random kernel address, the TPM's record. It only returns when it could not start.
 +static EFI_STATUS start_with_microsoft(EFI_BOOT_SERVICES* bs, EFI_HANDLE image_handle, EFI_HANDLE fs_handle,
-+                                       const char* arc_name, uint64_t subvol) {
++                                       EFI_FILE_IO_INTERFACE* fs, const char* arc_name, uint64_t subvol) {
 +    EFI_STATUS Status;
 +    EFI_GUID guid = EFI_OPEN_SUBVOL_GUID;
 +    EFI_OPEN_SUBVOL_PROTOCOL* open_subvol;
@@ -95,11 +119,18 @@ Start Windows with Microsoft's own loader when its menu entry has the option /MS
 +
 +    Status = open_subvol->ShowSubvol(open_subvol, subvol);
 +
++    if (!EFI_ERROR(Status) && subvol != 0 && snapshot_sleeps(fs)) {
++        print_string("This snapshot was hibernated, and the disk may have changed since. It starts fresh.\n");
++        Status = EFI_ABORTED;
++    }
++
 +    if (!EFI_ERROR(Status))
 +        Status = leave_boot_note(arc_name, subvol);
 +
-+    if (!EFI_ERROR(Status))
++    if (!EFI_ERROR(Status)) {
++        sig_serial("LOADER-START microsoft\r\n");
 +        Status = chain_to_bootmgr(bs, image_handle);
++    }
 +
 +    remove_boot_note();
 +    open_subvol->ShowSubvol(open_subvol, 0);
@@ -110,22 +141,44 @@ Start Windows with Microsoft's own loader when its menu entry has the option /MS
  // Reads the start of Windows' hibernation file. It begins with HIBR while a session waits in the file,
  // and with RSTR after a resume that did not finish.
  static uint8_t hiberfil_header[512];
-@@ -5875,6 +5976,15 @@
+@@ -5875,6 +6007,17 @@
          return;
      }
  
 +    if (has_option(opt->options, "MSLOADER")) {
 +        if (microsoft_trusts_driver(bs, image_handle)) {
-+            Status = start_with_microsoft(bs, image_handle, fs_handle, arc_name, cmdline.subvol);
++            Status = start_with_microsoft(bs, image_handle, fs_handle, fs, arc_name, cmdline.subvol);
 +            print_error("start_with_microsoft", Status);
 +            print_string("Microsoft's loader could not start Windows, so ours does.\n");
 +        } else
 +            print_string("Secure Boot is on without our driver policy, so our own loader starts Windows.\n");
++
++        sig_serial("LOADER-START own\r\n");
 +    }
 +
      if (cmdline.subvol != 0) {
          EFI_GUID open_subvol_guid = EFI_OPEN_SUBVOL_GUID;
          EFI_OPEN_SUBVOL_PROTOCOL* open_subvol;
+--- a/src/menu.cpp
++++ b/src/menu.cpp
+@@ -690,7 +690,16 @@
+             new_selected = num;
+ 
+         all[num++] = options[i];
+-        num += find_snapshots(&options[i], &all[num], MAX);
++
++        // The backup entry of a Windows has the same snapshots, so list them once.
++        bool listed = false;
++        for (unsigned int j = 0; j < i; j++) {
++            if (options[i].system_path && options[j].system_path && !strcmp(options[i].system_path, options[j].system_path))
++                listed = true;
++        }
++
++        if (!listed)
++            num += find_snapshots(&options[i], &all[num], MAX);
+     }
+ 
+     options = all;
 --- a/src/quibbleproto.h
 +++ b/src/quibbleproto.h
 @@ -48,8 +48,15 @@

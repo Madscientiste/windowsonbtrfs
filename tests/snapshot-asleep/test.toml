@@ -1,0 +1,2 @@
+summary = "A snapshot that hibernated must not wake up after the normal Windows has changed the disk"
+layer = "damage"

@@ -22,13 +22,14 @@ signed_part() {
     openssl x509 -in "$1" -outform DER | openssl asn1parse -inform DER -strparse 4 -noout -out "$TMP/part"
     sha256sum "$TMP/part" | cut -c1-64
 }
-driver="$(signed_part "$DRIVER_CERT")" signer="$(signed_part "$CERT")"
+driver="$(signed_part "$DRIVER_CERT")"
+signer="$(signed_part "$CERT")"
 python3 -I - "$HERE/template.bin" "$TMP/policy.bin" "$signer" "$driver" <<'PY'
 import sys
 source, target, signer, driver = sys.argv[1:]
 policy = open(source, "rb").read()
 for mark, value in ((b"\x11" * 32, signer), (b"\x22" * 32, driver)):
-    assert policy.count(mark) == 1
+    assert policy.count(mark) == 1 and len(bytes.fromhex(value)) == 32
     policy = policy.replace(mark, bytes.fromhex(value))
 open(target, "wb").write(policy)
 PY
