@@ -9,7 +9,8 @@ Windows 10 and Windows 11 start from btrfs in a VM. All of this ran on virtual d
 The tests below ran on Windows 11, with our build of the btrfs driver.
 
 - **Power cuts:** the test stopped Windows dead 20 times while it wrote. No file that Windows
-  had called safe was lost, up to 948 files, and the disk check was clean each time.
+  had called safe was lost, up to 948 files, and the disk check was clean each time. A real disk also loses
+  what is still in its own cache. The test does not do that yet.
 - **Registry after a power cut:** 6 cuts, and Windows read the last safe value each time.
 - **Full disk:** Windows says that the disk is full, keeps the older files, and works again after a
   delete. About 1.3 GB is still free at that point.
@@ -75,6 +76,8 @@ The tests below ran on Windows 11, with our build of the btrfs driver.
   Windows itself works without it.
 - **Very old scheduled tasks:** the part that reads the task format from before Windows Vista does not
   start (event 701). Normal scheduled tasks work.
+- **Docker Desktop, once:** at the second start after its installation, its service is not ready within Windows'
+  limit of 45 seconds, and Docker does not start. Later starts work. WSL 2 with a Linux inside works.
 - **Windows' own recovery screen:** our installer does not set up the recovery partition of Windows.
 
 The NTFS tools we replace instead of repairing are in [alternatives.md](alternatives.md).
