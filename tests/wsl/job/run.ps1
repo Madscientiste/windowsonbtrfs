@@ -56,6 +56,7 @@ switch ($start) {
     }
     2 {
         Step 'install WSL' { Install msiexec.exe "/i $files\wsl.msi /qn /norestart"; Run $wsl --version | Select-Object -First 1 }
+        New-Item -ItemType Directory C:\wsl | Out-Null # WSL only makes the last folder of a path
         Step 'add Ubuntu' { Run $wsl --import Ubuntu C:\wsl\ubuntu "$files\ubuntu.wsl" --version 2 | Out-Null }
         Step 'start Linux' { Linux 'uname -r' }
         Step 'Linux writes 1 GB safely' {
