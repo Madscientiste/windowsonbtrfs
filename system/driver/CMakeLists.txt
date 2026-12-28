@@ -99,6 +99,7 @@ set(SRC_FILES src/balance.c
     src/fsrtl.c
     src/galois.c
     src/name-policy.c
+    src/txf.c
     src/pnp.c
     src/read.c
     src/registry.c

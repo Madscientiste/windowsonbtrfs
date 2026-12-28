@@ -903,7 +903,7 @@ static NTSTATUS __stdcall drv_query_volume_information(_In_ PDEVICE_OBJECT Devic
                                          FILE_UNICODE_ON_DISK | FILE_NAMED_STREAMS | FILE_SUPPORTS_HARD_LINKS | FILE_PERSISTENT_ACLS |
                                          FILE_SUPPORTS_REPARSE_POINTS | FILE_SUPPORTS_SPARSE_FILES | FILE_SUPPORTS_OBJECT_IDS |
                                          FILE_SUPPORTS_OPEN_BY_FILE_ID | FILE_SUPPORTS_EXTENDED_ATTRIBUTES | FILE_SUPPORTS_BLOCK_REFCOUNTING |
-                                         FILE_SUPPORTS_POSIX_UNLINK_RENAME;
+                                         FILE_SUPPORTS_POSIX_UNLINK_RENAME | FILE_SUPPORTS_TRANSACTIONS;
             if (Vcb->readonly)
                 data->FileSystemAttributes |= FILE_READ_ONLY_VOLUME;
 
@@ -1845,6 +1845,8 @@ static NTSTATUS close_file(_In_ PFILE_OBJECT FileObject, _In_ PIRP Irp) {
             }
         }
 
+        txf_unbind(ccb);
+
         ExFreePool(ccb);
     }
 
@@ -1878,6 +1880,8 @@ void uninit(_In_ device_extension* Vcb) {
         Vcb->removing = true;
         ExReleaseResourceLite(&Vcb->tree_lock);
     }
+
+    txf_forget_volume(Vcb);
 
     if (Vcb->vde && Vcb->vde->mounted_device == Vcb->devobj)
         Vcb->vde->mounted_device = NULL;
@@ -2353,6 +2357,8 @@ static NTSTATUS __stdcall drv_cleanup(_In_ PDEVICE_OBJECT DeviceObject, _In_ PIR
 
     FsRtlCheckOplock(fcb_oplock(fcb), Irp, NULL, NULL, NULL);
 
+    txf_cleanup(FileObject);
+
     // We have to use the pointer to Vcb stored in the fcb, as we can receive cleanup
     // messages belonging to other devices.
 
@@ -2386,11 +2392,16 @@ static NTSTATUS __stdcall drv_cleanup(_In_ PDEVICE_OBJECT DeviceObject, _In_ PIR
         if (ccb)
             FsRtlNotifyCleanup(fcb->Vcb->NotifySync, &fcb->Vcb->DirNotifyList, ccb);
 
+        if (ccb && ccb->options & FILE_DELETE_ON_CLOSE && fileref && ccb->txn)
+            fileref->txn_id = ccb->txn->id;
+
         if (ccb && ccb->options & FILE_DELETE_ON_CLOSE && fileref)
             fileref->delete_on_close = true;
 
-        if (fileref && fileref->delete_on_close && fcb->type == BTRFS_FT_DIR && fcb->inode_item.size > 0 && fcb != fcb->Vcb->dummy_fcb)
+        if (fileref && fileref->delete_on_close && fcb->type == BTRFS_FT_DIR && fcb->inode_item.size > 0 && fcb != fcb->Vcb->dummy_fcb) {
             fileref->delete_on_close = false;
+            fileref->txn_id = 0;
+        }
 
         if (fcb->Vcb->locked && fcb->Vcb->locked_fileobj == FileObject) {
             TRACE("unlocking volume\n");
@@ -2410,7 +2421,11 @@ static NTSTATUS __stdcall drv_cleanup(_In_ PDEVICE_OBJECT DeviceObject, _In_ PIR
             ERR("fileref %p: open_count now %i\n", fileref, oc);
 #endif
 
-            if (oc == 0 || (fileref->delete_on_close && fileref->posix_delete)) {
+            // A delete inside a transaction only moves the file, so it need not wait for the handles of
+            // other programs. It waits for the transaction's own: through them the delete can be taken back.
+            // The same for a delete with POSIX rules, which outside a transaction happens at the first close.
+            if (oc == 0 || (fileref->delete_on_close && (fileref->txn_id == 0 ? fileref->posix_delete :
+                (ccb && ccb->txn && fileref->txn_id == ccb->txn->id && txf_last_handle(ccb))))) {
                 if (!fcb->Vcb->removing) {
                     if (oc == 0 && fileref->fcb->inode_item.nlink == 0 && fileref != fcb->Vcb->root_fileref &&
                         fcb != fcb->Vcb->volume_fcb && !fcb->ads) { // last handle closed on POSIX-deleted file
@@ -2435,7 +2450,9 @@ static NTSTATUS __stdcall drv_cleanup(_In_ PDEVICE_OBJECT DeviceObject, _In_ PIR
 
                         InitializeListHead(&rollback);
 
-                        if (!fileref->fcb->ads || fileref->dc) {
+                        if (fileref->txn_id != 0) {
+                            // txf_delete moves the file, or leaves it where it is.
+                        } else if (!fileref->fcb->ads || fileref->dc) {
                             if (fileref->fcb->ads) {
                                 send_notification_fileref(fileref->parent, fcb->type == BTRFS_FT_DIR ? FILE_NOTIFY_CHANGE_DIR_NAME : FILE_NOTIFY_CHANGE_FILE_NAME,
                                                         FILE_ACTION_REMOVED, &fileref->dc->name);
@@ -2449,7 +2466,12 @@ static NTSTATUS __stdcall drv_cleanup(_In_ PDEVICE_OBJECT DeviceObject, _In_ PIR
                         // fileref_lock needs to be acquired before fcb->Header.Resource
                         ExAcquireResourceExclusiveLite(&fcb->Vcb->fileref_lock, true);
 
-                        Status = delete_fileref(fileref, oc > 0 && fileref->posix_delete, Irp, &rollback);
+                        if (fileref->txn_id != 0) {
+                            txf_delete(fileref, Irp);
+                            Status = STATUS_SUCCESS;
+                        } else
+                            Status = delete_fileref(fileref, oc > 0 && fileref->posix_delete, Irp, &rollback);
+
                         if (!NT_SUCCESS(Status)) {
                             ERR("delete_fileref returned %08lx\n", Status);
                             do_rollback(fcb->Vcb, &rollback);
@@ -4432,6 +4454,10 @@ static NTSTATUS mount_vol(_In_ PDEVICE_OBJECT DeviceObject, _In_ PIRP Irp) {
 
     NewDeviceObject->Flags |= DO_DIRECT_IO;
 
+    // Windows servicing opens files inside a transaction, which the kernel refuses without this flag.
+    // The changes are made at once, and txf.c keeps what it needs to undo them.
+    NewDeviceObject->Flags |= DO_SUPPORTS_TRANSACTIONS;
+
     // Some programs seem to expect that the sector size will be 512, for
     // FILE_NO_INTERMEDIATE_BUFFERING and the like.
     NewDeviceObject->SectorSize = min(DeviceToMount->SectorSize, 512);
@@ -4958,6 +4984,9 @@ static NTSTATUS mount_vol(_In_ PDEVICE_OBJECT DeviceObject, _In_ PIRP Irp) {
 
         reap_fcbs(Vcb);
     }
+
+    // Before anyone opens a file: undo the transactions that a power cut left open.
+    txf_recover(Vcb);
 
 exit:
     if (Vcb) {
@@ -6278,6 +6307,7 @@ NTSTATUS __stdcall DriverEntry(_In_ PDRIVER_OBJECT DriverObject, _In_ PUNICODE_S
     init_cache();
 
     InitializeListHead(&VcbList);
+    txf_init();
     init_sleep(DeviceObject);
     ExInitializeResourceLite(&global_loading_lock);
     ExInitializeResourceLite(&pdo_list_lock);
