@@ -2101,6 +2101,63 @@ end:
     return Status;
 }
 
+#ifndef FSCTL_QUERY_FILE_REGIONS
+#define FSCTL_QUERY_FILE_REGIONS CTL_CODE(FILE_DEVICE_FILE_SYSTEM, 161, METHOD_BUFFERED, FILE_ANY_ACCESS)
+#define FILE_REGION_USAGE_VALID_CACHED_DATA 1
+typedef struct { LONGLONG FileOffset; LONGLONG Length; ULONG DesiredUsage; } FILE_REGION_INPUT;
+typedef struct { LONGLONG FileOffset; LONGLONG Length; ULONG Usage; ULONG Reserved; } FILE_REGION_INFO;
+typedef struct { ULONG Flags; ULONG TotalRegionEntryCount; ULONG RegionEntryCount; ULONG Reserved; FILE_REGION_INFO Region[1]; } FILE_REGION_OUTPUT;
+#endif
+
+// Says which parts of a file hold valid data. Here it is always the whole file: holes read as zeros.
+// Windows can't register its own Store packages without an answer.
+static NTSTATUS query_file_regions(PFILE_OBJECT FileObject, void* buffer, ULONG inlen, ULONG outlen, ULONG_PTR* retlen) {
+    FILE_REGION_OUTPUT* out = buffer;
+    uint64_t start = 0, length = INT64_MAX, size;
+    fcb* fcb;
+
+    if (!FileObject || !FileObject->FsContext || !FileObject->FsContext2)
+        return STATUS_INVALID_PARAMETER;
+
+    fcb = FileObject->FsContext;
+
+    if (fcb == fcb->Vcb->volume_fcb || (!fcb->ads && fcb->type != BTRFS_FT_REG_FILE))
+        return STATUS_INVALID_PARAMETER;
+
+    if (inlen > 0) {
+        FILE_REGION_INPUT* in = buffer;
+
+        if (inlen < sizeof(FILE_REGION_INPUT) || in->FileOffset < 0 || in->Length <= 0 ||
+            !(in->DesiredUsage & FILE_REGION_USAGE_VALID_CACHED_DATA))
+            return STATUS_INVALID_PARAMETER;
+
+        start = in->FileOffset;
+        length = in->Length;
+    }
+
+    if (outlen < sizeof(FILE_REGION_OUTPUT))
+        return STATUS_BUFFER_TOO_SMALL;
+
+    ExAcquireResourceSharedLite(fcb->Header.Resource, true);
+    size = fcb->ads ? fcb->adsdata.Length : fcb->inode_item.size;
+    ExReleaseResourceLite(fcb->Header.Resource);
+
+    RtlZeroMemory(out, sizeof(FILE_REGION_OUTPUT));
+
+    if (start > size || (start == size && size > 0)) {
+        *retlen = offsetof(FILE_REGION_OUTPUT, Region);
+        return STATUS_SUCCESS;
+    }
+
+    out->TotalRegionEntryCount = out->RegionEntryCount = 1;
+    out->Region[0].FileOffset = start;
+    out->Region[0].Length = min(length, size - start);
+    out->Region[0].Usage = size > 0 ? FILE_REGION_USAGE_VALID_CACHED_DATA : 0;
+    *retlen = sizeof(FILE_REGION_OUTPUT);
+
+    return STATUS_SUCCESS;
+}
+
 static NTSTATUS query_ranges(PFILE_OBJECT FileObject, FILE_ALLOCATED_RANGE_BUFFER* inbuf, ULONG inbuflen, void* outbuf, ULONG outbuflen, ULONG_PTR* retlen) {
     NTSTATUS Status;
     fcb* fcb;
@@ -5789,6 +5846,12 @@ NTSTATUS fsctl_request(PDEVICE_OBJECT DeviceObject, PIRP* Pirp, uint32_t type) {
         case FSCTL_SET_ZERO_DATA:
             Status = set_zero_data(DeviceObject->DeviceExtension, IrpSp->FileObject, Irp->AssociatedIrp.SystemBuffer,
                                    IrpSp->Parameters.FileSystemControl.InputBufferLength, Irp);
+            break;
+
+        case FSCTL_QUERY_FILE_REGIONS:
+            Status = query_file_regions(IrpSp->FileObject, Irp->AssociatedIrp.SystemBuffer,
+                                        IrpSp->Parameters.FileSystemControl.InputBufferLength,
+                                        IrpSp->Parameters.FileSystemControl.OutputBufferLength, &Irp->IoStatus.Information);
             break;
 
         case FSCTL_QUERY_ALLOCATED_RANGES:
