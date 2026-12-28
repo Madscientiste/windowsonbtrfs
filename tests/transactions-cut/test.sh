@@ -2,7 +2,8 @@
 # Power cuts in the middle of file transactions. A transaction is a group of file changes that
 # all happen, or none does. After each cut, every folder must hold all the changes of its
 # transaction or none of them, and all of them once Windows said that the transaction was confirmed.
-# On btrfs, at least one cut must leave half of a transaction on the disk, for the next start to undo.
+# The first cut comes when a transaction has made all its changes and they are safe on the disk,
+# so on btrfs the next start always has a whole transaction to undo. The other cuts come at random.
 # Checks the whole btrfs disk after each cut. On the NTFS VM only the first cut can be checked:
 # after the second one, Windows stops on its repair screen there.
 # Usage: tests/transactions-cut/test.sh VM [CUTS]
@@ -23,6 +24,8 @@ echo 0 >"$RUN/job/round.txt"
 failed=0
 inside=0
 half=0
+btrfs=
+[ ! -f "$LAB/vms/$VM/freeldr.ini" ] || btrfs=1
 
 for ((round = 0; round <= CUTS; round++)); do
     if [ "$round" = 0 ]; then
@@ -40,8 +43,12 @@ for ((round = 0; round <= CUTS; round++)); do
     for ((t = 0; t < 12000; t++)); do
         sleep 0.05
         [ "$round" != "$CUTS" ] || { kill -0 "$pid" 2>/dev/null && continue; break; }
-        begun="$(grep -ac '^BEGIN' "$serial" 2>/dev/null || true)"
-        [ "${begun:-0}" -lt "$want" ] || break
+        if [ "$round" = 0 ]; then
+            ! grep -aq '^HOLD' "$serial" 2>/dev/null || break
+        else
+            begun="$(grep -ac '^BEGIN' "$serial" 2>/dev/null || true)"
+            [ "${begun:-0}" -lt "$want" ] || break
+        fi
         kill -0 "$pid" 2>/dev/null || break
     done
     if kill -0 "$pid" 2>/dev/null; then
@@ -72,7 +79,7 @@ for ((round = 0; round <= CUTS; round++)); do
     done >"$RUN/sets.txt"
     inside=$((inside + $(grep -c ' open$' "$RUN/sets.txt" || true)))
 
-    if [[ "$VM" == *btrfs* ]]; then
+    if [ -n "$btrfs" ]; then
         if "$ROOT/lab/check-disk.sh" "$RUN/vm/disk.qcow2" >"$RUN/check-$round.txt" 2>&1; then
             echo "round $round: btrfs check: no error"
         else
@@ -83,13 +90,12 @@ for ((round = 0; round <= CUTS; round++)); do
         notes="$("$ROOT/lab/check-disk.sh" "$RUN/vm/disk.qcow2" btrfs inspect-internal dump-tree {} | grep -c 'name: trusted\.txf\.[0-9a-f]\{8\}$' || true)"
         echo "round $round: $notes undo notes on the disk at the cut"
         [ "$notes" = 0 ] || half=$((half + 1))
+        if [ "$round" = 0 ] && [ "$notes" = 0 ]; then
+            echo "round 0: the cut with a whole transaction on the disk left no undo notes"
+            failed=1
+        fi
     fi
     [ "$failed" = 0 ] || break
 done
 [ "$failed" = 0 ] || { echo "FAIL: see $RUN"; exit 1; }
-# Without a cut that found half of a transaction on the disk, the repair at the next start never ran.
-if [[ "$VM" == *btrfs* ]] && [ "$half" = 0 ]; then
-    echo "FAIL: no power cut left a half-done transaction on the disk; run it again, or with more cuts"
-    exit 1
-fi
 echo "PASS: $CUTS power cuts, $inside inside a transaction, $half with a half-done transaction on the disk"

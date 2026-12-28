@@ -58,8 +58,18 @@ public static class Txf
     static extern bool FlushFileBuffers(SafeFileHandle handle);
     [DllImport("ntdll.dll")]
     static extern int NtFsControlFile(SafeFileHandle handle, IntPtr ev, IntPtr apc, IntPtr context, out IoStatus status, uint code, byte[] input, int inputLength, IntPtr output, int outputLength);
+    [DllImport("ntdll.dll")]
+    static extern int NtFsControlFile(SafeFileHandle handle, IntPtr ev, IntPtr apc, IntPtr context, out IoStatus status, uint code, byte[] input, int inputLength, byte[] output, int outputLength);
     [DllImport("kernel32.dll", SetLastError = true)]
     static extern bool SetFileInformationByHandle(SafeFileHandle handle, int kind, ref int data, int length);
+    [DllImport("kernel32.dll", SetLastError = true)]
+    static extern bool SetFileInformationByHandle(SafeFileHandle handle, int kind, ref BasicInfo data, int length);
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.I1)]
+    static extern bool CreateSymbolicLink(string name, string target, uint flags);
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.I1)]
+    static extern bool CreateSymbolicLinkTransacted(string name, string target, uint flags, IntPtr transaction);
     [DllImport("ntdll.dll")]
     static extern int NtSetEaFile(SafeFileHandle handle, out IoStatus status, byte[] buffer, int length);
     [DllImport("ntdll.dll")]
@@ -67,8 +77,11 @@ public static class Txf
 
     [StructLayout(LayoutKind.Sequential)]
     struct IoStatus { public IntPtr Status; public IntPtr Information; }
+    [StructLayout(LayoutKind.Sequential)]
+    struct BasicInfo { public long Creation, Access, LastWrite, Change; public uint Attributes; public uint Pad; }
 
-    const uint Backup = 0x02000000, DeleteOnClose = 0x04000000;
+    const uint Backup = 0x02000000, DeleteOnClose = 0x04000000, OpenLink = 0x00200000;
+    const uint SetLink = 0x900a4, GetLink = 0x900a8, DeleteLink = 0x900ac, LinkTag = 0xa000000c; // symbolic links
     const uint SetXattr = 0x22210d, CreateSubvol = 0x2220a9; // requests of the btrfs driver
 
     // Each change, inside the transaction t, or without one when t is zero.
@@ -161,7 +174,7 @@ public static class Txf
     public static void Seed(string d)
     {
         Directory.CreateDirectory(d);
-        foreach (string name in new[] { "overwrite.txt", "append.txt", "delete.txt", "from.txt", "onto.txt", "linked.txt", "again.txt", "flags.txt", "tiny.txt" })
+        foreach (string name in new[] { "overwrite.txt", "append.txt", "delete.txt", "from.txt", "onto.txt", "linked.txt", "again.txt", "flags.txt", "tiny.txt", "gone.txt", "first.txt" })
             File.WriteAllBytes(Path.Combine(d, name), Bytes(name.Length, name == "tiny.txt" ? 100 : 30000));
         File.WriteAllBytes(Path.Combine(d, "big.bin"), Bytes(7, 3000000));
         File.WriteAllBytes(Path.Combine(d, "shrink.bin"), Bytes(8, 3000000));
@@ -173,6 +186,9 @@ public static class Txf
         File.WriteAllBytes(Path.Combine(d, "deep", "file.txt"), Bytes(3, 5000));
         File.WriteAllBytes(Path.Combine(d, "deep", "sub", "leaf.txt"), Bytes(4, 5000));
         Need(SetEa(Path.Combine(d, "linked.txt"), IntPtr.Zero, "LAB", Bytes(5, 40)) == 0, "set an extended attribute");
+        // One file with two names, in two folders.
+        Directory.CreateDirectory(Path.Combine(d, "names"));
+        Need(CreateHardLink(Path.Combine(d, "names", "second.txt"), Path.Combine(d, "first.txt"), IntPtr.Zero), "hard link");
     }
 
     static void WriteAt(string name, IntPtr t, uint how, long offset, byte[] data, long newLength)
@@ -203,7 +219,8 @@ public static class Txf
         Need(Delete(p("delete.txt"), t), "delete");
         Need(Move(p("from.txt"), p("onto.txt"), 1, t), "rename over a file");
         Need(Move(p(@"folder\rename.txt"), p("renamed.txt"), 0, t), "rename to another folder");
-        Need(Link(p("link.txt"), p("linked.txt"), t), "hard link");
+        Need(Link(p(@"folder\link.dll"), p("linked.txt"), t), "hard link in another folder");
+        WriteAt(p("linked.txt"), t, OpenExisting, 0, Bytes(118, 2000), -1);
         Need(Delete(p("again.txt"), t), "delete before a new file of that name");
         WriteAt(p("again.txt"), t, CreateNew, 0, Bytes(106, 50), -1);
         Need(Flags(p("flags.txt"), 0x21, t), "read-only flag");
@@ -224,6 +241,25 @@ public static class Txf
         // Access rules. Extended attributes have their own case: NTFS takes none inside a transaction.
         AddRule(p("flags.txt"), t);
         AddRule(p("newfolder"), t);
+        DeleteThenChange(d, t);
+    }
+
+    /// A file is deleted, and changes after that.
+    static void DeleteThenChange(string d, IntPtr t)
+    {
+        // Through a handle from before the delete.
+        string gone = Path.Combine(d, "gone.txt"), first = Path.Combine(d, "first.txt"), second = Path.Combine(d, "names", "second.txt");
+        SafeFileHandle h = Open(gone, OpenExisting, t);
+        Need(!h.IsInvalid, "open " + gone);
+        using (var f = new FileStream(h, FileAccess.ReadWrite, 1))
+        {
+            Need(Delete(gone, t), "delete a file that is open");
+            f.Write(Bytes(119, 5000), 0, 5000);
+        }
+        // Through its second name, which goes last.
+        Need(Delete(first, t), "delete the first name");
+        WriteAt(second, t, OpenExisting, 0, Bytes(120, 5000), -1);
+        Need(Delete(second, t), "delete the second name");
     }
 
     /// One line per file: name, flags, access rules, extended attributes, size and content.
@@ -280,6 +316,13 @@ public static class Txf
     {
         foreach (IntPtr t in Begun) RollbackTransaction(t);
         Begun.Clear();
+    }
+
+    /// The changes inside one transaction that never ends, all of them safe on the disk.
+    public static void Hold(string d, string letter)
+    {
+        Change(d, Begin());
+        FlushDrive(letter);
     }
 
     /// The changes inside one transaction, confirmed or cancelled.
@@ -415,7 +458,14 @@ public static class Txf
             new KeyValuePair<string, Func<string, string>>("rollback keeps the other streams", Streams),
             new KeyValuePair<string, Func<string, string>>("extended attributes", Attributes),
             new KeyValuePair<string, Func<string, string>>("a failed transaction can't be committed", FailedCommit),
-            new KeyValuePair<string, Func<string, string>>("the undo folders are closed to programs", UndoFolders) })
+            new KeyValuePair<string, Func<string, string>>("the undo folders are closed to programs", UndoFolders),
+            new KeyValuePair<string, Func<string, string>>("a file deleted, then changed, rollback", DeletedThenChanged),
+            new KeyValuePair<string, Func<string, string>>("another program's file in a new folder", ForeignFile),
+            new KeyValuePair<string, Func<string, string>>("two transactions, one file", TwoTransactions),
+            new KeyValuePair<string, Func<string, string>>("symbolic links", Links),
+            new KeyValuePair<string, Func<string, string>>("a delete on close that is dropped", DroppedDelete),
+            new KeyValuePair<string, Func<string, string>>("a rollback that stops", d => Stopped(d, "txf-test-undo-fail")),
+            new KeyValuePair<string, Func<string, string>>("a rollback that stops for low memory", d => Stopped(d, "txf-test-undo-nomem")) })
         {
             string d = Path.Combine(root, "t" + results.Count);
             Step(test.Key);
@@ -726,5 +776,317 @@ public static class Txf
         CloseHandle(t);
         if (problem == null && File.Exists(Path.Combine(sub, "new.txt"))) problem = "the rollback in the subvolume left the new file";
         return problem;
+    }
+
+    static string DeletedThenChanged(string d)
+    {
+        string before = State(d, true);
+        IntPtr t = Begin();
+        DeleteThenChange(d, t);
+        Need(RollbackTransaction(t), "rollback");
+        CloseHandle(t);
+        return Same(before, d);
+    }
+
+    /// A rollback takes back the new folder of its transaction. Not when another program put a file in it.
+    static string ForeignFile(string d)
+    {
+        string before = State(d, true), folder = Path.Combine(d, "newfolder"), other = Path.Combine(folder, "other.txt");
+        IntPtr t = Begin();
+        WriteAt(Path.Combine(d, "append.txt"), t, OpenExisting, 0, Bytes(131, 5000), -1);
+        Need(MakeFolder(folder, t), "new folder");
+        bool put = true;
+        try { File.WriteAllBytes(other, Bytes(132, 10)); } catch (IOException) { put = false; }
+        WriteAt(Path.Combine(d, "overwrite.txt"), t, CreateAlways, 0, Bytes(133, 100), -1);
+        Need(RollbackTransaction(t), "rollback");
+        CloseHandle(t);
+        if (!put)
+        {
+            Notes.Add("NOTE  another program can't put a file into the new folder of a transaction");
+            return Same(before, d);
+        }
+        if (!File.Exists(other)) return "the rollback took the file of another program";
+        File.Delete(other);
+        Directory.Delete(folder);
+        return Same(before, d);
+    }
+
+    /// Two transactions open a file before either changes it. Only the first may change it.
+    static string TwoTransactions(string d)
+    {
+        string before = State(d, true), name = Path.Combine(d, "flags.txt"), problem = null;
+        IntPtr t1 = Begin(), t2 = Begin();
+        SafeFileHandle a1 = Open(name, OpenExisting, t1, 0x180, 0), a2 = Open(name, OpenExisting, t2, 0x180, 0), d2 = Open(name, OpenExisting, t2, 0x10080, 0);
+        try
+        {
+            Need(!a1.IsInvalid, "open in the first transaction");
+            if (a2.IsInvalid || d2.IsInvalid) Notes.Add("NOTE  a second transaction opens a file: error " + Marshal.GetLastWin32Error());
+            var info = new BasicInfo { Attributes = 0x21 };
+            Need(SetFileInformationByHandle(a1, 0, ref info, 40), "flags in the first transaction");
+            info.Attributes = 0x22;
+            if (!a2.IsInvalid)
+            {
+                if (SetFileInformationByHandle(a2, 0, ref info, 40)) problem = "two transactions changed the flags of one file";
+                else Notes.Add("NOTE  a second transaction changes a file: error " + Marshal.GetLastWin32Error());
+            }
+            int yes = 1;
+            if (!d2.IsInvalid && SetFileInformationByHandle(d2, 4, ref yes, 4)) problem = problem ?? "a second transaction deleted a file that the first one changed";
+        }
+        finally
+        {
+            a1.Dispose();
+            a2.Dispose();
+            d2.Dispose();
+        }
+        Need(CommitTransaction(t2), "commit of the second transaction");
+        Need(RollbackTransaction(t1), "rollback of the first transaction");
+        CloseHandle(t1);
+        CloseHandle(t2);
+        return problem ?? Same(before, d);
+    }
+
+    static bool MakeLink(string name, string target, IntPtr t)
+    {
+        return t == IntPtr.Zero ? CreateSymbolicLink(name, target, 0) : CreateSymbolicLinkTransacted(name, target, 0, t);
+    }
+
+    /// Where a symbolic link points, in the bytes Windows keeps. Empty for a file that is no link.
+    static string Target(string name)
+    {
+        using (SafeFileHandle h = CreateFile(name, 0x80, ShareAll, IntPtr.Zero, OpenExisting, Backup | OpenLink, IntPtr.Zero))
+        {
+            if (h.IsInvalid) return "?";
+            var b = new byte[16384];
+            IoStatus io;
+            return NtFsControlFile(h, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, out io, GetLink, null, 0, b, b.Length) == 0 ? BitConverter.ToString(b, 0, (int)io.Information) : "";
+        }
+    }
+
+    // Turns a file into a symbolic link, or with a null target a link into a file. Returns the status.
+    static int Relink(string name, string target, IntPtr t)
+    {
+        byte[] path = Encoding.Unicode.GetBytes(target ?? ""), b = new byte[target == null ? 8 : 20 + 2 * path.Length];
+        BitConverter.GetBytes(LinkTag).CopyTo(b, 0);
+        if (target != null)
+        {
+            BitConverter.GetBytes((ushort)(12 + 2 * path.Length)).CopyTo(b, 4);
+            BitConverter.GetBytes((ushort)path.Length).CopyTo(b, 10);
+            BitConverter.GetBytes((ushort)path.Length).CopyTo(b, 12);
+            BitConverter.GetBytes((ushort)path.Length).CopyTo(b, 14);
+            b[16] = 1; // the target is beside the link
+            path.CopyTo(b, 20);
+            path.CopyTo(b, 20 + path.Length);
+        }
+        using (SafeFileHandle h = Open(name, OpenExisting, t, Read | Write, Backup | OpenLink))
+        {
+            Need(!h.IsInvalid, "open " + name);
+            IoStatus io;
+            return NtFsControlFile(h, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, out io, target == null ? DeleteLink : SetLink, b, b.Length, IntPtr.Zero, 0);
+        }
+    }
+
+    /// A symbolic link to a file. A transaction changes it, replaces it, and makes one of a file.
+    static string Links(string d)
+    {
+        string link = Path.Combine(d, "link.txt"), file = Path.Combine(d, "overwrite.txt");
+        if (!MakeLink(link, "tiny.txt", IntPtr.Zero)) return "SKIP no symbolic link for this user: error " + Marshal.GetLastWin32Error();
+        string before = State(d, true), target = Target(link);
+        if (target.Length < 2) return "the new link does not read as a link";
+        Func<string, string> same = step =>
+        {
+            string problem = Same(before, d);
+            if (problem == null && Target(link) != target) problem = "the link points somewhere else";
+            if (problem == null && Target(file) != "") problem = "the file is still a link";
+            return problem == null ? null : "after " + step + ": " + problem;
+        };
+        Func<IntPtr, string, string> cancel = (transaction, step) =>
+        {
+            Need(RollbackTransaction(transaction), "rollback");
+            CloseHandle(transaction);
+            return same(step);
+        };
+
+        IntPtr t = Begin();
+        Need(Flags(link, 0x22, t), "flags of a link");
+        Need(Delete(link, t), "delete a link");
+        WriteAt(link, t, CreateNew, 0, Bytes(134, 2000), -1);
+        string result = cancel(t, "a file took the name of the link");
+        if (result != null) return result;
+
+        t = Begin();
+        Need(Delete(link, t), "delete a link");
+        Need(MakeLink(link, "append.txt", t), "a link to another file");
+        result = cancel(t, "the link got another target");
+        if (result != null) return result;
+
+        // NTFS wants the privilege to make links switched on for this request. The btrfs driver does not.
+        t = Begin();
+        int status = Relink(file, "tiny.txt", t);
+        bool able = (uint)status != 0xc0000061;
+        if (!able) Notes.Add("NOTE  a file becomes a link through its handle: status " + status.ToString("x"));
+        else if (status != 0) { cancel(t, ""); return "a file can't become a link in a transaction: status " + status.ToString("x"); }
+        else if (Target(file) == "") { cancel(t, ""); return "the file did not become a link"; }
+        result = cancel(t, "a file became a link");
+        if (result != null) return result;
+
+        t = Begin();
+        status = Relink(link, null, t);
+        if (status != 0) { cancel(t, ""); return "a link can't become a file in a transaction: status " + status.ToString("x"); }
+        result = cancel(t, "the link became a file");
+        if (result != null || !able) return result;
+
+        t = Begin();
+        Need(Relink(file, "tiny.txt", t) == 0, "a file becomes a link");
+        Need(CommitTransaction(t), "commit");
+        CloseHandle(t);
+        if (Target(file) == "") return "the commit did not keep the new link";
+        return Convert.ToBase64String(File.ReadAllBytes(file)) == Convert.ToBase64String(File.ReadAllBytes(Path.Combine(d, "tiny.txt"))) ? null : "the new link does not lead to its target";
+    }
+
+    /// A folder with files can't be deleted, so a delete on close is dropped. Nothing of it may stay.
+    static string DroppedDelete(string d)
+    {
+        string folder = Path.Combine(d, "folder");
+        // An open handle keeps what the driver knows about the folder in memory.
+        using (SafeFileHandle keep = CreateFile(folder, 0x80, ShareAll, IntPtr.Zero, OpenExisting, Backup, IntPtr.Zero))
+        {
+            Need(!keep.IsInvalid, "open the folder");
+            IntPtr t = Begin();
+            using (SafeFileHandle h = Open(folder, OpenExisting, t, 0x10080, Backup | DeleteOnClose))
+                if (h.IsInvalid) Notes.Add("NOTE  delete on close for a folder with files, in a transaction: error " + Marshal.GetLastWin32Error());
+            Need(CommitTransaction(t), "commit");
+            CloseHandle(t);
+            if (!Directory.Exists(folder)) return "a folder with files in it was deleted";
+            File.Delete(Path.Combine(folder, "inside.txt"));
+            File.Delete(Path.Combine(folder, "rename.txt"));
+            using (SafeFileHandle h = CreateFile(folder, 0x10080, ShareAll, IntPtr.Zero, OpenExisting, Backup | DeleteOnClose, IntPtr.Zero))
+                Need(!h.IsInvalid, "open the empty folder with delete on close");
+        }
+        return Directory.Exists(folder) ? "a later delete on close, without a transaction, was dropped too" : null;
+    }
+
+    /// What the check after a restart needs: one line per stopped rollback.
+    public static readonly List<string> Restart = new List<string>();
+
+    static string Line(string state, string name)
+    {
+        foreach (string line in state.Split('\n')) if (line.StartsWith(name + " ")) return line;
+        return "";
+    }
+
+    static string[] UndoList(string d)
+    {
+        string all = Path.Combine(Path.GetPathRoot(d), "$Txf");
+        return Directory.Exists(all) ? Directory.GetDirectories(all) : new string[0];
+    }
+
+    // The entry that the driver wrote into Windows' system event log for this undo folder.
+    static EventLogEntry Event(string folder, DateTime since)
+    {
+        for (int wait = 0; wait < 30; wait++)
+        {
+            using (var log = new EventLog("System"))
+            {
+                for (int i = log.Entries.Count - 1; i >= 0; i--)
+                {
+                    EventLogEntry e = log.Entries[i];
+                    if (e.TimeGenerated < since) break;
+                    if ((e.InstanceId & 0xffff) != 1000) continue;
+                    foreach (string text in e.ReplacementStrings) if (text.Contains(folder)) return e;
+                }
+            }
+            System.Threading.Thread.Sleep(500);
+        }
+        return null;
+    }
+
+    /// A test build of the btrfs driver can't undo a new file of this name, so the rollback stops there.
+    /// The steps after it in time are undone, the ones before it stay, and so does the undo folder.
+    static string Stopped(string d, string name)
+    {
+        string before = State(d, true), early = "append.txt";
+        var folders = new List<string>(UndoList(d));
+        DateTime start = DateTime.Now.AddSeconds(-5);
+        byte[] old = File.ReadAllBytes(Path.Combine(d, early));
+        IntPtr t = Begin();
+        WriteAt(Path.Combine(d, early), t, OpenExisting, -1, Bytes(135, 500), -1);
+        WriteAt(Path.Combine(d, name), t, CreateNew, 0, Bytes(136, 100), -1);
+        WriteAt(Path.Combine(d, "overwrite.txt"), t, CreateAlways, 0, Bytes(137, 100), -1);
+        Need(Delete(Path.Combine(d, "delete.txt"), t), "delete");
+        RollbackTransaction(t);
+        CloseHandle(t);
+        string after = State(d, true);
+        if (after == before) return "SKIP this driver has no test switch";
+        if (!File.Exists(Path.Combine(d, name))) return "the file that can't be undone is gone";
+        foreach (string late in new[] { "overwrite.txt", "delete.txt" })
+            if (Line(after, late) != Line(before, late)) return late + " was changed after the step that failed, and is not as it was";
+        if (Line(after, early) == Line(before, early)) return early + " was changed before the step that failed, and was undone all the same";
+        string left = null;
+        foreach (string folder in UndoList(d)) if (!folders.Contains(folder)) left = left == null ? folder : "?";
+        if (left == null || left == "?") return "the stopped rollback did not leave one undo folder";
+        // The old content is still in the undo folder, for an administrator to take.
+        bool kept = false;
+        foreach (string file in Directory.GetFiles(left)) kept |= Convert.ToBase64String(File.ReadAllBytes(file)) == Convert.ToBase64String(old);
+        if (!kept) return "the old content of " + early + " is not in the undo folder";
+        EventLogEntry e = Event(left.Substring(2), start);
+        if (e == null) return "Windows' event log has nothing about " + left;
+        if (e.Source != "btrfs" || e.EntryType != EventLogEntryType.Error) return "the event is " + e.EntryType + " from " + e.Source;
+        File.WriteAllText(d + ".state", name.EndsWith("nomem") ? before : after);
+        Restart.Add(name + "|" + left + "|" + d);
+        return null;
+    }
+
+    /// After a restart. A rollback that stopped is not tried again, and an administrator can remove
+    /// its undo folder. One that stopped for low memory is tried again, and ends.
+    public static string AfterRestart(string root)
+    {
+        var results = new List<string>();
+        foreach (string line in File.ReadAllLines(Path.Combine(root, "restart.txt")))
+        {
+            string[] part = line.Split('|');
+            string undo = part[1], d = part[2], name, problem = null;
+            bool again = part[0].EndsWith("nomem");
+            try
+            {
+                string state = State(d, true), want = File.ReadAllText(d + ".state");
+                if (again)
+                {
+                    name = "after a restart: a rollback that stopped for low memory is finished";
+                    if (state != want) problem = "not every file is as before the transaction" + Compare("", want, state).Substring(6);
+                    else if (Directory.Exists(undo)) problem = "the undo folder is still there";
+                }
+                else
+                {
+                    name = "after a restart: a stopped rollback is left alone, and an administrator clears it";
+                    if (!Directory.Exists(undo)) problem = "the undo folder is gone";
+                    else if (state != want) problem = "the files changed" + Compare("", want, state).Substring(6);
+                    else
+                    {
+                        // The undo folder of a transaction that still runs stays closed, to administrators too.
+                        IntPtr t = Begin();
+                        WriteAt(Path.Combine(d, "tiny.txt"), t, OpenExisting, 0, Bytes(138, 10), -1);
+                        foreach (string live in UndoList(d))
+                        {
+                            if (live == undo) continue;
+                            Process.Start(new ProcessStartInfo("cmd.exe", "/c rd /s /q \"" + live + "\"") { UseShellExecute = false }).WaitForExit();
+                            if (Directory.GetFiles(live).Length == 0) problem = "an administrator emptied the undo folder of a running transaction";
+                        }
+                        Need(RollbackTransaction(t), "rollback");
+                        CloseHandle(t);
+                        Process.Start(new ProcessStartInfo("cmd.exe", "/c rd /s /q \"" + undo + "\"") { UseShellExecute = false }).WaitForExit();
+                        if (problem == null && Directory.Exists(undo)) problem = "rd /s /q did not remove " + undo;
+                        if (problem == null && State(d, true) != want) problem = "the files changed when the undo folder was removed";
+                    }
+                }
+            }
+            catch (Exception e)
+            {
+                name = "after a restart";
+                problem = e.Message;
+                CancelAll();
+            }
+            results.Add(problem == null ? "PASS  " + name : "FAIL  " + name + ": " + problem);
+        }
+        return string.Join("\r\n", results);
     }
 }

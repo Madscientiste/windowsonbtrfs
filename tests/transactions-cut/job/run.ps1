@@ -3,6 +3,8 @@
 # Each folder gets the same files, made safe on the disk, then one transaction changes them.
 # A second thread saves the drive all the time, so the disk holds half of a transaction at the cut.
 # Odd numbers cancel their transaction, even numbers confirm it.
+# The first round is different: one transaction makes all its changes, they are saved, and it never
+# ends. The host cuts the power then, so the next start has a whole transaction to undo.
 param([string]$Out)
 $ErrorActionPreference = 'Stop'
 $job = Split-Path -Parent $MyInvocation.MyCommand.Path
@@ -45,6 +47,14 @@ $port.WriteLine('CHECK-DONE')
 Get-ChildItem $root | Remove-Item -Recurse -Force
 if (Test-Path "$job\last.txt") { $port.Close(); return }
 
+if ($round -eq 0) {
+    [Txf]::Seed("$root\s999")
+    [Txf]::FlushDrive('C')
+    $port.WriteLine('BEGIN 999')
+    [Txf]::Hold("$root\s999", 'C')
+    $port.WriteLine('HOLD')
+    Start-Sleep 600
+}
 [Txf]::KeepFlushing('C')
 for ($n = $round * 1000; ; $n++) {
     [Txf]::Seed("$root\s$n")
