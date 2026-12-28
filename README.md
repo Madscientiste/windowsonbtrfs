@@ -197,3 +197,10 @@ This project stands on three programs by **Mark Harmstone**:
 Of these three, this repository only holds our changes.
 
 Windows is a trademark of Microsoft. Microsoft did not make this project.
+
+## Licence
+
+This project is under the [LGPL](LICENSE), version 3 or later. You may use, change and share it. When you share
+a changed version, you must share its source code too, under the same licence.
+
+A few parts from other projects keep their own licence. [This list](LICENSES/README.md) names them.
