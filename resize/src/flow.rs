@@ -71,6 +71,13 @@ fn partition(volume: &Volume, state: &State, size: u64, reporter: &Reporter) -> 
         )?;
     }
     let after = windows::set_partition_size(state, size)?;
+    // For tests/resize-cut, so a power cut can land right after the change.
+    if let Some(pause) = std::env::var("WOB_RESIZE_PAUSE")
+        .ok()
+        .and_then(|s| s.parse().ok())
+    {
+        sleep(Duration::from_secs(pause));
+    }
     rules::compare(&state.others, &after, &state.partition, size)?;
     // Windows tells the driver in its own time.
     for _ in 0..50 {

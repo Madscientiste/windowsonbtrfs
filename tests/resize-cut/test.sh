@@ -20,18 +20,17 @@ esac
 RUN="${RUN_DIR:-$LAB/runs/$(date +%Y%m%d-%H%M%S)-$VM-resize-cut}"
 start_run "${2:-25}"
 echo x >"$RUN/job/cut.txt"
+[ "$WHEN" = move ] || echo x >"$RUN/job/pause.txt"
 serial="$RUN/vm/serial.log"
 fail() { echo "FAIL: $*"; exit 1; }
 line() { tr -d '\r' <"$serial" | sed -n "s/^$1 //p" | tail -1; }
 
 RUN_DIR="$RUN/vm" "$ROOT/lab/vm.sh" run "$VM" "$RUN/job" >"$RUN/vm.log" 2>&1 &
 pid=$!
-# In "move", the cut comes at a random time, up to 2 seconds after the mark.
-delay=0
-if [ "$WHEN" = move ]; then
-    delay="$(printf '0.%03d' $((RANDOM % 1000)))"
-    [ $((RANDOM % 2)) = 0 ] || delay="1${delay#0}"
-fi
+# The cut comes at a random time, up to 2 seconds after the mark. In "partition", wob-resize waits
+# 3 seconds after it wrote the new table, so the cut lands during that write or just after it.
+delay="$(printf '0.%03d' $((RANDOM % 1000)))"
+[ $((RANDOM % 2)) = 0 ] || delay="1${delay#0}"
 for ((t = 0; t < 36000; t++)); do
     sleep 0.05
     kill -0 "$pid" 2>/dev/null || fail "Windows stopped before the cut; see $RUN/vm.log"

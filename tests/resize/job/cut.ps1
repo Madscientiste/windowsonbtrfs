@@ -41,7 +41,10 @@ if (-not (Test-Path "$job\target.txt")) {
     Say "BEFORE $($s.file_system) $($s.partition.size)"
     $target = [int64](Get-Content "$job\size-gib.txt") * 1GB
     Say "TARGET $target"
+    # wob-resize waits there, so the host has time to cut the power right after the partition changes.
+    if (Test-Path "$job\pause.txt") { $env:WOB_RESIZE_PAUSE = '3' }
     & $resize shrink C: --size $target --json 2>&1 | ForEach-Object { Say "RESIZE $_" }
+    $env:WOB_RESIZE_PAUSE = $null
     Say "RESIZE-EXIT $LASTEXITCODE"
     $port.Close()
     # The host cuts the power before this.
