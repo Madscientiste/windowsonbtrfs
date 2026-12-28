@@ -75,7 +75,7 @@ with `KEEP=1` to look at the disks. A test makes small disks on top of a base VM
   mode must not pass in any spelling. A signer without the code signing use must be refused. A second
   signature inside the first must count. A 250-letter name must stay inside its message. It takes about
   15 seconds, and needs the boot loader's sources from one build.
-- **`secure-boot/test.sh VM`:** needs a VM from `tools/lab/secure-boot.sh`. A good Windows must start. Then
+- **`secure-boot/test.sh VM`:** needs a VM with Secure Boot on, and tests our own loader. A good Windows must start. Then
   Windows asks for test mode, and the loader must ignore that. Windows also makes a driver without a
   signature inside a boot driver, and the loader must find it in a catalog. Last, Linux changes one
   byte of a boot driver, and the loader must refuse to start.
