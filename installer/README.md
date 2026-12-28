@@ -50,7 +50,8 @@ wob-install install --disk 0 --free-space 3221225472
 With `--json`, each line is one JSON object, for a program that shows the progress. Its `event` field is
 `disk`, `step`, `progress`, `done` or `error`.
 
-The log is `wob-install.log` on the new boot partition.
+The log is `wob-install.log`, on the stick and on the new boot partition. When something fails, the installer
+removes its new partitions, so you can try again.
 
 ## The code
 
