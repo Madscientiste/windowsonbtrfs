@@ -1,0 +1,250 @@
+//! Windows' calls for disks and their partition tables.
+
+use std::{
+    ffi::c_void,
+    fs::{File, OpenOptions},
+    io::{self, Read, Seek, SeekFrom, Write},
+    mem::{size_of, zeroed},
+    os::windows::io::AsRawHandle,
+    ptr::{null, null_mut},
+};
+
+use anyhow::{Context, Result};
+use windows_sys::{
+    Win32::{
+        Foundation::{CloseHandle, HANDLE},
+        Security::{
+            AdjustTokenPrivileges, LookupPrivilegeValueW, SE_PRIVILEGE_ENABLED,
+            TOKEN_ADJUST_PRIVILEGES, TOKEN_PRIVILEGES,
+        },
+        System::{
+            IO::DeviceIoControl,
+            Ioctl::*,
+            Threading::{GetCurrentProcess, OpenProcessToken},
+        },
+    },
+    core::GUID,
+};
+
+use crate::gpt;
+
+pub const MAX_PARTITIONS: usize = 128;
+
+pub fn wide(text: &str) -> Vec<u16> {
+    text.encode_utf16().chain([0]).collect()
+}
+
+pub fn check(ok: i32, what: &str) -> Result<()> {
+    if ok == 0 {
+        return Err(io::Error::last_os_error()).context(what.to_owned());
+    }
+    Ok(())
+}
+
+pub fn bytes(guid: GUID) -> [u8; 16] {
+    let mut all = [0; 16];
+    all[..4].copy_from_slice(&guid.data1.to_le_bytes());
+    all[4..6].copy_from_slice(&guid.data2.to_le_bytes());
+    all[6..8].copy_from_slice(&guid.data3.to_le_bytes());
+    all[8..].copy_from_slice(&guid.data4);
+    all
+}
+
+pub fn type_number(guid: GUID) -> u128 {
+    let rest = u64::from_be_bytes(guid.data4);
+    (u128::from(guid.data1) << 96)
+        | (u128::from(guid.data2) << 80)
+        | (u128::from(guid.data3) << 64)
+        | u128::from(rest)
+}
+
+pub fn text(name: &[u16]) -> String {
+    let end = name.iter().position(|&c| c == 0).unwrap_or(name.len());
+    String::from_utf16_lossy(&name[..end])
+}
+
+/// Sends one request to a disk or a volume. Returns how many bytes came back.
+pub fn request<I: ?Sized, O: ?Sized>(
+    file: &File,
+    code: u32,
+    input: Option<(&I, usize)>,
+    output: Option<(&mut O, usize)>,
+    what: &str,
+) -> Result<usize> {
+    let (input, input_size) = input.map_or((null(), 0), |(data, size)| {
+        (std::ptr::from_ref(data).cast::<c_void>(), size)
+    });
+    let (output, output_size) = output.map_or((null_mut(), 0), |(data, size)| {
+        (std::ptr::from_mut(data).cast::<c_void>(), size)
+    });
+    let mut count = 0;
+    let ok = unsafe {
+        DeviceIoControl(
+            file.as_raw_handle(),
+            code,
+            input,
+            input_size as u32,
+            output,
+            output_size as u32,
+            &mut count,
+            null_mut(),
+        )
+    };
+    check(ok, what)?;
+    Ok(count as usize)
+}
+
+/// Windows' partition table: a header that has room for one partition, and the others after it.
+#[repr(C)]
+pub struct Layout {
+    pub header: DRIVE_LAYOUT_INFORMATION_EX,
+    pub more: [PARTITION_INFORMATION_EX; MAX_PARTITIONS - 1],
+}
+
+impl Layout {
+    pub fn read(file: &File) -> Result<Box<Self>> {
+        let mut layout: Box<Self> = Box::new(unsafe { zeroed() });
+        request::<(), _>(
+            file,
+            IOCTL_DISK_GET_DRIVE_LAYOUT_EX,
+            None,
+            Some((&mut *layout, size_of::<Self>())),
+            "read the partitions",
+        )?;
+        Ok(layout)
+    }
+
+    pub fn write(&self, file: &File) -> Result<()> {
+        let size = size_of::<DRIVE_LAYOUT_INFORMATION_EX>()
+            + size_of::<PARTITION_INFORMATION_EX>()
+                * (self.header.PartitionCount as usize).saturating_sub(1);
+        request::<_, ()>(
+            file,
+            IOCTL_DISK_SET_DRIVE_LAYOUT_EX,
+            Some((self, size)),
+            None,
+            "write the partitions",
+        )?;
+        update(file)
+    }
+
+    pub fn slot(&mut self, index: usize) -> &mut PARTITION_INFORMATION_EX {
+        if index == 0 {
+            &mut self.header.PartitionEntry[0]
+        } else {
+            &mut self.more[index - 1]
+        }
+    }
+
+    pub fn entries(&self) -> impl Iterator<Item = &PARTITION_INFORMATION_EX> {
+        self.header
+            .PartitionEntry
+            .iter()
+            .chain(&self.more)
+            .take(self.header.PartitionCount as usize)
+    }
+
+    pub fn is_gpt(&self) -> bool {
+        self.header.PartitionStyle == PARTITION_STYLE_GPT as u32
+    }
+
+    /// Start, size and unique number of each partition.
+    pub fn summary(&self) -> Vec<(i64, i64, [u8; 16])> {
+        self.entries()
+            .map(|e| {
+                (
+                    e.StartingOffset,
+                    e.PartitionLength,
+                    bytes(unsafe { e.Anonymous.Gpt.PartitionId }),
+                )
+            })
+            .collect()
+    }
+
+    /// The first and the last byte after it that partitions may use.
+    pub fn usable(&self) -> (u64, u64) {
+        let gpt = unsafe { self.header.Anonymous.Gpt };
+        let start = gpt.StartingUsableOffset as u64;
+        (start, start + gpt.UsableLength as u64)
+    }
+}
+
+pub fn open_disk(number: u32, write: bool) -> io::Result<File> {
+    OpenOptions::new()
+        .read(true)
+        .write(write)
+        .open(format!(r"\\.\PhysicalDrive{number}"))
+}
+
+/// The number of the disk and of the partition that hold a volume, such as `\\.\C:`.
+pub fn place_of(volume: &str) -> Option<(u32, u32)> {
+    let file = OpenOptions::new().read(true).open(volume).ok()?;
+    let mut place: STORAGE_DEVICE_NUMBER = unsafe { zeroed() };
+    request::<(), _>(
+        &file,
+        IOCTL_STORAGE_GET_DEVICE_NUMBER,
+        None,
+        Some((&mut place, size_of::<STORAGE_DEVICE_NUMBER>())),
+        "",
+    )
+    .ok()?;
+    Some((place.DeviceNumber, place.PartitionNumber))
+}
+
+pub fn read_at(file: &mut File, start: u64, size: usize) -> Result<Vec<u8>> {
+    let mut data = vec![0; size];
+    file.seek(SeekFrom::Start(start))?;
+    file.read_exact(&mut data)?;
+    Ok(data)
+}
+
+/// Windows can write a wrong table on a disk that Linux partitioned. Returns the disk's sector size.
+pub fn correct_table(file: &mut File) -> Result<u64> {
+    let mut geometry: DISK_GEOMETRY_EX = unsafe { zeroed() };
+    request::<(), _>(
+        file,
+        IOCTL_DISK_GET_DRIVE_GEOMETRY_EX,
+        None,
+        Some((&mut geometry, size_of::<DISK_GEOMETRY_EX>())),
+        "read the disk",
+    )?;
+    let sector = u64::from(geometry.Geometry.BytesPerSector);
+    let header = read_at(file, sector, sector as usize)?;
+    let corrected = gpt::correction(&header, |at, size| read_at(file, at * sector, size))?;
+    if let Some(header) = corrected {
+        file.seek(SeekFrom::Start(sector))?;
+        file.write_all(&header)
+            .context("correct the partition table")?;
+    }
+    Ok(sector)
+}
+
+pub fn update(file: &File) -> Result<()> {
+    request::<(), ()>(
+        file,
+        IOCTL_DISK_UPDATE_PROPERTIES,
+        None,
+        None,
+        "read the partitions again",
+    )
+    .map(drop)
+}
+
+/// Turns on one of the rights an administrator has but must ask for, such as `SeManageVolumePrivilege`.
+pub fn enable_privilege(name: &str, what: &str) -> Result<()> {
+    unsafe {
+        let mut token: HANDLE = null_mut();
+        check(
+            OpenProcessToken(GetCurrentProcess(), TOKEN_ADJUST_PRIVILEGES, &mut token),
+            "open our own rights",
+        )?;
+        let mut wanted: TOKEN_PRIVILEGES = zeroed();
+        wanted.PrivilegeCount = 1;
+        wanted.Privileges[0].Attributes = SE_PRIVILEGE_ENABLED;
+        let found =
+            LookupPrivilegeValueW(null(), wide(name).as_ptr(), &mut wanted.Privileges[0].Luid);
+        let set = AdjustTokenPrivileges(token, 0, &wanted, 0, null_mut(), null_mut());
+        CloseHandle(token);
+        check(found & set, what)
+    }
+}
