@@ -1281,12 +1281,16 @@ static NTSTATUS update_tree_extents(device_extension* Vcb, tree* t, PIRP Irp) {
                                     if (ce) {
                                         LIST_ENTRY* le2;
 
+                                        // The counts include this reference even when the lists don't, because
+                                        // update_changed_extent_ref takes them from the extent item.
+                                        ce->count--;
+                                        ce->old_count--;
+
                                         le2 = ce->refs.Flink;
                                         while (le2 != &ce->refs) {
                                             changed_extent_ref* cer = CONTAINING_RECORD(le2, changed_extent_ref, list_entry);
 
                                             if (cer->type == BTRFS_SHARED_DATA_REF_KEY && cer->offset == t->header.bytenr) {
-                                                ce->count--;
                                                 cer->sdr.count--;
                                                 break;
                                             }
@@ -1299,8 +1303,6 @@ static NTSTATUS update_tree_extents(device_extension* Vcb, tree* t, PIRP Irp) {
                                             changed_extent_ref* cer = CONTAINING_RECORD(le2, changed_extent_ref, list_entry);
 
                                             if (cer->type == BTRFS_SHARED_DATA_REF_KEY && cer->offset == t->header.bytenr) {
-                                                ce->old_count--;
-
                                                 if (cer->sdr.count > 1)
                                                     cer->sdr.count--;
                                                 else {
