@@ -3116,6 +3116,8 @@ static NTSTATUS split_tree_at(device_extension* Vcb, tree* t, tree_data* newfirs
     nt->list_entry_hash.Flink = NULL;
     nt->buf = NULL;
     InitializeListHead(&nt->itemlist);
+    nt->index = NULL;
+    drop_index(t);
 
     oldlastitem = CONTAINING_RECORD(newfirstitem->list_entry.Blink, tree_data, list_entry);
 
@@ -3181,6 +3183,7 @@ static NTSTATUS split_tree_at(device_extension* Vcb, tree* t, tree_data* newfirs
 
         td->key = newfirstitem->key;
 
+        drop_index(t->parent);
         InsertHeadList(&t->paritem->list_entry, &td->list_entry);
 
         td->ignore = false;
@@ -3236,6 +3239,7 @@ static NTSTATUS split_tree_at(device_extension* Vcb, tree* t, tree_data* newfirs
     pt->list_entry_hash.Flink = NULL;
     pt->buf = NULL;
     InitializeListHead(&pt->itemlist);
+    pt->index = NULL;
 
     InsertTailList(&Vcb->trees, &pt->list_entry);
 
@@ -3485,6 +3489,9 @@ static NTSTATUS try_tree_amalgamate(device_extension* Vcb, tree* t, bool* done,
             }
         }
 
+        drop_index(t);
+        drop_index(next_tree);
+
         t->itemlist.Blink->Flink = next_tree->itemlist.Flink;
         t->itemlist.Blink->Flink->Blink = t->itemlist.Blink;
         t->itemlist.Blink = next_tree->itemlist.Blink;
@@ -3527,6 +3534,7 @@ static NTSTATUS try_tree_amalgamate(device_extension* Vcb, tree* t, bool* done,
             par = par->parent;
         }
 
+        drop_index(next_tree->parent);
         RemoveEntryList(&nextparitem->list_entry);
         ExFreePool(next_tree->paritem);
         next_tree->paritem = NULL;
@@ -3543,6 +3551,9 @@ static NTSTATUS try_tree_amalgamate(device_extension* Vcb, tree* t, bool* done,
         bool changed = false;
 
         TRACE("attempting rebalance\n");
+
+        drop_index(t);
+        drop_index(next_tree);
 
         le = next_tree->itemlist.Flink;
         while (le != &next_tree->itemlist && t->size < avg_size && next_tree->header.nritems > 1) {
@@ -3811,6 +3822,7 @@ static NTSTATUS do_splits(device_extension* Vcb, PIRP Irp) {
                             t->parent->size -= sizeof(struct btrfs_key_ptr);
                         }
 
+                        drop_index(t->parent);
                         RemoveEntryList(&t->paritem->list_entry);
                         ExFreePool(t->paritem);
                         t->paritem = NULL;
@@ -8050,6 +8062,9 @@ static NTSTATUS do_write2(device_extension* Vcb, PIRP Irp) {
     le = Vcb->trees.Flink;
     while (le != &Vcb->trees) {
         tree* t = CONTAINING_RECORD(le, tree, list_entry);
+
+        if (t->write)
+            drop_index(t);
 
         t->write = false;
 
