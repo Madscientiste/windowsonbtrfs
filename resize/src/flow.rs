@@ -94,6 +94,9 @@ fn file_system(volume: &Volume, device: u64, size: u64, reporter: &Reporter) -> 
         volume.drive
     );
     if volume.resize(device, size)? {
+        reporter.say(&Event::Step {
+            name: "The driver moves the data that lies past the new end",
+        });
         loop {
             sleep(Duration::from_secs(2));
             match volume.balance()? {

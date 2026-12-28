@@ -98,7 +98,8 @@ if ($phase -eq 0) {
             $dir, $w, "$Out\acked-$w.txt", "$dir\stop")
     }
     for ($t = 0; $t -lt 120 -and (Get-ChildItem $Out -Filter 'acked-*.txt').Count -lt 2; $t++) { Start-Sleep 1 }
-    $code = Resize shrink C: --size $target
+    $took = Measure-Command { $code = Resize shrink C: --size $target }
+    "the shrink took $([int]$took.TotalSeconds) s" | Out-File -Append -Encoding ascii $log
     New-Item -ItemType File "$dir\stop" | Out-Null
     $writers | Wait-Process
     $after = Show
@@ -106,7 +107,7 @@ if ($phase -eq 0) {
 
     Check 'the shrink succeeds while files are written' { Same $code 0 }
     Check 'the driver moved data during the shrink' {
-        if (-not (Select-String -Quiet -Path "$Out\resize.txt" -Pattern '"event":"progress"')) { throw 'no data was moved' }
+        if (-not (Select-String -Quiet -Path "$Out\resize.txt" -Pattern 'The driver moves the data')) { throw 'no data was moved' }
     }
     Check 'C: and its partition have the new size' {
         Same (Sizes $after) "file system $target, partition $target, free after $($before.free_after + $before.partition.size - $target)"

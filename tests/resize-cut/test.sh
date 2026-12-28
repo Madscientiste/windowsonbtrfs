@@ -18,20 +18,22 @@ line() { tr -d '\r' <"$serial" | sed -n "s/^$1 //p" | tail -1; }
 
 RUN_DIR="$RUN/vm" "$ROOT/lab/vm.sh" run "$VM" "$RUN/job" >"$RUN/vm.log" 2>&1 &
 pid=$!
-# The cut comes after a random number of the driver's progress reports, one every 2 seconds.
-want=$((RANDOM % 5 + 1))
+# The cut comes at a random time, up to 2 seconds after the driver starts to move data.
+delay="$(printf '0.%03d' $((RANDOM % 1000)))"
+[ $((RANDOM % 2)) = 0 ] || delay="1${delay#0}"
 for ((t = 0; t < 9000; t++)); do
     sleep 0.2
     kill -0 "$pid" 2>/dev/null || fail "Windows stopped before the cut; see $RUN/vm.log"
-    progress="$(tr -d '\r' <"$serial" 2>/dev/null | grep -c '^RESIZE .*"progress"' || true)"
-    [ "$progress" -lt "$want" ] || break
-    ! grep -aq '^RESIZE-EXIT' "$serial" 2>/dev/null || fail "the shrink ended before the cut: give a smaller size"
+    ! grep -aq '^RESIZE .*The driver moves the data' "$serial" 2>/dev/null || break
+    ! grep -aq '^RESIZE-EXIT' "$serial" 2>/dev/null || fail "the shrink ended without moving data: give a smaller size"
 done
-[ "$t" -lt 9000 ] || { "$ROOT/lab/vm.sh" shot "$RUN/vm" "$RUN/stuck.png"; fail "no progress for 30 minutes"; }
+[ "$t" -lt 9000 ] || { "$ROOT/lab/vm.sh" shot "$RUN/vm" "$RUN/stuck.png"; fail "the shrink did not start in 30 minutes"; }
+sleep "$delay"
 python3 -I "$ROOT/lab/qmp.py" "$RUN/vm/qmp.sock" quit || true
 wait "$pid" || true
 tr -d '\r' <"$serial" >"$RUN/serial-1.log"
-echo "cut after $want progress reports: $(line BEFORE) before, $(grep -c '"progress"' "$RUN/serial-1.log") reports"
+echo "cut $delay s after the driver started to move data, $(grep -c '"progress"' "$RUN/serial-1.log") progress reports"
+! grep -q '^RESIZE .*"event":"\(done\|error\)"' "$RUN/serial-1.log" || fail "the shrink ended before the cut"
 check_disk "$RUN/vm/disk.qcow2" || exit 1
 target="$(line TARGET)"
 [ -n "$target" ] || fail "the job said no target size"
