@@ -124,7 +124,7 @@ with `KEEP=1` to look at the disks. A test makes small disks on top of a base VM
   page file and memory dumps, because the driver can't move them. Windows restarts, then `C:` grows
   into all the free space, and 16 files of 1 GB fill it before the next restart. Each time, every file
   must be whole. Linux then checks the disk, and only the size of `C:` may change in the partition
-  table. It needs a driver with patches 45 and 46.
+  table.
 - **`resize-cut/test.sh VM [GIB] [WHEN]`:** cuts the power during a shrink. With `move`, the default,
   the cut comes while the driver moves data. With `partition`, it comes right as the partition
   changes. The disk check must be clean, and the partition must not be smaller than the file system.
@@ -141,7 +141,7 @@ with `KEEP=1` to look at the disks. A test makes small disks on top of a base VM
   the functions that use it, and compare them with an inventory. A new file must never get "NTFS".
 - **`sysmain/job`:** lists volumes the way SysMain does, and C: must be in the list. Windows must show C:
   once, as a started device. SysMain must run after two boots and after 5 restarts. It fails without
-  patch 41, which makes the boot volume a device that Windows knows.
+  former patch 41, which makes the boot volume a device that Windows knows.
 - **`kernel-marks/job`:** a program writes named marks on files. Its own must stay, those of Windows' kernel
   must be dropped, and more than 64 KB must be refused. Run it on the NTFS VM too: both must pass.
 - **`transactions/test.sh VM`:** changes files inside a transaction, a group of changes that all happen

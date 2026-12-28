@@ -1,15 +1,14 @@
 #!/usr/bin/env bash
 # Make a base VM that uses our build of the btrfs driver, on top of one from tests/install/test.sh or tools/lab/to-btrfs.sh.
-# Usage: tools/lab/update-driver.sh VM [--experimental]   (needs system/driver/build.sh first, with the same option)
+# Usage: tools/lab/update-driver.sh VM   (needs system/driver/build.sh first)
 # BUILD=NAME takes the driver and the loader that were built with the same BUILD.
-# Output: base VM named VM-patched, or VM-patched-experimental. It only stores its difference with VM, so keep both.
+# Output: base VM named VM-patched. It only stores its difference with VM, so keep both.
 set -euo pipefail
 . "$(dirname "$0")/env.sh"
-VM="${1:?usage: update-driver.sh VM [--experimental]}"
-set -- "$VM" "${2:-}"
+VM="${1:?usage: update-driver.sh VM}"
 BASE="$LAB/vms/$VM"
-DST="$BASE-patched${2#-}"
-SYS="$LAB/winbtrfs${2#-}${BUILD:+-$BUILD}/btrfs.sys"
+DST="$BASE-patched"
+SYS="$LAB/winbtrfs${BUILD:+-$BUILD}/btrfs.sys"
 [ -f "$BASE/freeldr.ini" ] || die "$VM has no freeldr.ini, so it does not start from btrfs"
 [ -f "$SYS" ] || die "run system/driver/build.sh first"
 [ ! -e "$DST" ] || die "$DST already exists"

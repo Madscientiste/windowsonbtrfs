@@ -37,7 +37,7 @@ evidence = "code"
 seen_on = "10.0.26300"
 breaks = "Store apps can't install or register: 0x80073CFD, 'Windows cannot deploy to path ... of file system type Btrfs'. Measured."
 test_command = "$p = Get-AppxPackage Microsoft.WindowsNotepad; Add-AppxPackage -DisableDevelopmentMode -Register \"$($p.InstallLocation)\\AppxManifest.xml\""
-test_expect = "No error. Passed on a converted Windows with driver patch 37."
+test_expect = "No error. Passed on a converted Windows with former driver patch 37."
 check = '''
 $p = Get-AppxPackage Microsoft.WindowsNotepad
 Add-AppxPackage -ForceApplicationShutdown -DisableDevelopmentMode -Register "$($p.InstallLocation)\AppxManifest.xml" -ErrorAction Stop
@@ -242,7 +242,7 @@ answer = "Btrfs"
 why = "Feature: the change journal, chosen by a volume flag and not by the name. IsUsnJournalSupportedForPath (RVA 0x25245c) calls GetVolumeInformationW and tests bit 25, FILE_SUPPORTS_USN_JOURNAL. Our driver does not set that flag (btrfs.c lines 902 to 906), so Search watches folders instead. With the flag, CUsnMonitorNotifier::lokDetectUsnJournals (RVA near 0x25ab5f) sends FSCTL_QUERY_USN_JOURNAL and FSCTL_CREATE_USN_JOURNAL. Its thread then reads with FSCTL_READ_USN_JOURNAL. Our driver refuses all three (fsctl.c lines 5932, 5912, 5850). The name NTFS opens a second path: FSCTL_GET_NTFS_VOLUME_DATA for the record count, then FSCTL_ENUM_USN_DATA (fsctl.c lines 5771, 5840). Keep Btrfs here: with NTFS, a failed count is read as 0 and Search picks the record list path."
 evidence = "code"
 seen_on = "10.0.26300"
-breaks = "Nothing from this check: Search falls back to watching folders. The WSearch failure on a new Windows had another cause (patch 38)."
+breaks = "Nothing from this check: Search falls back to watching folders. The WSearch failure on a new Windows had another cause (former patch 38)."
 test_command = "fsutil fsinfo volumeinfo C: | findstr /i usn; Get-Service WSearch"
 test_expect = "No 'Supports USN Journal' line today, and WSearch is Running."
 check = '''
@@ -259,7 +259,7 @@ answer = "any"
 why = "Feature: none needed. PfsVolumeGetInfo sends FSCTL_GET_NTFS_VOLUME_DATA only when the name is NTFS. Otherwise, or when it fails, it uses the plain size query, which our driver answers. Other functions use FSCTL_GET_RETRIEVAL_POINTERS, which our driver supports (fsctl.c line 5786). PfXpUpdateOptimalLayout holds FSCTL_SET_OBJECT_ID, which our driver refuses (fsctl.c line 5812, constant only). FSCTL_FILE_PREFETCH is also refused (fsctl.c line 5967)."
 evidence = "code"
 seen_on = "10.0.26300"
-breaks = "SysMain stopped with 'Element not found' (1168). The name check is not the cause: the boot volume had no volume interface, so SysMain's list of volumes lacked C:. Patch 41 fixes it: Windows now knows the boot volume as a device. tests/sysmain shows it."
+breaks = "SysMain stopped with 'Element not found' (1168). The name check is not the cause: the boot volume had no volume interface, so SysMain's list of volumes lacked C:. Former patch 41 fixes it: Windows now knows the boot volume as a device. tests/sysmain shows it."
 test_command = "sc.exe start SysMain; sc.exe query SysMain"
 test_expect = "STATE: RUNNING."
 check = '''

@@ -72,3 +72,5 @@ bool txf_is_private(struct _file_ref* fileref);
 bool txf_may_clear(struct _file_ref* fileref, PIRP Irp);
 bool txf_reserved(struct _file_ref* parent, PUNICODE_STRING name);
 bool txf_hidden(struct _file_ref* dir, dir_child* dc);
+
+// SPDX-License-Identifier: LGPL-3.0-or-later
