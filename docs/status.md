@@ -29,6 +29,11 @@ The tests below ran on Windows 11, with our build of the btrfs driver.
   The checksum still matches what is on the disk. Before this fix, Windows could not read such a block
   any more.
 - **NVMe:** Windows starts from an NVMe disk.
+- **Resizing the Windows volume:** [`wob-resize`](../resize/README.md) shrank `C:` from 64 to 25 GiB while
+  programs wrote files. It then grew `C:` to 67 GiB, the end of the disk, and 16 GiB of files filled the
+  new space at once. This ran on a disk made by our installer, with Linux in front of Windows. A power
+  cut during the data move, or right after the partition change, left the disk clean. The page file and
+  memory dumps must be off for a shrink. It needs patches 45 and 46.
 - **File features:** most work as on NTFS. The failures are listed below.
 - **Installing Windows parts:** Telnet and WSL install and stay on after a reboot, but only
   with the experimental driver. That driver accepts file transactions and can't undo them.
@@ -48,7 +53,7 @@ The tests below ran on Windows 11, with our build of the btrfs driver.
 
 - **Names of more than 255 bytes:** btrfs can't store a name of 200 Japanese characters. NTFS can.
 - **NTFS-only features:** the change journal, shadow copies, NTFS compression, file encryption
-  (EFS), `chkdsk`, and the question "how far can this partition grow or shrink".
+  (EFS) and `chkdsk`. Windows' own tools still can't resize `C:`: `wob-resize` does it instead.
 - **Undoing a transaction:** a cancelled Windows update could leave half of its files. Take a
   snapshot first.
 - **SysMain stops with "Element not found":** SysMain is the service that preloads programs. It lists
@@ -165,6 +170,17 @@ Each fix is one patch in `driver/patches/`. Our own driver will need the same ru
 - **A crash after a disk was let go** (44): Windows and the driver share a small record that ties a disk to its
   file system. When a disk was dismounted and later removed, that record was freed twice, and Windows
   crashed soon after. The original WinBtrfs has the same bug.
+- **A shrink that moved data failed** (45): at the end of a shrink, the driver checks that no
+  chunk lies past the new end. The chunks it had just emptied were still listed until the next commit,
+  so it gave up with "disk full". It now commits first. The volume also kept the partition size it saw
+  at the start, so programs got the old size after a resize. It now asks the partition each time.
+  After a grow, the driver marked the wrong space as free: the space past the new end, not the new
+  space. Files written before the next restart failed, and Linux found chunks past the end of the
+  device. The original WinBtrfs has these three bugs.
+- **Free space forgotten in a new chunk's neighbour** (46): the driver keeps a tree of the free space
+  in each chunk. When it wrote that list for a new chunk, its search could land on the last entry of
+  the chunk before, and it deleted that entry. Linux' check then found free space that the tree did not
+  list. `tests/resize` showed it after a grow. The original WinBtrfs has the same bug.
 - **One wrong byte in the index** (our own bug, in an early version of 19): a write finished its
   bookkeeping after it had let go of its locks. A save could free that memory first, and the write then
   changed one byte of something else. Rule: finish everything before the locks are released.

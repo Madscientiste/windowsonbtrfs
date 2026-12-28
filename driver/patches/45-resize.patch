@@ -1,0 +1,82 @@
+diff --git a/src/balance.c b/src/balance.c
+--- a/src/balance.c
++++ b/src/balance.c
+@@ -3620,6 +3620,17 @@
+                 uint64_t old_size;
+                 bool failed = false;
+ 
++                // The chunks the balance emptied are only dropped when the trees are written.
++                // Until then they still lie past the new end, and the check below would fail.
++                Status = do_write(Vcb, NULL);
++                if (!NT_SUCCESS(Status)) {
++                    ERR("do_write returned %08lx\n", Status);
++                    Vcb->balance.status = Status;
++                    failed = true;
++                }
++
++                free_trees(Vcb);
++
+                 ExAcquireResourceSharedLite(&Vcb->chunk_lock, true);
+ 
+                 for (LIST_ENTRY* le = Vcb->chunks.Flink; le != &Vcb->chunks; le = le->Flink) {
+@@ -3644,7 +3655,8 @@
+                 ExReleaseResourceLite(&Vcb->chunk_lock);
+ 
+                 if (failed) {
+-                    Vcb->balance.status = STATUS_DISK_FULL;
++                    if (NT_SUCCESS(Vcb->balance.status))
++                        Vcb->balance.status = STATUS_DISK_FULL;
+ 
+                     Status = regenerate_space_list(Vcb, dev);
+                     if (!NT_SUCCESS(Status))
+diff --git a/src/fsctl.c b/src/fsctl.c
+--- a/src/fsctl.c
++++ b/src/fsctl.c
+@@ -5072,7 +5072,8 @@
+             goto end;
+         }
+ 
+-        Status = space_list_add2(&dev->space, NULL, dev->devitem.total_bytes,
++        // The new space starts where the device used to end.
++        Status = space_list_add2(&dev->space, NULL, old_size,
+                                  delta, NULL, NULL);
+         if (!NT_SUCCESS(Status)) {
+             dev->devitem.total_bytes = old_size;
+diff --git a/src/volume.c b/src/volume.c
+--- a/src/volume.c
++++ b/src/volume.c
+@@ -569,6 +569,16 @@
+     return STATUS_SUCCESS;
+ }
+ 
++// A partition can grow or shrink while it is mounted, so ask it each time.
++static uint64_t child_size(volume_child* vc) {
++    GET_LENGTH_INFORMATION gli;
++
++    if (vc->devobj && NT_SUCCESS(dev_ioctl(vc->devobj, IOCTL_DISK_GET_LENGTH_INFO, NULL, 0, &gli, sizeof(gli), true, NULL)))
++        vc->size = gli.Length.QuadPart;
++
++    return vc->size;
++}
++
+ static NTSTATUS vol_get_length(volume_device_extension* vde, PIRP Irp) {
+     PIO_STACK_LOCATION IrpSp = IoGetCurrentIrpStackLocation(Irp);
+     pdo_device_extension* pdode = vde->pdode;
+@@ -588,7 +598,7 @@
+     while (le != &pdode->children) {
+         volume_child* vc = CONTAINING_RECORD(le, volume_child, list_entry);
+ 
+-        gli->Length.QuadPart += vc->size;
++        gli->Length.QuadPart += child_size(vc);
+ 
+         le = le->Flink;
+     }
+@@ -619,7 +629,7 @@
+     while (le != &pdode->children) {
+         volume_child* vc = CONTAINING_RECORD(le, volume_child, list_entry);
+ 
+-        length += vc->size;
++        length += child_size(vc);
+ 
+         le = le->Flink;
+     }

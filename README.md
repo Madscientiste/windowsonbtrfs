@@ -13,8 +13,10 @@ system many Linux computers use. It keeps snapshots, so a broken Windows can go 
 | [`driver/`](driver/README.md) | The btrfs driver for Windows: WinBtrfs with our fixes |
 | [`bootloader/`](bootloader/README.md) | Starts Windows from btrfs, with a menu: Quibble with our fixes |
 | [`installer/`](installer/README.md) | A USB stick that installs Windows on btrfs |
+| `disk/` | Partition tables and btrfs superblocks, for the installer and `wob-resize` |
 | [`converter/`](converter/README.md) | Turns an NTFS disk into btrfs: Ntfs2btrfs with our fixes |
 | [`recovery/`](recovery/README.md) | Takes snapshots from inside Windows |
+| [`resize/`](resize/README.md) | `wob-resize`: grows or shrinks `C:` and its partition |
 | [`cli/`](cli/README.md) | `wob`, the command that builds and tests everything |
 | [`lab/`](lab/README.md) | Makes and runs the Windows VMs |
 | [`tests/`](tests/README.md) | One folder per test |

@@ -862,6 +862,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "wob-disk"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
 name = "wob-install"
 version = "0.1.0"
 dependencies = [
@@ -870,6 +878,19 @@ dependencies = [
  "serde",
  "serde_json",
  "windows-sys 0.61.2",
+ "wob-disk",
+]
+
+[[package]]
+name = "wob-resize"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "clap",
+ "serde",
+ "serde_json",
+ "windows-sys 0.61.2",
+ "wob-disk",
 ]
 
 [[package]]
