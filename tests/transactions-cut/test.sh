@@ -2,7 +2,8 @@
 # Power cuts in the middle of file transactions. A transaction is a group of file changes that
 # all happen, or none does. After each cut, every folder must hold all the changes of its
 # transaction or none of them, and all of them once Windows said that the transaction was confirmed.
-# Checks the whole btrfs disk after each cut. Run it on the NTFS VM too: it has to pass there.
+# Checks the whole btrfs disk after each cut. On the NTFS VM only the first cut can be checked:
+# after the second one, Windows stops on its repair screen there.
 # Usage: tests/transactions-cut/test.sh VM [CUTS]
 # It is milder than a real power cut: the host still keeps writes the VM never flushed.
 set -euo pipefail

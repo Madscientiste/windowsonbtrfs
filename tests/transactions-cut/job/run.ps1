@@ -14,8 +14,10 @@ $port = New-Object System.IO.Ports.SerialPort 'COM1', 115200
 $port.NewLine = "`n"
 $port.Open()
 $port.WriteLine('')
-# Or Windows starts its repair screen after two cuts, and the job never runs again.
-if ($round -eq 0) { foreach ($set in 'bootstatuspolicy IgnoreAllFailures', 'recoveryenabled No') { cmd /c "bcdedit /set {current} $set" | Out-Null } }
+# Asks Windows not to stop on its repair screen after a cut. The NTFS VM still does, after the second cut.
+if ($round -eq 0) {
+    foreach ($set in 'bootstatuspolicy IgnoreAllFailures', 'recoveryenabled No') { $port.WriteLine("BCD $set $(cmd /c "bcdedit /set {current} $set 2>&1")") }
+}
 
 # What a folder looks like before the changes, and after all of them.
 $plain = "$root\plain"
