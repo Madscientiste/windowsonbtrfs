@@ -1,0 +1,126 @@
+# The resize test (see test.sh). Each start of Windows runs the next phase:
+#   1. shrinks C: while two programs write files, then restarts;
+#   2. checks the files, grows C: back, then restarts;
+#   3. checks the files and the sizes once more.
+# Every result goes to out\results.txt as PASS or FAIL.
+param([string]$Out)
+$ErrorActionPreference = 'Stop'
+$job = Split-Path -Parent $MyInvocation.MyCommand.Path
+if (Test-Path "$job\cut.txt") { & "$job\cut.ps1" -Out $Out; return }
+. "$job\content.ps1"
+$resize = "$job\wob-resize.exe"
+$dir = 'C:\wobt\resize'
+$log = "$Out\results.txt"
+$phase = if (Test-Path "$Out\phase.txt") { [int](Get-Content "$Out\phase.txt") } else { 1 }
+$target = [int64](Get-Content "$job\size-gib.txt") * 1GB
+$script:failed = 0
+
+function Check($name, [scriptblock]$test) {
+    try { & $test | Out-Null; "PASS  $phase $name" | Out-File -Append -Encoding ascii $log }
+    catch { $script:failed++; "FAIL  $phase $name  $(("$_" -replace '\s+', ' ').Trim())" | Out-File -Append -Encoding ascii $log }
+}
+function Same($got, $want) { if ("$got" -ne "$want") { throw "got '$got', wanted '$want'" } }
+
+# Runs wob-resize with --json. Returns its exit code, and keeps what it said.
+function Resize {
+    "> wob-resize $args" | Out-File -Append -Encoding ascii "$Out\resize.txt"
+    & $resize @args --json 2>&1 | Out-File -Append -Encoding ascii "$Out\resize.txt"
+    $LASTEXITCODE
+}
+function Show { & $resize show C: --json | ConvertFrom-Json }
+# The other partitions of the disk, one line each: number, start and size.
+function Others {
+    $c = Get-Partition -DriveLetter C
+    (Get-Partition -DiskNumber $c.DiskNumber | Where-Object PartitionNumber -ne $c.PartitionNumber |
+        ForEach-Object { "$($_.PartitionNumber) $($_.Offset) $($_.Size)" }) -join '; '
+}
+function Sizes($s) { "file system $($s.file_system), partition $($s.partition.size), free after $($s.free_after)" }
+
+function CheckFiles {
+    Check 'every file that was called safe is whole' {
+        $bad = @()
+        $acked = Get-ChildItem $Out -Filter 'acked-*.txt' | ForEach-Object { Get-Content $_.FullName }
+        foreach ($n in $acked) {
+            $want = Content ([int]$n)
+            $got = [IO.File]::ReadAllBytes("$dir\w$n.bin")
+            if ([Convert]::ToBase64String($got) -ne [Convert]::ToBase64String($want)) { $bad += $n }
+        }
+        if ($acked.Count -lt 20) { throw "only $($acked.Count) files were written" }
+        if ($bad) { throw "$($bad.Count) of $($acked.Count) files differ: $($bad[0..9] -join ', ')" }
+    }
+}
+
+# Restarts Windows after this phase. The runner then starts this script again.
+function Next($phase) {
+    $phase | Out-File -Encoding ascii "$Out\phase.txt"
+    New-Item -ItemType File "$job\reboot" | Out-Null
+}
+
+if ($phase -eq 1) {
+    $before = Show
+    $before | ConvertTo-Json -Depth 4 | Out-File -Encoding ascii "$Out\before.json"
+    Others | Out-File -Encoding ascii "$Out\others.txt"
+    "before: $(Sizes $before), data $($before.used), smallest $($before.smallest)" | Out-File -Append -Encoding ascii $log
+
+    Check 'a size too small for the data is refused, and nothing changes' {
+        Same (Resize shrink C: --size ($before.smallest - 1MB)) 1
+        Same (Sizes (Show)) (Sizes $before)
+    }
+    Check 'a grow past the free space is refused, and nothing changes' {
+        Same (Resize grow C: --size ($before.partition.size + $before.free_after + 1GB)) 1
+        Same (Sizes (Show)) (Sizes $before)
+    }
+
+    New-Item -ItemType Directory -Force $dir | Out-Null
+    $writers = foreach ($w in 1, 2) {
+        Start-Process powershell -PassThru -WindowStyle Hidden -ArgumentList @(
+            '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "$job\writer.ps1",
+            $dir, $w, "$Out\acked-$w.txt", "$dir\stop")
+    }
+    Start-Sleep 5
+    $code = Resize shrink C: --size $target
+    New-Item -ItemType File "$dir\stop" | Out-Null
+    $writers | Wait-Process
+    $after = Show
+    "after the shrink: $(Sizes $after)" | Out-File -Append -Encoding ascii $log
+
+    Check 'the shrink succeeds while files are written' { Same $code 0 }
+    Check 'the driver moved data during the shrink' {
+        if (-not (Select-String -Quiet -Path "$Out\resize.txt" -Pattern '"event":"progress"')) { throw 'no data was moved' }
+    }
+    Check 'C: and its partition have the new size' {
+        Same (Sizes $after) "file system $target, partition $target, free after $($before.free_after + $before.partition.size - $target)"
+    }
+    Check 'Windows sees the smaller partition' { Same (Get-Partition -DriveLetter C).Size $target }
+    Check 'the other partitions stay' { Same (Others) (Get-Content "$Out\others.txt") }
+    CheckFiles
+    $after | ConvertTo-Json -Depth 4 | Out-File -Encoding ascii "$Out\shrunk.json"
+    $next = 2
+} elseif ($phase -eq 2) {
+    $before = Get-Content "$Out\before.json" | ConvertFrom-Json
+    $shrunk = Get-Content "$Out\shrunk.json" | ConvertFrom-Json
+    CheckFiles
+    Check 'the sizes are the same after a restart' { Same (Sizes (Show)) (Sizes $shrunk) }
+    Check 'the grow succeeds' { Same (Resize grow C:) 0 }
+    Check 'C: and its partition are as large as before' {
+        Same (Sizes (Show)) "file system $($before.partition.size + $before.free_after), partition $($before.partition.size + $before.free_after), free after 0"
+    }
+    Check 'Windows sees the larger partition' { Same (Get-Partition -DriveLetter C).Size ($before.partition.size + $before.free_after) }
+    Check 'Windows sees the larger volume' {
+        $size = (Get-Volume C).Size
+        if ($size -le $shrunk.file_system) { throw "Windows still says $size bytes" }
+    }
+    Check 'the other partitions stay' { Same (Others) (Get-Content "$Out\others.txt") }
+    $next = 3
+} else {
+    $before = Get-Content "$Out\before.json" | ConvertFrom-Json
+    CheckFiles
+    Check 'the sizes are the same after a restart' {
+        $all = $before.partition.size + $before.free_after
+        Same (Sizes (Show)) "file system $all, partition $all, free after 0"
+    }
+    Check 'the other partitions stay' { Same (Others) (Get-Content "$Out\others.txt") }
+    'DONE' | Out-File -Append -Encoding ascii $log
+}
+if ($script:failed) { throw "$($script:failed) checks failed" }
+if ($next) { Next $next }

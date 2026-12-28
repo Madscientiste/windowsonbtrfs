@@ -1,0 +1,53 @@
+# The power cut test of a shrink (see tests/resize-cut/test.sh).
+# First start: writes 300 files, then shrinks C:. The host cuts the power while the driver moves data.
+# Second start (job\target.txt, from the host): checks the files and the sizes, then runs the same shrink to its end.
+# Lines for the host go to the serial port, because a cut can lose what Windows wrote to the job disk.
+param([string]$Out)
+$ErrorActionPreference = 'Stop'
+$job = Split-Path -Parent $MyInvocation.MyCommand.Path
+. "$job\content.ps1"
+$resize = "$job\wob-resize.exe"
+$dir = 'C:\wobt\cut'
+$port = New-Object System.IO.Ports.SerialPort 'COM1', 115200
+$port.NewLine = "`n"
+$port.Open()
+$port.WriteLine('')
+function Say($text) { $port.WriteLine($text) }
+function Show { & $resize show C: --json | ConvertFrom-Json }
+
+if (-not (Test-Path "$job\target.txt")) {
+    New-Item -ItemType Directory -Force $dir | Out-Null
+    for ($n = 0; $n -lt 300; $n++) {
+        $b = Content $n
+        $f = [IO.File]::Create("$dir\s$n.bin")
+        $f.Write($b, 0, $b.Length)
+        $f.Flush($true)
+        $f.Close()
+    }
+    $s = Show
+    Say "BEFORE $($s.file_system) $($s.partition.size)"
+    $target = [int64](Get-Content "$job\size-gib.txt") * 1GB
+    Say "TARGET $target"
+    & $resize shrink C: --size $target --json 2>&1 | ForEach-Object { Say "RESIZE $_" }
+    Say "RESIZE-EXIT $LASTEXITCODE"
+    $port.Close()
+    # The host cuts the power before this.
+    Start-Sleep 600
+    return
+}
+
+$bad = 0
+for ($n = 0; $n -lt 300; $n++) {
+    try { $same = [Convert]::ToBase64String([IO.File]::ReadAllBytes("$dir\s$n.bin")) -eq [Convert]::ToBase64String((Content $n)) }
+    catch { $same = $false }
+    if (-not $same) { $bad++ }
+}
+Say "FILES-BAD $bad"
+$s = Show
+Say "AFTER $($s.file_system) $($s.partition.size)"
+$target = [int64](Get-Content "$job\target.txt")
+& $resize shrink C: --size $target --json 2>&1 | ForEach-Object { Say "AGAIN $_" }
+Say "AGAIN-EXIT $LASTEXITCODE"
+$s = Show
+Say "END $($s.file_system) $($s.partition.size)"
+$port.Close()

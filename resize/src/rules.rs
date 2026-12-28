@@ -116,25 +116,33 @@ impl State {
         Ok(steps)
     }
 
-    /// The file system shrinks first, and the partition only after that.
+    /// The file system shrinks first, and the partition only after that. A shrink that stopped
+    /// between the two, such as at a power cut, ends with the partition.
     pub fn shrink(&self, size: u64) -> Result<Vec<Step>> {
         self.check()?;
         let size = round(size);
         ensure!(
-            size < self.file_system,
+            size <= self.file_system,
             "{} is {} bytes already. To make it larger, use grow",
             self.drive,
             self.file_system
         );
-        ensure!(
-            size >= self.smallest(),
-            "{size} bytes is too small for {}: its data takes {} bytes, and the driver needs room to move it. \
-             The smallest size is {} bytes",
-            self.drive,
-            self.used,
-            self.smallest()
-        );
-        Ok(vec![Step::FileSystem(size), Step::Partition(size)])
+        let mut steps = vec![];
+        if size < self.file_system {
+            ensure!(
+                size >= self.smallest(),
+                "{size} bytes is too small for {}: its data takes {} bytes, and the driver needs room to move it. \
+                 The smallest size is {} bytes",
+                self.drive,
+                self.used,
+                self.smallest()
+            );
+            steps.push(Step::FileSystem(size));
+        }
+        if size < self.partition.size {
+            steps.push(Step::Partition(size));
+        }
+        Ok(steps)
     }
 }
 
@@ -293,7 +301,13 @@ mod tests {
     #[test]
     fn shrink_refuses_a_larger_size() {
         assert!(state(58 * GIB, 58 * GIB).shrink(59 * GIB).is_err());
-        assert!(state(58 * GIB, 58 * GIB).shrink(58 * GIB).is_err());
+        assert!(state(58 * GIB, 58 * GIB).shrink(58 * GIB).unwrap().is_empty());
+    }
+
+    #[test]
+    fn shrink_ends_a_shrink_that_stopped_before_the_partition() {
+        let steps = state(50 * GIB, 58 * GIB).shrink(50 * GIB).unwrap();
+        assert_eq!(steps, [Step::Partition(50 * GIB)]);
     }
 
     #[test]

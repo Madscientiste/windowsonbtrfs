@@ -1,0 +1,2 @@
+summary = "Cut the power while C: shrinks, then check the disk and the sizes"
+layer = "damage"
