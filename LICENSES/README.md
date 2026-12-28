@@ -15,16 +15,26 @@ These parts keep the licence of the project they come from:
 | Part | Comes from | Licence |
 | --- | --- | --- |
 | `system/driver/` | [WinBtrfs](https://github.com/maharmstone/btrfs), by Mark Harmstone | LGPL 3 or later |
-| `system/bootloader/` | [Quibble](https://github.com/maharmstone/quibble), by Mark Harmstone | LGPL 3 or later |
+| `system/bootloader/` | [Quibble](https://github.com/maharmstone/quibble) and [btrfs-efi](https://github.com/maharmstone/btrfs-efi), by Mark Harmstone | LGPL 3 or later |
 | `tools/converter/patches/` | [Ntfs2btrfs](https://github.com/maharmstone/ntfs2btrfs), by Mark Harmstone | [GPL 2](GPL-2.0.txt) or later |
 | `tools/lab/btrfs-progs/patches/` | [btrfs-progs](https://github.com/kdave/btrfs-progs) | [GPL 2](GPL-2.0.txt) only |
 | `apps/installer/screens/src/icons.blood` | [Fluent System Icons](https://github.com/microsoft/fluentui-system-icons), by Microsoft | [MIT](MIT-fluent-icons.txt) |
-| `tools/lab/fetch-windows.sh`, the catalogue lookup | [quickemu](https://github.com/quickemu-project/quickemu) | [MIT](MIT-quickemu.txt) |
+| `tools/lab/fetch-windows.sh` | [quickemu](https://github.com/quickemu-project/quickemu) | [MIT](MIT-quickemu.txt) |
 
 ## Not covered
 
 - **Windows:** the build scripts download it from Microsoft, and its own licence applies. The USB stick holds
   Microsoft's files, so don't share it.
-- **The Windows logo:** it is a trademark of Microsoft. The boot menu and the pictures in `docs/images/` show it.
+- **The Windows logo:** it belongs to Microsoft, and the LGPL gives no right to use it. Its shapes are drawn in
+  `system/bootloader/picker.cpp` and `apps/installer/screens/src/draw.blood`. The pictures in `docs/images/` show
+  it too. Replace it before this project becomes public.
 - **The driver policy:** `system/driver/policy/policy.xml` starts from a file that comes with Windows,
-  `DefaultWindows_Enforced.xml`. `template.bin` is made from it.
+  `DefaultWindows_Enforced.xml`. `template.bin` is made from it. Only our changes are under the LGPL.
+- **Two public certificates of Microsoft:** `system/bootloader/keys/microsoft-root-2010.pem` and
+  `tools/lab/certs/microsoft-root-2011.pem`.
+
+## Built programs
+
+The build scripts also download code and fonts that end up in the built programs. The boot loader holds Mbed TLS,
+FreeType, HarfBuzz and the Selawik font. The installer's screens hold Selawik too. The Rust programs hold the
+libraries listed in `Cargo.lock`. Whoever shares a built program must add the licences of these parts.
