@@ -31,7 +31,7 @@ The tests below ran on Windows 11, with our build of the btrfs driver.
 - **NVMe:** Windows starts from an NVMe disk.
 - **Resizing the Windows volume:** [`wob-resize`](../resize/README.md) shrank `C:` from 79 to 25 GiB while
   programs wrote files, then grew it back. A power cut during a shrink left the disk clean. The page
-  file and memory dumps must be off for a shrink. It needs patch 45.
+  file and memory dumps must be off for a shrink. It needs patches 45 and 46.
 - **File features:** most work as on NTFS. The failures are listed below.
 - **Installing Windows parts:** Telnet and WSL install and stay on after a reboot, but only
   with the experimental driver. That driver accepts file transactions and can't undo them.
@@ -175,6 +175,10 @@ Each fix is one patch in `driver/patches/`. Our own driver will need the same ru
   After a grow, the driver marked the wrong space as free: the space past the new end, not the new
   space. Files written before the next restart failed, and Linux found chunks past the end of the
   device. The original WinBtrfs has these three bugs.
+- **Free space forgotten in a new chunk's neighbour** (46): the driver keeps a tree of the free space
+  in each chunk. When it wrote that list for a new chunk, its search could land on the last entry of
+  the chunk before, and it deleted that entry. Linux' check then found free space that the tree did not
+  list. `tests/resize` showed it after a grow. The original WinBtrfs has the same bug.
 - **One wrong byte in the index** (our own bug, in an early version of 19): a write finished its
   bookkeeping after it had let go of its locks. A save could free that memory first, and the write then
   changed one byte of something else. Rule: finish everything before the locks are released.
