@@ -1,33 +1,36 @@
 // File transactions: a group of file changes that all happen, or none does.
 // The design is in docs/transactions.md.
 //
-// Each change is made at once. Before it, a note that says how to undo it goes into the
-// transaction's undo folder, \$Txf\NUMBER, as an extended attribute. Deleted files are moved
-// there, and changed files get a copy there that shares their data.
+// Each change is made at once. Before it, a note that says how to undo it is made ready for the
+// transaction's undo folder, \$Txf\NUMBER, where it is kept as an extended attribute. Deleted
+// files are moved there, and changed files get a copy there that shares their data.
 
 #include "btrfs_drv.h"
 #include "crc32c.h"
 
 #define NOTE_PREFIX "trusted.txf."
-#define NOTE_DONE "trusted.txf.done"
+#define NOTE_DONE "trusted.txf.done"     // on an undo folder: its transaction was committed
+#define NOTE_FAILED "trusted.txf.failed" // on an undo folder: an undo step failed, so nothing more is tried
+#define NOTE_OURS "trusted.txf.ours"     // on \$Txf: the driver made it
 #define UNDO_FOLDER "$Txf"
 #define SUBVOL_ROOT_INODE 0x100
-#define MAX_PATH_BYTES 1900 // a note has two paths and must fit in one tree item
 
 enum { NOTE_CREATED = 1, NOTE_MOVED = 2, NOTE_SAVED = 3 };
 
+// A note names a file by its inode number, and a name by the inode number of its folder. These
+// numbers stay the same when the file or a folder above it moves, and a transaction stays in one
+// subvolume. An undo step only runs if the number at that name is still the one in the note.
 #pragma pack(push, 1)
 typedef struct {
     uint8_t type;
-    uint16_t path_len;
-    uint16_t old_path_len;
-    char paths[1];         // where the file is, then where it was (moved only)
-} txf_note;
+    uint64_t inode;        // the file
+    uint64_t dir;          // the folder its name is in. Saved: the undo folder, for the name of the copy
+    uint64_t old_dir;      // moved: the folder its name was in
+    uint16_t name_len;
+    uint16_t old_name_len;
+    char names[1];         // the name, then the old name (moved only)
+} note_data;
 #pragma pack(pop)
-
-// A note names a file by its path from the top of the subvolume, in UTF-8 with '/' between the names.
-// A number would not do: a move to another folder gives the file, and all it holds, new inode numbers.
-// The notes are undone last to first, so each path is right again when its turn comes.
 
 // mingw's headers lack this part of KTM's interface for drivers.
 typedef struct _KENLISTMENT* PKENLISTMENT;
@@ -37,14 +40,18 @@ NTSYSAPI NTSTATUS NTAPI TmPrePrepareComplete(PKENLISTMENT enlistment, PLARGE_INT
 NTSYSAPI NTSTATUS NTAPI TmPrepareComplete(PKENLISTMENT enlistment, PLARGE_INTEGER clock);
 NTSYSAPI NTSTATUS NTAPI TmCommitComplete(PKENLISTMENT enlistment, PLARGE_INTEGER clock);
 NTSYSAPI NTSTATUS NTAPI TmRollbackComplete(PKENLISTMENT enlistment, PLARGE_INTEGER clock);
+NTSYSAPI NTSTATUS NTAPI TmRollbackEnlistment(PKENLISTMENT enlistment, PLARGE_INTEGER clock);
 
-static ERESOURCE txf_lock; // the list of transactions and their handles; nothing is taken inside but KTM
+static ERESOURCE txf_lock;      // the list of transactions and their handles; nothing is taken inside
+static ERESOURCE txf_join_lock; // one thread at a time joins a transaction; KTM is called inside, never from KTM
 static LIST_ENTRY txf_list;
 static HANDLE txf_tm, txf_rm;
 static void* txf_rm_object;
 
-#ifdef TXF_LOG
-static void txf_log(const char* text) {
+static const WCHAR undo_folder_name[] = L"" UNDO_FOLDER;
+
+#ifdef TXF_TEST
+void txf_log(const char* text) {
     for (const char* c = text; *c; c++) {
         for (unsigned int i = 0; i < 10000 && !(__inbyte(0x3fd) & 0x20); i++) { }
         __outbyte(0x3f8, *c);
@@ -54,6 +61,7 @@ static void txf_log(const char* text) {
 
 void txf_init(void) {
     ExInitializeResourceLite(&txf_lock);
+    ExInitializeResourceLite(&txf_join_lock);
     InitializeListHead(&txf_list);
 }
 
@@ -64,6 +72,9 @@ static void txf_free(txn* t) {
     if (t->object)
         ObDereferenceObject(t->object);
 
+    if (t->done)
+        ExFreePool(t->done);
+
     ExFreePool(t);
 }
 
@@ -73,11 +84,18 @@ void txf_release(txn* t) {
 }
 
 bool txf_enter(txn* t) {
-    return ExAcquireRundownProtection(&t->rundown);
+    return !t->failed && ExAcquireRundownProtection(&t->rundown);
 }
 
 void txf_leave(txn* t) {
     ExReleaseRundownProtection(&t->rundown);
+}
+
+// A change of the transaction went wrong half way, or can't be made. From here on its requests
+// are refused, and so is its commit: KTM then rolls it back.
+void txf_fail(txn* t) {
+    if (InterlockedExchange(&t->failed, 1) == 0)
+        ERR("transaction %I64x can't be committed any more\n", t->id);
 }
 
 static void ascii_to_names(const char* text, ANSI_STRING* utf8, UNICODE_STRING* name, WCHAR* buffer) {
@@ -110,7 +128,8 @@ static void touch_folder(fcb* dir, int64_t name_bytes) {
     mark_fcb_dirty(dir);
 }
 
-// Gives fcb a name in parent, and hands fcb over to that name. The caller holds tree_lock.
+// Gives fcb a name in parent. The name owns fcb from here on, also when this fails.
+// The caller holds tree_lock.
 static NTSTATUS add_name(file_ref* parent, fcb* fcb, const char* text, file_ref** pfr) {
     NTSTATUS Status;
     ANSI_STRING utf8;
@@ -122,8 +141,11 @@ static NTSTATUS add_name(file_ref* parent, fcb* fcb, const char* text, file_ref*
     ascii_to_names(text, &utf8, &name, buffer);
 
     fr = create_fileref(fcb->Vcb);
-    if (!fr)
+    if (!fr) {
+        fcb->deleted = true;
+        free_fcb(fcb);
         return STATUS_INSUFFICIENT_RESOURCES;
+    }
 
     fr->fcb = fcb;
     fr->created = true;
@@ -157,10 +179,15 @@ static NTSTATUS add_name(file_ref* parent, fcb* fcb, const char* text, file_ref*
     return STATUS_SUCCESS;
 }
 
+// Opens the file that has this exact name in parent. The caller holds tree_lock and fileref_lock.
 static NTSTATUS open_child(device_extension* Vcb, file_ref* parent, char* utf8, USHORT len, file_ref** pfr) {
     NTSTATUS Status;
     UNICODE_STRING name;
     ULONG chars;
+
+    // Only a folder has the tables that the search reads.
+    if (parent->fcb->type != BTRFS_FT_DIR)
+        return STATUS_OBJECT_PATH_NOT_FOUND;
 
     Status = utf8_to_utf16(NULL, 0, &chars, utf8, len);
     if (!NT_SUCCESS(Status))
@@ -185,96 +212,138 @@ static NTSTATUS open_child(device_extension* Vcb, file_ref* parent, char* utf8, 
     return Status;
 }
 
-// The path of a file for a note. The caller holds fileref_lock, so no name changes meanwhile.
-NTSTATUS txf_path(file_ref* fileref, ANSI_STRING* path) {
-    file_ref* fr;
-    ULONG len = 0;
-    char* at;
+// Opens a file by its number. The caller holds tree_lock and fileref_lock.
+static NTSTATUS open_inode(device_extension* Vcb, root* subvol, uint64_t inode, file_ref** pfr) {
+    NTSTATUS Status = open_fileref_by_inode(Vcb, subvol, inode, pfr, NULL);
 
-    path->Buffer = NULL;
-    path->Length = path->MaximumLength = 0;
+    if (Status == STATUS_INVALID_PARAMETER) // what open_fcb says when no file has this number
+        return STATUS_OBJECT_NAME_NOT_FOUND;
 
-    for (fr = fileref; fr->fcb->inode != SUBVOL_ROOT_INODE; fr = fr->parent) {
-        if (fr->fcb->ads || fr->deleted || !fr->dc || !fr->parent || fr->parent->fcb->subvol != fileref->fcb->subvol)
-            return STATUS_OPERATION_NOT_SUPPORTED_IN_TRANSACTION;
-
-        len += fr->dc->utf8.Length + 1;
+    if (NT_SUCCESS(Status) && (*pfr)->deleted) {
+        free_fileref(*pfr);
+        Status = STATUS_OBJECT_NAME_NOT_FOUND;
     }
 
-    if (len == 0 || len > MAX_PATH_BYTES)
-        return STATUS_OPERATION_NOT_SUPPORTED_IN_TRANSACTION;
+    return Status;
+}
 
-    len--;
+static xattr* find_xattr(fcb* fcb, const char* name) {
+    USHORT namelen = (USHORT)strlen(name);
+    LIST_ENTRY* le;
 
-    path->Buffer = ExAllocatePoolWithTag(PagedPool, len, ALLOC_TAG);
-    if (!path->Buffer)
+    for (le = fcb->xattrs.Flink; le != &fcb->xattrs; le = le->Flink) {
+        xattr* xa = CONTAINING_RECORD(le, xattr, list_entry);
+
+        if (xa->valuelen > 0 && xa->namelen == namelen && RtlCompareMemory(xa->data, name, namelen) == namelen)
+            return xa;
+    }
+
+    return NULL;
+}
+
+static xattr* new_xattr(const char* name, const void* value, USHORT valuelen) {
+    USHORT namelen = (USHORT)strlen(name);
+    xattr* xa = ExAllocatePoolWithTag(PagedPool, offsetof(xattr, data[0]) + namelen + valuelen, ALLOC_TAG);
+
+    if (!xa)
+        return NULL;
+
+    xa->namelen = namelen;
+    xa->valuelen = valuelen;
+    xa->dirty = true;
+    RtlCopyMemory(xa->data, name, namelen);
+
+    if (value)
+        RtlCopyMemory(xa->data + namelen, value, valuelen);
+    else
+        RtlZeroMemory(xa->data + namelen, valuelen);
+
+    return xa;
+}
+
+static void put_xattr(fcb* fcb, xattr* xa) {
+    InsertTailList(&fcb->xattrs, &xa->list_entry);
+    fcb->xattrs_changed = true;
+    mark_fcb_dirty(fcb);
+}
+
+static NTSTATUS add_mark(fcb* fcb, const char* name) {
+    xattr* xa = new_xattr(name, "1", 1);
+
+    if (!xa)
         return STATUS_INSUFFICIENT_RESOURCES;
 
-    at = path->Buffer + len;
-
-    for (fr = fileref; fr->fcb->inode != SUBVOL_ROOT_INODE; fr = fr->parent) {
-        at -= fr->dc->utf8.Length;
-        RtlCopyMemory(at, fr->dc->utf8.Buffer, fr->dc->utf8.Length);
-
-        if (at > path->Buffer)
-            *--at = '/';
-    }
-
-    path->Length = path->MaximumLength = (USHORT)len;
+    put_xattr(fcb, xa);
 
     return STATUS_SUCCESS;
 }
 
-// Opens what a path names. The caller holds tree_lock and fileref_lock.
-static NTSTATUS open_path(device_extension* Vcb, root* subvol, char* path, USHORT len, file_ref** pfr) {
+// Access rules for the undo folders: the system and the administrators, and nothing from the folder above.
+static NTSTATUS private_sd(fcb* fcb) {
     NTSTATUS Status;
-    file_ref* fr;
-    USHORT at = 0;
+    SECURITY_DESCRIPTOR abs;
+    PSID system = SeExports->SeLocalSystemSid, admins = SeExports->SeAliasAdminsSid;
+    ULONG acl_len = sizeof(ACL) + 2 * FIELD_OFFSET(ACCESS_ALLOWED_ACE, SidStart) + RtlLengthSid(system) + RtlLengthSid(admins);
+    ULONG len = 0;
+    ACL* acl;
+    SECURITY_DESCRIPTOR_RELATIVE* sd = NULL;
 
-    Status = open_fileref_by_inode(Vcb, subvol, SUBVOL_ROOT_INODE, &fr, NULL);
-    if (!NT_SUCCESS(Status))
-        return Status;
+    acl = ExAllocatePoolWithTag(PagedPool, acl_len, ALLOC_TAG);
+    if (!acl)
+        return STATUS_INSUFFICIENT_RESOURCES;
 
-    while (at < len) {
-        file_ref* child;
-        USHORT end = at;
+    Status = RtlCreateAcl(acl, acl_len, ACL_REVISION);
 
-        while (end < len && path[end] != '/')
-            end++;
+    if (NT_SUCCESS(Status))
+        Status = RtlAddAccessAllowedAceEx(acl, ACL_REVISION, OBJECT_INHERIT_ACE | CONTAINER_INHERIT_ACE, FILE_ALL_ACCESS, system);
 
-        Status = fr->fcb->type == BTRFS_FT_DIR ? open_child(Vcb, fr, path + at, end - at, &child) : STATUS_OBJECT_PATH_NOT_FOUND;
-        free_fileref(fr);
+    if (NT_SUCCESS(Status))
+        Status = RtlAddAccessAllowedAceEx(acl, ACL_REVISION, OBJECT_INHERIT_ACE | CONTAINER_INHERIT_ACE, FILE_ALL_ACCESS, admins);
 
-        if (!NT_SUCCESS(Status))
-            return Status;
+    if (NT_SUCCESS(Status))
+        Status = RtlCreateSecurityDescriptor(&abs, SECURITY_DESCRIPTOR_REVISION);
 
-        fr = child;
-        at = end + 1;
+    if (NT_SUCCESS(Status))
+        Status = RtlSetOwnerSecurityDescriptor(&abs, system, false);
+
+    if (NT_SUCCESS(Status))
+        Status = RtlSetGroupSecurityDescriptor(&abs, system, false);
+
+    if (NT_SUCCESS(Status))
+        Status = RtlSetDaclSecurityDescriptor(&abs, true, acl, false);
+
+    if (NT_SUCCESS(Status)) {
+        RtlAbsoluteToSelfRelativeSD(&abs, NULL, &len);
+
+        sd = ExAllocatePoolWithTag(PagedPool, len, ALLOC_TAG);
+        Status = sd ? RtlAbsoluteToSelfRelativeSD(&abs, sd, &len) : STATUS_INSUFFICIENT_RESOURCES;
     }
 
-    *pfr = fr;
+    ExFreePool(acl);
+
+    if (!NT_SUCCESS(Status)) {
+        if (sd)
+            ExFreePool(sd);
+
+        return Status;
+    }
+
+    sd->Control |= SE_DACL_PROTECTED;
+
+    if (fcb->sd)
+        ExFreePool(fcb->sd);
+
+    fcb->sd = (SECURITY_DESCRIPTOR*)sd;
+    fcb->sd_dirty = true;
+    fcb->sd_deleted = false;
 
     return STATUS_SUCCESS;
 }
 
-// Where the last name of a path starts.
-static USHORT name_start(char* path, USHORT len) {
-    USHORT at = len;
-
-    while (at > 0 && path[at - 1] != '/')
-        at--;
-
-    return at;
-}
-
-// Opens the folder `text` in parent, and makes it first if it is not there.
-static NTSTATUS open_or_make_folder(device_extension* Vcb, file_ref* parent, const char* text, file_ref** pfr) {
+// Makes a folder that only the driver uses. The caller holds tree_lock and fileref_lock.
+static NTSTATUS make_folder(device_extension* Vcb, file_ref* parent, const char* text, const char* mark, file_ref** pfr) {
     NTSTATUS Status;
     fcb* fcb;
-
-    Status = open_child(Vcb, parent, (char*)text, (USHORT)strlen(text), pfr);
-    if (Status != STATUS_OBJECT_NAME_NOT_FOUND)
-        return Status;
 
     Status = create_directory_fcb(Vcb, parent->fcb->subvol, parent->fcb, &fcb);
     if (!NT_SUCCESS(Status))
@@ -283,30 +352,93 @@ static NTSTATUS open_or_make_folder(device_extension* Vcb, file_ref* parent, con
     fcb->atts = FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_HIDDEN | FILE_ATTRIBUTE_SYSTEM;
     fcb->atts_changed = true;
 
+    Status = private_sd(fcb);
+
+    if (NT_SUCCESS(Status) && mark)
+        Status = add_mark(fcb, mark);
+
+    if (!NT_SUCCESS(Status)) {
+        fcb->deleted = true;
+        free_fcb(fcb);
+        return Status;
+    }
+
     return add_name(parent, fcb, text, pfr);
 }
 
+// Opens \$Txf of a subvolume, the folder that holds the undo folders. Only one that the driver made
+// counts: a program could have made another one before this driver was there, and so can Linux.
+// The caller holds tree_lock and fileref_lock.
+static NTSTATUS open_all(device_extension* Vcb, root* subvol, bool make, file_ref** pall) {
+    NTSTATUS Status;
+    file_ref *top, *all = NULL;
+
+    Status = open_fileref_by_inode(Vcb, subvol, SUBVOL_ROOT_INODE, &top, NULL);
+    if (!NT_SUCCESS(Status))
+        return Status;
+
+    Status = open_child(Vcb, top, UNDO_FOLDER, sizeof(UNDO_FOLDER) - 1, &all);
+
+    if (Status == STATUS_OBJECT_NAME_NOT_FOUND && make)
+        Status = make_folder(Vcb, top, UNDO_FOLDER, NOTE_OURS, &all);
+    else if (NT_SUCCESS(Status)) {
+        fcb* fcb = all->fcb;
+
+        if (fcb->type != BTRFS_FT_DIR || fcb->subvol != subvol)
+            Status = STATUS_ACCESS_DENIED;
+        else if (!find_xattr(fcb, NOTE_OURS)) {
+            // An empty folder holds nothing that could be run, so it is taken over.
+            if (make && fcb->inode_item.size == 0 && !(fcb->atts & FILE_ATTRIBUTE_REPARSE_POINT)) {
+                ExAcquireResourceExclusiveLite(fcb->Header.Resource, true);
+
+                Status = private_sd(fcb);
+
+                if (NT_SUCCESS(Status))
+                    Status = add_mark(fcb, NOTE_OURS);
+
+                ExReleaseResourceLite(fcb->Header.Resource);
+            } else
+                Status = STATUS_ACCESS_DENIED;
+        }
+
+        if (!NT_SUCCESS(Status)) {
+            ERR("\\$Txf of subvolume %I64x is not the driver's own\n", subvol->id);
+            free_fileref(all);
+        }
+    }
+
+    free_fileref(top);
+
+    if (NT_SUCCESS(Status))
+        *pall = all;
+
+    return Status;
+}
+
 // The undo folder of t. A transaction stays in one subvolume: a file can't be moved to another one.
+// The caller holds tree_lock and fileref_lock.
 static NTSTATUS undo_folder(txn* t, root* subvol, file_ref** pdir) {
     NTSTATUS Status = STATUS_SUCCESS;
     device_extension* Vcb = t->Vcb;
-    file_ref *top = NULL, *all = NULL;
+    file_ref *all = NULL, *old;
     char name[20];
 
     KeWaitForSingleObject(&t->mutex, Executive, KernelMode, false, NULL);
 
     if (!t->dir) {
-        Status = open_fileref_by_inode(Vcb, subvol, SUBVOL_ROOT_INODE, &top, NULL);
-        if (!NT_SUCCESS(Status))
-            goto end;
-
-        Status = open_or_make_folder(Vcb, top, UNDO_FOLDER, &all);
+        Status = open_all(Vcb, subvol, true, &all);
         if (!NT_SUCCESS(Status))
             goto end;
 
         _snprintf(name, sizeof(name), "%016I64x", t->id);
 
-        Status = open_or_make_folder(Vcb, all, name, &t->dir);
+        Status = open_child(Vcb, all, name, 16, &old);
+        if (NT_SUCCESS(Status)) {
+            free_fileref(old);
+            Status = STATUS_OBJECT_NAME_COLLISION;
+        } else if (Status == STATUS_OBJECT_NAME_NOT_FOUND)
+            Status = make_folder(Vcb, all, name, NULL, &t->dir);
+
         if (!NT_SUCCESS(Status))
             goto end;
     }
@@ -317,9 +449,6 @@ static NTSTATUS undo_folder(txn* t, root* subvol, file_ref** pdir) {
 end:
     if (all)
         free_fileref(all);
-
-    if (top)
-        free_fileref(top);
 
     *pdir = t->dir;
 
@@ -332,7 +461,7 @@ static bool is_note(xattr* xa, uint32_t* seq) {
     static const USHORT prefix = sizeof(NOTE_PREFIX) - 1;
     uint32_t n = 0;
 
-    if (xa->valuelen < offsetof(txf_note, paths) || xa->namelen != prefix + 8 || RtlCompareMemory(xa->data, NOTE_PREFIX, prefix) != prefix)
+    if (xa->namelen != prefix + 8 || RtlCompareMemory(xa->data, NOTE_PREFIX, prefix) != prefix)
         return false;
 
     for (USHORT i = prefix; i < xa->namelen; i++) {
@@ -351,103 +480,182 @@ static bool is_note(xattr* xa, uint32_t* seq) {
     return true;
 }
 
-static NTSTATUS add_xattr(fcb* fcb, const char* name, const void* value, USHORT valuelen) {
-    USHORT namelen = (USHORT)strlen(name);
-    xattr* xa = ExAllocatePoolWithTag(PagedPool, offsetof(xattr, data[0]) + namelen + valuelen, ALLOC_TAG);
+static bool good_name(const char* name, USHORT len) {
+    if (len == 0 || len > 255)
+        return false;
 
-    if (!xa)
-        return STATUS_INSUFFICIENT_RESOURCES;
-
-    xa->namelen = namelen;
-    xa->valuelen = valuelen;
-    xa->dirty = true;
-    RtlCopyMemory(xa->data, name, namelen);
-    RtlCopyMemory(xa->data + namelen, value, valuelen);
-
-    InsertTailList(&fcb->xattrs, &xa->list_entry);
-    fcb->xattrs_changed = true;
-    mark_fcb_dirty(fcb);
-
-    return STATUS_SUCCESS;
-}
-
-// Writes a note. The caller holds tree_lock since before the change, so one save has both.
-static NTSTATUS add_note(txn* t, uint32_t seq, uint8_t type, ANSI_STRING* path, ANSI_STRING* old_path) {
-    NTSTATUS Status;
-    char xname[sizeof(NOTE_PREFIX) + 8];
-    USHORT len = (USHORT)(offsetof(txf_note, paths) + path->Length + (old_path ? old_path->Length : 0));
-    txf_note* note = ExAllocatePoolWithTag(PagedPool, len, ALLOC_TAG);
-
-    if (!note)
-        return STATUS_INSUFFICIENT_RESOURCES;
-
-    note->type = type;
-    note->path_len = path->Length;
-    note->old_path_len = old_path ? old_path->Length : 0;
-    RtlCopyMemory(note->paths, path->Buffer, path->Length);
-
-    if (old_path)
-        RtlCopyMemory(note->paths + path->Length, old_path->Buffer, old_path->Length);
-
-    _snprintf(xname, sizeof(xname), NOTE_PREFIX "%08x", seq);
-
-    KeWaitForSingleObject(&t->mutex, Executive, KernelMode, false, NULL);
-    Status = add_xattr(t->dir->fcb, xname, note, len);
-    t->counts[type]++;
-    KeReleaseMutex(&t->mutex, false);
-
-    ExFreePool(note);
-
-    return Status;
-}
-
-static uint32_t next_seq(txn* t) {
-    return (uint32_t)InterlockedIncrement(&t->seq);
-}
-
-// A new file, folder or hard link. The caller holds tree_lock and fileref_lock.
-NTSTATUS txf_note_created(txn* t, file_ref* fileref, bool new_file) {
-    NTSTATUS Status;
-    file_ref* dir;
-    ANSI_STRING path;
-
-    Status = txf_path(fileref, &path);
-    if (!NT_SUCCESS(Status))
-        return Status;
-
-    Status = undo_folder(t, fileref->fcb->subvol, &dir);
-
-    if (NT_SUCCESS(Status)) {
-        fileref->fcb->txn_id = t->id;
-
-        // A new file needs no copy of its old state.
-        if (new_file)
-            fileref->fcb->txn_saved = t->id;
-
-        Status = add_note(t, next_seq(t), NOTE_CREATED, &path, NULL);
+    for (USHORT i = 0; i < len; i++) {
+        if (name[i] == '/' || name[i] == 0)
+            return false;
     }
 
-    ExFreePool(path.Buffer);
-
-    return Status;
+    return true;
 }
 
-// A file that has a new name or folder. The caller holds tree_lock and fileref_lock.
-NTSTATUS txf_note_moved(txn* t, file_ref* fileref, ANSI_STRING* old_path) {
+// True if a note makes sense. A note that does not is never run.
+static bool good_note(xattr* xa) {
+    note_data* note = (note_data*)(xa->data + xa->namelen);
+
+    if (xa->valuelen < offsetof(note_data, names) ||
+        offsetof(note_data, names) + (ULONG)note->name_len + note->old_name_len != xa->valuelen)
+        return false;
+
+    // Never the top folder of the subvolume, and none of the numbers below it, which btrfs keeps for itself.
+    if (note->inode <= SUBVOL_ROOT_INODE || note->dir < SUBVOL_ROOT_INODE || !good_name(note->names, note->name_len))
+        return false;
+
+    if (note->type == NOTE_MOVED)
+        return note->old_dir >= SUBVOL_ROOT_INODE && good_name(note->names + note->name_len, note->old_name_len);
+
+    return (note->type == NOTE_CREATED || note->type == NOTE_SAVED) && note->old_name_len == 0;
+}
+
+// Makes a note ready. It is put into the undo folder once its change is made: see put_note.
+static xattr* new_note(uint8_t type, uint64_t inode, uint64_t dir, ANSI_STRING* name, uint64_t old_dir, ANSI_STRING* old_name) {
+    USHORT len = (USHORT)(offsetof(note_data, names) + name->Length + (old_name ? old_name->Length : 0));
+    xattr* xa = new_xattr(NOTE_PREFIX "00000000", NULL, len);
+    note_data* note;
+
+    if (!xa)
+        return NULL;
+
+    note = (note_data*)(xa->data + xa->namelen);
+    note->type = type;
+    note->inode = inode;
+    note->dir = dir;
+    note->old_dir = old_dir;
+    note->name_len = name->Length;
+    note->old_name_len = old_name ? old_name->Length : 0;
+    RtlCopyMemory(note->names, name->Buffer, name->Length);
+
+    if (old_name)
+        RtlCopyMemory(note->names + name->Length, old_name->Buffer, old_name->Length);
+
+    return xa;
+}
+
+// Puts a note into the undo folder: this can't fail. The notes are undone by number, the last one first.
+// The caller holds tree_lock since before the change, so one save has both.
+static void put_note(txn* t, xattr* xa) {
+    static const USHORT prefix = sizeof(NOTE_PREFIX) - 1;
+    note_data* note = (note_data*)(xa->data + xa->namelen);
+    char text[12];
+
+    KeWaitForSingleObject(&t->mutex, Executive, KernelMode, false, NULL);
+
+    _snprintf(text, sizeof(text), "%08x", (uint32_t)InterlockedIncrement(&t->seq));
+    RtlCopyMemory(xa->data + prefix, text, 8);
+
+    put_xattr(t->dir->fcb, xa);
+    t->counts[note->type]++;
+
+    KeReleaseMutex(&t->mutex, false);
+}
+
+// For a new file, folder or hard link, before it is made: the name `name` in `parent`.
+// The caller holds tree_lock and fileref_lock. Hand the note to note_data or to txf_drop.
+NTSTATUS txf_plan_created(txn* t, file_ref* parent, PUNICODE_STRING name, xattr** pxa) {
     NTSTATUS Status;
     file_ref* dir;
-    ANSI_STRING path;
+    ANSI_STRING utf8;
+    ULONG len;
 
-    Status = txf_path(fileref, &path);
+    *pxa = NULL;
+
+    Status = undo_folder(t, parent->fcb->subvol, &dir);
     if (!NT_SUCCESS(Status))
         return Status;
 
+    Status = utf16_to_utf8(NULL, 0, &len, name->Buffer, name->Length);
+    if (!NT_SUCCESS(Status))
+        return Status;
+
+    if (len == 0 || len > 255)
+        return STATUS_OBJECT_NAME_INVALID;
+
+    utf8.Buffer = ExAllocatePoolWithTag(PagedPool, len, ALLOC_TAG);
+    if (!utf8.Buffer)
+        return STATUS_INSUFFICIENT_RESOURCES;
+
+    utf16_to_utf8(utf8.Buffer, len, &len, name->Buffer, name->Length);
+    utf8.Length = utf8.MaximumLength = (USHORT)len;
+
+    *pxa = new_note(NOTE_CREATED, 0, parent->fcb->inode, &utf8, 0, NULL);
+
+    ExFreePool(utf8.Buffer);
+
+#ifdef TXF_TEST
+    {
+        // The only way for a test to see what a failed transaction does.
+        static const WCHAR fail[] = L"txf-test-fail";
+        UNICODE_STRING us;
+
+        us.Buffer = (WCHAR*)fail;
+        us.Length = us.MaximumLength = sizeof(fail) - sizeof(WCHAR);
+
+        if (RtlEqualUnicodeString(name, &us, true))
+            txf_fail(t);
+    }
+#endif
+
+    return *pxa ? STATUS_SUCCESS : STATUS_INSUFFICIENT_RESOURCES;
+}
+
+static bool can_move(file_ref* fileref) {
+    return !fileref->fcb->ads && fileref->parent && fileref->dc && fileref->parent->fcb->subvol == fileref->fcb->subvol;
+}
+
+// For a file that gets the name `name` in the folder `to`, before the move.
+// The caller holds tree_lock and fileref_lock. Hand the note to note_data or to txf_drop.
+NTSTATUS txf_plan_moved(txn* t, file_ref* fileref, file_ref* to, PANSI_STRING name, xattr** pxa) {
+    NTSTATUS Status;
+    file_ref* dir;
+
+    *pxa = NULL;
+
+    if (!can_move(fileref) || to->fcb->subvol != fileref->fcb->subvol)
+        return STATUS_OPERATION_NOT_SUPPORTED_IN_TRANSACTION;
+
     Status = undo_folder(t, fileref->fcb->subvol, &dir);
+    if (!NT_SUCCESS(Status))
+        return Status;
 
-    if (NT_SUCCESS(Status))
-        Status = add_note(t, next_seq(t), NOTE_MOVED, &path, old_path);
+    *pxa = new_note(NOTE_MOVED, fileref->fcb->inode, to->fcb->inode, name, fileref->parent->fcb->inode, &fileref->dc->utf8);
 
-    ExFreePool(path.Buffer);
+    return *pxa ? STATUS_SUCCESS : STATUS_INSUFFICIENT_RESOURCES;
+}
+
+// The change of a note was made. `fcb` is the file that was created or moved.
+void txf_note(txn* t, xattr* xa, fcb* fcb, bool new_file) {
+    ((note_data*)(xa->data + xa->namelen))->inode = fcb->inode;
+
+    fcb->txn_id = t->id;
+
+    // A new file needs no copy of its old state.
+    if (new_file)
+        fcb->txn_saved = t->id;
+
+    put_note(t, xa);
+}
+
+void txf_drop(xattr* xa) {
+    if (xa)
+        ExFreePool(xa);
+}
+
+// Says if a file could be moved into the undo folder of t. The caller holds fileref_lock.
+NTSTATUS txf_can_park(txn* t, file_ref* fileref) {
+    NTSTATUS Status = STATUS_SUCCESS;
+
+    if (!can_move(fileref))
+        return STATUS_OPERATION_NOT_SUPPORTED_IN_TRANSACTION;
+
+    KeWaitForSingleObject(&t->mutex, Executive, KernelMode, false, NULL);
+
+    if (t->dir && t->dir->fcb->subvol != fileref->fcb->subvol)
+        Status = STATUS_OPERATION_NOT_SUPPORTED_IN_TRANSACTION;
+
+    KeReleaseMutex(&t->mutex, false);
 
     return Status;
 }
@@ -457,25 +665,25 @@ NTSTATUS txf_note_moved(txn* t, file_ref* fileref, ANSI_STRING* old_path) {
 NTSTATUS txf_park(txn* t, file_ref* fileref, PIRP Irp) {
     NTSTATUS Status;
     file_ref* dir;
-    uint32_t seq;
     char text[12];
-    ANSI_STRING utf8, path, old_path;
+    ANSI_STRING utf8;
     UNICODE_STRING name;
     WCHAR buffer[12];
+    xattr* xa;
 
-    Status = txf_path(fileref, &old_path);
+    if (!can_move(fileref))
+        return STATUS_OPERATION_NOT_SUPPORTED_IN_TRANSACTION;
+
+    Status = undo_folder(t, fileref->fcb->subvol, &dir);
     if (!NT_SUCCESS(Status))
         return Status;
 
-    Status = undo_folder(t, fileref->fcb->subvol, &dir);
-    if (!NT_SUCCESS(Status)) {
-        ExFreePool(old_path.Buffer);
-        return Status;
-    }
-
-    seq = next_seq(t);
-    _snprintf(text, sizeof(text), "%08x", seq);
+    _snprintf(text, sizeof(text), "%08x", (uint32_t)InterlockedIncrement(&t->seq));
     ascii_to_names(text, &utf8, &name, buffer);
+
+    xa = new_note(NOTE_MOVED, fileref->fcb->inode, dir->fcb->inode, &utf8, fileref->parent->fcb->inode, &fileref->dc->utf8);
+    if (!xa)
+        return STATUS_INSUFFICIENT_RESOURCES;
 
     increase_fileref_refcount(dir);
 
@@ -485,25 +693,49 @@ NTSTATUS txf_park(txn* t, file_ref* fileref, PIRP Irp) {
 
     if (NT_SUCCESS(Status)) {
         fileref->fcb->txn_id = t->id;
-
-        Status = txf_path(fileref, &path);
-
-        if (NT_SUCCESS(Status)) {
-            Status = add_note(t, seq, NOTE_MOVED, &path, &old_path);
-            ExFreePool(path.Buffer);
-        }
-    } else
+        put_note(t, xa);
+    } else {
+        // Nobody knows how far the move got.
+        txf_fail(t);
         free_fileref(dir);
-
-    ExFreePool(old_path.Buffer);
+        ExFreePool(xa);
+    }
 
     return Status;
 }
 
+static txn* find_by_id(uint64_t id);
+
+// The last step of a delete that was asked for inside a transaction: the file moves to the undo folder.
+// When the transaction is over, the file stays: its delete was undone, or it came too late.
+// The caller holds tree_lock, and fileref_lock exclusively.
+void txf_delete(file_ref* fileref, PIRP Irp) {
+    txn* t = find_by_id(fileref->txn_id);
+
+    if (t && txf_enter(t)) {
+        // A delete that can't be made is a change that is missing at the commit.
+        if (!NT_SUCCESS(txf_park(t, fileref, Irp)))
+            txf_fail(t);
+
+        txf_leave(t);
+    }
+
+    txf_release(t);
+
+    fileref->delete_on_close = false;
+    fileref->posix_delete = false;
+    fileref->txn_id = 0;
+}
+
 // Gives to_fcb the data of from_fcb, without copying it: both then point at the same blocks.
-static NTSTATUS share_extents(struct _fcb* from_fcb, struct _fcb* to_fcb) {
+// If this fails, to_fcb is as before, and the caller's do_rollback gives the blocks back.
+static NTSTATUS share_extents(struct _fcb* from_fcb, struct _fcb* to_fcb, LIST_ENTRY* rollback) {
+    NTSTATUS Status = STATUS_SUCCESS;
     device_extension* Vcb = from_fcb->Vcb;
+    LIST_ENTRY added;
     LIST_ENTRY* le;
+
+    InitializeListHead(&added);
 
     for (le = from_fcb->extents.Flink; le != &from_fcb->extents; le = le->Flink) {
         extent* ext = CONTAINING_RECORD(le, extent, list_entry);
@@ -513,8 +745,10 @@ static NTSTATUS share_extents(struct _fcb* from_fcb, struct _fcb* to_fcb) {
             continue;
 
         ext2 = ExAllocatePoolWithTag(PagedPool, offsetof(extent, extent_data) + ext->datalen, ALLOC_TAG);
-        if (!ext2)
-            return STATUS_INSUFFICIENT_RESOURCES;
+        if (!ext2) {
+            Status = STATUS_INSUFFICIENT_RESOURCES;
+            break;
+        }
 
         ext2->offset = ext->offset;
         ext2->datalen = ext->datalen;
@@ -526,40 +760,56 @@ static NTSTATUS share_extents(struct _fcb* from_fcb, struct _fcb* to_fcb) {
         ext2->changed.Flink = NULL;
         ext2->csum = NULL;
 
-        if (ext->csum) {
-            ULONG len = (ULONG)(ext->extent_data.compression == BTRFS_COMPRESS_NONE ? ext->extent_data.num_bytes : ext->extent_data.disk_num_bytes);
+        InsertTailList(&added, &ext2->list_entry);
 
-            len = (len * sizeof(uint32_t)) >> Vcb->sector_shift;
+        if (ext->csum) {
+            uint64_t bytes = ext->extent_data.compression == BTRFS_COMPRESS_NONE ? ext->extent_data.num_bytes : ext->extent_data.disk_num_bytes;
+            ULONG len = (ULONG)((bytes >> Vcb->sector_shift) * Vcb->csum_size);
 
             ext2->csum = ExAllocatePoolWithTag(PagedPool, len, ALLOC_TAG);
             if (!ext2->csum) {
-                ExFreePool(ext2);
-                return STATUS_INSUFFICIENT_RESOURCES;
+                Status = STATUS_INSUFFICIENT_RESOURCES;
+                break;
             }
 
             RtlCopyMemory(ext2->csum, ext->csum, len);
         }
 
-        InsertTailList(&to_fcb->extents, &ext2->list_entry);
-
         if ((ext->extent_data.type == BTRFS_FILE_EXTENT_REG || ext->extent_data.type == BTRFS_FILE_EXTENT_PREALLOC) &&
             ext->extent_data.disk_num_bytes != 0) {
-            NTSTATUS Status;
             chunk* c = get_chunk_from_address(Vcb, ext->extent_data.disk_bytenr);
 
-            if (!c)
-                return STATUS_INTERNAL_ERROR;
+            if (!c) {
+                Status = STATUS_INTERNAL_ERROR;
+                break;
+            }
 
             Status = update_changed_extent_ref(Vcb, c, ext->extent_data.disk_bytenr, ext->extent_data.disk_num_bytes, to_fcb->subvol->id,
                                                to_fcb->inode, ext->offset - ext->extent_data.offset, 1,
-                                               to_fcb->inode_item.flags & BTRFS_INODE_NODATASUM, false, NULL, NULL);
+                                               to_fcb->inode_item.flags & BTRFS_INODE_NODATASUM, false, NULL, rollback);
             if (!NT_SUCCESS(Status))
-                return Status;
+                break;
 
             // The file must not write into these blocks in place any more.
             ext->unique = false;
         }
     }
+
+    while (!IsListEmpty(&added)) {
+        extent* ext = CONTAINING_RECORD(RemoveHeadList(&added), extent, list_entry);
+
+        if (NT_SUCCESS(Status))
+            InsertTailList(&to_fcb->extents, &ext->list_entry);
+        else {
+            if (ext->csum)
+                ExFreePool(ext->csum);
+
+            ExFreePool(ext);
+        }
+    }
+
+    if (!NT_SUCCESS(Status))
+        return Status;
 
     to_fcb->extents_changed = true;
     to_fcb->rewrite_extents = true;
@@ -578,35 +828,43 @@ static void replace_string(ANSI_STRING* to, ANSI_STRING* from) {
 }
 
 // Keeps a copy of a file before a transaction changes it for the first time.
-// The caller holds tree_lock, and no lock of the file.
+// The caller holds tree_lock, at most a shared fileref_lock, and no lock of the file.
 NTSTATUS txf_save(txn* t, file_ref* fileref) {
     NTSTATUS Status;
     fcb *fcb = fileref->fcb, *copy = NULL;
     file_ref *dir, *fr = NULL;
     device_extension* Vcb = fcb->Vcb;
-    uint32_t seq;
     char text[12];
-    ANSI_STRING path;
+    ANSI_STRING utf8;
+    UNICODE_STRING name;
+    WCHAR buffer[12];
+    xattr* xa;
     LIST_ENTRY* le;
+    LIST_ENTRY rollback;
     IO_STATUS_BLOCK iosb;
 
     if (fcb->txn_saved == t->id)
         return STATUS_SUCCESS;
 
     if (fcb->ads || fcb == Vcb->volume_fcb || fcb == Vcb->dummy_fcb || fcb->Header.Flags2 & FSRTL_FLAG2_IS_PAGING_FILE ||
-        (fcb->type != BTRFS_FT_REG_FILE && fcb->type != BTRFS_FT_DIR))
+        fcb->inode == SUBVOL_ROOT_INODE || (fcb->type != BTRFS_FT_REG_FILE && fcb->type != BTRFS_FT_DIR))
         return STATUS_OPERATION_NOT_SUPPORTED_IN_TRANSACTION;
 
-    Status = undo_folder(t, fcb->subvol, &dir);
-    if (!NT_SUCCESS(Status))
-        return Status;
-
     ExAcquireResourceSharedLite(&Vcb->fileref_lock, true);
-    Status = txf_path(fileref, &path);
+    Status = undo_folder(t, fcb->subvol, &dir);
     ExReleaseResourceLite(&Vcb->fileref_lock);
 
     if (!NT_SUCCESS(Status))
         return Status;
+
+    _snprintf(text, sizeof(text), "%08x", (uint32_t)InterlockedIncrement(&t->seq));
+    ascii_to_names(text, &utf8, &name, buffer);
+
+    xa = new_note(NOTE_SAVED, fcb->inode, dir->fcb->inode, &utf8, 0, NULL);
+    if (!xa)
+        return STATUS_INSUFFICIENT_RESOURCES;
+
+    InitializeListHead(&rollback);
 
     // What other programs wrote before us belongs to the old state.
     if (fcb->type == BTRFS_FT_REG_FILE && fcb->nonpaged->segment_object.DataSectionObject)
@@ -682,28 +940,33 @@ NTSTATUS txf_save(txn* t, file_ref* fileref) {
     copy->subvol->fcbs_version++;
     release_fcb_lock(Vcb);
 
-    Status = share_extents(fcb, copy);
+    Status = share_extents(fcb, copy, &rollback);
     if (!NT_SUCCESS(Status))
         goto end;
 
     mark_fcb_dirty(copy);
 
-    seq = next_seq(t);
-    _snprintf(text, sizeof(text), "%08x", seq);
-
     Status = add_name(dir, copy, text, &fr);
+    copy = NULL; // the name owns it, and has freed it if it could not be made
+
     if (!NT_SUCCESS(Status))
         goto end;
 
-    copy = NULL; // the name owns it now
+    put_note(t, xa);
+    xa = NULL;
 
-    Status = add_note(t, seq, NOTE_SAVED, &path, NULL);
-    if (NT_SUCCESS(Status))
-        fcb->txn_id = fcb->txn_saved = t->id;
+    fcb->txn_id = fcb->txn_saved = t->id;
 
 end:
+    if (NT_SUCCESS(Status))
+        clear_rollback(&rollback);
+    else
+        do_rollback(Vcb, &rollback);
+
     ExReleaseResourceLite(fcb->Header.Resource);
-    ExFreePool(path.Buffer);
+
+    if (xa)
+        ExFreePool(xa);
 
     if (copy) {
         copy->deleted = true;
@@ -727,8 +990,12 @@ NTSTATUS txf_before_change(PFILE_OBJECT FileObject, txn** pt) {
 
     *pt = NULL;
 
-    if (!ccb || !fcb || ccb->NodeType != BTRFS_NODE_TYPE_CCB || !ccb->txn)
+    if (!ccb || !fcb || ccb->NodeType != BTRFS_NODE_TYPE_CCB)
         return STATUS_SUCCESS;
+
+    // A rollback would take the change of this other program away with it.
+    if (!ccb->txn)
+        return fcb->txn_id != 0 && txf_conflict(fcb, NULL) ? STATUS_TRANSACTIONAL_CONFLICT : STATUS_SUCCESS;
 
     t = ccb->txn;
 
@@ -763,19 +1030,18 @@ void txf_after_change(txn* t) {
     }
 }
 
-static txn* find_by_id(uint64_t id) {
+// The running transaction with this number, or of this KTM object on this volume.
+// Release it with txf_release.
+static txn* find(uint64_t id, device_extension* Vcb, void* object) {
     LIST_ENTRY* le;
     txn* found = NULL;
-
-    if (id == 0)
-        return NULL;
 
     ExAcquireResourceSharedLite(&txf_lock, true);
 
     for (le = txf_list.Flink; le != &txf_list; le = le->Flink) {
         txn* t = CONTAINING_RECORD(le, txn, list_entry);
 
-        if (t->id == id) {
+        if (object ? (t->object == object && t->Vcb == Vcb) : t->id == id) {
             InterlockedIncrement(&t->refcount);
             found = t;
             break;
@@ -787,21 +1053,22 @@ static txn* find_by_id(uint64_t id) {
     return found;
 }
 
-// The running transaction that asked for the delete of this file, if any. Release it with txf_release.
-txn* txf_of_delete(file_ref* fileref) {
-    return find_by_id(fileref->txn_id);
+static txn* find_by_id(uint64_t id) {
+    return id == 0 ? NULL : find(id, NULL, NULL);
 }
 
 // True if another running transaction has changed this file. NTFS refuses a second writer too.
 bool txf_conflict(fcb* fcb, txn* t) {
+    uint64_t id = fcb->txn_id;
     txn* other;
 
-    if (fcb->txn_id == 0 || (t && t->id == fcb->txn_id))
+    if (id == 0 || (t && t->id == id))
         return false;
 
-    other = find_by_id(fcb->txn_id);
+    other = find_by_id(id);
     if (!other) {
-        fcb->txn_id = 0;
+        // That transaction is over. A newer one may have put its own number in meanwhile.
+        InterlockedCompareExchange64((LONG64*)&fcb->txn_id, 0, (LONG64)id);
         return false;
     }
 
@@ -810,50 +1077,68 @@ bool txf_conflict(fcb* fcb, txn* t) {
     return true;
 }
 
+// True if a program outside the transaction has the file open for writing.
+// NTFS refuses a writer inside a transaction then, too.
+// `FileObject` is the open that asks: the file's count of writers has it already.
+bool txf_other_writers(txn* t, fcb* fcb, PFILE_OBJECT FileObject) {
+    LIST_ENTRY* le;
+    ULONG own = FileObject->WriteAccess ? 1 : 0;
+
+    ExAcquireResourceSharedLite(&txf_lock, true);
+
+    for (le = t->ccbs.Flink; le != &t->ccbs; le = le->Flink) {
+        ccb* ccb = CONTAINING_RECORD(le, struct _ccb, txn_entry);
+
+        if (ccb->txn_writer && ccb->fileref && ccb->fileref->fcb == fcb)
+            own++;
+    }
+
+    ExReleaseResourceLite(&txf_lock);
+
+    return fcb->share_access.Writers > own;
+}
+
+// True if a file has more streams than its data. An overwrite deletes them, and that can't be undone.
+bool txf_has_streams(fcb* fcb) {
+    bool found = false;
+
+    if (fcb->type == BTRFS_FT_DIR || fcb->ads)
+        return false;
+
+    ExAcquireResourceSharedLite(&fcb->nonpaged->dir_children_lock, true);
+
+    if (!IsListEmpty(&fcb->dir_children_index))
+        found = CONTAINING_RECORD(fcb->dir_children_index.Flink, dir_child, list_entry_index)->index == 0;
+
+    ExReleaseResourceLite(&fcb->nonpaged->dir_children_lock);
+
+    return found;
+}
+
 static NTSTATUS start_rm(void);
 static NTSTATUS NTAPI txf_notify(PKENLISTMENT enlistment, PVOID rm_context, PVOID key, ULONG what, PLARGE_INTEGER clock, ULONG len, PVOID arg);
 
-// The transaction this open belongs to, or NULL. Joins it at the first open. Call it without locks.
-NTSTATUS txf_open(device_extension* Vcb, PFILE_OBJECT FileObject, txn** pt) {
+// Joins a transaction of KTM. The caller holds txf_join_lock, and not txf_lock: KTM's own locks
+// are taken here, and KTM calls txf_notify with them, which takes txf_lock.
+static NTSTATUS join(device_extension* Vcb, void* object, txn** pt) {
     NTSTATUS Status;
-    PTXN_PARAMETER_BLOCK block = IoGetTransactionParameterBlock(FileObject);
-    LIST_ENTRY* le;
     txn* t;
     HANDLE transaction;
     OBJECT_ATTRIBUTES oa;
     LARGE_INTEGER time;
-
-    *pt = NULL;
-
-    if (!block || !block->TransactionObject)
-        return STATUS_SUCCESS;
-
-    ExAcquireResourceExclusiveLite(&txf_lock, true);
-
-    for (le = txf_list.Flink; le != &txf_list; le = le->Flink) {
-        t = CONTAINING_RECORD(le, txn, list_entry);
-
-        if (t->object == block->TransactionObject && t->Vcb == Vcb) {
-            InterlockedIncrement(&t->refcount);
-            *pt = t;
-            Status = STATUS_SUCCESS;
-            goto end;
-        }
-    }
+    bool ended;
 
     Status = start_rm();
     if (!NT_SUCCESS(Status))
-        goto end;
+        return Status;
 
     t = ExAllocatePoolWithTag(NonPagedPool, sizeof(txn), ALLOC_TAG);
-    if (!t) {
-        Status = STATUS_INSUFFICIENT_RESOURCES;
-        goto end;
-    }
+    if (!t)
+        return STATUS_INSUFFICIENT_RESOURCES;
 
     RtlZeroMemory(t, sizeof(txn));
     t->Vcb = Vcb;
-    t->refcount = 2; // the list and the caller
+    t->refcount = 2; // KTM, until it says how the transaction ended, and the caller
     ExInitializeRundownProtection(&t->rundown);
     KeInitializeMutex(&t->mutex, 0);
     InitializeListHead(&t->ccbs);
@@ -863,12 +1148,14 @@ NTSTATUS txf_open(device_extension* Vcb, PFILE_OBJECT FileObject, txn** pt) {
     t->id = max((uint64_t)time.QuadPart, Vcb->txn_last + 1);
     Vcb->txn_last = t->id;
 
-    Status = ObOpenObjectByPointer(block->TransactionObject, OBJ_KERNEL_HANDLE, NULL, TRANSACTION_ENLIST, *TmTransactionObjectType,
-                                   KernelMode, &transaction);
+    Status = ObOpenObjectByPointer(object, OBJ_KERNEL_HANDLE, NULL, TRANSACTION_ENLIST, *TmTransactionObjectType, KernelMode, &transaction);
     if (!NT_SUCCESS(Status)) {
         ExFreePool(t);
-        goto end;
+        return Status;
     }
+
+    ObReferenceObject(object);
+    t->object = object;
 
     InitializeObjectAttributes(&oa, NULL, OBJ_KERNEL_HANDLE, NULL, NULL);
 
@@ -877,19 +1164,54 @@ NTSTATUS txf_open(device_extension* Vcb, PFILE_OBJECT FileObject, txn** pt) {
     ZwClose(transaction);
 
     if (!NT_SUCCESS(Status)) {
-        ExFreePool(t);
-        goto end;
+        t->enlistment = NULL;
+        txf_free(t);
+        return Status;
     }
 
-    ObReferenceObject(block->TransactionObject);
-    t->object = block->TransactionObject;
+    ExAcquireResourceExclusiveLite(&txf_lock, true);
 
-    InsertTailList(&txf_list, &t->list_entry);
-    t->listed = true;
+    // KTM may have ended the transaction already.
+    ended = t->ended;
+
+    if (!ended) {
+        InsertTailList(&txf_list, &t->list_entry);
+        t->listed = true;
+    }
+
+    ExReleaseResourceLite(&txf_lock);
+
+    if (ended) {
+        txf_release(t);
+        return STATUS_TRANSACTION_NOT_ACTIVE;
+    }
+
     *pt = t;
 
-end:
-    ExReleaseResourceLite(&txf_lock);
+    return STATUS_SUCCESS;
+}
+
+// The transaction this open belongs to, or NULL. Joins it at the first open. Call it without locks.
+NTSTATUS txf_open(device_extension* Vcb, PFILE_OBJECT FileObject, txn** pt) {
+    NTSTATUS Status = STATUS_SUCCESS;
+    PTXN_PARAMETER_BLOCK block = IoGetTransactionParameterBlock(FileObject);
+
+    *pt = NULL;
+
+    if (!block || !block->TransactionObject)
+        return STATUS_SUCCESS;
+
+    *pt = find(0, Vcb, block->TransactionObject);
+    if (*pt)
+        return STATUS_SUCCESS;
+
+    ExAcquireResourceExclusiveLite(&txf_join_lock, true);
+
+    *pt = find(0, Vcb, block->TransactionObject);
+    if (!*pt)
+        Status = join(Vcb, block->TransactionObject, pt);
+
+    ExReleaseResourceLite(&txf_join_lock);
 
     return Status;
 }
@@ -897,33 +1219,18 @@ end:
 // The same without joining: for code that runs under locks. Release it with txf_release.
 txn* txf_find(device_extension* Vcb, PFILE_OBJECT FileObject) {
     PTXN_PARAMETER_BLOCK block = IoGetTransactionParameterBlock(FileObject);
-    LIST_ENTRY* le;
-    txn* found = NULL;
 
     if (!block || !block->TransactionObject)
         return NULL;
 
-    ExAcquireResourceSharedLite(&txf_lock, true);
-
-    for (le = txf_list.Flink; le != &txf_list; le = le->Flink) {
-        txn* t = CONTAINING_RECORD(le, txn, list_entry);
-
-        if (t->object == block->TransactionObject && t->Vcb == Vcb) {
-            InterlockedIncrement(&t->refcount);
-            found = t;
-            break;
-        }
-    }
-
-    ExReleaseResourceLite(&txf_lock);
-
-    return found;
+    return find(0, Vcb, block->TransactionObject);
 }
 
 // Ties a new handle to its transaction. Takes over the caller's reference.
-void txf_bind(txn* t, ccb* ccb) {
+void txf_bind(txn* t, ccb* ccb, PFILE_OBJECT FileObject) {
     ExAcquireResourceExclusiveLite(&txf_lock, true);
     ccb->txn = t;
+    ccb->txn_writer = FileObject->WriteAccess;
     InsertTailList(&t->ccbs, &ccb->txn_entry);
     ExReleaseResourceLite(&txf_lock);
 }
@@ -940,6 +1247,36 @@ void txf_unbind(ccb* ccb) {
     ExReleaseResourceLite(&txf_lock);
 
     txf_release(t);
+}
+
+// A program closes a handle of a transaction. What the cache still holds of its writes goes to
+// the disk now: the commit only sees the handles that are still open. Call it without locks.
+void txf_cleanup(PFILE_OBJECT FileObject) {
+    ccb* ccb = FileObject->FsContext2;
+    fcb* fcb = FileObject->FsContext;
+    txn* t = ccb && ccb->NodeType == BTRFS_NODE_TYPE_CCB ? ccb->txn : NULL;
+    IO_STATUS_BLOCK iosb;
+
+    if (!t)
+        return;
+
+    ccb->txn_writer = false;
+
+    if (!FileObject->WriteAccess || fcb->type != BTRFS_FT_REG_FILE || fcb->ads || fcb->deleted ||
+        !FileObject->SectionObjectPointer || !FileObject->SectionObjectPointer->DataSectionObject)
+        return;
+
+    if (!txf_enter(t))
+        return;
+
+    CcFlushCache(FileObject->SectionObjectPointer, NULL, 0, &iosb);
+
+    if (!NT_SUCCESS(iosb.Status)) {
+        ERR("CcFlushCache returned %08lx\n", iosb.Status);
+        txf_fail(t);
+    }
+
+    txf_leave(t);
 }
 
 static NTSTATUS remove_name(file_ref* fr) {
@@ -964,17 +1301,29 @@ static NTSTATUS remove_name(file_ref* fr) {
     return Status;
 }
 
-static NTSTATUS undo_created(device_extension* Vcb, root* subvol, txf_note* note) {
+// Deletes what a transaction created. The name may be gone, or belong to another file by now:
+// then nothing of the transaction is left there.
+static NTSTATUS undo_created(device_extension* Vcb, root* subvol, note_data* note) {
     NTSTATUS Status;
-    file_ref* fr;
+    file_ref *parent, *fr;
 
-    Status = open_path(Vcb, subvol, note->paths, note->path_len, &fr);
+    Status = open_inode(Vcb, subvol, note->dir, &parent);
+    if (Status == STATUS_OBJECT_NAME_NOT_FOUND)
+        return STATUS_SUCCESS;
+    else if (!NT_SUCCESS(Status))
+        return Status;
+
+    Status = open_child(Vcb, parent, note->names, note->name_len, &fr);
+    free_fileref(parent);
+
     if (Status == STATUS_OBJECT_NAME_NOT_FOUND || Status == STATUS_OBJECT_PATH_NOT_FOUND)
         return STATUS_SUCCESS;
     else if (!NT_SUCCESS(Status))
         return Status;
 
-    if (fr->fcb->type == BTRFS_FT_DIR && fr->fcb->inode_item.size != 0)
+    if (fr->fcb->inode != note->inode || fr->fcb->subvol != subvol)
+        Status = STATUS_SUCCESS;
+    else if (fr->fcb->type == BTRFS_FT_DIR && fr->fcb->inode_item.size != 0)
         Status = STATUS_DIRECTORY_NOT_EMPTY; // another program put files in it
     else
         Status = remove_name(fr);
@@ -984,32 +1333,35 @@ static NTSTATUS undo_created(device_extension* Vcb, root* subvol, txf_note* note
     return Status;
 }
 
-static NTSTATUS undo_moved(device_extension* Vcb, root* subvol, txf_note* note) {
+// Gives a file its old name and folder back.
+static NTSTATUS undo_moved(device_extension* Vcb, root* subvol, note_data* note) {
     NTSTATUS Status;
-    file_ref *old_parent = NULL, *fr = NULL, *taken;
-    char* old_path = note->paths + note->path_len;
-    USHORT start = name_start(old_path, note->old_path_len);
+    file_ref *parent = NULL, *old_parent = NULL, *fr = NULL, *taken;
     ANSI_STRING utf8;
     UNICODE_STRING name;
     ULONG chars;
 
     name.Buffer = NULL;
 
-    Status = open_path(Vcb, subvol, note->paths, note->path_len, &fr);
+    Status = open_inode(Vcb, subvol, note->dir, &parent);
     if (!NT_SUCCESS(Status))
         goto end;
 
-    Status = open_path(Vcb, subvol, old_path, start > 0 ? start - 1 : 0, &old_parent);
+    Status = open_child(Vcb, parent, note->names, note->name_len, &fr);
     if (!NT_SUCCESS(Status))
         goto end;
 
-    if (old_parent->fcb->type != BTRFS_FT_DIR) {
-        Status = STATUS_OBJECT_PATH_NOT_FOUND;
+    if (fr->fcb->inode != note->inode || fr->fcb->subvol != subvol) {
+        Status = STATUS_OBJECT_NAME_NOT_FOUND; // another file has the name now
         goto end;
     }
 
-    utf8.Buffer = old_path + start;
-    utf8.Length = utf8.MaximumLength = note->old_path_len - start;
+    Status = open_inode(Vcb, subvol, note->old_dir, &old_parent);
+    if (!NT_SUCCESS(Status))
+        goto end;
+
+    utf8.Buffer = note->names + note->name_len;
+    utf8.Length = utf8.MaximumLength = note->old_name_len;
 
     Status = open_child(Vcb, old_parent, utf8.Buffer, utf8.Length, &taken);
     if (NT_SUCCESS(Status)) {
@@ -1052,6 +1404,9 @@ end:
 
     if (fr)
         free_fileref(fr);
+
+    if (parent)
+        free_fileref(parent);
 
     if (old_parent)
         free_fileref(old_parent);
@@ -1160,11 +1515,10 @@ static void delete_xattr_note(fcb* dir, xattr* xa) {
 
 // Puts a changed file back as its copy in the undo folder has it. Takes its own locks.
 // `xa` is the note: it goes in the same tree_lock hold as the change.
-static NTSTATUS undo_saved(device_extension* Vcb, file_ref* dir, txf_note* note, uint32_t seq, xattr* xa) {
+static NTSTATUS undo_saved(device_extension* Vcb, file_ref* dir, note_data* note, xattr* xa) {
     NTSTATUS Status;
     file_ref *fr = NULL, *copy = NULL;
     fcb *fcb, *saved;
-    char text[12];
     LIST_ENTRY rollback;
     IO_STATUS_BLOCK iosb;
     CC_FILE_SIZES sizes;
@@ -1178,18 +1532,14 @@ static NTSTATUS undo_saved(device_extension* Vcb, file_ref* dir, txf_note* note,
     ExAcquireResourceSharedLite(&Vcb->tree_lock, true);
     ExAcquireResourceExclusiveLite(&Vcb->fileref_lock, true);
 
-    _snprintf(text, sizeof(text), "%08x", seq);
+    Status = note->dir == dir->fcb->inode ? open_child(Vcb, dir, note->names, note->name_len, &copy) : STATUS_OBJECT_NAME_NOT_FOUND;
 
-    Status = open_child(Vcb, dir, text, 8, &copy);
-    if (!NT_SUCCESS(Status))
-        goto unlock;
+    if (NT_SUCCESS(Status))
+        Status = open_inode(Vcb, dir->fcb->subvol, note->inode, &fr);
 
-    Status = open_path(Vcb, dir->fcb->subvol, note->paths, note->path_len, &fr);
-
-    if (NT_SUCCESS(Status) && fr->fcb->type != copy->fcb->type)
+    if (NT_SUCCESS(Status) && (fr->fcb->type != copy->fcb->type || fr->fcb == copy->fcb || fr->fcb->ads || txf_is_private(fr)))
         Status = STATUS_OBJECT_NAME_NOT_FOUND;
 
-unlock:
     ExReleaseResourceLite(&Vcb->fileref_lock);
     ExReleaseResourceLite(&Vcb->tree_lock);
 
@@ -1218,7 +1568,7 @@ unlock:
             Status = excise_extents(Vcb, fcb, 0, sector_align((uint64_t)old_size, Vcb->superblock.sectorsize), NULL, &rollback);
 
         if (NT_SUCCESS(Status))
-            Status = share_extents(saved, fcb);
+            Status = share_extents(saved, fcb, &rollback);
 
         if (!NT_SUCCESS(Status)) {
             do_rollback(Vcb, &rollback);
@@ -1308,7 +1658,8 @@ typedef struct {
     xattr* xa;
 } note_ref;
 
-// Undoes every note of an undo folder, the last one first. Returns false if a step could not be undone.
+// Undoes the notes of an undo folder, the last one first. Stops at the first step that fails:
+// the steps before it in time count on it. Returns false then.
 static bool undo_notes(device_extension* Vcb, file_ref* dir) {
     LIST_ENTRY* le;
     ULONG count = 0, i;
@@ -1317,7 +1668,9 @@ static bool undo_notes(device_extension* Vcb, file_ref* dir) {
     bool all = true;
 
     for (le = dir->fcb->xattrs.Flink; le != &dir->fcb->xattrs; le = le->Flink) {
-        if (is_note(CONTAINING_RECORD(le, xattr, list_entry), &seq))
+        xattr* xa = CONTAINING_RECORD(le, xattr, list_entry);
+
+        if (xa->valuelen > 0 && is_note(xa, &seq))
             count++;
     }
 
@@ -1332,7 +1685,7 @@ static bool undo_notes(device_extension* Vcb, file_ref* dir) {
     for (le = dir->fcb->xattrs.Flink; le != &dir->fcb->xattrs && i < count; le = le->Flink) {
         xattr* xa = CONTAINING_RECORD(le, xattr, list_entry);
 
-        if (is_note(xa, &seq)) {
+        if (xa->valuelen > 0 && is_note(xa, &seq)) {
             ULONG at = i++;
 
             // A running transaction has them in order already. After a power cut they come by hash.
@@ -1346,28 +1699,23 @@ static bool undo_notes(device_extension* Vcb, file_ref* dir) {
         }
     }
 
-    while (i > 0) {
+    while (i > 0 && all) {
         NTSTATUS Status;
         xattr* xa = notes[--i].xa;
-        txf_note* note = (txf_note*)(xa->data + xa->namelen);
+        note_data* note = (note_data*)(xa->data + xa->namelen);
 
-        if (offsetof(txf_note, paths) + (ULONG)note->path_len + note->old_path_len > xa->valuelen) {
-            all = false;
-            continue;
-        }
-
-        if (note->type == NOTE_SAVED)
-            Status = undo_saved(Vcb, dir, note, notes[i].seq, xa);
+        if (!good_note(xa))
+            Status = STATUS_INVALID_PARAMETER;
+        else if (note->type == NOTE_SAVED)
+            Status = undo_saved(Vcb, dir, note, xa);
         else {
             ExAcquireResourceSharedLite(&Vcb->tree_lock, true);
             ExAcquireResourceExclusiveLite(&Vcb->fileref_lock, true);
 
             if (note->type == NOTE_CREATED)
                 Status = undo_created(Vcb, dir->fcb->subvol, note);
-            else if (note->type == NOTE_MOVED)
-                Status = undo_moved(Vcb, dir->fcb->subvol, note);
             else
-                Status = STATUS_NOT_SUPPORTED;
+                Status = undo_moved(Vcb, dir->fcb->subvol, note);
 
             if (NT_SUCCESS(Status))
                 delete_xattr_note(dir->fcb, xa);
@@ -1377,7 +1725,8 @@ static bool undo_notes(device_extension* Vcb, file_ref* dir) {
         }
 
         if (!NT_SUCCESS(Status)) {
-            ERR("could not undo note %08x of type %u: %08lx\n", notes[i].seq, note->type, Status);
+            ERR("could not undo note %08x: %08lx\n", notes[i].seq, Status);
+            TXF_LOG("\r\nTXF undo failed: note %08x kind %u file %I64x: %08lx\r\n", notes[i].seq, note->type, note->inode, Status);
             all = false;
         }
     }
@@ -1388,29 +1737,40 @@ static bool undo_notes(device_extension* Vcb, file_ref* dir) {
 }
 
 // Ends an undo folder: confirms what it holds, or undoes it. Then deletes it.
-static void finish_folder(device_extension* Vcb, file_ref* dir, bool commit) {
-    LIST_ENTRY* le;
-    bool done = false;
+// `done` is the mark of a commit, made ready by the caller, or NULL.
+// Returns false if the folder stays, because a step failed now or earlier.
+static bool finish_folder(device_extension* Vcb, file_ref* dir, bool commit, xattr* done) {
+    bool failed, ended = false;
 
     ExAcquireResourceSharedLite(&Vcb->tree_lock, true);
 
-    for (le = dir->fcb->xattrs.Flink; le != &dir->fcb->xattrs; le = le->Flink) {
-        xattr* xa = CONTAINING_RECORD(le, xattr, list_entry);
-
-        if (xa->valuelen > 0 && xa->namelen == sizeof(NOTE_DONE) - 1 && RtlCompareMemory(xa->data, NOTE_DONE, xa->namelen) == xa->namelen)
-            commit = true;
-    }
+    failed = !!find_xattr(dir->fcb, NOTE_FAILED);
 
     // From here on a power cut finishes the commit, even if only some of the kept files are gone.
-    if (commit)
-        add_xattr(dir->fcb, NOTE_DONE, "1", 1);
+    if (find_xattr(dir->fcb, NOTE_DONE)) {
+        commit = true;
+
+        if (done)
+            ExFreePool(done);
+    } else if (done)
+        put_xattr(dir->fcb, done);
 
     ExReleaseResourceLite(&Vcb->tree_lock);
 
-    if (!commit && !undo_notes(Vcb, dir))
-        return; // what could not be undone stays, with its note
+    // A failed undo is not tried again: the files may have changed since.
+    if (failed)
+        return false;
 
-    while (!done) {
+    if (!commit && !undo_notes(Vcb, dir)) {
+        ExAcquireResourceSharedLite(&Vcb->tree_lock, true);
+        add_mark(dir->fcb, NOTE_FAILED);
+        ExReleaseResourceLite(&Vcb->tree_lock);
+
+        ERR("undo folder %I64x stays: not all of its transaction could be undone\n", dir->fcb->inode);
+        return false;
+    }
+
+    while (!ended) {
         NTSTATUS Status;
         file_ref* fr = NULL;
         dir_child* dc = NULL;
@@ -1434,7 +1794,7 @@ static void finish_folder(device_extension* Vcb, file_ref* dir, bool commit) {
             }
         } else {
             Status = remove_name(dir);
-            done = true;
+            ended = true;
         }
 
         ExReleaseResourceLite(&Vcb->fileref_lock);
@@ -1442,35 +1802,25 @@ static void finish_folder(device_extension* Vcb, file_ref* dir, bool commit) {
 
         if (!NT_SUCCESS(Status)) {
             ERR("could not empty an undo folder: %08lx\n", Status);
-            break;
+            return false;
         }
     }
+
+    return true;
 }
 
-// Commit or rollback, as KTM tells us. Runs without locks.
-static void txf_end(txn* t, bool commit) {
-    device_extension* Vcb;
+// The files that the handles of t have open. Free each with free_fileref, and the list with ExFreePool.
+// The caller holds txf_lock.
+static file_ref** open_files(txn* t, ULONG* pcount) {
     LIST_ENTRY* le;
     ULONG count = 0, i = 0;
-    file_ref** open = NULL;
-    IO_STATUS_BLOCK iosb;
-    bool changed;
-
-    ExAcquireResourceExclusiveLite(&txf_lock, true);
-
-    Vcb = t->Vcb;
-
-    if (t->listed) {
-        RemoveEntryList(&t->list_entry);
-        t->listed = false;
-    }
+    file_ref** open;
 
     for (le = t->ccbs.Flink; le != &t->ccbs; le = le->Flink) {
         count++;
     }
 
-    if (count > 0 && Vcb)
-        open = ExAllocatePoolWithTag(PagedPool, count * sizeof(file_ref*), ALLOC_TAG);
+    open = ExAllocatePoolWithTag(PagedPool, (count + 1) * sizeof(file_ref*), ALLOC_TAG);
 
     if (open) {
         for (le = t->ccbs.Flink; le != &t->ccbs; le = le->Flink) {
@@ -1483,58 +1833,124 @@ static void txf_end(txn* t, bool commit) {
         }
     }
 
+    *pcount = i;
+
+    return open;
+}
+
+// The first half of a commit: no request of the transaction runs after this, and all it did is on
+// the disk. Returns false if that can't be promised. Runs without locks.
+static bool txf_prepare(txn* t) {
+    device_extension* Vcb;
+    file_ref** open;
+    ULONG count;
+    IO_STATUS_BLOCK iosb;
+    bool ok;
+
+    ExAcquireResourceSharedLite(&txf_lock, true);
+    Vcb = t->Vcb;
+    open = open_files(t, &count);
     ExReleaseResourceLite(&txf_lock);
 
-    // After this, every request through a handle of the transaction is refused.
     ExWaitForRundownProtectionRelease(&t->rundown);
 
-    if (!Vcb)
-        goto end;
+    ok = open && Vcb && !t->failed && !Vcb->readonly;
 
     FsRtlEnterFileSystem();
 
-    while (i > 0) {
-        file_ref* fr = open[--i];
+    while (open && count > 0) {
+        file_ref* fr = open[--count];
 
-        if (commit) {
-            if (fr->fcb->type == BTRFS_FT_REG_FILE && !fr->fcb->ads && fr->fcb->nonpaged->segment_object.DataSectionObject)
-                CcFlushCache(&fr->fcb->nonpaged->segment_object, NULL, 0, &iosb);
-        } else if (fr->txn_id == t->id) {
-            fr->delete_on_close = false;
-            fr->posix_delete = false;
+        if (ok && fr->fcb->type == BTRFS_FT_REG_FILE && !fr->fcb->ads && !fr->deleted && !fr->fcb->deleted &&
+            fr->fcb->nonpaged->segment_object.DataSectionObject) {
+            CcFlushCache(&fr->fcb->nonpaged->segment_object, NULL, 0, &iosb);
+
+            if (!NT_SUCCESS(iosb.Status)) {
+                ERR("CcFlushCache returned %08lx\n", iosb.Status);
+                ok = false;
+            }
         }
 
         free_fileref(fr);
     }
 
-    changed = !!t->dir;
+    if (ok && t->dir) {
+        if (!t->done)
+            t->done = new_xattr(NOTE_DONE, "1", 1);
 
-    if (t->dir) {
-        finish_folder(Vcb, t->dir, commit);
-        free_fileref(t->dir);
-        t->dir = NULL;
+        ok = t->done && NT_SUCCESS(do_flush(Vcb));
     }
-
-    // The commit counts once the disk has it. Until then a power cut undoes the transaction.
-    if (commit && changed)
-        do_flush(Vcb);
 
     FsRtlExitFileSystem();
 
-#ifdef TXF_LOG
-    {
-        char text[120];
-
-        _snprintf(text, sizeof(text) - 1, "\r\nTXF %s created %lu moved %lu saved %lu\r\n", commit ? "commit" : "rollback",
-                  t->counts[NOTE_CREATED], t->counts[NOTE_MOVED], t->counts[NOTE_SAVED]);
-        text[sizeof(text) - 1] = 0;
-        txf_log(text);
-    }
-#endif
-
-end:
     if (open)
         ExFreePool(open);
+
+    return ok;
+}
+
+// Commit or rollback, as KTM tells us. Runs without locks. Returns false if it ran before.
+static bool txf_finish(txn* t, bool commit) {
+    device_extension* Vcb;
+    bool again;
+
+    ExAcquireResourceExclusiveLite(&txf_lock, true);
+
+    Vcb = t->Vcb;
+    again = t->ended;
+    t->ended = true;
+
+    if (t->listed) {
+        RemoveEntryList(&t->list_entry);
+        t->listed = false;
+    }
+
+    ExReleaseResourceLite(&txf_lock);
+
+    if (again)
+        return false;
+
+    // After this, every request through a handle of the transaction is refused.
+    ExWaitForRundownProtectionRelease(&t->rundown);
+
+    if (Vcb && t->dir) {
+        xattr* done = NULL;
+
+        if (commit) {
+            done = t->done ? t->done : new_xattr(NOTE_DONE, "1", 1);
+            t->done = NULL;
+
+            if (!done)
+                ERR("out of memory: a power cut would undo this commit\n");
+        }
+
+        FsRtlEnterFileSystem();
+
+        if (commit && !done) {
+            ExAcquireResourceSharedLite(&Vcb->tree_lock, true);
+            add_mark(t->dir->fcb, NOTE_DONE);
+            ExReleaseResourceLite(&Vcb->tree_lock);
+        }
+
+        finish_folder(Vcb, t->dir, commit, done);
+        free_fileref(t->dir);
+        t->dir = NULL;
+
+        // The commit counts once the disk has its mark. Until then a power cut undoes the transaction.
+        if (commit) {
+            NTSTATUS Status = do_flush(Vcb);
+
+            if (!NT_SUCCESS(Status))
+                ERR("do_flush returned %08lx: a power cut would undo this commit\n", Status);
+        }
+
+        FsRtlExitFileSystem();
+    }
+
+    TXF_LOG("\r\nTXF %s created %lu moved %lu saved %lu\r\n", commit ? "commit" : "rollback",
+            t->counts[NOTE_CREATED], t->counts[NOTE_MOVED], t->counts[NOTE_SAVED]);
+
+    return true;
 }
 
 static NTSTATUS NTAPI txf_notify(PKENLISTMENT enlistment, PVOID rm_context, PVOID key, ULONG what, PLARGE_INTEGER clock, ULONG len, PVOID arg) {
@@ -1545,23 +1961,32 @@ static NTSTATUS NTAPI txf_notify(PKENLISTMENT enlistment, PVOID rm_context, PVOI
     UNUSED(len);
     UNUSED(arg);
 
+    TXF_LOG("\r\nTXF notify %lx\r\n", what);
+
     switch (what) {
         case TRANSACTION_NOTIFY_PREPREPARE:
             Status = TmPrePrepareComplete(enlistment, clock);
             break;
 
         case TRANSACTION_NOTIFY_PREPARE:
-            Status = TmPrepareComplete(enlistment, clock);
+            if (txf_prepare(t))
+                Status = TmPrepareComplete(enlistment, clock);
+            else {
+                // We can't promise the commit. Our part is undone now, and KTM tells the others.
+                txf_finish(t, false);
+                Status = TmRollbackEnlistment(enlistment, clock);
+            }
+
             break;
 
         case TRANSACTION_NOTIFY_COMMIT:
-            txf_end(t, true);
+            txf_finish(t, true);
             Status = TmCommitComplete(enlistment, clock);
             txf_release(t);
             break;
 
         case TRANSACTION_NOTIFY_ROLLBACK:
-            txf_end(t, false);
+            txf_finish(t, false);
             Status = TmRollbackComplete(enlistment, clock);
             txf_release(t);
             break;
@@ -1570,7 +1995,7 @@ static NTSTATUS NTAPI txf_notify(PKENLISTMENT enlistment, PVOID rm_context, PVOI
     return Status;
 }
 
-// Registers the driver with KTM, at the first transaction. The caller holds txf_lock.
+// Registers the driver with KTM, at the first transaction. The caller holds txf_join_lock.
 static NTSTATUS start_rm(void) {
     NTSTATUS Status;
     OBJECT_ATTRIBUTES oa;
@@ -1642,7 +2067,7 @@ void txf_recover(device_extension* Vcb) {
 
     for (le = Vcb->roots.Flink; le != &Vcb->roots; le = le->Flink) {
         root* r = CONTAINING_RECORD(le, root, list_entry);
-        file_ref *top = NULL, *all = NULL;
+        file_ref* all = NULL;
         NTSTATUS Status;
         uint64_t tried = 0;
         struct btrfs_key searchkey;
@@ -1669,10 +2094,8 @@ void txf_recover(device_extension* Vcb) {
 
         ExAcquireResourceExclusiveLite(&Vcb->fileref_lock, true);
 
-        Status = open_fileref_by_inode(Vcb, r, SUBVOL_ROOT_INODE, &top, NULL);
-
-        if (NT_SUCCESS(Status))
-            Status = open_child(Vcb, top, UNDO_FOLDER, sizeof(UNDO_FOLDER) - 1, &all);
+        // A \$Txf that the driver did not make is left alone, with all it holds.
+        Status = open_all(Vcb, r, false, &all);
 
         ExReleaseResourceLite(&Vcb->fileref_lock);
         ExReleaseResourceLite(&Vcb->tree_lock);
@@ -1710,12 +2133,9 @@ void txf_recover(device_extension* Vcb) {
                 break;
 
             if (NT_SUCCESS(Status)) {
-                if (dir->fcb->type == BTRFS_FT_DIR && !dir->deleted) {
-                    finish_folder(Vcb, dir, false);
+                if (dir->fcb->type == BTRFS_FT_DIR && dir->fcb->subvol == r && !dir->deleted && finish_folder(Vcb, dir, false, NULL)) {
                     found = true;
-#ifdef TXF_LOG
-                    txf_log("\r\nTXF ended at the start\r\n");
-#endif
+                    TXF_LOG("\r\nTXF ended at the start\r\n");
                 }
 
                 free_fileref(dir);
@@ -1726,25 +2146,42 @@ void txf_recover(device_extension* Vcb) {
 
         if (all)
             free_fileref(all);
-
-        if (top)
-            free_fileref(top);
     }
 
     if (found)
         do_flush(Vcb);
 }
 
-// True for the undo folders and what they hold. Programs may not open them.
-bool txf_is_private(file_ref* fileref) {
-    static const WCHAR name[] = L"" UNDO_FOLDER;
+static bool is_undo_name(PUNICODE_STRING name, bool any_case) {
+    UNICODE_STRING us;
 
+    us.Buffer = (WCHAR*)undo_folder_name;
+    us.Length = us.MaximumLength = sizeof(undo_folder_name) - sizeof(WCHAR);
+
+    return RtlEqualUnicodeString(name, &us, any_case);
+}
+
+// True for the undo folders and what they hold. Programs may look, and no more.
+bool txf_is_private(file_ref* fileref) {
     for (; fileref && fileref->parent; fileref = fileref->parent) {
         if (fileref->parent->fcb->inode == SUBVOL_ROOT_INODE && fileref->parent->fcb->subvol == fileref->fcb->subvol &&
-            fileref->dc && fileref->dc->name.Length == sizeof(name) - sizeof(WCHAR) &&
-            RtlCompareMemory(fileref->dc->name.Buffer, name, fileref->dc->name.Length) == fileref->dc->name.Length)
+            fileref->dc && is_undo_name(&fileref->dc->name, false))
             return true;
     }
 
     return false;
+}
+
+// True if no program may add this name to this folder: the folder is an undo folder, or the
+// name is the one of \$Txf itself, in any case of letters.
+bool txf_reserved(file_ref* parent, PUNICODE_STRING name) {
+    if (parent->fcb->inode == SUBVOL_ROOT_INODE && is_undo_name(name, true))
+        return true;
+
+    return txf_is_private(parent);
+}
+
+// True for \$Txf in the list of its folder: programs that copy or count a whole disk should not see it.
+bool txf_hidden(file_ref* dir, dir_child* dc) {
+    return dir->fcb->inode == SUBVOL_ROOT_INODE && is_undo_name(&dc->name, false);
 }

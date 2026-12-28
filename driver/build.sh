@@ -4,7 +4,7 @@
 #        driver/build.sh --experimental   adds driver/experimental/, into .lab/winbtrfs-experimental/
 # Output: .lab/winbtrfs/btrfs.sys
 # BUILD=NAME keeps a build apart, in .lab/winbtrfs-NAME/, so two people can build at once.
-# DEFINE=NAME builds with that macro set, such as TXF_LOG: one serial line per ended transaction.
+# DEFINE=NAME builds with that macro set, such as TXF_TEST: see docs/transactions.md.
 set -euo pipefail
 . "$(dirname "$0")/../lab/env.sh"
 OUT="$LAB/winbtrfs${BUILD:+-$BUILD}"
