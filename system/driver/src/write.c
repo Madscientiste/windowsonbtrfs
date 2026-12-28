@@ -2254,6 +2254,8 @@ NTSTATUS write_data_complete(device_extension* Vcb, uint64_t address, void* data
         LIST_ENTRY* le = wtc.stripes.Flink;
         bool no_wait = true;
 
+        begin_disk_write();
+
         while (le != &wtc.stripes) {
             write_data_stripe* stripe = CONTAINING_RECORD(le, write_data_stripe, list_entry);
 
@@ -2267,6 +2269,8 @@ NTSTATUS write_data_complete(device_extension* Vcb, uint64_t address, void* data
 
         if (!no_wait)
             KeWaitForSingleObject(&wtc.Event, Executive, KernelMode, false, NULL);
+
+        end_disk_write();
 
         le = wtc.stripes.Flink;
         while (le != &wtc.stripes) {

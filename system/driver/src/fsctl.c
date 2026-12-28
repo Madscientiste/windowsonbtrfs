@@ -190,6 +190,8 @@ static NTSTATUS snapshot_tree_copy(device_extension* Vcb, uint64_t addr, root* s
     if (wtc.stripes.Flink != &wtc.stripes) {
         bool need_wait = false;
 
+        begin_disk_write();
+
         // launch writes and wait
         le = wtc.stripes.Flink;
         while (le != &wtc.stripes) {
@@ -205,6 +207,8 @@ static NTSTATUS snapshot_tree_copy(device_extension* Vcb, uint64_t addr, root* s
 
         if (need_wait)
             KeWaitForSingleObject(&wtc.Event, Executive, KernelMode, false, NULL);
+
+        end_disk_write();
 
         le = wtc.stripes.Flink;
         while (le != &wtc.stripes) {
@@ -2737,7 +2741,9 @@ void trim_whole_device(device* dev) {
     dmdsa.DataSetRangesOffset = 0;
     dmdsa.DataSetRangesLength = 0;
 
+    begin_disk_write();
     Status = dev_ioctl(dev->devobj, IOCTL_STORAGE_MANAGE_DATA_SET_ATTRIBUTES, &dmdsa, sizeof(DEVICE_MANAGE_DATA_SET_ATTRIBUTES), NULL, 0, true, NULL);
+    end_disk_write();
     if (!NT_SUCCESS(Status))
         WARN("IOCTL_STORAGE_MANAGE_DATA_SET_ATTRIBUTES returned %08lx\n", Status);
 }
@@ -3109,7 +3115,9 @@ static NTSTATUS add_device(device_extension* Vcb, PIRP Irp, KPROCESSOR_MODE proc
     Vcb->superblock.num_devices++;
     Vcb->superblock.total_bytes += size;
     Vcb->devices_loaded++;
+    begin_disk_write();
     InsertTailList(&Vcb->devices, &dev->list_entry);
+    end_disk_write();
 
     // FIXME - send notification that volume size has increased
 

@@ -342,10 +342,12 @@ static NTSTATUS pdo_device_usage_notification(pdo_device_extension* pdode, PIRP 
             PIRP Irp2;
             PIO_STACK_LOCATION IrpSp2;
             device_usage_context context;
+            PDEVICE_OBJECT top = IoGetAttachedDeviceReference(vc->devobj); // see watch_sleep
 
-            Irp2 = IoAllocateIrp(vc->devobj->StackSize, false);
+            Irp2 = IoAllocateIrp(top->StackSize, false);
             if (!Irp2) {
                 ERR("out of memory\n");
+                ObDereferenceObject(top);
                 ExReleaseResourceLite(&pdode->child_lock);
                 return STATUS_INSUFFICIENT_RESOURCES;
             }
@@ -364,10 +366,12 @@ static NTSTATUS pdo_device_usage_notification(pdo_device_extension* pdode, PIRP 
 
             IoSetCompletionRoutine(Irp2, device_usage_completion, &context, true, true, true);
 
-            context.Status = IoCallDriver(vc->devobj, Irp2);
+            context.Status = IoCallDriver(top, Irp2);
 
             if (context.Status == STATUS_PENDING)
                 KeWaitForSingleObject(&context.Event, Executive, KernelMode, false, NULL);
+
+            ObDereferenceObject(top);
 
             if (!NT_SUCCESS(context.Status)) {
                 ERR("IoCallDriver returned %08lx\n", context.Status);
