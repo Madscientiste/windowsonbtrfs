@@ -103,10 +103,16 @@ with `KEEP=1` to look at the disks. A test makes small disks on top of a base VM
   must be dropped, and more than 64 KB must be refused. Run it on the NTFS VM too: both must pass.
 - **`transactions/test.sh VM`:** changes files inside a transaction, a group of changes that all
   happen or none does. After a commit the files must be the same as without a transaction. After a
-  rollback, or when the program dies, every file must be as it was. Run it on the NTFS VM too.
+  rollback, or when the program dies, every file must be as it was: content, times, access rules and
+  extended attributes. It also tries what other programs do meanwhile: they read the files, hold them
+  open, or want to write them. On btrfs, no program may write into the driver's undo folders. Run it
+  on the NTFS VM too: it skips four cases there, and says why. One case needs a test build of the
+  driver (`DEFINE=TXF_TEST driver/build.sh`): a transaction that failed must not be committed.
+  `TEST_BUILD=1` makes that case a must. Which case Windows stopped in is in `out/progress.txt`.
 - **`transactions-cut/test.sh VM [CUTS]`:** the power is cut in the middle of transactions. At the
   next start, each folder must hold all the changes of its transaction or none of them. It must hold
-  all of them when Windows had confirmed the transaction.
+  all of them when Windows had confirmed the transaction. On btrfs it fails when no cut found half
+  of a transaction on the disk, because then the repair at the start never ran.
 - **`link-list/job`:** makes 600 links, then compares the volume's hidden list of links with a walk
   through all folders. The setup of a new Windows reads that list.
 - **`same-name/test.sh VM [SECONDS]`:** four programs create the same file at once. Exactly one may

@@ -8,6 +8,7 @@ if ($Die) { [Txf]::Die($Die); return }
 $d = 'C:\lab\transactions'
 if (Test-Path $d) { Remove-Item -Recurse -Force $d }
 New-Item -ItemType Directory -Force $d | Out-Null
+[Txf]::Progress = "$Out\progress.txt"
 try { $text = [Txf]::Run($d, $MyInvocation.MyCommand.Path) } catch { $text = "FAIL  $($_.Exception.InnerException.Message)" }
 $text | Out-File -Encoding ascii "$Out\results.txt"
 # Nothing of an ended transaction may stay in the undo folders.

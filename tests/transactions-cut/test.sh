@@ -2,6 +2,7 @@
 # Power cuts in the middle of file transactions. A transaction is a group of file changes that
 # all happen, or none does. After each cut, every folder must hold all the changes of its
 # transaction or none of them, and all of them once Windows said that the transaction was confirmed.
+# On btrfs, at least one cut must leave half of a transaction on the disk, for the next start to undo.
 # Checks the whole btrfs disk after each cut. On the NTFS VM only the first cut can be checked:
 # after the second one, Windows stops on its repair screen there.
 # Usage: tests/transactions-cut/test.sh VM [CUTS]
@@ -86,4 +87,9 @@ for ((round = 0; round <= CUTS; round++)); do
     [ "$failed" = 0 ] || break
 done
 [ "$failed" = 0 ] || { echo "FAIL: see $RUN"; exit 1; }
+# Without a cut that found half of a transaction on the disk, the repair at the next start never ran.
+if [[ "$VM" == *btrfs* ]] && [ "$half" = 0 ]; then
+    echo "FAIL: no power cut left a half-done transaction on the disk; run it again, or with more cuts"
+    exit 1
+fi
 echo "PASS: $CUTS power cuts, $inside inside a transaction, $half with a half-done transaction on the disk"
