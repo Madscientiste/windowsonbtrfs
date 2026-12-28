@@ -2,6 +2,8 @@
 # Cuts the power while Windows writes safely, so its last writes are only in the driver's log. Then starts a
 # snapshot from the menu. The driver copies the snapshot, and must not write that copy over the log.
 # Passes when the snapshot starts, the other Windows has every safe write, and the disk is clean.
+# It can't prove the order inside the driver: a driver that copies before it reads the log only fails when the
+# copy happens to land on the log. Three runs with such a driver passed.
 # Usage: tests/snapshot-after-cut/test.sh VM      (a VM from lab/update-driver.sh)
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
