@@ -91,7 +91,7 @@ find_windows() {
         .partitiontable.partitions | sort_by(.start)
         | (map(select(.type == "EBD0A0A2-B9E5-4433-87C0-68B6B72699C7"))[0] // empty) as $win
         | (map(select(.type == "C12A7328-F81F-11D2-BA4B-00A0C93EC93B" and .start < $win.start))[-1]) as $esp
-        | [($win.node | ltrimstr($head)), $win.start * 512, $win.size * 512]
+        | [($win.node | ltrimstr($head) | ltrimstr("p")), $win.start * 512, $win.size * 512]
           + (if $esp then [$esp.start * 512, $esp.size * 512] else [] end) | map(tostring) | join(" ")')"
     unlink "$head"
     # shellcheck disable=SC2034  # for the scripts that source this
