@@ -359,6 +359,8 @@ static void __stdcall DriverUnload(_In_ PDRIVER_OBJECT DriverObject) {
         ExFreePool(gm);
     }
 
+    free_kept_copies();
+
     // FIXME - free volumes and their devpaths
 
 #ifdef _DEBUG
