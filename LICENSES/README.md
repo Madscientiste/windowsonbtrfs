@@ -15,6 +15,12 @@ These parts keep the licence of the project they come from:
 | Part | Comes from | Licence |
 | --- | --- | --- |
 | `system/driver/` | [WinBtrfs](https://github.com/maharmstone/btrfs), by Mark Harmstone | LGPL 3 or later |
+| `system/driver/src/zstd/` | [zstd](https://github.com/facebook/zstd), by Meta | [BSD](../system/driver/src/zstd/LICENSE) |
+| `system/driver/src/zlib/` | [zlib](https://github.com/madler/zlib), by Jean-loup Gailly and Mark Adler | [zlib](../system/driver/src/zlib/LICENSE) |
+| The driver's `blake2b-ref.c` and `blake2-impl.h` | [BLAKE2](https://github.com/BLAKE2/BLAKE2), by Samuel Neves | CC0, OpenSSL or Apache 2.0 |
+| The driver's `sha256.c` | [sha-2](https://github.com/amosnier/sha-2) | public domain |
+| The LZO code in the driver's `compress.c` | LZO, by Markus Oberhumer, and Reimar Doeffinger | LGPL 3 or later, as the file says |
+| The driver's `fsrtl.c` | [ReactOS](https://github.com/reactos/reactos) | LGPL 2.1 or later |
 | `system/bootloader/` | [Quibble](https://github.com/maharmstone/quibble) and [btrfs-efi](https://github.com/maharmstone/btrfs-efi), by Mark Harmstone | LGPL 3 or later |
 | `tools/converter/patches/` | [Ntfs2btrfs](https://github.com/maharmstone/ntfs2btrfs), by Mark Harmstone | [GPL 2](GPL-2.0.txt) or later |
 | `tools/lab/btrfs-progs/patches/` | [btrfs-progs](https://github.com/kdave/btrfs-progs) | [GPL 2](GPL-2.0.txt) only |

@@ -194,7 +194,7 @@ This project stands on three programs by **Mark Harmstone**:
 - **[Ntfs2btrfs](https://github.com/maharmstone/ntfs2btrfs):** turns an NTFS disk into btrfs. Our
   converter is Ntfs2btrfs with our fixes.
 
-Of these three, this repository only holds our changes.
+The full source of our driver is here. For the other two, this repository only holds our changes.
 
 Windows is a trademark of Microsoft. Microsoft did not make this project.
 
