@@ -1,3 +1,3 @@
-summary = "Our patches still apply"
+summary = "Our patches on the boot loader still apply"
 layer = "quick"
 args = []

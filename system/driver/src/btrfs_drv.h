@@ -1209,6 +1209,12 @@ bool check_superblock_checksum(struct btrfs_super_block* sb);
 #define funcname __func__
 #endif
 
+#ifdef LOG_REFUSALS
+void log_refusal(PIRP Irp);
+#undef IoCompleteRequest
+#define IoCompleteRequest(irp, boost) do { log_refusal(irp); IofCompleteRequest(irp, boost); } while (0)
+#endif
+
 extern uint32_t mount_compress;
 extern uint32_t mount_compress_force;
 extern uint32_t mount_compress_type;
