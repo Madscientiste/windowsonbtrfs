@@ -314,7 +314,7 @@ A note takes its names plus 29 bytes, about 80 bytes for a Windows system file. 
 and on the disk until the transaction ends. So the largest transaction needed about 11 kB. The kept
 files share their data with the originals, and take space only where the originals change.
 
-`DEFINE=TXF_TEST driver/build.sh` builds a test driver. It writes these counts to the serial port,
+`DEFINE=TXF_TEST system/driver/build.sh` builds a test driver. It writes these counts to the serial port,
 one line per transaction. Four file names make it fail on purpose, which is how the tests see a
 failure:
 

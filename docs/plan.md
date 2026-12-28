@@ -121,7 +121,7 @@ structure and common tools, so other people can work on it too. The first test p
 current one, in about 150 GB of free space.
 
 **Installing on a real computer.** Microsoft's installer only knows NTFS, so we have our own
-[USB stick](../installer/README.md). It starts a small Windows with our driver. It makes its partitions in the
+[USB stick](../apps/installer/README.md). It starts a small Windows with our driver. It makes its partitions in the
 free space, formats them, and unpacks Windows there with Microsoft's own tool, DISM. It never changes
 another partition. The screens for it are made with the boot menu. Still to do: Secure Boot during the
 install, and choosing the Windows edition.

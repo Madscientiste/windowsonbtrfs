@@ -1,4 +1,4 @@
-# Runs checks.ps1, which test.sh makes from driver/ntfs-checks.toml.
+# Runs checks.ps1, which test.sh makes from system/driver/ntfs-checks.toml.
 param([string]$Out)
 $ErrorActionPreference = 'Stop'
 $job = Split-Path -Parent $MyInvocation.MyCommand.Path

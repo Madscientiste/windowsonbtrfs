@@ -6,7 +6,7 @@
 # Usage: tests/loader-signatures/fixtures/make.sh
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
-. "$HERE/../../../lab/env.sh"
+. "$HERE/../../../tools/lab/env.sh"
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 
@@ -21,7 +21,7 @@ signer code-use -addext extendedKeyUsage=codeSigning
 signer server-use -addext extendedKeyUsage=serverAuth
 signer no-use
 
-docker build -q -t lab-winbtrfs "$ROOT/driver" >/dev/null
+docker build -q -t lab-winbtrfs "$ROOT/system/driver" >/dev/null
 docker run --rm --network none --user "$(id -u):$(id -g)" -v "$TMP:/tmp/work" -v "$HERE:/out" lab-winbtrfs bash -euc '
     for name in code-use server-use no-use; do
         rm -f /out/$name.exe

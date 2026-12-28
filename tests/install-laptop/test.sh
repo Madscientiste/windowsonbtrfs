@@ -3,15 +3,15 @@
 #   disk 0: free space where an NTFS partition was, and the current Windows on NTFS
 #   disk 1: an Arch Linux on one btrfs over two partitions, swap, and the only boot partition, which both systems share
 # The new Windows must reach the desktop from its own boot entry. The Linux must not change, and the old Windows must start.
-# Usage: tests/install-laptop/test.sh [VM]     (needs installer/build.sh first)
+# Usage: tests/install-laptop/test.sh [VM]     (needs apps/installer/build.sh first)
 #   VM: the base VM that plays the current Windows, win11 by default
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
-. "$HERE/../../lab/env.sh"
+. "$HERE/../../tools/lab/env.sh"
 find_ovmf
 use_btrfs_progs
 STICK="$LAB/installer/stick.img"
-[ -f "$STICK" ] || die "run installer/build.sh first"
+[ -f "$STICK" ] || die "run apps/installer/build.sh first"
 BASE="$LAB/vms/${1:-win11}"
 [ -f "$BASE/os.txt" ] || die "no finished base VM at $BASE"
 RUN="${RUN_DIR:-$LAB/runs/$(date +%Y%m%d-%H%M%S)-install-laptop}"
@@ -84,7 +84,7 @@ dd if="$TMP/root2.raw" of="$TMP/two.raw" bs=1M seek=17 conv=notrunc,sparse statu
 dd if="$TMP/root1.raw" of="$TMP/two.raw" bs=1M seek=1297 conv=notrunc,sparse status=none
 qemu-img convert -O qcow2 "$TMP/two.raw" "$two"
 sed 's/vda3/vda5/g' "$HERE/../install/linux.sh" >"$TMP/linux.sh"
-"$ROOT/lab/linux-vm.sh" "$two" "$TMP/linux.sh" >"$RUN/linux.log" 2>&1 || true
+"$ROOT/tools/lab/linux-vm.sh" "$two" "$TMP/linux.sh" >"$RUN/linux.log" 2>&1 || true
 grep -aq '^READY' "$RUN/linux.log" || die "the Linux did not write its files, see $RUN/linux.log"
 
 # Everything in front of the boot partition: the partition table, the Linux and its swap.
@@ -117,9 +117,9 @@ cp --reflink=auto "$STICK" "$stick"
 printf '%s\r\n' "@\"%~dp0wob-install.exe\" disks --json >\"%~dp0disks.json\"" \
     "@for %%d in (0 1 2) do @if not exist %~dp0done \"%~dp0wob-install.exe\" install --disk %%d --free-space $FREE && echo x>%~dp0done" '@wpeutil shutdown' >"$TMP/start.cmd"
 mcopy -o -i "$stick@@1M" "$TMP/start.cmd" ::/wob/
-mcopy -o -i "$stick@@1M" "$ROOT/lab/answer/autounattend.xml" ::/wob/unattend.xml
+mcopy -o -i "$stick@@1M" "$ROOT/tools/lab/answer/autounattend.xml" ::/wob/unattend.xml
 mmd -i "$stick@@1M" ::/wob/extra
-mcopy -i "$stick@@1M" "$ROOT"/lab/answer/{specialize,finish,lab-runner}.ps1 ::/wob/extra/
+mcopy -i "$stick@@1M" "$ROOT"/tools/lab/answer/{specialize,finish,lab-runner}.ps1 ::/wob/extra/
 
 echo "Installing. Watch: VNC 127.0.0.1:$((5900 + ${VNC:-1}))"
 cp "$BASE/vars.fd" "$RUN/vm/vars.fd"
@@ -140,18 +140,18 @@ echo "installed in $((SECONDS - start)) s"
 same "during the installation"
 
 ln -s "$RUN/vm" "$LAB/vms/$name"
-xorriso -as mkisofs -quiet -J -V LABANSWER -o "$RUN/vm/answer.iso" "$ROOT/lab/answer"
-"$ROOT/lab/vm.sh" resume "$name" >"$RUN/first-start.log" 2>&1 ||
+xorriso -as mkisofs -quiet -J -V LABANSWER -o "$RUN/vm/answer.iso" "$ROOT/tools/lab/answer"
+"$ROOT/tools/lab/vm.sh" resume "$name" >"$RUN/first-start.log" 2>&1 ||
     die "FAIL: Windows did not finish its setup, see $RUN/first-start.log"
 same "during the setup of Windows"
 for job in boot install; do
-    RUN_DIR="$RUN/$job" "$ROOT/lab/vm.sh" run "$name" "$HERE/../$job/job" >"$RUN/$job.log" 2>&1 ||
+    RUN_DIR="$RUN/$job" "$ROOT/tools/lab/vm.sh" run "$name" "$HERE/../$job/job" >"$RUN/$job.log" 2>&1 ||
         die "FAIL: the $job job in the new Windows, see $RUN/$job.log"
     same "in the $job job"
 done
 # The second disk's own loader is Microsoft's, and starts the old Windows. That one was installed on a SATA disk,
 # and Windows can't start when its disk becomes an NVMe one.
-DISK_BUS=sata BOOT_DISK2=1 RUN_DIR="$RUN/old" "$ROOT/lab/vm.sh" run "$name" "$HERE/old" >"$RUN/old.log" 2>&1 ||
+DISK_BUS=sata BOOT_DISK2=1 RUN_DIR="$RUN/old" "$ROOT/tools/lab/vm.sh" run "$name" "$HERE/old" >"$RUN/old.log" 2>&1 ||
     die "FAIL: the old Windows, see $RUN/old.log"
 [ "$before" = "$(linux_hash)" ] || die "FAIL: the old Windows has changed the Linux"
 echo "PASS: both Windows start, and the Linux did not change ($((SECONDS - start)) s)"

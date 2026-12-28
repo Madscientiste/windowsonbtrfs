@@ -1,0 +1,32 @@
+#!/usr/bin/env bash
+# Check the btrfs partition of a lab VM's disk, file contents included, without copying it.
+# Usage: tools/lab/check-disk.sh DISK.qcow2                  (the VM must be off)
+#        tools/lab/check-disk.sh DISK.qcow2 COMMAND [ARG]... runs COMMAND instead, on the file {}
+# QEMU shows the partition as a plain file through FUSE, so this needs no root and no space.
+set -euo pipefail
+. "$(dirname "$0")/env.sh"
+use_btrfs_progs
+DISK="${1:?usage: check-disk.sh DISK.qcow2 [COMMAND [ARG]...]}"
+shift
+TMP="$(mktemp -d)"
+DAEMON=
+trap '[ -z "$DAEMON" ] || { kill "$DAEMON"; wait "$DAEMON" || true; }; rm -rf "$TMP"' EXIT
+
+find_windows "$DISK"
+[ -n "$WIN_NUMBER" ] || die "no Windows partition on $DISK"
+touch "$TMP/windows"
+qemu-storage-daemon \
+    --blockdev "driver=file,node-name=file,filename=$DISK,read-only=on" \
+    --blockdev driver=qcow2,node-name=disk,file=file,read-only=on \
+    --blockdev "driver=raw,node-name=part,file=disk,offset=$WIN_START,size=$WIN_SIZE,read-only=on" \
+    --export "type=fuse,id=e,node-name=part,mountpoint=$TMP/windows" >"$TMP/log" 2>&1 &
+DAEMON=$!
+for _ in $(seq 50); do
+    [ "$(stat -c %s "$TMP/windows")" != "$WIN_SIZE" ] || break
+    sleep 0.1
+done
+[ "$(stat -c %s "$TMP/windows")" = "$WIN_SIZE" ] || { cat "$TMP/log" >&2; die "QEMU did not show the partition"; }
+CHECK="$LAB/tools/btrfs-progs-lab/btrfs" # from tools/lab/btrfs-progs/build.sh
+[ -x "$CHECK" ] || CHECK=btrfs
+[ $# -gt 0 ] || set -- "$CHECK" check --readonly --check-data-csum {}
+"${@//\{\}/$TMP/windows}" 2>&1

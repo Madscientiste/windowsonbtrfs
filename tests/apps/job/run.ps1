@@ -136,7 +136,7 @@ function Play($name) {
 
 if (!(Test-Path "$job\started.txt")) {
     'x' | Set-Content "$job\started.txt"
-    # The only way out of this VM, see lab/internet.py.
+    # The only way out of this VM, see tools/lab/internet.py.
     $key = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Internet Settings'
     Set-ItemProperty $key ProxyServer $proxy
     Set-ItemProperty $key ProxyOverride '<local>;127.0.0.1'

@@ -10,7 +10,7 @@
 # It is milder than a real power cut: the host still keeps writes the VM never flushed.
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
-. "$HERE/../../lab/env.sh"
+. "$HERE/../../tools/lab/env.sh"
 VM="${1:?usage: test.sh VM [CUTS]}"
 CUTS="${2:-10}"
 RUN="${RUN_DIR:-$LAB/runs/$(date +%Y%m%d-%H%M%S)-$VM-transactions-cut}"
@@ -29,12 +29,12 @@ btrfs=
 
 for ((round = 0; round <= CUTS; round++)); do
     if [ "$round" = 0 ]; then
-        RUN_DIR="$RUN/vm" "$ROOT/lab/vm.sh" run "$VM" "$RUN/job" >"$RUN/vm.log" 2>&1 &
+        RUN_DIR="$RUN/vm" "$ROOT/tools/lab/vm.sh" run "$VM" "$RUN/job" >"$RUN/vm.log" 2>&1 &
     else
         echo "$round" | mcopy -o -i "$RUN/vm/job.img@@1M" - ::/job/round.txt
         mcopy -o -i "$RUN/vm/job.img@@1M" "$RUN/sets.txt" ::/job/sets.txt
         [ "$round" != "$CUTS" ] || echo x | mcopy -o -i "$RUN/vm/job.img@@1M" - ::/job/last.txt
-        "$ROOT/lab/vm.sh" again "$RUN/vm" >>"$RUN/vm.log" 2>&1 &
+        "$ROOT/tools/lab/vm.sh" again "$RUN/vm" >>"$RUN/vm.log" 2>&1 &
     fi
     pid=$!
     want=$((RANDOM % 6 + 2))
@@ -52,10 +52,10 @@ for ((round = 0; round <= CUTS; round++)); do
         kill -0 "$pid" 2>/dev/null || break
     done
     if kill -0 "$pid" 2>/dev/null; then
-        [ "$t" -lt 12000 ] || { echo "round $round: stuck for 10 minutes"; "$ROOT/lab/vm.sh" shot "$RUN/vm" "$RUN/stuck.png"; failed=1; }
+        [ "$t" -lt 12000 ] || { echo "round $round: stuck for 10 minutes"; "$ROOT/tools/lab/vm.sh" shot "$RUN/vm" "$RUN/stuck.png"; failed=1; }
         # A moment later, so that the cut lands at another place of the transaction each time.
         sleep "0.$((RANDOM % 10))"
-        python3 -I "$ROOT/lab/qmp.py" "$RUN/vm/qmp.sock" quit || true
+        python3 -I "$ROOT/tools/lab/qmp.py" "$RUN/vm/qmp.sock" quit || true
     elif [ "$round" != "$CUTS" ]; then
         echo "round $round: Windows stopped by itself before the cut; see $RUN/vm.log"
         failed=1
@@ -80,14 +80,14 @@ for ((round = 0; round <= CUTS; round++)); do
     inside=$((inside + $(grep -c ' open$' "$RUN/sets.txt" || true)))
 
     if [ -n "$btrfs" ]; then
-        if "$ROOT/lab/check-disk.sh" "$RUN/vm/disk.qcow2" >"$RUN/check-$round.txt" 2>&1; then
+        if "$ROOT/tools/lab/check-disk.sh" "$RUN/vm/disk.qcow2" >"$RUN/check-$round.txt" 2>&1; then
             echo "round $round: btrfs check: no error"
         else
             echo "round $round: btrfs check: ERRORS, see $RUN/check-$round.txt"
             failed=1
         fi
         # The driver's notes of changes that the next start has to undo.
-        notes="$("$ROOT/lab/check-disk.sh" "$RUN/vm/disk.qcow2" btrfs inspect-internal dump-tree {} | grep -c 'name: trusted\.txf\.[0-9a-f]\{8\}$' || true)"
+        notes="$("$ROOT/tools/lab/check-disk.sh" "$RUN/vm/disk.qcow2" btrfs inspect-internal dump-tree {} | grep -c 'name: trusted\.txf\.[0-9a-f]\{8\}$' || true)"
         echo "round $round: $notes undo notes on the disk at the cut"
         [ "$notes" = 0 ] || half=$((half + 1))
         if [ "$round" = 0 ] && [ "$notes" = 0 ]; then

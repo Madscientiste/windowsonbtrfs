@@ -4,23 +4,23 @@
 # 2. Windows makes a driver without a signature inside a boot driver, and asks for test mode. It must start
 #    again: the loader finds the driver in a catalog, and ignores test mode, however it is spelled.
 # 3. Linux changes one byte of a boot driver. The loader must refuse to start.
-# Usage: tests/secure-boot/test.sh VM      (a VM from lab/secure-boot.sh)
+# Usage: tests/secure-boot/test.sh VM      (a VM from tools/lab/secure-boot.sh)
 # The screen of the refusal goes in the run's folder. The VM's disks are removed at the end.
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
-. "$HERE/../../lab/env.sh"
+. "$HERE/../../tools/lab/env.sh"
 VM="${1:?usage: test.sh VM}"
-[ -e "$LAB/vms/$VM/secure-boot" ] || die "$VM was not made by lab/secure-boot.sh"
+[ -e "$LAB/vms/$VM/secure-boot" ] || die "$VM was not made by tools/lab/secure-boot.sh"
 RUN="${RUN_DIR:-$LAB/runs/$(date +%Y%m%d-%H%M%S)-$VM-secure-boot}"
 mkdir -p "$RUN"
 pid=
 cleanup() {
-    [ -z "$pid" ] || ! kill -0 "$pid" 2>/dev/null || python3 -I "$ROOT/lab/qmp.py" "$RUN/vm/qmp.sock" quit || true
+    [ -z "$pid" ] || ! kill -0 "$pid" 2>/dev/null || python3 -I "$ROOT/tools/lab/qmp.py" "$RUN/vm/qmp.sock" quit || true
     rm -rf "$RUN/vm/disk.qcow2" "$RUN/vm/job.img" "$RUN/vm/vars.fd" "$RUN/vm/tpm"
 }
 trap cleanup EXIT
 
-RUN_DIR="$RUN/vm" "$ROOT/lab/vm.sh" run "$VM" "$HERE/job" >"$RUN/vm.log" 2>&1 ||
+RUN_DIR="$RUN/vm" "$ROOT/tools/lab/vm.sh" run "$VM" "$HERE/job" >"$RUN/vm.log" 2>&1 ||
     die "FAIL: Windows did not start twice; see $RUN/vm.log"
 tr -d '\0\r' <"$RUN/vm/serial.log" >"$RUN/good-serial.txt"
 tr -d '\0\r' <"$RUN/vm/out/options.txt" >"$RUN/options.txt"
@@ -44,11 +44,11 @@ for word in TESTSIGNING X=TESTSIGNING; do
     grep -aq "^LOADER-SIGNATURES ignored $word\$" "$RUN/good-serial.txt" || die "FAIL: the loader did not say it ignored $word"
 done
 
-"$ROOT/lab/linux-vm.sh" "$RUN/vm/disk.qcow2" "$HERE/change.sh" >"$RUN/linux.log" 2>&1 || true
+"$ROOT/tools/lab/linux-vm.sh" "$RUN/vm/disk.qcow2" "$HERE/change.sh" >"$RUN/linux.log" 2>&1 || true
 grep -a '^CHANGED' "$RUN/linux.log" || die "Linux did not change the driver; see $RUN/linux.log"
 
 rm -f "$RUN/vm/serial.log" "$RUN/vm/qmp.sock" # or the loop below reads the good start's report
-"$ROOT/lab/vm.sh" again "$RUN/vm" >>"$RUN/vm.log" 2>&1 &
+"$ROOT/tools/lab/vm.sh" again "$RUN/vm" >>"$RUN/vm.log" 2>&1 &
 pid=$!
 for _ in $(seq 120); do
     ! grep -aqE 'LOADER-SIGNATURES (refused|checked=)' "$RUN/vm/serial.log" 2>/dev/null || break
@@ -57,7 +57,7 @@ for _ in $(seq 120); do
 done
 sleep 2 # for the message on the screen
 tr -d '\0\r' <"$RUN/vm/serial.log" >"$RUN/changed-serial.txt"
-! kill -0 "$pid" 2>/dev/null || "$ROOT/lab/vm.sh" shot "$RUN/vm" "$RUN/refused.png" || true
+! kill -0 "$pid" 2>/dev/null || "$ROOT/tools/lab/vm.sh" shot "$RUN/vm" "$RUN/refused.png" || true
 grep -aE 'LOADER-SIGNATURES (refused|checked=)' "$RUN/changed-serial.txt" || die "FAIL: the loader said nothing in 2 minutes"
 ! grep -aq 'LOADER-SIGNATURES checked=' "$RUN/changed-serial.txt" || die "FAIL: Windows started from a changed driver"
 grep -aq 'LOADER-SIGNATURES refused disk.sys: the file was changed' "$RUN/changed-serial.txt" ||

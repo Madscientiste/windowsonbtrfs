@@ -5,7 +5,7 @@
 # It is milder than a real power cut: the host still keeps writes the VM never flushed.
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
-. "$HERE/../../lab/env.sh"
+. "$HERE/../../tools/lab/env.sh"
 VM="${1:?usage: test.sh VM [CUTS]}"
 CUTS="${2:-5}"
 RUN="${RUN_DIR:-$LAB/runs/$(date +%Y%m%d-%H%M%S)-$VM-power-cut}"
@@ -18,11 +18,11 @@ losses=0
 
 for ((round = 0; round <= CUTS; round++)); do
     if [ "$round" = 0 ]; then
-        RUN_DIR="$RUN/vm" "$ROOT/lab/vm.sh" run "$VM" "$RUN/job" >"$RUN/vm.log" 2>&1 &
+        RUN_DIR="$RUN/vm" "$ROOT/tools/lab/vm.sh" run "$VM" "$RUN/job" >"$RUN/vm.log" 2>&1 &
     else
         echo "$round" | mcopy -o -i "$RUN/vm/job.img@@1M" - ::/job/round.txt
         [ "$round" != "$CUTS" ] || echo x | mcopy -o -i "$RUN/vm/job.img@@1M" - ::/job/last.txt
-        "$ROOT/lab/vm.sh" again "$RUN/vm" >>"$RUN/vm.log" 2>&1 &
+        "$ROOT/tools/lab/vm.sh" again "$RUN/vm" >>"$RUN/vm.log" 2>&1 &
     fi
     pid=$!
     want=$((RANDOM % 150 + 20))
@@ -36,8 +36,8 @@ for ((round = 0; round <= CUTS; round++)); do
         kill -0 "$pid" 2>/dev/null || break
     done
     if kill -0 "$pid" 2>/dev/null; then
-        [ "$t" -lt 1500 ] || { echo "round $round: stuck for 5 minutes"; "$ROOT/lab/vm.sh" shot "$RUN/vm" "$RUN/stuck.png"; failed=1; }
-        python3 -I "$ROOT/lab/qmp.py" "$RUN/vm/qmp.sock" quit || true
+        [ "$t" -lt 1500 ] || { echo "round $round: stuck for 5 minutes"; "$ROOT/tools/lab/vm.sh" shot "$RUN/vm" "$RUN/stuck.png"; failed=1; }
+        python3 -I "$ROOT/tools/lab/qmp.py" "$RUN/vm/qmp.sock" quit || true
     elif [ "$round" != "$CUTS" ]; then
         echo "round $round: Windows stopped by itself before the cut; see $RUN/vm.log and out/error.txt"
         failed=1
@@ -61,7 +61,7 @@ for ((round = 0; round <= CUTS; round++)); do
     fi
     sed -n 's/^ACK \([0-9]*\)$/\1/p' "$RUN/serial-$round.log" >>"$RUN/acked.txt"
     if on_btrfs "$VM"; then
-        if "$ROOT/lab/check-disk.sh" "$RUN/vm/disk.qcow2" >"$RUN/check-$round.txt" 2>&1; then
+        if "$ROOT/tools/lab/check-disk.sh" "$RUN/vm/disk.qcow2" >"$RUN/check-$round.txt" 2>&1; then
             echo "round $round: btrfs check: no error"
         else
             echo "round $round: btrfs check: ERRORS, see $RUN/check-$round.txt"

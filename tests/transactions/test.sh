@@ -6,7 +6,7 @@
 # TEST_BUILD=1 for a driver built with DEFINE=TXF_TEST: then no case may be skipped.
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
-. "$HERE/../../lab/env.sh"
+. "$HERE/../../tools/lab/env.sh"
 VM="${1:?usage: test.sh VM}"
 RUN="${RUN_DIR:-$LAB/runs/$(date +%H%M%S)-txf}"
 mkdir -p "$RUN"
@@ -29,7 +29,7 @@ dd if="$RUN/data-part.img" of="$RUN/data.img" bs=1M seek=1 conv=notrunc,sparse s
 rm -rf "$RUN/job"
 cp -r "$HERE/job" "$RUN/job"
 pack_winbtrfs "$RUN/job/winbtrfs"
-RUN_DIR="$RUN/vm" RUN_TIMEOUT=15m "$ROOT/lab/vm.sh" run "$VM" "$RUN/job" "$RUN/data.img" >"$RUN/vm.log" 2>&1 ||
+RUN_DIR="$RUN/vm" RUN_TIMEOUT=15m "$ROOT/tools/lab/vm.sh" run "$VM" "$RUN/job" "$RUN/data.img" >"$RUN/vm.log" 2>&1 ||
     die "FAIL: Windows is frozen or crashed; see $RUN/vm.log"
 tr -d '\r' <"$RUN/vm/out/results.txt" >"$RUN/results.txt" || die "FAIL: see $RUN/vm/out"
 [ ! -f "$RUN/vm/out/results2.txt" ] || tr -d '\r' <"$RUN/vm/out/results2.txt" >>"$RUN/results.txt"
@@ -57,7 +57,7 @@ if [ -n "${TEST_BUILD:-}" ]; then
     ! grep -aq 'TXF file .* restored without checksums' "$RUN/vm/serial.log" || die "FAIL: a rollback left a file without checksums in memory"
 fi
 if on_btrfs "$VM"; then
-    "$ROOT/lab/check-disk.sh" "$RUN/vm/disk.qcow2" >"$RUN/check.txt" 2>&1 || die "FAIL: btrfs check, see $RUN/check.txt"
+    "$ROOT/tools/lab/check-disk.sh" "$RUN/vm/disk.qcow2" >"$RUN/check.txt" 2>&1 || die "FAIL: btrfs check, see $RUN/check.txt"
     dd if="$RUN/data.img" of="$RUN/data-part.img" bs=1M skip=1 count=1022 conv=sparse status=none
     btrfs check --readonly --check-data-csum "$RUN/data-part.img" >"$RUN/check-data.txt" 2>&1 ||
         die "FAIL: btrfs check of the second volume, see $RUN/check-data.txt"

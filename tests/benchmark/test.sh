@@ -7,7 +7,7 @@
 # count. The numbers compare drivers. They are not the speed of a real disk.
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
-. "$HERE/../../lab/env.sh"
+. "$HERE/../../tools/lab/env.sh"
 ROUNDS="${1:?usage: test.sh ROUNDS VM VM...}"
 shift
 RUN="${RUN_DIR:-$LAB/runs/$(date +%Y%m%d-%H%M%S)-benchmark}"
@@ -27,7 +27,7 @@ for ((i = 1; i <= ROUNDS; i++)); do
     for vm in "$@"; do
         dir="$RUN/$vm-$i"
         start="$(date +%s%N)"
-        DISK_DIR="$MEM_DIR" RUN_DIR="$dir" "$ROOT/lab/vm.sh" run "$vm" "$RUN/job" >"$dir.log" 2>&1 &
+        DISK_DIR="$MEM_DIR" RUN_DIR="$dir" "$ROOT/tools/lab/vm.sh" run "$vm" "$RUN/job" >"$dir.log" 2>&1 &
         pid=$!
         until grep -aqs '^DESKTOP' "$dir/serial.log"; do kill -0 "$pid" 2>/dev/null || break; sleep 0.1; done
         ms=$((($(date +%s%N) - start) / 1000000))

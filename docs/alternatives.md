@@ -24,7 +24,7 @@ Search, SysMain, Store apps.
 ## Growing or shrinking C:
 
 Windows' tools refuse to resize a btrfs volume: they only do it for NTFS and ReFS. We don't tell
-them that btrfs is NTFS. Instead, [`wob-resize`](../resize/README.md) asks our driver to resize the
+them that btrfs is NTFS. Instead, [`wob-resize`](../apps/resize/README.md) asks our driver to resize the
 file system, and changes the partition table itself. Its `--json` output is for other programs.
 
 - **Shrink:** the file system shrinks first, and the partition only after the disk says it is done.

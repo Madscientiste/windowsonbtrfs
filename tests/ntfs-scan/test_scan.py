@@ -1,4 +1,4 @@
-"""Unit tests of driver/ntfs-scan.py, on small made-up Windows programs."""
+"""Unit tests of system/driver/ntfs-scan.py, on small made-up Windows programs."""
 
 import importlib.util
 import pathlib
@@ -19,8 +19,8 @@ def load(name, path):
     return module
 
 
-scan = load("ntfs_scan", "driver/ntfs-scan.py")
-checks = load("ntfs_checks", "driver/ntfs-checks.py")
+scan = load("ntfs_scan", "system/driver/ntfs-scan.py")
+checks = load("ntfs_checks", "system/driver/ntfs-checks.py")
 
 BASE = 0x140000000
 TEXT, RDATA, PDATA = 0x1000, 0x2000, 0x3000

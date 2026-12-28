@@ -11,17 +11,17 @@
 #   5. The boot manager stops on its Recovery screen, and turns the VM off after a while (or the host
 #      cuts the power). The host puts the settings back: the boot manager could now resume the session.
 #   6. Quibble sees the same session again, so it discards it and Windows starts fresh.
-# Usage: tests/hibernate/test.sh VM      (a VM from lab/update-driver.sh)
+# Usage: tests/hibernate/test.sh VM      (a VM from tools/lab/update-driver.sh)
 # MEM is the VM's memory in GiB (default 4G). The starts from the fourth on get 1 GiB less.
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
-. "$HERE/../../lab/env.sh"
+. "$HERE/../../tools/lab/env.sh"
 VM="${1:?usage: test.sh VM}"
 export ASLEEP=1 # most starts here end in hibernation
 RUN="${RUN_DIR:-$LAB/runs/$(date +%Y%m%d-%H%M%S)-$VM-hibernate}"
 export MEM="${MEM:-4G}" RUN_TIMEOUT="${RUN_TIMEOUT:-15m}"
 [[ "$MEM" =~ ^[2-9]G$ ]] || die "MEM must be 2G to 9G"
-BTRFS="$LAB/tools/btrfs-progs-lab/btrfs" # from lab/btrfs-progs/build.sh
+BTRFS="$LAB/tools/btrfs-progs-lab/btrfs" # from tools/lab/btrfs-progs/build.sh
 [ -x "$BTRFS" ] || BTRFS=btrfs
 mkdir -p "$RUN/job"
 cp "$HERE/job/run.ps1" "$RUN/job/"
@@ -31,9 +31,9 @@ stopped() {
     local name="$1"
     tr -d '\r' <"$RUN/vm/serial.log" >"$RUN/serial-$name.log"
     mtype -i "$RUN/vm/job.img@@1M" ::/out/log.txt 2>/dev/null | tr -d '\r' >"$RUN/log-$name.txt" || true
-    "$ROOT/lab/check-disk.sh" "$RUN/vm/disk.qcow2" >"$RUN/check-$name.txt" 2>&1 ||
+    "$ROOT/tools/lab/check-disk.sh" "$RUN/vm/disk.qcow2" >"$RUN/check-$name.txt" 2>&1 ||
         die "$name: btrfs check found errors, see $RUN/check-$name.txt"
-    header="$("$ROOT/lab/check-disk.sh" "$RUN/vm/disk.qcow2" python3 -I "$HERE/header.py" "$BTRFS" {})"
+    header="$("$ROOT/tools/lab/check-disk.sh" "$RUN/vm/disk.qcow2" python3 -I "$HERE/header.py" "$BTRFS" {})"
     echo "$name: btrfs check: no error. hiberfil.sys starts with $header"
 }
 # boot NAME COMMAND...: one start of the VM, until it powers off by itself.
@@ -59,9 +59,9 @@ power_cut() {
         heard="$(tr -d '\r' <"$RUN/vm/serial.log" 2>/dev/null | grep -a "^$word" | head -1 || true)"
         [ -z "$heard" ] || break
         kill -0 "$pid" 2>/dev/null || break
-        ((t % 25)) || "$ROOT/lab/vm.sh" shot "$RUN/vm" "$RUN/$name.png" 2>/dev/null || true
+        ((t % 25)) || "$ROOT/tools/lab/vm.sh" shot "$RUN/vm" "$RUN/$name.png" 2>/dev/null || true
     done
-    python3 -I "$ROOT/lab/qmp.py" "$RUN/vm/qmp.sock" quit 2>/dev/null || true
+    python3 -I "$ROOT/tools/lab/qmp.py" "$RUN/vm/qmp.sock" quit 2>/dev/null || true
     wait "$pid" || true
     stopped "$name"
 }
@@ -84,11 +84,11 @@ fresh() {
     [[ "$line" == *"file ok" ]] || die "$1: the file written after the first resume is damaged"
 }
 
-boot hibernate env RUN_DIR="$RUN/vm" "$ROOT/lab/vm.sh" run "$VM" "$RUN/job"
+boot hibernate env RUN_DIR="$RUN/vm" "$ROOT/tools/lab/vm.sh" run "$VM" "$RUN/job"
 read -r _ hash _ pid < <(said hibernate HASH) || die "the job did not start; see $RUN/vm.log"
 [ "$header" = HIBR ] && [ -z "$(said hibernate RESUMED)" ] || die "Windows did not hibernate: no saved session in hiberfil.sys"
 
-power_cut resume 'RESUMED ' 600 "$ROOT/lab/vm.sh" again "$RUN/vm"
+power_cut resume 'RESUMED ' 600 "$ROOT/tools/lab/vm.sh" again "$RUN/vm"
 [ -n "$heard" ] || die "Windows did not resume; see $RUN/resume.png"
 read -r _ secret _ pid_after <<<"$heard"
 [ "$(printf %s "$secret" | sha256sum | cut -c1-64)" = "${hash,,}" ] || die "the secret after the resume is not the one from before"
@@ -96,13 +96,13 @@ read -r _ secret _ pid_after <<<"$heard"
 echo "resume: the job (process $pid) went on with the secret from before, and the power was cut at once"
 [ "$header" != HIBR ] || die "the session can still be resumed after the cut, on a disk that moved on"
 
-boot fresh "$ROOT/lab/vm.sh" again "$RUN/vm"
+boot fresh "$ROOT/tools/lab/vm.sh" again "$RUN/vm"
 fresh fresh 1
 [ "$header" = HIBR ] || die "Windows did not hibernate a second time"
 echo "fresh: Windows started fresh after the cut, and the file written after the resume is intact"
 
 MEM="$((${MEM%G} - 1))G"
-boot refused "$ROOT/lab/vm.sh" again "$RUN/vm"
+boot refused "$ROOT/tools/lab/vm.sh" again "$RUN/vm"
 [ -z "$(said refused 'RESUMED-AGAIN 1')" ] || die "Windows resumed on a machine with less memory"
 fresh refused 2
 [ "$(grep -c 'BdsDxe: starting' "$RUN/serial-refused.log")" = 2 ] || die "Quibble did not restart the machine once after the refused resume"
@@ -110,13 +110,13 @@ echo "refused: Quibble restarted the machine once, and Windows started fresh"
 [ "$header" = HIBR ] || die "Windows did not hibernate a third time; see $RUN/vm/out/error.txt"
 
 rename_bcd BCD BCD.hidden
-power_cut stuck 'FRESH 3 ' 180 "$ROOT/lab/vm.sh" again "$RUN/vm"
+power_cut stuck 'FRESH 3 ' 180 "$ROOT/tools/lab/vm.sh" again "$RUN/vm"
 [ -z "$heard" ] || die "the boot manager did not stop on its error screen, so this test can't check the way out"
 [ "$header" = HIBR ] || die "the session went away while the boot manager was stuck"
 echo "stuck: the boot manager stopped and Windows never started (last screen in $RUN/stuck.png)"
 rename_bcd BCD.hidden BCD
 
-boot last "$ROOT/lab/vm.sh" again "$RUN/vm"
+boot last "$ROOT/tools/lab/vm.sh" again "$RUN/vm"
 [ -z "$(said last 'RESUMED-AGAIN 2')" ] || die "Quibble handed the same session to the boot manager a second time"
 fresh last 3
 [ "$(grep -c 'BdsDxe: starting' "$RUN/serial-last.log")" = 1 ] || die "the machine restarted on the way to a fresh start"
