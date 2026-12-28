@@ -25,6 +25,7 @@ extern ERESOURCE pdo_list_lock;
 extern LIST_ENTRY pdo_list;
 extern ERESOURCE boot_lock;
 extern PDRIVER_OBJECT drvobj;
+extern PDEVICE_OBJECT busobj;
 
 uint8_t boot_uuid[BTRFS_UUID_SIZE]; // initialized to 0
 uint64_t boot_subvol = 0;
@@ -311,19 +312,67 @@ static void check_boot_options() {
     }
 }
 
+// Windows refuses every open on a device that it knows but has not started yet. So the boot volume is reported
+// and started first. Only then does it get the names that lead to it: the ARC name, which the kernel waits for,
+// and after that the mount manager's.
+static void report_boot_volume(pdo_device_extension* pdode) {
+    bus_device_extension* bde = busobj->DeviceExtension;
+    LARGE_INTEGER timeout;
+    UNICODE_STRING arc_name;
+    WCHAR* w;
+
+    static const WCHAR prefix[] = L"\\ArcName\\btrfs(";
+
+    WCHAR name[(sizeof(prefix) / sizeof(WCHAR)) - 1 + 37];
+
+    pdode->dont_report = false;
+    IoInvalidateDeviceRelations(bde->buspdo, BusRelations);
+
+    timeout.QuadPart = -10 * 10000000ll;
+
+    if (KeWaitForSingleObject(&pdode->pnp_started, Executive, KernelMode, false, &timeout) == STATUS_TIMEOUT)
+        ERR("Plug and Play did not start the boot volume in 10 seconds\n");
+
+    RtlCopyMemory(name, prefix, sizeof(prefix) - sizeof(WCHAR));
+    w = &name[(sizeof(prefix) / sizeof(WCHAR)) - 1];
+
+    for (unsigned int i = 0; i < 16; i++) {
+        *w = hex_digit(pdode->uuid[i] >> 4); w++;
+        *w = hex_digit(pdode->uuid[i] & 0xf); w++;
+
+        if (i == 3 || i == 5 || i == 7 || i == 9) {
+            *w = L'-';
+            w++;
+        }
+    }
+
+    *w = L')';
+
+    arc_name.Buffer = name;
+    arc_name.Length = arc_name.MaximumLength = sizeof(name);
+
+    if (!NT_SUCCESS(IoCreateSymbolicLink(&arc_name, &pdode->vde->name)))
+        WARN("IoCreateSymbolicLink failed\n");
+}
+
 void boot_add_device(DEVICE_OBJECT* pdo) {
     pdo_device_extension* pdode = pdo->DeviceExtension;
 
     AddDevice(drvobj, pdo);
 
-    // To stop Windows sneakily setting DOE_START_PENDING
-    pdode->dont_report = true;
+    if (pdode->volume_is_pdo) {
+        if (pdode->vde)
+            report_boot_volume(pdode);
+    } else {
+        // To stop Windows sneakily setting DOE_START_PENDING
+        pdode->dont_report = true;
 
-    if (pdo->DeviceObjectExtension) {
-        ((DEVOBJ_EXTENSION2*)pdo->DeviceObjectExtension)->ExtensionFlags &= ~DOE_START_PENDING;
+        if (pdo->DeviceObjectExtension) {
+            ((DEVOBJ_EXTENSION2*)pdo->DeviceObjectExtension)->ExtensionFlags &= ~DOE_START_PENDING;
 
-        if (pdode && pdode->vde && pdode->vde->device)
-            ((DEVOBJ_EXTENSION2*)pdode->vde->device->DeviceObjectExtension)->ExtensionFlags &= ~DOE_START_PENDING;
+            if (pdode && pdode->vde && pdode->vde->device)
+                ((DEVOBJ_EXTENSION2*)pdode->vde->device->DeviceObjectExtension)->ExtensionFlags &= ~DOE_START_PENDING;
+        }
     }
 
     mountmgr_notification(pdode->uuid);

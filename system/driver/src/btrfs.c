@@ -4363,7 +4363,7 @@ static NTSTATUS mount_vol(_In_ PDEVICE_OBJECT DeviceObject, _In_ PIRP Irp) {
         while (le != &pdo_list) {
             pdo_device_extension* pdode2 = CONTAINING_RECORD(le, pdo_device_extension, list_entry);
 
-            if (pdode2->pdo == pdo) {
+            if (pdode2->pdo == pdo || (pdode2->vde && pdode2->vde->device == pdo)) {
                 vde = pdode2->vde;
                 break;
             }
@@ -5530,11 +5530,13 @@ static NTSTATUS __stdcall drv_power(_In_ PDEVICE_OBJECT DeviceObject, _In_ PIRP 
             }
         }
 
-        PoStartNextPowerIrp(Irp);
-        IoSkipCurrentIrpStackLocation(Irp);
-        Status = PoCallDriver(vde->attached_device, Irp);
+        if (vde->attached_device) {
+            PoStartNextPowerIrp(Irp);
+            IoSkipCurrentIrpStackLocation(Irp);
+            Status = PoCallDriver(vde->attached_device, Irp);
 
-        goto exit;
+            goto exit;
+        }
     } else if (Vcb && Vcb->type == VCB_TYPE_FS) {
         IoSkipCurrentIrpStackLocation(Irp);
 
@@ -5580,7 +5582,7 @@ static NTSTATUS __stdcall drv_system_control(_In_ PDEVICE_OBJECT DeviceObject, _
 
     Irp->IoStatus.Information = 0;
 
-    if (Vcb && Vcb->type == VCB_TYPE_VOLUME) {
+    if (Vcb && Vcb->type == VCB_TYPE_VOLUME && ((volume_device_extension*)Vcb)->attached_device) {
         volume_device_extension* vde = DeviceObject->DeviceExtension;
 
         IoSkipCurrentIrpStackLocation(Irp);
@@ -5962,6 +5964,23 @@ static void __stdcall degraded_wait_thread(_In_ void* context) {
     PsTerminateSystemThread(STATUS_SUCCESS);
 }
 
+// For a volume device that Plug and Play knows itself, once it is started.
+void volume_enable_interface(volume_device_extension* vde) {
+    NTSTATUS Status;
+
+    if (!vde->bus_name.Buffer) {
+        Status = IoRegisterDeviceInterface(vde->device, &GUID_DEVINTERFACE_VOLUME, NULL, &vde->bus_name);
+        if (!NT_SUCCESS(Status)) {
+            ERR("IoRegisterDeviceInterface returned %08lx\n", Status);
+            return;
+        }
+    }
+
+    Status = IoSetDeviceInterfaceState(&vde->bus_name, true);
+    if (!NT_SUCCESS(Status))
+        ERR("IoSetDeviceInterfaceState returned %08lx\n", Status);
+}
+
 _Function_class_(DRIVER_ADD_DEVICE)
 NTSTATUS __stdcall AddDevice(PDRIVER_OBJECT DriverObject, PDEVICE_OBJECT PhysicalDeviceObject) {
     LIST_ENTRY* le;
@@ -5989,7 +6008,7 @@ NTSTATUS __stdcall AddDevice(PDRIVER_OBJECT DriverObject, PDEVICE_OBJECT Physica
     while (le != &pdo_list) {
         pdo_device_extension* pdode2 = CONTAINING_RECORD(le, pdo_device_extension, list_entry);
 
-        if (pdode2->pdo == PhysicalDeviceObject) {
+        if (pdode2->pdo == PhysicalDeviceObject || (pdode2->vde && pdode2->vde->device == PhysicalDeviceObject)) {
             pdode = pdode2;
             break;
         }
@@ -6054,9 +6073,12 @@ NTSTATUS __stdcall AddDevice(PDRIVER_OBJECT DriverObject, PDEVICE_OBJECT Physica
     arc_name_us.Buffer = arc_name;
     arc_name_us.Length = arc_name_us.MaximumLength = sizeof(arc_name);
 
-    Status = IoCreateSymbolicLink(&arc_name_us, &volname);
-    if (!NT_SUCCESS(Status))
-        WARN("IoCreateSymbolicLink returned %08lx\n", Status);
+    // boot_add_device gives the boot volume its ARC name, once Plug and Play has started it.
+    if (!pdode->volume_is_pdo) {
+        Status = IoCreateSymbolicLink(&arc_name_us, &volname);
+        if (!NT_SUCCESS(Status))
+            WARN("IoCreateSymbolicLink returned %08lx\n", Status);
+    }
 
     voldev->SectorSize = PhysicalDeviceObject->SectorSize;
     voldev->Flags |= DO_DIRECT_IO;
@@ -6072,11 +6094,18 @@ NTSTATUS __stdcall AddDevice(PDRIVER_OBJECT DriverObject, PDEVICE_OBJECT Physica
     vde->dead = false;
     vde->open_count = 0;
 
-    Status = IoRegisterDeviceInterface(PhysicalDeviceObject, &GUID_DEVINTERFACE_VOLUME, NULL, &vde->bus_name);
-    if (!NT_SUCCESS(Status))
-        WARN("IoRegisterDeviceInterface returned %08lx\n", Status);
+    // A device interface's link leads to the device that Plug and Play knows. Programs like SysMain compare that
+    // name with the one behind C:, so for the boot volume it has to be this device, as it is in Windows' own volume
+    // manager. It gets its interface when Plug and Play starts it.
+    if (pdode->volume_is_pdo)
+        voldev->Flags |= DO_BUS_ENUMERATED_DEVICE;
+    else {
+        Status = IoRegisterDeviceInterface(PhysicalDeviceObject, &GUID_DEVINTERFACE_VOLUME, NULL, &vde->bus_name);
+        if (!NT_SUCCESS(Status))
+            WARN("IoRegisterDeviceInterface returned %08lx\n", Status);
 
-    vde->attached_device = IoAttachDeviceToDeviceStack(voldev, PhysicalDeviceObject);
+        vde->attached_device = IoAttachDeviceToDeviceStack(voldev, PhysicalDeviceObject);
+    }
 
     pdode->vde = vde;
 
@@ -6090,9 +6119,11 @@ NTSTATUS __stdcall AddDevice(PDRIVER_OBJECT DriverObject, PDEVICE_OBJECT Physica
 
     voldev->Flags &= ~DO_DEVICE_INITIALIZING;
 
-    Status = IoSetDeviceInterfaceState(&vde->bus_name, true);
-    if (!NT_SUCCESS(Status))
-        WARN("IoSetDeviceInterfaceState returned %08lx\n", Status);
+    if (!pdode->volume_is_pdo) {
+        Status = IoSetDeviceInterfaceState(&vde->bus_name, true);
+        if (!NT_SUCCESS(Status))
+            WARN("IoSetDeviceInterfaceState returned %08lx\n", Status);
+    }
 
     Status = STATUS_SUCCESS;
 
@@ -6364,6 +6395,9 @@ NTSTATUS __stdcall DriverEntry(_In_ PDRIVER_OBJECT DriverObject, _In_ PUNICODE_S
         WARN("PsCreateSystemThread returned %08lx\n", Status);
 
     ExInitializeResourceLite(&boot_lock);
+
+    // The boot volume's device is made differently, so its id has to be known before the first disk arrives.
+    check_system_root();
 
     Status = IoRegisterPlugPlayNotification(EventCategoryDeviceInterfaceChange, PNPNOTIFY_DEVICE_INTERFACE_INCLUDE_EXISTING_INTERFACES,
                                             (PVOID)&GUID_DEVINTERFACE_VOLUME, DriverObject, volume_notification, NULL, &notification_entry2);

@@ -147,8 +147,8 @@ static NTSTATUS bus_query_device_relations(PIRP Irp) {
         pdo_device_extension* pdode = CONTAINING_RECORD(le, pdo_device_extension, list_entry);
 
         if (!pdode->dont_report) {
-            ObReferenceObject(pdode->pdo);
-            dr->Objects[i] = pdode->pdo;
+            dr->Objects[i] = pdode->volume_is_pdo ? pdode->vde->device : pdode->pdo;
+            ObReferenceObject(dr->Objects[i]);
             i++;
         }
 
@@ -270,18 +270,24 @@ static NTSTATUS pdo_query_device_id(pdo_device_extension* pdode, PIRP Irp) {
     return STATUS_SUCCESS;
 }
 
-static NTSTATUS pdo_query_hardware_ids(PIRP Irp) {
+static NTSTATUS pdo_query_hardware_ids(pdo_device_extension* pdode, PIRP Irp) {
     WCHAR* out;
 
+    // The boot volume needs no driver above it, so it has an id that no INF knows. With "BtrfsVolume", Windows would
+    // install btrfs-vol.inf for it, which sets the driver's service up again and wants to restart the device.
     static const WCHAR ids[] = L"BtrfsVolume\0";
+    static const WCHAR boot_ids[] = L"BtrfsBootVolume\0";
 
-    out = ExAllocatePoolWithTag(PagedPool, sizeof(ids), ALLOC_TAG);
+    const WCHAR* list = pdode->volume_is_pdo ? boot_ids : ids;
+    ULONG size = pdode->volume_is_pdo ? sizeof(boot_ids) : sizeof(ids);
+
+    out = ExAllocatePoolWithTag(PagedPool, size, ALLOC_TAG);
     if (!out) {
         ERR("out of memory\n");
         return STATUS_INSUFFICIENT_RESOURCES;
     }
 
-    RtlCopyMemory(out, ids, sizeof(ids));
+    RtlCopyMemory(out, list, size);
 
     Irp->IoStatus.Information = (ULONG_PTR)out;
 
@@ -298,7 +304,7 @@ static NTSTATUS pdo_query_id(pdo_device_extension* pdode, PIRP Irp) {
 
         case BusQueryHardwareIDs:
             TRACE("BusQueryHardwareIDs\n");
-            return pdo_query_hardware_ids(Irp);
+            return pdo_query_hardware_ids(pdode, Irp);
 
         default:
             break;
@@ -412,15 +418,78 @@ static NTSTATUS pdo_query_device_relations(PDEVICE_OBJECT pdo, PIRP Irp) {
     return STATUS_SUCCESS;
 }
 
-static NTSTATUS pdo_pnp(PDEVICE_OBJECT pdo, PIRP Irp) {
+// Without this, Device Manager shows a device that has no INF as "Unknown device".
+static NTSTATUS volume_query_device_text(PIRP Irp) {
     PIO_STACK_LOCATION IrpSp = IoGetCurrentIrpStackLocation(Irp);
-    pdo_device_extension* pdode = pdo->DeviceExtension;
+    WCHAR* out;
+
+    static const WCHAR text[] = L"Btrfs boot volume";
+
+    if (IrpSp->Parameters.QueryDeviceText.DeviceTextType != DeviceTextDescription)
+        return Irp->IoStatus.Status;
+
+    out = ExAllocatePoolWithTag(PagedPool, sizeof(text), ALLOC_TAG);
+    if (!out) {
+        ERR("out of memory\n");
+        return STATUS_INSUFFICIENT_RESOURCES;
+    }
+
+    RtlCopyMemory(out, text, sizeof(text));
+
+    Irp->IoStatus.Information = (ULONG_PTR)out;
+
+    return STATUS_SUCCESS;
+}
+
+// Windows starts a raw device without waiting for a driver to be installed for it. Its own volumes are raw too.
+static NTSTATUS volume_query_capabilities(PIRP Irp) {
+    PIO_STACK_LOCATION IrpSp = IoGetCurrentIrpStackLocation(Irp);
+    PDEVICE_CAPABILITIES dc = IrpSp->Parameters.DeviceCapabilities.Capabilities;
+
+    dc->RawDeviceOK = true;
+    dc->SilentInstall = true;
+
+    return STATUS_SUCCESS;
+}
+
+// pdo is the device that Plug and Play knows: the volume device for the boot volume, else the one below it.
+static NTSTATUS pdo_pnp(PDEVICE_OBJECT pdo, pdo_device_extension* pdode, PIRP Irp) {
+    PIO_STACK_LOCATION IrpSp = IoGetCurrentIrpStackLocation(Irp);
 
     switch (IrpSp->MinorFunction) {
         case IRP_MN_QUERY_ID:
             return pdo_query_id(pdode, Irp);
 
+        case IRP_MN_QUERY_CAPABILITIES:
+            if (pdode->volume_is_pdo)
+                return volume_query_capabilities(Irp);
+
+            break;
+
         case IRP_MN_START_DEVICE:
+            if (pdode->volume_is_pdo)
+                volume_enable_interface(pdode->vde);
+
+            return STATUS_SUCCESS;
+
+        case IRP_MN_QUERY_DEVICE_TEXT:
+            if (pdode->volume_is_pdo)
+                return volume_query_device_text(Irp);
+
+            break;
+
+        case IRP_MN_QUERY_PNP_DEVICE_STATE:
+            if (!pdode->volume_is_pdo)
+                break;
+
+            // Windows asks this once the device is started. boot_add_device waits for it.
+            KeSetEvent(&pdode->pnp_started, 0, false);
+
+            // Windows runs from this device, so Device Manager must not offer to disable it.
+            Irp->IoStatus.Information |= PNP_DEVICE_NOT_DISABLEABLE;
+
+            return STATUS_SUCCESS;
+
         case IRP_MN_CANCEL_REMOVE_DEVICE:
         case IRP_MN_SURPRISE_REMOVAL:
         case IRP_MN_REMOVE_DEVICE:
@@ -477,11 +546,23 @@ NTSTATUS __stdcall drv_pnp(PDEVICE_OBJECT DeviceObject, PIRP Irp) {
         goto exit;
     } else if (Vcb && Vcb->type == VCB_TYPE_VOLUME) {
         volume_device_extension* vde = DeviceObject->DeviceExtension;
+
+        // free_vol has freed pdode by now, but Plug and Play still holds this device.
+        if (vde->dead) {
+            Status = IrpSp->MinorFunction == IRP_MN_REMOVE_DEVICE ? STATUS_SUCCESS : STATUS_NO_SUCH_DEVICE;
+            goto end;
+        }
+
+        if (vde->pdode->volume_is_pdo) {
+            Status = pdo_pnp(DeviceObject, vde->pdode, Irp);
+            goto end;
+        }
+
         IoSkipCurrentIrpStackLocation(Irp);
         Status = IoCallDriver(vde->attached_device, Irp);
         goto exit;
     } else if (Vcb && Vcb->type == VCB_TYPE_PDO) {
-        Status = pdo_pnp(DeviceObject, Irp);
+        Status = pdo_pnp(DeviceObject, DeviceObject->DeviceExtension, Irp);
         goto end;
     } else if (!Vcb || Vcb->type != VCB_TYPE_FS) {
         Status = STATUS_INVALID_PARAMETER;

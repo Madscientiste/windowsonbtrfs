@@ -1236,6 +1236,12 @@ void add_volume_device(struct btrfs_super_block* sb, PUNICODE_STRING devpath, ui
         pdode->pdo = pdo;
         memcpy(pdode->uuid, sb->fsid, BTRFS_UUID_SIZE);
 
+        // Nothing is reported for the boot volume until boot_add_device has made its volume device.
+        if (!no_pnp && RtlCompareMemory(&sb->fsid, &boot_uuid, BTRFS_UUID_SIZE) == BTRFS_UUID_SIZE) {
+            pdode->volume_is_pdo = pdode->dont_report = true;
+            KeInitializeEvent(&pdode->pnp_started, NotificationEvent, false);
+        }
+
         ExInitializeResourceLite(&pdode->child_lock);
         InitializeListHead(&pdode->children);
         pdode->num_children = sb->num_devices;
