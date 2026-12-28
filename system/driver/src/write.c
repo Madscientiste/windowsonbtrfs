@@ -4780,7 +4780,7 @@ NTSTATUS write_file2(device_extension* Vcb, PIRP Irp, LARGE_INTEGER offset, void
     fcb* fcb;
     ccb* ccb;
     file_ref* fileref;
-    bool paging_lock = false, acquired_fcb_lock = false, acquired_tree_lock = false, pagefile;
+    bool paging_lock = false, acquired_fcb_lock = false, acquired_tree_lock = false, acquired_size_lock = false, pagefile;
     ULONG filter = 0;
 
     TRACE("(%p, %p, %I64x, %p, %lx, %u, %u)\n", Vcb, FileObject, offset.QuadPart, buf, *length, paging_io, no_cache);
@@ -4851,6 +4851,15 @@ NTSTATUS write_file2(device_extension* Vcb, PIRP Irp, LARGE_INTEGER offset, void
             goto end;
         } else
             acquired_tree_lock = true;
+    }
+
+    // A growing file must not tell the cache its size in the middle of a shrink.
+    if (!paging_io && !ExIsResourceAcquiredExclusiveLite(fcb->Header.Resource)) {
+        if (!ExAcquireResourceSharedLite(&fcb->nonpaged->size_lock, wait)) {
+            Status = STATUS_PENDING;
+            goto end;
+        } else
+            acquired_size_lock = true;
     }
 
     if (pagefile) {
@@ -5270,6 +5279,9 @@ end:
         else
             do_rollback(Vcb, rollback);
     }
+
+    if (acquired_size_lock)
+        ExReleaseResourceLite(&fcb->nonpaged->size_lock);
 
     if (acquired_fcb_lock)
         ExReleaseResourceLite(fcb->Header.Resource);

@@ -128,6 +128,7 @@ fcb* create_fcb(device_extension* Vcb, POOL_TYPE pool_type) {
     RtlZeroMemory(fcb->nonpaged, sizeof(struct _fcb_nonpaged));
 
     ExInitializeResourceLite(&fcb->nonpaged->paging_resource);
+    ExInitializeResourceLite(&fcb->nonpaged->size_lock);
     fcb->Header.PagingIoResource = &fcb->nonpaged->paging_resource;
 
     ExInitializeFastMutex(&fcb->nonpaged->HeaderMutex);

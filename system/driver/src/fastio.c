@@ -380,11 +380,18 @@ static BOOLEAN __stdcall fast_io_write(PFILE_OBJECT FileObject, PLARGE_INTEGER F
         return false;
     }
 
+    if (!ExAcquireResourceSharedLite(&fcb->nonpaged->size_lock, Wait)) {
+        ExReleaseResourceLite(&fcb->Vcb->tree_lock);
+        FsRtlExitFileSystem();
+        return false;
+    }
+
     ret = FsRtlCopyWrite(FileObject, FileOffset, Length, false, LockKey, Buffer, IoStatus, DeviceObject);
 
     if (ret)
         fcb->inode_item.size = fcb->Header.FileSize.QuadPart;
 
+    ExReleaseResourceLite(&fcb->nonpaged->size_lock);
     ExReleaseResourceLite(&fcb->Vcb->tree_lock);
 
     FsRtlExitFileSystem();

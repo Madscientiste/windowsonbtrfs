@@ -3372,6 +3372,7 @@ static NTSTATUS set_end_of_file_information(device_extension* Vcb, PIRP Irp, PFI
 
     ExAcquireResourceSharedLite(&Vcb->tree_lock, true);
 
+    ExAcquireResourceExclusiveLite(&fcb->nonpaged->size_lock, true);
     ExAcquireResourceExclusiveLite(fcb->Header.Resource, true);
 
     if (fileref ? fileref->deleted : fcb->deleted) {
@@ -3518,6 +3519,7 @@ end:
             ERR("CcSetFileSizes threw exception %08lx\n", Status);
     }
 
+    ExReleaseResourceLite(&fcb->nonpaged->size_lock);
     ExReleaseResourceLite(&Vcb->tree_lock);
 
     return Status;
@@ -3545,6 +3547,7 @@ static NTSTATUS set_allocation_information(device_extension* Vcb, PIRP Irp, PFIL
 
     ExAcquireResourceSharedLite(&Vcb->tree_lock, true);
 
+    ExAcquireResourceExclusiveLite(&fcb->nonpaged->size_lock, true);
     ExAcquireResourceExclusiveLite(fcb->Header.Resource, true);
 
     if (fileref ? fileref->deleted : fcb->deleted) {
@@ -3668,6 +3671,7 @@ end:
             ERR("CcSetFileSizes threw exception %08lx\n", Status);
     }
 
+    ExReleaseResourceLite(&fcb->nonpaged->size_lock);
     ExReleaseResourceLite(&Vcb->tree_lock);
 
     return Status;
@@ -4097,6 +4101,7 @@ static NTSTATUS set_valid_data_length_information(device_extension* Vcb, PIRP Ir
 
     ExAcquireResourceSharedLite(&Vcb->tree_lock, true);
 
+    ExAcquireResourceExclusiveLite(&fcb->nonpaged->size_lock, true);
     ExAcquireResourceExclusiveLite(fcb->Header.Resource, true);
 
     if (fcb->atts & FILE_ATTRIBUTE_SPARSE_FILE) {
@@ -4160,6 +4165,7 @@ end:
             fcb->Header.AllocationSize = ccfs.AllocationSize;
     }
 
+    ExReleaseResourceLite(&fcb->nonpaged->size_lock);
     ExReleaseResourceLite(&Vcb->tree_lock);
 
     return Status;
