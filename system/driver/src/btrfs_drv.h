@@ -543,6 +543,7 @@ typedef struct {
     ULONG part_num;
     uint64_t stats[5];
     bool stats_changed;
+    uint8_t written_csum[32]; // of the first superblock on the disk
     LIST_ENTRY space;
     LIST_ENTRY list_entry;
     ULONG num_trim_entries;
@@ -704,6 +705,7 @@ typedef struct {
 #define VCB_TYPE_VOLUME     3
 #define VCB_TYPE_PDO        4
 #define VCB_TYPE_BUS        5
+#define VCB_TYPE_WATCHER    6 // see sleep.c
 
 #define BALANCE_OPTS_DATA       0
 #define BALANCE_OPTS_METADATA   1
@@ -1504,6 +1506,14 @@ NTSTATUS prepare_page_file(fcb* fcb, PIRP Irp, LIST_ENTRY* rollback);
 NTSTATUS update_page_map(fcb* fcb);
 void free_page_file(fcb* fcb);
 bool page_file_io(device_extension* Vcb, PIRP Irp, bool write, NTSTATUS* pStatus);
+
+// in sleep.c
+void init_sleep(PDEVICE_OBJECT DeviceObject);
+void watch_sleep(PDEVICE_OBJECT devobj);
+void remember_superblock(device* dev);
+LONG sleep_count(void);
+void begin_disk_write(void);
+void end_disk_write(void);
 
 // in treelog.c
 void init_log(device_extension* Vcb);

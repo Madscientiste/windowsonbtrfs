@@ -2802,7 +2802,9 @@ static NTSTATUS finish_removing_device(_Requires_exclusive_lock_held_(_Curr_->tr
     Vcb->superblock.total_bytes -= dev->devitem.total_bytes;
     Vcb->devices_loaded--;
 
+    begin_disk_write();
     RemoveEntryList(&dev->list_entry);
+    end_disk_write();
 
     // flush
 
@@ -3035,7 +3037,9 @@ static void trim_unalloc_space(_Requires_lock_held_(_Curr_->tree_lock) device_ex
         le = le->Flink;
     }
 
+    begin_disk_write();
     Status = dev_ioctl(dev->devobj, IOCTL_STORAGE_MANAGE_DATA_SET_ATTRIBUTES, dmdsa, datalen, NULL, 0, true, NULL);
+    end_disk_write();
     if (!NT_SUCCESS(Status))
         WARN("IOCTL_STORAGE_MANAGE_DATA_SET_ATTRIBUTES returned %08lx\n", Status);
 
