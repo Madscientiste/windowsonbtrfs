@@ -45,10 +45,15 @@ NTSYSAPI NTSTATUS NTAPI TmRollbackEnlistment(PKENLISTMENT enlistment, PLARGE_INT
 static ERESOURCE txf_lock;      // the list of transactions and their handles; nothing is taken inside
 static ERESOURCE txf_join_lock; // one thread at a time joins a transaction; KTM is called inside, never from KTM
 static LIST_ENTRY txf_list;
+static KMUTEX txf_folder_mutex; // one thread at a time looks for \$Txf and makes it, or a folder in it
 static HANDLE txf_tm, txf_rm;
 static void* txf_rm_object;
 
 static const WCHAR undo_folder_name[] = L"" UNDO_FOLDER;
+
+
+// The entry in Windows' system event log for a rollback that stopped: event 1000 of the source "btrfs".
+#define EVENT_ROLLBACK_STOPPED ((NTSTATUS)0xC00403E8)
 
 #ifdef TXF_TEST
 void txf_log(const char* text) {
@@ -62,6 +67,7 @@ void txf_log(const char* text) {
 void txf_init(void) {
     ExInitializeResourceLite(&txf_lock);
     ExInitializeResourceLite(&txf_join_lock);
+    KeInitializeMutex(&txf_folder_mutex, 0);
     InitializeListHead(&txf_list);
 }
 
@@ -426,18 +432,23 @@ static NTSTATUS undo_folder(txn* t, root* subvol, file_ref** pdir) {
     KeWaitForSingleObject(&t->mutex, Executive, KernelMode, false, NULL);
 
     if (!t->dir) {
+        // The callers hold fileref_lock shared, so two transactions can come here at once.
+        KeWaitForSingleObject(&txf_folder_mutex, Executive, KernelMode, false, NULL);
+
         Status = open_all(Vcb, subvol, true, &all);
-        if (!NT_SUCCESS(Status))
-            goto end;
 
-        _snprintf(name, sizeof(name), "%016I64x", t->id);
-
-        Status = open_child(Vcb, all, name, 16, &old);
         if (NT_SUCCESS(Status)) {
-            free_fileref(old);
-            Status = STATUS_OBJECT_NAME_COLLISION;
-        } else if (Status == STATUS_OBJECT_NAME_NOT_FOUND)
-            Status = make_folder(Vcb, all, name, NULL, &t->dir);
+            _snprintf(name, sizeof(name), "%016I64x", t->id);
+
+            Status = open_child(Vcb, all, name, 16, &old);
+            if (NT_SUCCESS(Status)) {
+                free_fileref(old);
+                Status = STATUS_OBJECT_NAME_COLLISION;
+            } else if (Status == STATUS_OBJECT_NAME_NOT_FOUND)
+                Status = make_folder(Vcb, all, name, NULL, &t->dir);
+        }
+
+        KeReleaseMutex(&txf_folder_mutex, false);
 
         if (!NT_SUCCESS(Status))
             goto end;
@@ -688,13 +699,21 @@ NTSTATUS txf_park(txn* t, file_ref* fileref, PIRP Irp) {
     increase_fileref_refcount(dir);
 
     ExAcquireResourceExclusiveLite(fileref->fcb->Header.Resource, true);
-    Status = move_across_directories(fileref, NULL, dir, &utf8, &name, Irp);
+
+    // Another transaction can have changed the file since the delete was asked.
+    if (txf_conflict(fileref->fcb, t))
+        Status = STATUS_TRANSACTIONAL_CONFLICT;
+    else
+        Status = move_across_directories(fileref, NULL, dir, &utf8, &name, Irp);
+
+    if (NT_SUCCESS(Status))
+        fileref->fcb->txn_id = t->id;
+
     ExReleaseResourceLite(fileref->fcb->Header.Resource);
 
-    if (NT_SUCCESS(Status)) {
-        fileref->fcb->txn_id = t->id;
+    if (NT_SUCCESS(Status))
         put_note(t, xa);
-    } else {
+    else {
         // Nobody knows how far the move got.
         txf_fail(t);
         free_fileref(dir);
@@ -704,13 +723,13 @@ NTSTATUS txf_park(txn* t, file_ref* fileref, PIRP Irp) {
     return Status;
 }
 
-static txn* find_by_id(uint64_t id);
+static txn* find_by_id(device_extension* Vcb, uint64_t id);
 
 // The last step of a delete that was asked for inside a transaction: the file moves to the undo folder.
 // When the transaction is over, the file stays: its delete was undone, or it came too late.
 // The caller holds tree_lock, and fileref_lock exclusively.
 void txf_delete(file_ref* fileref, PIRP Irp) {
-    txn* t = find_by_id(fileref->txn_id);
+    txn* t = find_by_id(fileref->fcb->Vcb, fileref->txn_id);
 
     if (t && txf_enter(t)) {
         // A delete that can't be made is a change that is missing at the commit.
@@ -818,6 +837,11 @@ static NTSTATUS share_extents(struct _fcb* from_fcb, struct _fcb* to_fcb, LIST_E
     return STATUS_SUCCESS;
 }
 
+// A file, or a symbolic link to a file: btrfs keeps the target of the link as the data.
+static bool holds_data(fcb* fcb) {
+    return fcb->type == BTRFS_FT_REG_FILE || fcb->type == BTRFS_FT_SYMLINK;
+}
+
 static void replace_string(ANSI_STRING* to, ANSI_STRING* from) {
     if (to->Buffer)
         ExFreePool(to->Buffer);
@@ -847,7 +871,7 @@ NTSTATUS txf_save(txn* t, file_ref* fileref) {
         return STATUS_SUCCESS;
 
     if (fcb->ads || fcb == Vcb->volume_fcb || fcb == Vcb->dummy_fcb || fcb->Header.Flags2 & FSRTL_FLAG2_IS_PAGING_FILE ||
-        fcb->inode == SUBVOL_ROOT_INODE || (fcb->type != BTRFS_FT_REG_FILE && fcb->type != BTRFS_FT_DIR))
+        fcb->inode == SUBVOL_ROOT_INODE || (!holds_data(fcb) && fcb->type != BTRFS_FT_DIR))
         return STATUS_OPERATION_NOT_SUPPORTED_IN_TRANSACTION;
 
     ExAcquireResourceSharedLite(&Vcb->fileref_lock, true);
@@ -874,6 +898,12 @@ NTSTATUS txf_save(txn* t, file_ref* fileref) {
 
     if (fcb->txn_saved == t->id) {
         Status = STATUS_SUCCESS;
+        goto end;
+    }
+
+    // Two transactions can have the file open since before either changed it. The first change wins.
+    if (txf_conflict(fcb, t)) {
+        Status = STATUS_TRANSACTIONAL_CONFLICT;
         goto end;
     }
 
@@ -1032,7 +1062,7 @@ void txf_after_change(txn* t) {
 
 // The running transaction with this number, or of this KTM object on this volume.
 // Release it with txf_release.
-static txn* find(uint64_t id, device_extension* Vcb, void* object) {
+static txn* find(device_extension* Vcb, uint64_t id, void* object) {
     LIST_ENTRY* le;
     txn* found = NULL;
 
@@ -1041,7 +1071,7 @@ static txn* find(uint64_t id, device_extension* Vcb, void* object) {
     for (le = txf_list.Flink; le != &txf_list; le = le->Flink) {
         txn* t = CONTAINING_RECORD(le, txn, list_entry);
 
-        if (object ? (t->object == object && t->Vcb == Vcb) : t->id == id) {
+        if (t->Vcb == Vcb && (object ? t->object == object : t->id == id)) {
             InterlockedIncrement(&t->refcount);
             found = t;
             break;
@@ -1053,8 +1083,8 @@ static txn* find(uint64_t id, device_extension* Vcb, void* object) {
     return found;
 }
 
-static txn* find_by_id(uint64_t id) {
-    return id == 0 ? NULL : find(id, NULL, NULL);
+static txn* find_by_id(device_extension* Vcb, uint64_t id) {
+    return id == 0 ? NULL : find(Vcb, id, NULL);
 }
 
 // True if another running transaction has changed this file. NTFS refuses a second writer too.
@@ -1065,7 +1095,7 @@ bool txf_conflict(fcb* fcb, txn* t) {
     if (id == 0 || (t && t->id == id))
         return false;
 
-    other = find_by_id(id);
+    other = find_by_id(fcb->Vcb, id);
     if (!other) {
         // That transaction is over. A newer one may have put its own number in meanwhile.
         InterlockedCompareExchange64((LONG64*)&fcb->txn_id, 0, (LONG64)id);
@@ -1201,13 +1231,13 @@ NTSTATUS txf_open(device_extension* Vcb, PFILE_OBJECT FileObject, txn** pt) {
     if (!block || !block->TransactionObject)
         return STATUS_SUCCESS;
 
-    *pt = find(0, Vcb, block->TransactionObject);
+    *pt = find(Vcb, 0, block->TransactionObject);
     if (*pt)
         return STATUS_SUCCESS;
 
     ExAcquireResourceExclusiveLite(&txf_join_lock, true);
 
-    *pt = find(0, Vcb, block->TransactionObject);
+    *pt = find(Vcb, 0, block->TransactionObject);
     if (!*pt)
         Status = join(Vcb, block->TransactionObject, pt);
 
@@ -1223,7 +1253,7 @@ txn* txf_find(device_extension* Vcb, PFILE_OBJECT FileObject) {
     if (!block || !block->TransactionObject)
         return NULL;
 
-    return find(0, Vcb, block->TransactionObject);
+    return find(Vcb, 0, block->TransactionObject);
 }
 
 // Ties a new handle to its transaction. Takes over the caller's reference.
@@ -1301,11 +1331,32 @@ static NTSTATUS remove_name(file_ref* fr) {
     return Status;
 }
 
+#ifdef TXF_TEST
+// The only way for a test to see a rollback stop: the undo of a new file of one of these names fails.
+// The second kind fails like low memory, and only while Windows runs, not at the next start.
+#define TEST_UNDO_FAIL "txf-test-undo-fail"
+#define TEST_UNDO_NOMEM "txf-test-undo-nomem"
+
+static bool test_at_start;
+
+static bool test_name(note_data* note, const char* name) {
+    return note->name_len == strlen(name) && RtlCompareMemory(note->names, name, note->name_len) == note->name_len;
+}
+#endif
+
 // Deletes what a transaction created. The name may be gone, or belong to another file by now:
 // then nothing of the transaction is left there.
 static NTSTATUS undo_created(device_extension* Vcb, root* subvol, note_data* note) {
     NTSTATUS Status;
     file_ref *parent, *fr;
+
+#ifdef TXF_TEST
+    if (test_name(note, TEST_UNDO_FAIL))
+        return STATUS_UNSUCCESSFUL;
+
+    if (test_name(note, TEST_UNDO_NOMEM) && !test_at_start)
+        return STATUS_INSUFFICIENT_RESOURCES;
+#endif
 
     Status = open_inode(Vcb, subvol, note->dir, &parent);
     if (Status == STATUS_OBJECT_NAME_NOT_FOUND)
@@ -1321,10 +1372,9 @@ static NTSTATUS undo_created(device_extension* Vcb, root* subvol, note_data* not
     else if (!NT_SUCCESS(Status))
         return Status;
 
-    if (fr->fcb->inode != note->inode || fr->fcb->subvol != subvol)
+    // A folder that another program put files in stays, with those files.
+    if (fr->fcb->inode != note->inode || fr->fcb->subvol != subvol || (fr->fcb->type == BTRFS_FT_DIR && fr->fcb->inode_item.size != 0))
         Status = STATUS_SUCCESS;
-    else if (fr->fcb->type == BTRFS_FT_DIR && fr->fcb->inode_item.size != 0)
-        Status = STATUS_DIRECTORY_NOT_EMPTY; // another program put files in it
     else
         Status = remove_name(fr);
 
@@ -1414,26 +1464,91 @@ end:
     return Status;
 }
 
-static void copy_string(ANSI_STRING* to, ANSI_STRING* from) {
-    ANSI_STRING copy;
+typedef struct {
+    SECURITY_DESCRIPTOR* sd;
+    ANSI_STRING ea, reparse;
+    LIST_ENTRY xattrs;
+} kept_properties;
 
-    copy.Buffer = NULL;
-    copy.Length = copy.MaximumLength = 0;
+static void free_properties(kept_properties* p) {
+    if (p->sd)
+        ExFreePool(p->sd);
 
-    if (from->Buffer && from->Length > 0) {
-        copy.Buffer = ExAllocatePoolWithTag(PagedPool, from->Length, ALLOC_TAG);
+    if (p->ea.Buffer)
+        ExFreePool(p->ea.Buffer);
 
-        if (copy.Buffer) {
-            RtlCopyMemory(copy.Buffer, from->Buffer, from->Length);
-            copy.Length = copy.MaximumLength = from->Length;
+    if (p->reparse.Buffer)
+        ExFreePool(p->reparse.Buffer);
+
+    while (!IsListEmpty(&p->xattrs)) {
+        ExFreePool(CONTAINING_RECORD(RemoveHeadList(&p->xattrs), xattr, list_entry));
+    }
+}
+
+static bool copy_string(ANSI_STRING* to, ANSI_STRING* from) {
+    to->Buffer = NULL;
+    to->Length = to->MaximumLength = 0;
+
+    if (!from->Buffer || from->Length == 0)
+        return true;
+
+    to->Buffer = ExAllocatePoolWithTag(PagedPool, from->Length, ALLOC_TAG);
+    if (!to->Buffer)
+        return false;
+
+    RtlCopyMemory(to->Buffer, from->Buffer, from->Length);
+    to->Length = to->MaximumLength = from->Length;
+
+    return true;
+}
+
+// Copies the properties of `saved`. All the memory a restore needs is taken here, before the
+// first change to the file.
+static NTSTATUS copy_properties(struct _fcb* saved, kept_properties* p) {
+    LIST_ENTRY* le;
+
+    RtlZeroMemory(p, sizeof(kept_properties));
+    InitializeListHead(&p->xattrs);
+
+    if (saved->sd) {
+        ULONG len = RtlLengthSecurityDescriptor(saved->sd);
+
+        p->sd = ExAllocatePoolWithTag(PagedPool, len, ALLOC_TAG);
+        if (!p->sd)
+            return STATUS_INSUFFICIENT_RESOURCES;
+
+        RtlCopyMemory(p->sd, saved->sd, len);
+    }
+
+    if (!copy_string(&p->ea, &saved->ea_xattr) || !copy_string(&p->reparse, &saved->reparse_xattr)) {
+        free_properties(p);
+        return STATUS_INSUFFICIENT_RESOURCES;
+    }
+
+    for (le = saved->xattrs.Flink; le != &saved->xattrs; le = le->Flink) {
+        xattr* xa = CONTAINING_RECORD(le, xattr, list_entry);
+
+        if (xa->valuelen > 0) {
+            xattr* xa2 = ExAllocatePoolWithTag(PagedPool, offsetof(xattr, data[0]) + xa->namelen + xa->valuelen, ALLOC_TAG);
+
+            if (!xa2) {
+                free_properties(p);
+                return STATUS_INSUFFICIENT_RESOURCES;
+            }
+
+            xa2->namelen = xa->namelen;
+            xa2->valuelen = xa->valuelen;
+            xa2->dirty = true;
+            RtlCopyMemory(xa2->data, xa->data, xa->namelen + xa->valuelen);
+            InsertTailList(&p->xattrs, &xa2->list_entry);
         }
     }
 
-    replace_string(to, &copy);
+    return STATUS_SUCCESS;
 }
 
-// Puts the properties of `saved` back on fcb. The caller holds both exclusively.
-static void restore_properties(struct _fcb* fcb, struct _fcb* saved) {
+// Puts the properties of `saved` back on fcb, from the copy `p`. The caller holds both exclusively.
+static void restore_properties(struct _fcb* fcb, struct _fcb* saved, kept_properties* p) {
     LIST_ENTRY* le;
     uint64_t size = fcb->inode_item.size, nbytes = fcb->inode_item.nbytes, generation = fcb->inode_item.generation;
     uint64_t sequence = fcb->inode_item.sequence;
@@ -1452,27 +1567,21 @@ static void restore_properties(struct _fcb* fcb, struct _fcb* saved) {
     fcb->atts_changed = true;
     fcb->atts_deleted = false;
 
-    if (saved->sd) {
-        ULONG len = RtlLengthSecurityDescriptor(saved->sd);
-        SECURITY_DESCRIPTOR* sd = ExAllocatePoolWithTag(PagedPool, len, ALLOC_TAG);
+    if (p->sd) {
+        if (fcb->sd)
+            ExFreePool(fcb->sd);
 
-        if (sd) {
-            RtlCopyMemory(sd, saved->sd, len);
-
-            if (fcb->sd)
-                ExFreePool(fcb->sd);
-
-            fcb->sd = sd;
-            fcb->sd_dirty = true;
-            fcb->sd_deleted = false;
-        }
+        fcb->sd = p->sd;
+        p->sd = NULL;
+        fcb->sd_dirty = true;
+        fcb->sd_deleted = false;
     }
 
-    copy_string(&fcb->ea_xattr, &saved->ea_xattr);
+    replace_string(&fcb->ea_xattr, &p->ea);
     fcb->ealen = saved->ealen;
     fcb->ea_changed = true;
 
-    copy_string(&fcb->reparse_xattr, &saved->reparse_xattr);
+    replace_string(&fcb->reparse_xattr, &p->reparse);
     fcb->reparse_xattr_changed = true;
 
     if (fcb->prop_compression != saved->prop_compression) {
@@ -1487,20 +1596,8 @@ static void restore_properties(struct _fcb* fcb, struct _fcb* saved) {
         xa->dirty = true;
     }
 
-    for (le = saved->xattrs.Flink; le != &saved->xattrs; le = le->Flink) {
-        xattr* xa = CONTAINING_RECORD(le, xattr, list_entry);
-
-        if (xa->valuelen > 0) {
-            xattr* xa2 = ExAllocatePoolWithTag(PagedPool, offsetof(xattr, data[0]) + xa->namelen + xa->valuelen, ALLOC_TAG);
-
-            if (xa2) {
-                xa2->namelen = xa->namelen;
-                xa2->valuelen = xa->valuelen;
-                xa2->dirty = true;
-                RtlCopyMemory(xa2->data, xa->data, xa->namelen + xa->valuelen);
-                InsertTailList(&fcb->xattrs, &xa2->list_entry);
-            }
-        }
+    while (!IsListEmpty(&p->xattrs)) {
+        InsertTailList(&fcb->xattrs, RemoveHeadList(&p->xattrs));
     }
 
     fcb->xattrs_changed = true;
@@ -1524,6 +1621,7 @@ static NTSTATUS undo_saved(device_extension* Vcb, file_ref* dir, note_data* note
     CC_FILE_SIZES sizes;
     PFILE_OBJECT cache_owner;
     LARGE_INTEGER offset;
+    kept_properties props;
     int64_t old_size = 0;
     bool file = false, shorter = false;
 
@@ -1537,7 +1635,10 @@ static NTSTATUS undo_saved(device_extension* Vcb, file_ref* dir, note_data* note
     if (NT_SUCCESS(Status))
         Status = open_inode(Vcb, dir->fcb->subvol, note->inode, &fr);
 
-    if (NT_SUCCESS(Status) && (fr->fcb->type != copy->fcb->type || fr->fcb == copy->fcb || fr->fcb->ads || txf_is_private(fr)))
+    // The file itself can be in the undo folder: the transaction deleted it after this change.
+    // A file can have become a symbolic link, or the other way round.
+    if (NT_SUCCESS(Status) && (fr->fcb == copy->fcb || fr->fcb->ads ||
+        (fr->fcb->type != copy->fcb->type && (!holds_data(fr->fcb) || !holds_data(copy->fcb)))))
         Status = STATUS_OBJECT_NAME_NOT_FOUND;
 
     ExReleaseResourceLite(&Vcb->fileref_lock);
@@ -1548,7 +1649,7 @@ static NTSTATUS undo_saved(device_extension* Vcb, file_ref* dir, note_data* note
 
     fcb = fr->fcb;
     saved = copy->fcb;
-    file = fcb->type == BTRFS_FT_REG_FILE;
+    file = holds_data(fcb);
 
     // Whatever the cache still holds goes to the blocks that are dropped below.
     if (file && fcb->nonpaged->segment_object.DataSectionObject)
@@ -1559,10 +1660,10 @@ static NTSTATUS undo_saved(device_extension* Vcb, file_ref* dir, note_data* note
     ExAcquireResourceExclusiveLite(fcb->Header.Resource, true);
     ExAcquireResourceExclusiveLite(saved->Header.Resource, true);
 
-    if (file) {
-        old_size = max(fcb->Header.FileSize.QuadPart, fcb->Header.AllocationSize.QuadPart);
+    Status = copy_properties(saved, &props);
 
-        Status = STATUS_SUCCESS;
+    if (NT_SUCCESS(Status) && file) {
+        old_size = max(fcb->Header.FileSize.QuadPart, fcb->Header.AllocationSize.QuadPart);
 
         if (old_size > 0)
             Status = excise_extents(Vcb, fcb, 0, sector_align((uint64_t)old_size, Vcb->superblock.sectorsize), NULL, &rollback);
@@ -1570,15 +1671,20 @@ static NTSTATUS undo_saved(device_extension* Vcb, file_ref* dir, note_data* note
         if (NT_SUCCESS(Status))
             Status = share_extents(saved, fcb, &rollback);
 
-        if (!NT_SUCCESS(Status)) {
-            do_rollback(Vcb, &rollback);
-            ExReleaseResourceLite(saved->Header.Resource);
-            ExReleaseResourceLite(fcb->Header.Resource);
-            ExReleaseResourceLite(&fcb->nonpaged->size_lock);
-            ExReleaseResourceLite(&Vcb->tree_lock);
-            goto end;
-        }
+        if (!NT_SUCCESS(Status))
+            free_properties(&props);
+    }
 
+    if (!NT_SUCCESS(Status)) {
+        do_rollback(Vcb, &rollback);
+        ExReleaseResourceLite(saved->Header.Resource);
+        ExReleaseResourceLite(fcb->Header.Resource);
+        ExReleaseResourceLite(&fcb->nonpaged->size_lock);
+        ExReleaseResourceLite(&Vcb->tree_lock);
+        goto end;
+    }
+
+    if (file) {
         clear_rollback(&rollback);
 
         shorter = saved->Header.FileSize.QuadPart < fcb->Header.FileSize.QuadPart;
@@ -1590,7 +1696,17 @@ static NTSTATUS undo_saved(device_extension* Vcb, file_ref* dir, note_data* note
         fcb->Header.ValidDataLength = saved->Header.ValidDataLength;
     }
 
-    restore_properties(fcb, saved);
+    restore_properties(fcb, saved, &props);
+
+    if (fcb->type != saved->type) {
+        fcb->type = saved->type;
+
+        if (fr->dc) {
+            fr->dc->type = fcb->type;
+            mark_fileref_dirty(fr);
+        }
+    }
+
     mark_fcb_dirty(fcb);
     delete_xattr_note(dir->fcb, xa);
 
@@ -1659,13 +1775,13 @@ typedef struct {
 } note_ref;
 
 // Undoes the notes of an undo folder, the last one first. Stops at the first step that fails:
-// the steps before it in time count on it. Returns false then.
-static bool undo_notes(device_extension* Vcb, file_ref* dir) {
+// the steps before it in time count on it. Returns what that step said.
+static NTSTATUS undo_notes(device_extension* Vcb, file_ref* dir) {
+    NTSTATUS Status = STATUS_SUCCESS;
     LIST_ENTRY* le;
     ULONG count = 0, i;
     note_ref* notes;
     uint32_t seq;
-    bool all = true;
 
     for (le = dir->fcb->xattrs.Flink; le != &dir->fcb->xattrs; le = le->Flink) {
         xattr* xa = CONTAINING_RECORD(le, xattr, list_entry);
@@ -1675,11 +1791,11 @@ static bool undo_notes(device_extension* Vcb, file_ref* dir) {
     }
 
     if (count == 0)
-        return true;
+        return STATUS_SUCCESS;
 
     notes = ExAllocatePoolWithTag(PagedPool, count * sizeof(note_ref), ALLOC_TAG);
     if (!notes)
-        return false;
+        return STATUS_INSUFFICIENT_RESOURCES;
 
     i = 0;
     for (le = dir->fcb->xattrs.Flink; le != &dir->fcb->xattrs && i < count; le = le->Flink) {
@@ -1699,8 +1815,7 @@ static bool undo_notes(device_extension* Vcb, file_ref* dir) {
         }
     }
 
-    while (i > 0 && all) {
-        NTSTATUS Status;
+    while (i > 0 && NT_SUCCESS(Status)) {
         xattr* xa = notes[--i].xa;
         note_data* note = (note_data*)(xa->data + xa->namelen);
 
@@ -1727,13 +1842,46 @@ static bool undo_notes(device_extension* Vcb, file_ref* dir) {
         if (!NT_SUCCESS(Status)) {
             ERR("could not undo note %08x: %08lx\n", notes[i].seq, Status);
             TXF_LOG("\r\nTXF undo failed: note %08x kind %u file %I64x: %08lx\r\n", notes[i].seq, note->type, note->inode, Status);
-            all = false;
         }
     }
 
     ExFreePool(notes);
 
-    return all;
+    return Status;
+}
+
+// Tells the administrator that an undo folder stays, in Windows' system event log.
+static void log_stopped(device_extension* Vcb, file_ref* dir, NTSTATUS why) {
+    static const WCHAR text[] = L": the rollback of a file transaction stopped";
+    static const WCHAR prefix[] = L"\\" UNDO_FOLDER L"\\";
+    USHORT name = dir->dc ? dir->dc->name.Length : 0;
+    ULONG size = sizeof(IO_ERROR_LOG_PACKET) + sizeof(prefix) - sizeof(WCHAR) + name + sizeof(text);
+    IO_ERROR_LOG_PACKET* entry;
+    uint8_t* to;
+
+    if (size > ERROR_LOG_MAXIMUM_SIZE)
+        return;
+
+    entry = IoAllocateErrorLogEntry(Vcb->devobj, (UCHAR)size);
+    if (!entry)
+        return;
+
+    RtlZeroMemory(entry, size);
+    entry->ErrorCode = EVENT_ROLLBACK_STOPPED;
+    entry->FinalStatus = why;
+    entry->NumberOfStrings = 1;
+    entry->StringOffset = sizeof(IO_ERROR_LOG_PACKET);
+
+    to = (uint8_t*)entry + entry->StringOffset;
+    RtlCopyMemory(to, prefix, sizeof(prefix) - sizeof(WCHAR));
+    to += sizeof(prefix) - sizeof(WCHAR);
+
+    if (name > 0)
+        RtlCopyMemory(to, dir->dc->name.Buffer, name);
+
+    RtlCopyMemory(to + name, text, sizeof(text));
+
+    IoWriteErrorLogEntry(entry);
 }
 
 // Ends an undo folder: confirms what it holds, or undoes it. Then deletes it.
@@ -1758,16 +1906,27 @@ static bool finish_folder(device_extension* Vcb, file_ref* dir, bool commit, xat
     ExReleaseResourceLite(&Vcb->tree_lock);
 
     // A failed undo is not tried again: the files may have changed since.
-    if (failed)
+    if (failed) {
+        TXF_LOG("\r\nTXF failed folder left alone\r\n");
         return false;
+    }
 
-    if (!commit && !undo_notes(Vcb, dir)) {
-        ExAcquireResourceSharedLite(&Vcb->tree_lock, true);
-        add_mark(dir->fcb, NOTE_FAILED);
-        ExReleaseResourceLite(&Vcb->tree_lock);
+    if (!commit) {
+        NTSTATUS Status = undo_notes(Vcb, dir);
 
-        ERR("undo folder %I64x stays: not all of its transaction could be undone\n", dir->fcb->inode);
-        return false;
+        if (!NT_SUCCESS(Status)) {
+            // Low memory passes, so the next start tries again. Any other reason would still be there.
+            if (Status != STATUS_INSUFFICIENT_RESOURCES) {
+                ExAcquireResourceSharedLite(&Vcb->tree_lock, true);
+                add_mark(dir->fcb, NOTE_FAILED);
+                ExReleaseResourceLite(&Vcb->tree_lock);
+            }
+
+            ERR("undo folder %I64x stays: not all of its transaction could be undone\n", dir->fcb->inode);
+            log_stopped(Vcb, dir, Status);
+
+            return false;
+        }
     }
 
     while (!ended) {
@@ -2057,13 +2216,18 @@ void txf_forget_volume(device_extension* Vcb) {
     ExReleaseResourceLite(&txf_lock);
 }
 
-// After a mount: ends the transactions that a power cut left open. Call it without locks.
+// After a mount: ends the transactions that a power cut left open. mount_vol calls it with tree_lock
+// held, before any program can open a file.
 void txf_recover(device_extension* Vcb) {
     LIST_ENTRY* le;
     bool found = false;
 
     if (Vcb->readonly)
         return;
+
+#ifdef TXF_TEST
+    test_at_start = true;
+#endif
 
     for (le = Vcb->roots.Flink; le != &Vcb->roots; le = le->Flink) {
         root* r = CONTAINING_RECORD(le, root, list_entry);
@@ -2148,6 +2312,10 @@ void txf_recover(device_extension* Vcb) {
             free_fileref(all);
     }
 
+#ifdef TXF_TEST
+    test_at_start = false;
+#endif
+
     if (found)
         do_flush(Vcb);
 }
@@ -2162,14 +2330,52 @@ static bool is_undo_name(PUNICODE_STRING name, bool any_case) {
 }
 
 // True for the undo folders and what they hold. Programs may look, and no more.
+// True for the folder \$Txf of a subvolume.
+static bool is_all(file_ref* fileref) {
+    return fileref->parent->fcb->inode == SUBVOL_ROOT_INODE && fileref->parent->fcb->subvol == fileref->fcb->subvol &&
+           fileref->dc && is_undo_name(&fileref->dc->name, false);
+}
+
 bool txf_is_private(file_ref* fileref) {
     for (; fileref && fileref->parent; fileref = fileref->parent) {
-        if (fileref->parent->fcb->inode == SUBVOL_ROOT_INODE && fileref->parent->fcb->subvol == fileref->fcb->subvol &&
-            fileref->dc && is_undo_name(&fileref->dc->name, false))
+        if (is_all(fileref))
             return true;
     }
 
     return false;
+}
+
+// True if this open may change or delete something in the undo folders: only what a rollback that
+// stopped has left, and only for who may delete that undo folder, so the system and administrators.
+bool txf_may_clear(file_ref* fileref, PIRP Irp) {
+    PIO_STACK_LOCATION IrpSp = IoGetCurrentIrpStackLocation(Irp);
+    SECURITY_SUBJECT_CONTEXT* subject = &IrpSp->Parameters.Create.SecurityContext->AccessState->SubjectSecurityContext;
+    file_ref *dir = NULL, *fr;
+    ACCESS_MASK granted;
+    NTSTATUS Status;
+    bool ok;
+
+    // The undo folder of one transaction is the folder right below \$Txf.
+    for (fr = fileref; fr && fr->parent && !is_all(fr); fr = fr->parent) {
+        dir = fr;
+    }
+
+    if (!fr || !fr->parent || !dir)
+        return false;
+
+    ExAcquireResourceSharedLite(dir->fcb->Header.Resource, true);
+
+    ok = find_xattr(dir->fcb, NOTE_FAILED) && dir->fcb->sd;
+
+    if (ok) {
+        SeLockSubjectContext(subject);
+        ok = SeAccessCheck(dir->fcb->sd, subject, true, DELETE, 0, NULL, IoGetFileObjectGenericMapping(), UserMode, &granted, &Status);
+        SeUnlockSubjectContext(subject);
+    }
+
+    ExReleaseResourceLite(dir->fcb->Header.Resource);
+
+    return ok;
 }
 
 // True if no program may add this name to this folder: the folder is an undo folder, or the
