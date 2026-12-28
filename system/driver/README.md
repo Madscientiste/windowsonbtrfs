@@ -7,8 +7,7 @@ Harmstone, and our fixes from December 2026 are on top.
 [LICENCE](LICENCE). It builds on the GPL, whose text is in [LICENCE.GPL](LICENCE.GPL).
 
 **Fix numbers:** some pages say "former patch 41". Our first 44 fixes were numbered patch files, and
-`git log --grep 'Former patch: 41'` finds the commit that replaced
-number 41.
+`git log --grep 'Former patch: 41'` finds the commit that replaced it.
 
 - **`src/`:** the driver. `git blame` on a line leads to the commit that says why it is there.
   - `treelog.c` logs safe writes and replays the log after a power cut.
