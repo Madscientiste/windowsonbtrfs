@@ -21,10 +21,10 @@ def shot(name):
     qmp.ppm_to_png(f"{run}/screen.ppm", name)
 
 
-# The menu draws its first card in this colour (CARD_ON in picker.cpp).
+# The blue of the Windows logo (LOGO in picker.cpp) only shows up with the menu.
 for _ in range(600):
     qmp.cmd(f, "screendump", filename=f"{run}/screen.ppm")
-    if open(f"{run}/screen.ppm", "rb").read().count(b"\x1f\x26\x35") > 5000:
+    if open(f"{run}/screen.ppm", "rb").read().count(b"\x00\x78\xd4") > 300:
         break
     time.sleep(0.2)
 else:

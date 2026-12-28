@@ -90,7 +90,6 @@ Windows="Windows ${SRC#win}"
 
 [Windows]
 SystemPath=btrfs($UUID)\\Windows
-Detail=Start normally
 INI
 put_quibble "$TMP/disk.raw@@$((ESP * 512))" "$LAB/quibble/$QUIBBLE" "$NEW/freeldr.ini"
 

@@ -91,6 +91,16 @@ takes the place of the Windows Boot Manager screen. The menu lists each Windows 
 snapshots, with a look we choose. A Windows still on NTFS stays in the list too: our loader
 hands it over to Microsoft's boot manager.
 
+Starting a snapshot runs a copy of it, so the snapshot itself never changes. From there, two ways
+lead back to a working computer:
+
+- **Keep the copy.** It becomes the normal Windows. This is quick, and nobody has to know what broke.
+- **Repair the broken Windows from the copy**, then restart into it. This saves the work done since the
+  snapshot.
+
+Still to decide for the repair: how the broken Windows shows up (an extra drive, for example), how to
+copy recent files out of it, which of Windows' repair tools work on it, and when old copies are deleted.
+
 It passes when a VM with a deliberately broken Windows starts again from a snapshot chosen in
 the menu. No real computer gets our driver before this step passes, along with long stress and
 power-cut tests.

@@ -1,7 +1,7 @@
 diff --git a/btrfs/src/btrfs.c b/btrfs/src/btrfs.c
 --- a/btrfs/src/btrfs.c
 +++ b/btrfs/src/btrfs.c
-@@ -60,6 +60,7 @@
+@@ -60,6 +60,7 @@ typedef struct {
      EFI_SIMPLE_FILE_SYSTEM_PROTOCOL proto;
      EFI_QUIBBLE_PROTOCOL quibble_proto;
      EFI_OPEN_SUBVOL_PROTOCOL open_subvol_proto;
@@ -9,7 +9,7 @@ diff --git a/btrfs/src/btrfs.c b/btrfs/src/btrfs.c
      superblock* sb;
      EFI_HANDLE controller;
      EFI_BLOCK_IO_PROTOCOL* block;
-@@ -2297,6 +2298,69 @@
+@@ -2297,6 +2298,70 @@ static EFI_STATUS get_subvol_path(volume* vol, uint64_t subvol, LIST_ENTRY* path
      return EFI_SUCCESS;
  }
  
@@ -31,7 +31,8 @@ diff --git a/btrfs/src/btrfs.c b/btrfs/src/btrfs.c
 +        LIST_ENTRY pathbits;
 +        uint64_t parent;
 +
-+        if (r->id < 0x100 || r->id >= 0xffffffffffffff00)
++        // the top of the disk counts too: that Windows is the old one when a snapshot became the normal one
++        if (r->id != BTRFS_ROOT_FSTREE && (r->id < 0x100 || r->id >= 0xffffffffffffff00))
 +            continue;
 +
 +        if (found < *Count) {
@@ -41,7 +42,7 @@ diff --git a/btrfs/src/btrfs.c b/btrfs/src/btrfs.c
 +            InitializeListHead(&pathbits);
 +
 +            // a deleted subvolume that is still being cleaned up has no name
-+            if (EFI_ERROR(get_subvol_path(vol, r->id, &pathbits, &parent)))
++            if (r->id != BTRFS_ROOT_FSTREE && EFI_ERROR(get_subvol_path(vol, r->id, &pathbits, &parent)))
 +                continue;
 +
 +            info->id = r->id;
@@ -79,7 +80,7 @@ diff --git a/btrfs/src/btrfs.c b/btrfs/src/btrfs.c
  static EFI_STATUS EFIAPI open_subvol(EFI_OPEN_SUBVOL_PROTOCOL* This, UINT64 Subvol, EFI_FILE_HANDLE* File) {
      EFI_STATUS Status;
      volume* vol = _CR(This, volume, open_subvol_proto);
-@@ -2488,6 +2552,7 @@
+@@ -2488,6 +2553,7 @@ static EFI_STATUS EFIAPI drv_start(EFI_DRIVER_BINDING_PROTOCOL* This, EFI_HANDLE
      EFI_GUID fs_guid = EFI_SIMPLE_FILE_SYSTEM_PROTOCOL_GUID;
      EFI_GUID quibble_guid = EFI_QUIBBLE_PROTOCOL_GUID;
      EFI_GUID open_subvol_guid = EFI_OPEN_SUBVOL_GUID;
@@ -87,7 +88,7 @@ diff --git a/btrfs/src/btrfs.c b/btrfs/src/btrfs.c
      EFI_BLOCK_IO_PROTOCOL* block;
      uint32_t sblen;
      superblock* sb;
-@@ -2591,10 +2656,12 @@
+@@ -2591,10 +2657,12 @@ static EFI_STATUS EFIAPI drv_start(EFI_DRIVER_BINDING_PROTOCOL* This, EFI_HANDLE
      vol->quibble_proto.GetWindowsDriverName = get_driver_name;
  
      vol->open_subvol_proto.OpenSubvol = open_subvol;
@@ -157,6 +158,29 @@ diff --git a/src/boot.cpp b/src/boot.cpp
                                   char** arc_name, char** path, EFI_HANDLE* fs_handle) {
      EFI_STATUS Status;
      EFI_GUID guid = SIMPLE_FILE_SYSTEM_PROTOCOL;
+diff --git a/src/font.s b/src/font.s
+--- a/src/font.s
++++ b/src/font.s
+@@ -1,10 +1,12 @@
+ .section ".rodata", "r"
+ 
+-.global _font_data_start
+-_font_data_start:
+-.incbin "../font.ttf"
+-.font_data_end:
++.global _font_regular
++_font_regular:
++.incbin "../selawk.ttf"
+ 
+-.global _font_size
+-_font_size:
+-.quad .font_data_end - _font_data_start
++.global _font_semibold
++_font_semibold:
++.incbin "../selawksb.ttf"
++
++.global _font_end
++_font_end:
 diff --git a/src/menu.cpp b/src/menu.cpp
 --- a/src/menu.cpp
 +++ b/src/menu.cpp
@@ -168,7 +192,7 @@ diff --git a/src/menu.cpp b/src/menu.cpp
  
  typedef struct {
      LIST_ENTRY list_entry;
-@@ -51,6 +52,18 @@
+@@ -51,6 +52,18 @@ extern text_pos console_pos;
  static const char timeout_message[] = "Time until selected option is chosen: ";
  static const wchar_t timeout_messagew[] = L"Time until selected option is chosen: ";
  
@@ -187,7 +211,7 @@ diff --git a/src/menu.cpp b/src/menu.cpp
  static EFI_STATUS parse_ini_file(char* data, LIST_ENTRY* ini_sections) {
      EFI_STATUS Status;
      char* s = data;
-@@ -344,7 +357,10 @@
+@@ -344,7 +357,10 @@ static EFI_STATUS populate_options_from_ini(LIST_ENTRY* ini_sections, unsigned i
                              }
  
                              memcpy(opt->options, v2->value, len + 1);
@@ -199,7 +223,7 @@ diff --git a/src/menu.cpp b/src/menu.cpp
                      }
  
                      le2 = le2->Flink;
-@@ -453,6 +469,228 @@
+@@ -453,6 +469,235 @@ end2:
      return Status;
  }
  
@@ -231,7 +255,7 @@ diff --git a/src/menu.cpp b/src/menu.cpp
 +
 +// Our snapshots are named "2026-12-27 18.30 Before the update", in local time. Others get their creation date.
 +static void name_snapshot(boot_option* opt, const EFI_SUBVOL_INFO* info, int64_t today, uint64_t* sort) {
-+    static const char pattern[] = "0000-00-00 00.00";
++    static const char pattern[] = "0000-00-00 00.00", previous[] = "Previous Windows";
 +    const char* n = info->name;
 +    unsigned int v[5] = {}, field = 0;
 +    char s[80], *p = s;
@@ -239,6 +263,13 @@ diff --git a/src/menu.cpp b/src/menu.cpp
 +    int64_t days;
 +    int year;
 +    unsigned int month, day;
++
++    // The top of the disk has no name and no date. It only gets here once a snapshot has replaced that Windows.
++    if (!n[0]) {
++        *sort = UINT64_MAX;
++        opt->name = copy_string(previous, sizeof(previous) - 1);
++        return;
++    }
 +
 +    for (unsigned int i = 0; i < sizeof(pattern) - 1 && ours; i++) {
 +        if (pattern[i] == '0') {
@@ -358,8 +389,8 @@ diff --git a/src/menu.cpp b/src/menu.cpp
 +        unsigned int at;
 +        char s[40], *p;
 +
-+        // Windows can't start from a read-only snapshot.
-+        if (infos[i].readonly || infos[i].is_default)
++        // Read-only ones are fine: the Windows driver runs a copy of them.
++        if (infos[i].is_default)
 +            continue;
 +
 +        if (EFI_ERROR(open->OpenSubvol(open, infos[i].id, &top)))
@@ -428,7 +459,7 @@ diff --git a/src/menu.cpp b/src/menu.cpp
  static EFI_STATUS draw_box(EFI_SIMPLE_TEXT_OUT_PROTOCOL* con, unsigned int x, unsigned int y,
                             unsigned int w, unsigned int h) {
      EFI_STATUS Status;
-@@ -763,7 +1001,14 @@
+@@ -763,7 +1008,14 @@ EFI_STATUS show_menu(EFI_SYSTEM_TABLE* systable, boot_option** ret) {
          return EFI_ABORTED;
      }
  
@@ -447,26 +478,84 @@ diff --git a/src/menu.cpp b/src/menu.cpp
 diff --git a/src/print.cpp b/src/print.cpp
 --- a/src/print.cpp
 +++ b/src/print.cpp
-@@ -187,7 +187,7 @@
+@@ -15,9 +15,9 @@ text_pos console_pos;
+ static unsigned int console_width, console_height;
+ static FT_Library ft = NULL;
+ static FT_Face face = NULL;
+-static hb_blob_t* hb_blob = nullptr;
+-static hb_face_t* hb_face = nullptr;
+ static hb_font_t* hb_font = nullptr;
++static FT_Face faces[2]; // regular, semibold
++static hb_font_t* hb_fonts[2];
+ bool gop_console = false;
+ unsigned int font_height = 0;
+ uint8_t* ft_pool = nullptr;
+@@ -31,10 +31,9 @@ extern uint8_t edid[128];
+ static const unsigned int font_size_pt = 12;
  
-         auto bg_x = (int)p.x;
-         auto bg_y = (int)p.y;
--        for (unsigned int i = 0; i < glyph_count; i++) {
-+        for (unsigned int i = 0; i < glyph_count && bg_colour != NO_BACKGROUND; i++) {
-             error = FT_Load_Glyph(face, glyph_info[i].codepoint, FT_RENDER_MODE_NORMAL);
-             if (error) {
-                 bg_x += glyph_pos[i].x_advance / 64;
-@@ -418,6 +418,30 @@
-     return EFI_SUCCESS;
- }
+ // in font.s
+-extern void* font_data_start asm("_font_data_start");
+-extern size_t font_size asm ("_font_size");
+-
+-void* font_data = &font_data_start;
++extern const uint8_t font_regular[] asm("_font_regular");
++extern const uint8_t font_semibold[] asm("_font_semibold");
++extern const uint8_t font_end[] asm("_font_end");
  
-+void set_text_size(unsigned int pixels) {
-+    FT_Set_Pixel_Sizes(face, 0, pixels);
-+    hb_font_set_scale(hb_font, pixels * 64, pixels * 64);
+ struct alloc_header {
+     uint32_t size : 31;
+@@ -383,45 +382,123 @@ EFI_STATUS load_font() {
+         return EFI_INVALID_PARAMETER;
+     }
+ 
+-    error = FT_New_Memory_Face(ft, (const FT_Byte*)font_data, font_size, 0, &face);
+-    if (error) {
+-        char s[255], *p;
++    const uint8_t* const data[] = { font_regular, font_semibold, font_end };
+ 
+-        p = stpcpy(s, "FT_New_Memory_Face failed (");
+-        p = dec_to_str(p, error);
+-        p = stpcpy(p, ").\n");
++    for (unsigned int i = 0; i < 2; i++) {
++        auto size = (unsigned int)(data[i + 1] - data[i]);
+ 
+-        print_string(s);
++        error = FT_New_Memory_Face(ft, data[i], size, 0, &faces[i]);
++        if (error) {
++            char s[255], *p;
+ 
+-        return EFI_INVALID_PARAMETER;
+-    }
++            p = stpcpy(s, "FT_New_Memory_Face failed (");
++            p = dec_to_str(p, error);
++            p = stpcpy(p, ").\n");
+ 
+-    hb_blob = hb_blob_create((const char*)font_data, font_size, HB_MEMORY_MODE_READONLY,
+-                             nullptr, nullptr);
+-    if (!hb_blob) {
+-        print_string("hb_blob_create failed.\n");
+-        return EFI_INVALID_PARAMETER;
++            print_string(s);
++
++            return EFI_INVALID_PARAMETER;
++        }
++
++        auto blob = hb_blob_create((const char*)data[i], size, HB_MEMORY_MODE_READONLY, nullptr, nullptr);
++
++        hb_fonts[i] = hb_font_create(hb_face_create(blob, 0));
+     }
+ 
+-    hb_face = hb_face_create(hb_blob, 0);
+-    if (!hb_face) {
+-        print_string("hb_face_create failed.\n");
+-        return EFI_INVALID_PARAMETER;
++    face = faces[0];
++    hb_font = hb_fonts[0];
++
++    return EFI_SUCCESS;
 +}
 +
-+unsigned int text_width(std::string_view s) {
-+    unsigned int glyph_count, width = 0;
++static hb_buf shape(std::string_view s) {
 +    hb_buf buf{hb_buffer_create()};
 +
 +    hb_buffer_add_utf8(buf.get(), s.data(), s.size(), 0, s.size());
@@ -475,30 +564,105 @@ diff --git a/src/print.cpp b/src/print.cpp
 +    hb_buffer_set_language(buf.get(), hb_language_from_string("en", -1));
 +    hb_shape(hb_font, buf.get(), nullptr, 0);
 +
-+    auto glyph_pos = hb_buffer_get_glyph_positions(buf.get(), &glyph_count);
-+
-+    for (unsigned int i = 0; i < glyph_count; i++) {
-+        width += glyph_pos[i].x_advance;
-+    }
-+
-+    return width / 64;
++    return buf;
 +}
 +
++static int advance(const hb_buf& buf) {
++    unsigned int count;
++    int width = 0;
++    auto pos = hb_buffer_get_glyph_positions(buf.get(), &count);
++
++    for (unsigned int i = 0; i < count; i++) {
++        width += pos[i].x_advance;
+     }
+ 
+-    hb_font = hb_font_create(hb_face);
+-    if (!hb_font) {
+-        print_string("hb_font_create failed.\n");
+-        return EFI_INVALID_PARAMETER;
++    return width;
++}
++
++void set_text_style(unsigned int pixels, bool semibold) {
++    face = faces[semibold];
++    hb_font = hb_fonts[semibold];
++    FT_Set_Pixel_Sizes(face, 0, pixels);
++    hb_font_set_scale(hb_font, pixels * 64, pixels * 64);
++}
++
++int text_width(std::string_view s) {
++    return (advance(shape(s)) + 63) / 64;
++}
++
++// Positions are kept in 1/64 of a pixel, so the letters stay evenly spaced. Text wider than max ends in "...".
++int draw_label(std::string_view s, int x, int baseline, int max, uint32_t colour, plot_func plot) {
++    int start = x * 64, pen = start, end = (x + max) * 64;
++    auto buf = shape(s);
++    bool cut = advance(buf) > max * 64;
++
++    if (cut)
++        end -= advance(shape("..."));
++
++    auto draw = [&](const hb_buf& b) {
++        unsigned int count;
++        auto info = hb_buffer_get_glyph_infos(b.get(), &count);
++        auto pos = hb_buffer_get_glyph_positions(b.get(), &count);
++
++        for (unsigned int i = 0; i < count; i++) {
++            if (pen + pos[i].x_advance > end)
++                return;
++
++            if (!FT_Load_Glyph(face, info[i].codepoint, FT_LOAD_RENDER | FT_LOAD_NO_HINTING)) {
++                const auto& bitmap = face->glyph->bitmap;
++                int gx = ((pen + pos[i].x_offset + 32) >> 6) + face->glyph->bitmap_left;
++                int gy = baseline - face->glyph->bitmap_top - (pos[i].y_offset / 64);
++
++                for (int row = 0; row < (int)bitmap.rows; row++) {
++                    for (int col = 0; col < (int)bitmap.width; col++) {
++                        uint8_t cover = bitmap.buffer[(row * bitmap.pitch) + col];
++
++                        if (cover)
++                            plot(gx + col, gy + row, colour, cover / 255.0f);
++                    }
++                }
++            }
++
++            pen += pos[i].x_advance;
++        }
++    };
++
++    draw(buf);
++
++    if (cut) {
++        end = (x + max) * 64;
++        draw(shape("..."));
+     }
+ 
+-    return EFI_SUCCESS;
++    return (pen - start + 63) / 64;
+ }
+ 
  void init_gop_console() {
      FT_Error error;
      unsigned int dpi = 96;
+ 
++    face = faces[0];
++    hb_font = hb_fonts[0];
+     console_width = gop_info.HorizontalResolution / 8;
+     console_height = gop_info.VerticalResolution / 8;
+ 
 diff --git a/src/print.h b/src/print.h
 --- a/src/print.h
 +++ b/src/print.h
-@@ -13,6 +13,11 @@
+@@ -13,6 +13,11 @@ void print_error(const char* func, EFI_STATUS Status);
  void print_string(std::string_view s);
  void draw_text_ft(std::string_view s, text_pos& p, uint32_t bg_colour, uint32_t fg_colour);
  void init_gop_console();
-+void set_text_size(unsigned int pixels);
-+unsigned int text_width(std::string_view s);
 +
-+// as bg_colour: draw over what is already in shadow_fb
-+#define NO_BACKGROUND 0xff000000
++typedef void (*plot_func)(int x, int y, uint32_t colour, float alpha);
++void set_text_style(unsigned int pixels, bool semibold);
++int text_width(std::string_view s);
++int draw_label(std::string_view s, int x, int baseline, int max, uint32_t colour, plot_func plot);
  EFI_STATUS load_font();
  
  extern bool gop_console;

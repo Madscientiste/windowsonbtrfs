@@ -1,0 +1,50 @@
+/// `stick.exe --check` lists the disks and times the drawing. It opens the disks for reading only.
+namespace stick
+
+priv const DISK_LENGTH: u32 = 0x7405Cu32
+priv const DISK_LAYOUT: u32 = 0x70050u32
+priv const GB: u64 = 1000000000u64
+
+fn number(b: [u8], at: u64, bytes: u64) -> u64 {
+    let n: u64 = 0
+    for i in 0..bytes { n = n | (b[at + i].to_u64() << (i * 8)) }
+    n
+}
+
+fn check_machine() needs { Win, Gdip, std.sys.Stdio } fails { std.sys.IoError } {
+    let buf = Vec.filled<u8>(32768, 0u8)
+    for n in 0..8u64 {
+        let file = Win.open_file(wide("\\\\.\\PhysicalDrive$n"), 0x80000000u32, 3, 0, 3, 0, 0)
+        if file == std.u64.MAX { continue }
+        defer close_quietly(file)
+        let done: u32 = 0
+        if Win.control(file, DISK_LENGTH, 0, 0, mut buf, 32768, mut done, 0) == 0 { continue }
+        std.sys.Stdio.write_out("disk $n: ${number(buf, 0, 8) / GB} GB\r\n")?
+        if Win.control(file, DISK_LAYOUT, 0, 0, mut buf, 32768, mut done, 0) == 0 { continue }
+        for i in 0..number(buf, 4, 4) {
+            let at = 48 + i * 144
+            if number(buf, at + 16, 8) == 0 { continue }
+            let name = ""
+            for c in 0..36u64 {
+                let u = number(buf, at + 72 + c * 2, 2)
+                if u == 0 || u > 126 || number(buf, 0, 4) != 1 { break }
+                name.push_byte(u.to_u8())
+            }
+            std.sys.Stdio.write_out("  part ${number(buf, at + 24, 4)}: starts at ${number(buf, at + 8, 8) / GB} GB, ${number(buf, at + 16, 8) / GB} GB, $name\r\n")?
+        }
+    }
+    let t0 = Win.ticks()
+    let g = Gfx.open(3072, 1920)
+    let t1 = Win.ticks()
+    let a = App.new(true)
+    a.read_disk(0)
+    a.page = .Where
+    for _i in 0..50u64 {
+        Win.copy(mut g.canvas, g.background, g.width * g.height * 4)
+        draw_page(mut a, mut g)
+        let _ = Gdip.flush(g.g, 1)
+    }
+    std.sys.Stdio.write_out("3072x1920: ready in ${t1 - t0} ms, 50 pages in ${Win.ticks() - t1} ms\r\n")?
+}
+
+priv fn close_quietly(file: u64) needs { Win } { let _ = Win.close(file) }

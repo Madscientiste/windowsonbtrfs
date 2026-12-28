@@ -42,6 +42,12 @@ if [ ! -d "$SRC" ]; then
     git -C "$SRC" submodule update -q --init --recursive
 fi
 
+# Selawik is Microsoft's free font with the measures of Segoe UI, the font of Windows.
+fetch https://github.com/microsoft/Selawik/releases/download/1.01/Selawik_Release.zip \
+    3f62c51e05e3b5a1e6241cf92a371f0be2ea1183aa87b30718bbd40832a8d423 "$CACHE/selawik-1.01.zip"
+python3 -I -m zipfile -e "$CACHE/selawik-1.01.zip" "$CACHE/selawik"
+cp "$CACHE"/selawik/{selawk,selawksb}.ttf "$SRC/"
+
 # Our fixes on top of upstream. Start from clean sources, so a changed patch applies too.
 git -C "$SRC" checkout -q -- src CMakeLists.txt
 git -C "$SRC/btrfs" checkout -q -- src

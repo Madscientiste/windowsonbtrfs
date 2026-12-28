@@ -7,8 +7,13 @@ function Say($text) { $text | Out-File -Append -Encoding ascii "$Out\results.txt
 if (Test-Path "$job\started.txt") {
     Say "state: $(Get-Content C:\lab\state.txt)"
     Say "drivers: $(Test-Path C:\Windows\System32\drivers\disk.sys)"
-    'written in the snapshot' | Set-Content C:\lab\new.txt
-    Say "write: $(Get-Content C:\lab\new.txt)"
+    'changed in the copy' | Set-Content C:\lab\state.txt
+    Say "write: $(Get-Content C:\lab\state.txt)"
+    # only the first time a snapshot runs
+    if (!(Test-Path "$job\kept.txt")) {
+        'x' | Set-Content "$job\kept.txt"
+        Say "keep: $(& "$job\snapshot.exe" --keep)"
+    }
     return
 }
 'x' | Set-Content "$job\started.txt"

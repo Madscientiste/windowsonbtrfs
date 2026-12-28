@@ -1,0 +1,416 @@
+namespace stick
+
+priv const ENTER_MS: u64 = 220u64
+
+fn App.new(demo: bool) -> App needs { Win } {
+    App {
+        page: .Start, demo, job: Job { task: .None, process: 0, pipe: 0 }, line: [], done: false, failed: false, error: "", stage: 0, percent: 0
+        disks: if demo { made_up_disks() } else { [] }, disk: 0, parts: [], part: NONE, top: 0, scrolling: false, deleted: false, size: 0, typed: false, menu: false
+        asking: false, driver: 0, snapshot: 0, folders: [true, true, true, true], ten: false
+        items: [], mouse_x: -1.0, mouse_y: -1.0, hover: NONE, down: NONE, covered: false, focus: 0, focus_on: .Nothing, keyboard: false, entered: Win.ticks(), now: 0
+    }
+}
+
+/// Reads a disk again, which also forgets what was planned for it.
+fn App.read_disk(mut a: App, n: u64) {
+    a.disk = n
+    a.parts = a.disks[n].parts.clone()
+    // the largest free space is picked. Without one nothing is, so a Windows is never picked by itself
+    a.part = NONE
+    a.size = 0
+    for i in 0..a.parts.len() {
+        let p = a.parts[i]
+        if p.kind == .Free && a.can_pick(p) && p.size > a.size {
+            a.part = i
+            a.size = p.size
+        }
+    }
+    a.top = 0
+    a.show_picked()
+    a.deleted = false
+    a.menu = false
+    a.focus_on = .Pick(a.part)
+}
+
+/// Scrolls the list until the picked row shows.
+fn App.show_picked(mut a: App) {
+    if a.part >= a.parts.len() { return }
+    let n: u64 = 0
+    for i in 0..a.part {
+        if a.parts[i].kind != .System { n += 1 }
+    }
+    if n < a.top { a.top = n }
+    if n >= a.top + ROWS { a.top = n + 1 - ROWS }
+}
+
+fn App.scroll_to(mut a: App, top: i64) {
+    let most = row_count(a).to_i64() - ROWS.to_i64()
+    a.top = if top < 0 || most <= 0 { 0 } else if top > most { most.to_u64() } else { top.to_u64() }
+}
+
+fn App.scroll_to_mouse(mut a: App) {
+    let n: f32 = row_count(a).to_f32()
+    let at: f32 = (a.mouse_y - LIST_TOP) / LIST_HIGH * n - ROWS.to_f32() / 2.0 + 0.5
+    a.scroll_to(if at < 0.0 { 0 } else { at.to_i64() })
+}
+
+/// The next row that can be picked, also one that has to scroll into view.
+fn App.next_row(a: App, from: i64, step: i64) -> u64 {
+    let i = from + step
+    while i >= 0 && i < a.parts.len().to_i64() {
+        if a.can_pick(a.parts[i.to_u64()]) { return i.to_u64() }
+        i += step
+    }
+    NONE
+}
+
+fn App.open(mut a: App, page: Page) needs { Win } {
+    a.asking = false
+    a.menu = false
+    a.focus = 0
+    a.focus_on = .Nothing
+    if page == .Where {
+        a.failed = false
+        if a.demo { a.read_disk(if a.page == .Driver { a.disk } else { 0 }) } else { a.look_for_disks() }
+    }
+    if page == .Progress { a.install() }
+    a.page = page
+    a.down = NONE
+    a.entered = Win.ticks()
+}
+
+/// Gives back false when the program should end.
+fn App.act(mut a: App, act: Act) -> bool needs { Win } {
+    match act {
+        .Go(page) => {
+            a.keep_size()
+            a.open(page)
+        }
+        .Pick(i) => a.pick(i)
+        .Check(i) => a.folders[i] = !a.folders[i]
+        .Menu => {
+            a.menu = true
+            a.focus_on = .Disk(a.disk)
+        }
+        .Disk(n) => {
+            if n != a.disk { a.read_disk(n) }
+            a.menu = false
+            a.focus_on = .Menu
+        }
+        .Size => {
+            a.typed = false
+            a.focus_on = .Size
+        }
+        .Delete => a.plan_delete()
+        .Refresh => {
+            if a.demo { a.read_disk(a.disk) } else { a.look_for_disks() }
+            a.focus_on = .Refresh
+            a.entered = Win.ticks()
+        }
+        .Ask => {
+            a.keep_size()
+            a.asking = true
+            a.focus_on = .Cancel
+        }
+        .Cancel => {
+            a.asking = false
+            a.focus_on = .Pick(a.part)
+        }
+        .Quit => return false
+        .Nothing => {}
+    }
+    true
+}
+
+/// Turns the picked Windows into free space, together with the free space beside it. Again takes it back.
+fn App.plan_delete(mut a: App) {
+    if a.deleted {
+        a.read_disk(a.disk)
+    } else {
+        let parts: Vec<Part> = []
+        let picked: u64 = 0
+        for i in 0..a.parts.len() {
+            let p = a.parts[i]
+            let free = p.kind == .Free || i == a.part
+            let last = parts.len()
+            if free && last > 0 && parts[last - 1].kind == .Free {
+                parts[last - 1].size += p.size
+            } else {
+                parts.push(Part { kind: if free { .Free } else { p.kind }, size: p.size, start: p.start })
+            }
+            if i == a.part { picked = parts.len() - 1 }
+        }
+        a.parts = parts
+        let fits = a.can_pick(a.parts[picked])
+        a.part = if fits { picked } else { NONE }
+        a.size = if fits { a.parts[picked].size } else { 0 }
+        a.deleted = true
+        a.scroll_to(a.top.to_i64())
+        a.show_picked()
+    }
+    a.focus_on = .Delete
+}
+
+fn App.act_on(mut a: App, n: u64) -> bool needs { Win } {
+    if n >= a.items.len() { return true }
+    if a.page == .Which { a.ten = n == 1 }
+    let act = a.items[n].act
+    a.act(act)
+}
+
+fn App.pick(mut a: App, i: u64) {
+    match a.page {
+        .Snapshots => a.snapshot = i
+        .Driver => a.driver = i
+        _ => {
+            if i != a.part { a.size = a.parts[i].size }
+            a.part = i
+            a.show_picked()
+        }
+    }
+    a.focus_on = .Pick(i)
+}
+
+fn App.picked(a: App) -> u64 {
+    match a.page {
+        .Snapshots => a.snapshot
+        .Driver => a.driver
+        _ => a.part
+    }
+}
+
+fn App.on_size(a: App) -> bool { a.focus < a.items.len() && a.items[a.focus].act == Act.Size }
+
+/// Leaving the size box puts the number back in range.
+fn App.keep_size(mut a: App) {
+    if a.page != .Where || a.part >= a.parts.len() { return }
+    let most = a.parts[a.part].size
+    if a.size > most { a.size = most }
+    if a.size < LEAST_GB { a.size = if most < LEAST_GB { most } else { LEAST_GB } }
+}
+
+/// Arrows go to every item and choose in a list. Tab stops once in a list, on the picked row.
+fn App.move_focus(mut a: App, step: i64, tab: bool) {
+    let n = a.items.len().to_i64()
+    if n == 0 { return }
+    let to = a.focus
+    if !tab && a.keyboard && a.page == .Where && to < a.items.len() {
+        let act = a.items[to].act
+        let next = if act is .Pick(i) { a.next_row(i.to_i64(), step) } else if act == Act.Menu && step > 0 { a.next_row(-1, 1) } else { NONE }
+        if next != NONE {
+            a.pick(next)
+            return
+        }
+    }
+    if a.keyboard || a.on_size() {
+        for _ in 0..n {
+            to = ((to.to_i64() + n + step) % n).to_u64()
+            let skip = tab && a.items[to].act is .Pick(i) && i != a.picked()
+            if !skip { break }
+        }
+    }
+    a.focus = to
+    a.keyboard = true
+    if to >= a.items.len() { return }
+    let act = a.items[to].act
+    if act is .Pick(i) { a.pick(i) }
+    if act == Act.Size { a.typed = false }
+}
+
+fn App.digit(mut a: App, n: u64) {
+    let before: u64 = if a.typed { a.size } else { 0 }
+    if before < 1000 { a.size = before * 10 + n }
+    a.typed = true
+}
+
+fn App.key(mut a: App, key: u64) -> bool needs { Win } {
+    if a.on_size() {
+        // the digit keys have the same codes on a French keyboard, with or without Shift
+        if key >= 0x30 && key <= 0x39 {
+            a.digit(key - 0x30)
+            return true
+        }
+        if key >= 0x60 && key <= 0x69 {
+            a.digit(key - 0x60)
+            return true
+        }
+        if key == 0x08 {
+            a.size = if a.typed { a.size / 10 } else { 0 }
+            a.typed = true
+            return true
+        }
+        if key == 0x0D || key == 0x1B {
+            a.focus_on = .Pick(a.part)
+            return true
+        }
+    }
+    match key {
+        0x26 | 0x25 => a.move_focus(-1, false)
+        0x28 | 0x27 => a.move_focus(1, false)
+        0x09 => a.move_focus(if Win.key_state(0x10) < 0 { -1 } else { 1 }, true)
+        0x1B => {
+            if a.asking { return a.act(.Cancel) }
+            if a.menu {
+                a.menu = false
+                a.focus_on = .Menu
+                return true
+            }
+            let back = back_to(a)
+            if back != a.page { a.open(back) }
+        }
+        0x20 => return a.act_on(a.focus)
+        0x0D => {
+            // Enter on a chosen row goes on, like the button on the right
+            if a.asking || a.menu { return a.act_on(a.focus) }
+            let picked = a.focus < a.items.len() && a.items[a.focus].act is .Pick(_)
+            if picked { return a.act(next_of(a)) }
+            if a.keyboard { return a.act_on(a.focus) }
+            a.keyboard = true
+        }
+        _ => {}
+    }
+    true
+}
+
+fn App.mouse(mut a: App, g: Gfx, lparam: i64) {
+    a.mouse_x = (lparam & 0xffffi64).to_f32() / g.unit - g.left
+    a.mouse_y = ((lparam >> 16i64) & 0xffffi64).to_f32() / g.unit - g.top
+}
+
+/// The item under the mouse. A later item lies on top of an earlier one.
+fn App.under(a: App) -> u64 {
+    let found = NONE
+    for i in 0..a.items.len() {
+        let t = a.items[i]
+        if a.mouse_x >= t.x && a.mouse_x < t.x + t.w && a.mouse_y >= t.y && a.mouse_y < t.y + t.h { found = i }
+    }
+    found
+}
+
+/// The items of a page are known once it is drawn, so a new focus may need a second drawing.
+fn App.settle(mut a: App) -> bool {
+    let before = a.focus
+    if a.focus_on != Act.Nothing {
+        for i in 0..a.items.len() {
+            if a.items[i].act == a.focus_on { a.focus = i }
+        }
+        a.focus_on = .Nothing
+    }
+    let size = a.size
+    if !a.on_size() && !a.menu && !a.asking { a.keep_size() }
+    a.focus != before || a.size != size
+}
+
+fn paint(mut a: App, mut g: Gfx, window: u64) needs { Win, Gdip } {
+    a.now = Win.ticks()
+    let t: f32 = std.f32.min((a.now - a.entered).to_f32() / ENTER_MS.to_f32(), 1.0)
+    let rest: f32 = 1.0 - t
+    g.fade = 1.0 - rest * rest * rest
+    g.shift = rest * rest * rest * 12.0
+    Win.copy(mut g.canvas, g.background, g.width * g.height * 4)
+    draw_page(mut a, mut g)
+    if a.settle() {
+        Win.copy(mut g.canvas, g.background, g.width * g.height * 4)
+        draw_page(mut a, mut g)
+    }
+    let _ = Gdip.flush(g.g, 1)
+    let info = BitmapInfo { size: 40, width: g.width.to_i32(), height: -g.height.to_i32(), planes: 1, bits: 32, compression: 0, image_size: 0, xppm: 0, yppm: 0, used: 0, important: 0 }
+    let dc = Win.get_dc(window)
+    let _ = Win.present(dc, 0, 0, g.width.to_u32(), g.height.to_u32(), 0, 0, 0, g.height.to_u32(), g.canvas, info, 0)
+    let _ = Win.release_dc(window, dc)
+}
+
+fn moving(a: App) -> bool { a.job.task != .None || a.now - a.entered < ENTER_MS || a.page == .Progress }
+
+fn run(demo: bool) needs { Win, Gdip } {
+    let _ = Win.dpi_aware()
+    let w = Win.metric(0)
+    let h = Win.metric(1)
+    let instance = Win.module(0)
+    let name = Vec.filled<u16>(16, 0u16)
+    let name_at = Win.keep_text(mut name, wide("wob"))
+    let class = WndClass {
+        style: 0, proc: Win.address(Win.module_named(wide("user32.dll")), c"DefWindowProcW"), class_extra: 0, window_extra: 0
+        instance, icon: 0, cursor: Win.load_cursor(0, 32512), brush: 0, menu: 0, name: name_at
+    }
+    let atom = Win.register(class)
+    let window = Win.create(0, atom.to_u64(), 0, 0x90000000u32, 0, 0, w, h, 0, 0, instance, 0)
+    let g = Gfx.open(w.to_u64(), h.to_u64())
+    let a = App.new(demo)
+    let _ = Win.foreground(window)
+    let _ = Win.set_timer(window, 1, 15, 0)
+    // how often the picture changes: less often during an install, which needs the processor
+    let timer: u32 = 15
+    let m = Msg { window: 0, kind: 0, wparam: 0, lparam: 0, time: 0, x: 0, y: 0, extra: 0 }
+    while Win.get_message(mut m, 0, 0, 0) > 0 {
+        let draw = false
+        match m.kind {
+            0x0F => {
+                let _ = Win.validate(window, 0)
+                draw = true
+            }
+            0x113 => {
+                let _ = a.listen()
+                if a.page == .Progress {
+                    if a.failed { a.open(.Failed) } else if a.job.task == .None && install_done(a) >= 1.0 { a.open(.Installed) }
+                }
+                draw = true
+            }
+            0x200 => {
+                a.mouse(g, m.lparam)
+                let hover = if a.on_scroll_bar() { NONE - 1 } else { a.under() }
+                draw = hover != a.hover || a.scrolling
+                a.hover = hover
+                if a.scrolling { a.scroll_to_mouse() }
+            }
+            0x201 => {
+                a.mouse(g, m.lparam)
+                a.keyboard = false
+                a.down = a.under()
+                a.scrolling = a.on_scroll_bar()
+                if a.scrolling { a.scroll_to_mouse() }
+                draw = true
+            }
+            0x202 => {
+                a.mouse(g, m.lparam)
+                let pressed = a.down
+                a.down = NONE
+                a.scrolling = false
+                let n = a.under()
+                if n == NONE && a.menu { a.menu = false }
+                if n == NONE && a.on_size() { a.focus_on = .Pick(a.part) }
+                if n != NONE && n == pressed && !a.act_on(n) { return }
+                draw = true
+            }
+            0x20A => {
+                if a.page == .Where && !a.asking && !a.menu {
+                    // the high half is how far the wheel turned, below zero for down
+                    let down = (m.wparam >> 16) & 0x8000 != 0
+                    a.scroll_to(a.top.to_i64() + if down { 1 } else { -1 })
+                    draw = true
+                }
+            }
+            0x100 => {
+                if !a.key(m.wparam) { return }
+                draw = true
+            }
+            // Alt+F4 must not close the window in the middle of an install
+            0x104 | 0x105 | 0x106 | 0x112 => {}
+            _ => { let _ = Win.dispatch(m) }
+        }
+        if draw {
+            paint(mut a, mut g, window)
+            let next: u32 = if !moving(a) { 0 } else if a.page == .Progress { 40 } else { 15 }
+            if next == 0 && timer != 0 { let _ = Win.kill_timer(window, 1) }
+            if next != 0 && next != timer { let _ = Win.set_timer(window, 1, next, 0) }
+            timer = next
+        }
+    }
+}
+
+pub fn main() needs { std.sys.Env, std.sys.Stdio } fails { std.sys.IoError } {
+    provide { Win, Gdip } {
+        let args = std.os.args()
+        if args.len() > 0 && args[0] == "--check" { check_machine()? } else { run(args.len() > 0 && args[0] == "--demo") }
+    }
+}

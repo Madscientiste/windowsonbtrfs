@@ -132,11 +132,29 @@ make each shutdown a hibernation, and Linux could then change the disk under the
 
 ## The boot menu and snapshots
 
-Quibble shows each Windows with its snapshots below it, newest first. The arrow keys and Enter pick
-one, and the normal Windows starts after 5 seconds.
+Quibble first shows each Windows, and the default one starts after 5 seconds. "Snapshots" opens a
+second page with the snapshots of each Windows, newest first. The arrow keys move, Enter starts or
+opens, and Esc goes back.
+
+The look follows Fluent, Microsoft's design style. The font is Selawik, which Microsoft gives away
+under the Open Font License. The Windows logos are Microsoft's trademarks: fine for personal use, but
+replace them before publishing this project.
 
 `recovery/build.sh snapshot.exe` builds a small Windows program that takes a snapshot of `C:`.
-The snapshot goes in `C:\Snapshots`. Starting a snapshot also changes it, like any Windows.
+The snapshot goes in `C:\Snapshots`, and it is read-only.
+
+Starting a snapshot never changes it. The driver sees that it is read-only, makes a writable copy beside
+it, and runs Windows from that copy. The copy appears in the menu too, as "Copy of ...", and starting it
+again continues where it stopped.
+
+`snapshot.exe --keep` makes the Windows that runs now the normal one, the one that starts by default. It
+only changes one marker on the disk. The replaced Windows stays in the menu: the first one, at the top of
+the disk, is called "Previous Windows". To go back, start it and run `--keep` there.
+
+- **The driver inside the snapshot matters.** A read-only snapshot whose driver is older than
+  `48-start-snapshot-in-a-copy.patch` can't start.
+- **Copies are never deleted.** They grow as they are used.
+- **Files go back in time too.** A document made after the snapshot is only in the replaced Windows.
 
 ## When Windows hangs or crashes
 

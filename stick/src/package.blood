@@ -1,0 +1,13 @@
+Package {
+    name: "stick"
+    entry: "stick.main"
+    ffi: Ffi {
+        symbols: [
+            "Gdip*", "GdiplusStartup", "GetModuleHandleW", "GetProcAddress", "RegisterClassW", "CreateWindowExW",
+            "ShowWindow", "GetMessageW", "DispatchMessageW", "DefWindowProcW", "GetDC", "ReleaseDC", "ValidateRect",
+            "SetDIBitsToDevice", "GetSystemMetrics", "SetTimer", "KillTimer", "LoadCursorW", "GetTickCount64",
+            "SetProcessDPIAware", "RtlMoveMemory", "GetKeyState", "lstrcpyW", "CreateFileW", "CloseHandle", "DeviceIoControl", "SetForegroundWindow",
+            "CreatePipe", "SetHandleInformation", "CreateProcessW", "PeekNamedPipe", "ReadFile", "WaitForSingleObject", "GetExitCodeProcess",
+        ]
+    }
+}
