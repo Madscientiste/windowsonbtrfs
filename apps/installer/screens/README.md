@@ -1,10 +1,10 @@
-# USB stick
+# The screens of the USB stick
 
-The screens of the USB stick that installs Windows on btrfs. It runs in WinPE, the small Windows that
+What a person sees on the USB stick that installs Windows on btrfs. It runs in WinPE, the small Windows that
 Microsoft's installer also starts from.
 
 **Install is real.** The page lists the computer's disks and starts `wob-install.exe`, the program in the
-`installer` folder of the `feat/monorepo` branch. It only installs into free space, so it never erases a
+parent folder, `apps/installer`. It only installs into free space, so it never erases a
 partition. Deleting a Windows and loading a driver wait for that program.
 
 **Recover is not.** `stick.exe --demo` shows those pages, and the whole design, with made-up disks.
