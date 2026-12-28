@@ -19,6 +19,11 @@ typedef struct _txn {
     ULONG counts[4];
     bool listed;
     bool ended;
+    bool stuck;                    // its end could not be saved: it stays in the list
+    xattr* stopped;                // the mark of a rollback that stopped, ready since the transaction began
+    uint64_t subvol;               // the subvolume of the files below
+    struct _file_mark* marks;       // the files that the transaction changed, by number: a hash table
+    ULONG mark_size, mark_count, mark_spare;
 } txn;
 
 // A line on the serial port, for the tests.
@@ -45,7 +50,11 @@ bool txf_has_streams(struct _fcb* fcb);
 NTSTATUS txf_plan_created(txn* t, struct _file_ref* parent, PUNICODE_STRING name, xattr** note);
 NTSTATUS txf_plan_moved(txn* t, struct _file_ref* fileref, struct _file_ref* to, PANSI_STRING name, xattr** note);
 void txf_note(txn* t, xattr* note, struct _fcb* fcb, bool new_file);
-void txf_drop(xattr* note);
+void txf_drop(txn* t, xattr* note);
+NTSTATUS txf_mark(txn* t, struct _fcb* fcb);
+void txf_loaded(struct _fcb* fcb);
+bool txf_last_handle(struct _ccb* ccb);
+NTSTATUS txf_refuse(PFILE_OBJECT FileObject);
 NTSTATUS txf_can_park(txn* t, struct _file_ref* fileref);
 NTSTATUS txf_park(txn* t, struct _file_ref* fileref, PIRP Irp);
 void txf_delete(struct _file_ref* fileref, PIRP Irp);
