@@ -108,6 +108,7 @@ set(SRC_FILES src/balance.c
     src/send.c
     src/sha256.c
     src/treefuncs.c
+    src/treelog.c
     src/volume.c
     src/worker-thread.c
     src/write.c

@@ -1221,7 +1221,7 @@ NTSTATUS open_fcb(_Requires_lock_held_(_Curr_->tree_lock) _Requires_exclusive_lo
             ext->unique = unique;
             ext->ignore = false;
             ext->inserted = false;
-            ext->ondisk = true;
+            ext->ondisk = ext->csum_saved = true;
             ext->indexed = ext->dead = false;
             ext->changed.Flink = NULL;
             ext->csum = NULL;

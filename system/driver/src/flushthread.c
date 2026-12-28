@@ -2321,13 +2321,14 @@ static void calc_superblock_checksum(struct btrfs_super_block* sb) {
     }
 }
 
-static NTSTATUS write_superblock(device_extension* Vcb, device* device, write_superblocks_context* context) {
+static NTSTATUS write_superblock(device_extension* Vcb, device* device, const struct btrfs_super_block* superblock,
+                                 const struct btrfs_dev_item* devitem, unsigned int copies, write_superblocks_context* context) {
     unsigned int i = 0;
 
     // All the documentation says that the Linux driver only writes one superblock
     // if it thinks a disk is an SSD, but this doesn't seem to be the case!
 
-    while (superblock_addrs[i] > 0 && device->devitem.total_bytes >= superblock_addrs[i] + sizeof(struct btrfs_super_block)) {
+    while (i < copies && superblock_addrs[i] > 0 && device->devitem.total_bytes >= superblock_addrs[i] + sizeof(struct btrfs_super_block)) {
         ULONG sblen = (ULONG)sector_align(sizeof(struct btrfs_super_block), Vcb->superblock.sectorsize);
         struct btrfs_super_block* sb;
         write_superblocks_stripe* stripe;
@@ -2339,12 +2340,12 @@ static NTSTATUS write_superblock(device_extension* Vcb, device* device, write_su
             return STATUS_INSUFFICIENT_RESOURCES;
         }
 
-        RtlCopyMemory(sb, &Vcb->superblock, sizeof(struct btrfs_super_block));
+        RtlCopyMemory(sb, superblock, sizeof(struct btrfs_super_block));
 
         if (sblen > sizeof(struct btrfs_super_block))
             RtlZeroMemory((uint8_t*)sb + sizeof(struct btrfs_super_block), sblen - sizeof(struct btrfs_super_block));
 
-        RtlCopyMemory(&sb->dev_item, &device->devitem, sizeof(struct btrfs_dev_item));
+        RtlCopyMemory(&sb->dev_item, devitem, sizeof(struct btrfs_dev_item));
         sb->bytenr = superblock_addrs[i];
 
         calc_superblock_checksum(sb);
@@ -2477,7 +2478,9 @@ static NTSTATUS prepare_superblocks(device_extension* Vcb, write_superblocks_con
         device* dev = CONTAINING_RECORD(le, device, list_entry);
 
         if (dev->devobj && !dev->readonly) {
-            Status = write_superblock(Vcb, dev, context);
+            dev->saved_devitem = dev->devitem;
+
+            Status = write_superblock(Vcb, dev, &Vcb->superblock, &dev->devitem, UINT_MAX, context);
             if (!NT_SUCCESS(Status)) {
                 ERR("write_superblock returned %08lx\n", Status);
                 free_superblocks(context);
@@ -2492,6 +2495,11 @@ static NTSTATUS prepare_superblocks(device_extension* Vcb, write_superblocks_con
         ERR("error - not writing any superblocks\n");
         return STATUS_INTERNAL_ERROR;
     }
+
+    Vcb->log.superblock = Vcb->superblock;
+    RtlCopyMemory(Vcb->log.chunk_tree_uuid, Vcb->root_root->treeholder.tree->header.chunk_tree_uuid, BTRFS_UUID_SIZE);
+    Vcb->log.usable = Vcb->superblock.incompat_flags & BTRFS_FEATURE_INCOMPAT_NO_HOLES &&
+                      !(Vcb->metadata_flags & (BTRFS_BLOCK_GROUP_RAID5 | BTRFS_BLOCK_GROUP_RAID6));
 
     return STATUS_SUCCESS;
 }
@@ -5323,7 +5331,7 @@ static NTSTATUS flush_changed_extents(fcb* fcb, LIST_ENTRY* batchlist, PIRP Irp)
                 fcb->inode_item.flags |= BTRFS_INODE_PREALLOC;
 
             ext->inserted = false;
-            ext->ondisk = true;
+            ext->ondisk = ext->csum_saved = true;
             fcb->extent_count++;
         }
 
@@ -5456,7 +5464,7 @@ NTSTATUS flush_fcb(fcb* fcb, bool cache, LIST_ENTRY* batchlist, PIRP Irp) {
                 if ((ext->extent_data.type == BTRFS_FILE_EXTENT_REG || ext->extent_data.type == BTRFS_FILE_EXTENT_PREALLOC) && le->Flink != &fcb->extents) {
                     extent* nextext = CONTAINING_RECORD(le->Flink, extent, list_entry);
 
-                    if (ext->extent_data.type == nextext->extent_data.type) {
+                    if (ext->extent_data.type == nextext->extent_data.type && !ext->csum == !nextext->csum) {
                         if (ext->extent_data.disk_num_bytes != 0 && ext->extent_data.disk_bytenr == nextext->extent_data.disk_bytenr && ext->extent_data.disk_num_bytes == nextext->extent_data.disk_num_bytes &&
                             nextext->offset == ext->offset + ext->extent_data.num_bytes && nextext->extent_data.offset == ext->extent_data.offset + ext->extent_data.num_bytes) {
                             chunk* c;
@@ -5537,7 +5545,7 @@ NTSTATUS flush_fcb(fcb* fcb, bool cache, LIST_ENTRY* batchlist, PIRP Irp) {
             struct btrfs_file_extent_item* ed;
 
             ext->inserted = false;
-            ext->ondisk = true;
+            ext->ondisk = ext->csum_saved = true;
             fcb->extent_count++;
 
             if (ext->changed.Flink) {
@@ -5918,6 +5926,8 @@ NTSTATUS flush_fcb(fcb* fcb, bool cache, LIST_ENTRY* batchlist, PIRP Irp) {
     Status = STATUS_SUCCESS;
 
 end:
+    fcb->no_log = false;
+
     if (fcb->dirty) {
         bool lock = false;
 
@@ -7371,7 +7381,7 @@ static NTSTATUS flush_fileref(file_ref* fileref, LIST_ENTRY* batchlist, PIRP Irp
     return STATUS_SUCCESS;
 }
 
-static NTSTATUS flush_disk_caches(device_extension* Vcb) {
+NTSTATUS flush_disk_caches(device_extension* Vcb) {
     NTSTATUS Status;
     LIST_ENTRY* le;
     flush_context context;
@@ -7452,6 +7462,42 @@ static NTSTATUS flush_disk_caches(device_extension* Vcb) {
     }
 
     ExFreePool(context.stripes);
+
+    return Status;
+}
+
+// Makes the disk use a new log. Only the first copy of the superblock points to it, like on Linux.
+NTSTATUS write_log_superblock(device_extension* Vcb, uint64_t log_root, uint8_t level) {
+    NTSTATUS Status = STATUS_SUCCESS;
+    write_superblocks_context context;
+
+    Vcb->log.superblock.log_root = log_root;
+    Vcb->log.superblock.log_root_level = level;
+
+    KeInitializeEvent(&context.Event, NotificationEvent, false);
+    InitializeListHead(&context.stripes);
+    context.left = 0;
+
+    for (LIST_ENTRY* le = Vcb->devices.Flink; le != &Vcb->devices; le = le->Flink) {
+        device* dev = CONTAINING_RECORD(le, device, list_entry);
+
+        if (dev->devobj && !dev->readonly) {
+            Status = write_superblock(Vcb, dev, &Vcb->log.superblock, &dev->saved_devitem, 1, &context);
+            if (!NT_SUCCESS(Status))
+                goto end;
+        }
+    }
+
+    Status = flush_disk_caches(Vcb);
+    if (!NT_SUCCESS(Status))
+        goto end;
+
+    Status = write_superblocks(Vcb, &context);
+    if (NT_SUCCESS(Status))
+        Status = flush_disk_caches(Vcb);
+
+end:
+    free_superblocks(&context);
 
     return Status;
 }
@@ -7948,6 +7994,7 @@ static NTSTATUS do_write2(device_extension* Vcb, commit_context* commit, PIRP Ir
 
     InitializeListHead(&batchlist);
     Vcb->commit_alone = false;
+    discard_log(Vcb);
 
 #ifdef DEBUG_FLUSH_TIMES
     time1 = KeQueryPerformanceCounter(&freq);

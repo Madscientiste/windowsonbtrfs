@@ -511,7 +511,7 @@ static NTSTATUS duplicate_fcb(fcb* oldfcb, fcb** pfcb) {
             ext2->unique = false;
             ext2->ignore = false;
             ext2->inserted = true;
-            ext2->ondisk = ext2->indexed = ext2->dead = false;
+            ext2->ondisk = ext2->indexed = ext2->dead = ext2->csum_saved = false;
             ext2->changed.Flink = NULL;
 
             if (ext->csum) {
