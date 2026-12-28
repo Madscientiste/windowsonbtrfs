@@ -2565,6 +2565,10 @@ NTSTATUS read_data(_In_ device_extension* Vcb, _In_ uint64_t addr, _In_ uint32_t
                     Status = STATUS_INSUFFICIENT_RESOURCES;
                     goto exit;
                 }
+
+                // As in write_data: a write that has to read first holds our locks.
+                if (IoGetCurrentIrpStackLocation(Irp)->MajorFunction == IRP_MJ_WRITE)
+                    IoSetIoPriorityHint(context.stripes[i].Irp, max(IoGetIoPriorityHint(Irp), IoPriorityNormal));
             }
 
             IrpSp = IoGetNextIrpStackLocation(context.stripes[i].Irp);
