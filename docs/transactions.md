@@ -38,6 +38,8 @@ a btrfs folder tree that can be snapshotted. The folder holds two things:
 
 A copy shares the data blocks of its file. It also takes over the checksums that the file has in
 memory. So an administrator can read a copy at once, also when its file is too new to be on the disk.
+A rollback gives the file its old blocks back with their checksums. It reads them from the disk first
+if the copy was forgotten in the meantime. So reads of the file are checked as before.
 
 There are three kinds of notes:
 
@@ -150,6 +152,8 @@ stays closed.
 - **A delete while others have the file open:** the file moves to the undo folder when the last
   handle of the transaction on it closes. The other programs keep reading it. Until then the
   transaction can take the delete back through one of its handles.
+- **A delete with POSIX rules** takes the name away at the first close when no transaction is there.
+  Inside a transaction it follows the rule above, like any other delete.
 
 The log for safe small writes (patch 21) saves one file without the index. It would save a change
 without its note. So a file touched by a transaction gets a full save instead.
@@ -181,6 +185,34 @@ reasons:
 
 If the end of a transaction can't be saved, its files stay closed until the volume is mounted again.
 The next start then undoes or finishes it from the disk, before any program runs.
+
+The list is for one subvolume, the one of the undo folder. A file of a second subvolume is refused
+at its first change. So is its delete, which is in the list before it has a note.
+
+## A volume that goes away
+
+A volume can be dismounted, or its disk pulled, while a transaction is open on it. The driver frees
+all it knows about a volume once nothing has a file open there. A commit or a rollback that still
+ran at that time would work on freed memory.
+
+- **A transaction counts as an open file** of its volume, from its first open until its end is
+  done. The volume is not freed before. The end itself frees it, if it was the last to hold it.
+- **The count is taken under `tree_lock`,** where the driver also marks a volume as going away. So
+  the count is either seen by whoever removes the volume, or not taken at all.
+- **An end that finds the volume gone writes nothing.** Its notes are on the disk, and the next
+  mount undoes or finishes the transaction from them. A commit whose first half comes too late
+  answers no. The files stay closed in memory until the volume is freed.
+- **A dismount waits for an end that already runs.** The end sets a flag before it looks at the
+  volume, and the dismount looks at the flags after it marked the volume. So one of the two sees the
+  other, and nothing is written once the dismount has returned.
+
+The other way was to let the code that frees a volume wait for the ends. It was not taken: one
+caller of that code can hold `tree_lock`, which an end needs, so the wait could block for ever.
+
+**Locking a volume.** A program locks a volume to have it for itself, to check or to format it. A
+transaction that changed something still changes the volume at its end. So the lock is refused as
+long as one has an undo folder or ends right now, as it is for an open file. The same holds when
+Windows asks if a disk can be removed.
 
 ## Locks
 
@@ -238,8 +270,10 @@ The driver's lock order stays: `tree_lock`, then `size_lock`, then the file's `H
 - **A file that another program holds in a memory map** can show the cancelled content to that
   program until it closes the file. The file on the disk is right.
 - **Folder times.** A rollback puts the names back, but the "last changed" time of the folders moves.
-- **A volume that is removed in the middle of a commit** is not handled with care. The next start
-  finishes or undoes the transaction from the notes.
+- **A volume whose disk is pulled** does not wait for an end that runs. The writes of that end
+  fail, and the next mount finishes or undoes the transaction from the notes.
+- **A dismounted volume stays in memory** as long as a transaction is open on it, like with an open
+  file. Windows can't mount it again before that transaction ends.
 - **Linux in between:** Linux does not undo anything. After a power cut, start Windows first.
 
 ## Where NTFS answers differently
@@ -257,6 +291,8 @@ Seen with tests/transactions on Windows build 26300:
   The btrfs driver lets it open, and refuses its first change (error 6800).
 - **A new folder of a transaction:** on NTFS, another program can't put a file into it. On btrfs it
   can, because the folder shows at once.
+- **A delete with POSIX rules:** NTFS refused it inside a transaction (error 6800), where it takes a
+  plain delete. The btrfs driver takes it, and lets it wait for the handles of the transaction.
 - **A file that becomes a symbolic link through its handle:** NTFS wants the privilege to make links
   switched on (status c0000061). The btrfs driver does not ask for it, with or without a transaction.
 

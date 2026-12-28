@@ -124,14 +124,23 @@ with `KEEP=1` to look at the disks. A test makes small disks on top of a base VM
   want to write them. It tries that again 36 seconds later, once the driver has forgotten the files. The
   rollback then puts back a file that grew twice and is still open. More cases cover a file that is
   deleted and then changed, a delete that is taken back, two transactions on one file, and symbolic
-  links. On btrfs, no program may write into the driver's undo folders. The kept copy of a file that was
-  just made must be readable there. Run it on the NTFS VM too: it skips some cases there, and says why.
+  links. A delete with POSIX rules must wait for the handles of its transaction. On btrfs, no program
+  may write into the driver's undo folders. The kept copy of a file that was just made must be readable
+  there. A file of a second subvolume must be refused.
+  The test attaches a second btrfs volume of 1 GB, with three files that Linux wrote. A transaction
+  deletes one of them. The volume must then refuse a lock. It is dismounted before a rollback, and before a commit, which
+  must fail. Each time the file must be as it was once Windows has mounted the volume again.
+  The job stops two Windows services that write a file on each new volume. Windows' cache keeps such
+  a file open, and a dismounted volume stays in memory as long as a file is open.
+  Run it on the NTFS VM too: it skips some cases there, and says why.
   Which case Windows stopped in is in `out/progress.txt`.
   `TEST_BUILD=1` wants a test build of the driver (`DEFINE=TXF_TEST driver/build.sh`). Then a failed
   transaction must not be committed. One rollback must try a step again and end. Two rollbacks stop
   on purpose, one of them for low memory, and a program then writes new content into their files.
   Windows starts a second time. Both must be left alone, with the new content, until an administrator
-  removes their folders.
+  removes their folders. A third rollback stops on the second volume, and the volume is dismounted
+  in the 800 ms that the driver tries again. The driver's log must also show that every file a rollback
+  put back has its checksums in memory.
 - **`transactions-cut/test.sh VM [CUTS]`:** the power is cut in the middle of transactions. At the
   next start, each folder must hold all the changes of its transaction or none of them. It must hold
   all of them when Windows had confirmed the transaction. For the first cut, one transaction makes
