@@ -74,35 +74,22 @@ bool sig_secure_boot() {
     return on == 1 && setup == 0;
 }
 
+static void say_dropped(void*, const char* word, size_t len) {
+    // The word comes from a file anyone can write, so show a bounded part of it.
+    char shown[61] = {};
+
+    memcpy(shown, word, len < 60 ? len : 60);
+    print_string("Secure Boot is on: the option ");
+    print_string(shown);
+    print_string(" is ignored.\n");
+    serial("LOADER-SIGNATURES ignored ");
+    serial(shown);
+    serial("\r\n");
+}
+
 void sig_filter_options(char* options) {
-    // Each of these makes Windows accept code that nobody signed, or hands it to a debugger.
-    static const char* const refused[] = {"TESTSIGNING", "NOINTEGRITYCHECKS", "DISABLE_INTEGRITY_CHECKS", "DEBUG"};
-
-    if (!options || !sig_secure_boot())
-        return;
-
-    for (char* s = options; *s;) {
-        char* end = s;
-        while (*end && *end != ' ')
-            end++;
-
-        const char* word = *s == '/' ? s + 1 : s;
-        for (const char* name : refused) {
-            size_t len = strlen(name);
-
-            if ((size_t)(end - word) >= len && !strnicmp(word, name, len)) {
-                print_string("Secure Boot is on: the option ");
-                print_string(std::string_view(s, end - s));
-                print_string(" is ignored.\n");
-                serial("LOADER-SIGNATURES ignored ");
-                serial(name);
-                serial("\r\n");
-                memset(s, ' ', end - s);
-                break;
-            }
-        }
-        s = *end ? end + 1 : end;
-    }
+    if (options && sig_secure_boot())
+        sig_safe_options(options, say_dropped, nullptr);
 }
 
 static void drop(catalog& c) {
@@ -210,6 +197,20 @@ static bool get_catalog(void*, size_t index, const uint8_t** data, size_t* size)
     }
 }
 
+// A name from the registry can be longer than a message has room for. The messages keep its first letters.
+static char* stpcpy_name(char* p, const wchar_t* name) {
+    wchar_t cut[61];
+    size_t len = 0;
+
+    while (len < 60 && name[len]) {
+        cut[len] = name[len];
+        len++;
+    }
+    cut[len] = 0;
+    p = stpcpy_utf16(p, cut);
+    return name[len] ? stpcpy(p, "...") : p;
+}
+
 EFI_STATUS sig_check_file(const uint8_t* data, size_t size) {
     // A program loaded before the folder is known is still checked, without catalogs.
     if (!started)
@@ -236,19 +237,21 @@ EFI_STATUS sig_check_file(const uint8_t* data, size_t size) {
     if (result == sig_result::ok)
         return EFI_SUCCESS;
 
-    char s[512], *p;
+    char s[640], *p;
     p = stpcpy(s, "LOADER-SIGNATURES refused ");
-    p = stpcpy_utf16(p, current_name);
+    p = stpcpy_name(p, current_name);
     p = stpcpy(p, ": ");
     p = stpcpy(p, sig_reason(result));
     p = stpcpy(p, "\r\n");
     serial(s);
 
     p = stpcpy(s, "\nWindows will not start. ");
-    p = stpcpy_utf16(p, current_name);
+    p = stpcpy_name(p, current_name);
     p = stpcpy(p, " failed the signature check:\n");
     p = stpcpy(p, sig_reason(result));
-    p = stpcpy(p, ".\nRestart and pick a snapshot in the menu, or put the original file back.\n\n");
+    p = stpcpy(p, ".\n");
+    p = stpcpy(p, sig_advice(result));
+    p = stpcpy(p, "\n\n");
     print_string(s);
     return EFI_SECURITY_VIOLATION;
 }

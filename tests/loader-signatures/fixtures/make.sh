@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Makes the three small signed programs of this folder again. Each has its own new signer:
+# Makes the small signed programs of this folder again. Three have their own new signer each:
 # one allowed to sign code, one allowed to sign web servers only, one with no list of uses.
+# sha1-first.exe is signed twice by the code signer: first with SHA-1, then with SHA-256 inside that signature.
 # The private keys are thrown away. Needs Docker, for the signing tool osslsigncode.
 # Usage: tests/loader-signatures/fixtures/make.sh
 set -euo pipefail
@@ -26,4 +27,8 @@ docker run --rm --network none --user "$(id -u):$(id -g)" -v "$TMP:/tmp/work" -v
         rm -f /out/$name.exe
         osslsigncode sign -h sha256 -certs /out/$name.pem -key /tmp/work/$name.key \
             -in /tmp/work/tiny.exe -out /out/$name.exe >/dev/null
-    done'
+    done
+    sign="osslsigncode sign -certs /out/code-use.pem -key /tmp/work/code-use.key"
+    rm -f /out/sha1-first.exe
+    $sign -h sha1 -in /tmp/work/tiny.exe -out /tmp/work/sha1.exe >/dev/null
+    $sign -nest -h sha256 -in /tmp/work/sha1.exe -out /out/sha1-first.exe >/dev/null'

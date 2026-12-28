@@ -2,7 +2,7 @@
 # Secure Boot test: the boot loader checks the signature of each program it loads.
 # 1. A good Windows must start.
 # 2. Windows makes a driver without a signature inside a boot driver, and asks for test mode. It must start
-#    again: the loader finds the driver in a catalog, and ignores test mode.
+#    again: the loader finds the driver in a catalog, and ignores test mode, however it is spelled.
 # 3. Linux changes one byte of a boot driver. The loader must refuse to start.
 # Usage: tests/secure-boot/test.sh VM      (a VM from lab/secure-boot.sh)
 # The screen of the refusal goes in the run's folder. The VM's disks are removed at the end.
@@ -38,9 +38,11 @@ echo "1. good Windows: $checked programs checked in $ms ms"
 report "${reports[1]}"
 echo "2. with a catalog driver: $checked programs checked in $ms ms, $catalog through a catalog"
 [ "$catalog" -ge 1 ] || die "FAIL: no program was checked through a catalog"
-grep -aq '^LOADER-SIGNATURES ignored TESTSIGNING' "$RUN/good-serial.txt" || die "FAIL: the loader did not ignore test mode"
 grep '^second:' "$RUN/options.txt" || die "FAIL: Windows did not report its second start"
 ! grep -i '^second:.*TESTSIGNING' "$RUN/options.txt" || die "FAIL: Windows started in test mode"
+for word in TESTSIGNING X=TESTSIGNING; do
+    grep -aq "^LOADER-SIGNATURES ignored $word\$" "$RUN/good-serial.txt" || die "FAIL: the loader did not say it ignored $word"
+done
 
 "$ROOT/lab/linux-vm.sh" "$RUN/vm/disk.qcow2" "$HERE/change.sh" >"$RUN/linux.log" 2>&1 || true
 grep -a '^CHANGED' "$RUN/linux.log" || die "Linux did not change the driver; see $RUN/linux.log"

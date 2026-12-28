@@ -31,6 +31,7 @@ OID(oid_content_type, 0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x09, 0x03);
 OID(oid_message_digest, 0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x09, 0x04);
 OID(oid_program_digest, 0x2b, 0x06, 0x01, 0x04, 0x01, 0x82, 0x37, 0x02, 0x01, 0x04); // SPC_INDIRECT_DATA
 OID(oid_catalog_list, 0x2b, 0x06, 0x01, 0x04, 0x01, 0x82, 0x37, 0x0a, 0x01);         // szOID_CTL
+OID(oid_nested_signature, 0x2b, 0x06, 0x01, 0x04, 0x01, 0x82, 0x37, 0x02, 0x04, 0x01);
 
 constexpr int SEQUENCE = MBEDTLS_ASN1_CONSTRUCTED | MBEDTLS_ASN1_SEQUENCE;
 constexpr int SET = MBEDTLS_ASN1_CONSTRUCTED | MBEDTLS_ASN1_SET;
@@ -126,33 +127,50 @@ bool build_chain(mbedtls_x509_crt& chain, span certs, span issuer, span serial) 
     return true;
 }
 
-sig_result check_signer(const sig_trust* trust, span info, span certs, span content_type, span content) {
+// One signer of a signed message (SignerInfo).
+struct signer {
+    span issuer, serial, digest_alg;
+    span attrs_whole, attrs; // what the signer signed: a list of attributes, with and without its header
+    span sig;
+    span unsigned_attrs; // not signed, so anyone can change them
+};
+
+bool read_signer(span info, signer& s) {
     const uint8_t* p = info.p;
     const uint8_t* end = info.end();
-    span version, id, issuer_content, issuer, serial, alg, alg_oid, attrs, sig_alg, sig;
-    span signed_type, signed_digest;
-    mbedtls_md_type_t type;
+    span version, id, issuer_content, alg, sig_alg;
     int tag;
 
     if (!take(p, end, MBEDTLS_ASN1_INTEGER, version) || !take(p, end, SEQUENCE, id) || !take(p, end, SEQUENCE, alg))
-        return sig_result::bad_format;
+        return false;
 
     const uint8_t* q = id.p;
-    if (!take_any(q, id.end(), tag, issuer_content, issuer) || !take(q, id.end(), MBEDTLS_ASN1_INTEGER, serial))
-        return sig_result::bad_format;
+    if (!take_any(q, id.end(), tag, issuer_content, s.issuer) || !take(q, id.end(), MBEDTLS_ASN1_INTEGER, s.serial))
+        return false;
     q = alg.p;
-    if (!take(q, alg.end(), MBEDTLS_ASN1_OID, alg_oid))
-        return sig_result::bad_format;
-    if (!digest_type(alg_oid, type))
+    if (!take(q, alg.end(), MBEDTLS_ASN1_OID, s.digest_alg))
+        return false;
+
+    const uint8_t* attrs_start = p;
+    if (!take(p, end, CONTEXT_0, s.attrs) || !take(p, end, SEQUENCE, sig_alg) ||
+        !take(p, end, MBEDTLS_ASN1_OCTET_STRING, s.sig))
+        return false;
+    s.attrs_whole = {attrs_start, (size_t)(s.attrs.end() - attrs_start)};
+    if (p < end && !take(p, end, CONTEXT_1, s.unsigned_attrs))
+        return false;
+    return p == end;
+}
+
+sig_result check_signer(const sig_trust* trust, const signer& s, span certs, span content_type, span content) {
+    span signed_type, signed_digest;
+    mbedtls_md_type_t type;
+
+    if (!digest_type(s.digest_alg, type))
         return sig_result::untrusted;
 
-    // What is signed is this list of attributes, not the content. One attribute holds the content's digest.
-    const uint8_t* attrs_start = p;
-    if (!take(p, end, CONTEXT_0, attrs) || !take(p, end, SEQUENCE, sig_alg) ||
-        !take(p, end, MBEDTLS_ASN1_OCTET_STRING, sig))
-        return sig_result::bad_format;
-
-    for (q = attrs.p; q < attrs.end();) {
+    // What is signed is the list of attributes, not the content. One attribute holds the content's digest.
+    const span& attrs = s.attrs;
+    for (const uint8_t* q = attrs.p; q < attrs.end();) {
         span attr, name, values;
 
         if (!take(q, attrs.end(), SEQUENCE, attr))
@@ -183,7 +201,7 @@ sig_result check_signer(const sig_trust* trust, span info, span certs, span cont
     const uint8_t set_tag = SET;
     mbedtls_md_init(&ctx);
     int failed = mbedtls_md_setup(&ctx, md, 0) || mbedtls_md_starts(&ctx) || mbedtls_md_update(&ctx, &set_tag, 1) ||
-                 mbedtls_md_update(&ctx, attrs_start + 1, attrs.end() - attrs_start - 1) ||
+                 mbedtls_md_update(&ctx, s.attrs_whole.p + 1, s.attrs_whole.len - 1) ||
                  mbedtls_md_finish(&ctx, digest);
     mbedtls_md_free(&ctx);
     if (failed)
@@ -194,8 +212,8 @@ sig_result check_signer(const sig_trust* trust, span info, span certs, span cont
     uint32_t flags;
 
     mbedtls_x509_crt_init(&chain);
-    if (build_chain(chain, certs, issuer, serial)) {
-        if (mbedtls_pk_verify(&chain.pk, type, digest, digest_len, sig.p, sig.len))
+    if (build_chain(chain, certs, s.issuer, s.serial)) {
+        if (mbedtls_pk_verify(&chain.pk, type, digest, digest_len, s.sig.p, s.sig.len))
             result = sig_result::bad_signature;
         // A certificate without a list of uses counts as good for any use. Ask for the list.
         else if (!mbedtls_x509_crt_verify_with_profile(&chain, (mbedtls_x509_crt*)&trust->roots, nullptr, &profile,
@@ -209,45 +227,48 @@ sig_result check_signer(const sig_trust* trust, span info, span certs, span cont
     return result;
 }
 
-// Checks a signed message (PKCS #7 SignedData) of the given type, and returns its content.
-sig_result check_signed_data(const sig_trust* trust, span der, span content_type, span& content) {
+// A signed message (PKCS #7 SignedData) of the given type.
+struct signed_data {
+    span content, certs;
+    signer by;
+};
+
+bool read_signed_data(span der, span content_type, signed_data& d) {
     const uint8_t* p = der.p;
-    span outer, name, wrapped, data, version, algs, inner, type, inner_wrapped, certs, crls, signers, signer;
+    span outer, name, wrapped, data, version, algs, inner, type, inner_wrapped, crls, signers, info;
 
     if (!take(p, der.end(), SEQUENCE, outer))
-        return sig_result::bad_format;
+        return false;
     p = outer.p;
     if (!take(p, outer.end(), MBEDTLS_ASN1_OID, name) || !name.is(oid_signed_data) ||
         !take(p, outer.end(), CONTEXT_0, wrapped))
-        return sig_result::bad_format;
+        return false;
     p = wrapped.p;
     if (!take(p, wrapped.end(), SEQUENCE, data))
-        return sig_result::bad_format;
+        return false;
 
     p = data.p;
     if (!take(p, data.end(), MBEDTLS_ASN1_INTEGER, version) || !take(p, data.end(), SET, algs) ||
         !take(p, data.end(), SEQUENCE, inner))
-        return sig_result::bad_format;
-    if (p < data.end() && *p == CONTEXT_0 && !take(p, data.end(), CONTEXT_0, certs))
-        return sig_result::bad_format;
+        return false;
+    if (p < data.end() && *p == CONTEXT_0 && !take(p, data.end(), CONTEXT_0, d.certs))
+        return false;
     if (p < data.end() && *p == CONTEXT_1 && !take(p, data.end(), CONTEXT_1, crls))
-        return sig_result::bad_format;
+        return false;
     if (!take(p, data.end(), SET, signers) || p != data.end())
-        return sig_result::bad_format;
+        return false;
 
     p = inner.p;
     if (!take(p, inner.end(), MBEDTLS_ASN1_OID, type) || !type.is(content_type) ||
         !take(p, inner.end(), CONTEXT_0, inner_wrapped) || p != inner.end())
-        return sig_result::bad_format;
+        return false;
     p = inner_wrapped.p;
-    if (!take(p, inner_wrapped.end(), SEQUENCE, content) || p != inner_wrapped.end())
-        return sig_result::bad_format;
+    if (!take(p, inner_wrapped.end(), SEQUENCE, d.content) || p != inner_wrapped.end())
+        return false;
 
     // Authenticode allows exactly one signer.
     p = signers.p;
-    if (!take(p, signers.end(), SEQUENCE, signer) || p != signers.end())
-        return sig_result::bad_format;
-    return check_signer(trust, signer, certs, content_type, content);
+    return take(p, signers.end(), SEQUENCE, info) && p == signers.end() && read_signer(info, d.by);
 }
 
 uint32_t le16(const uint8_t* p) { return p[0] | p[1] << 8; }
@@ -310,25 +331,52 @@ bool pe_hash(const uint8_t* pe, size_t size, const pe_layout& layout, mbedtls_md
     return !failed;
 }
 
+// Of two signatures, the one to report. "Changed after a signer we trust signed it" says more than the rest.
+sig_result better(sig_result first, sig_result next) {
+    if (first == sig_result::ok || next == sig_result::ok)
+        return sig_result::ok;
+    return first == sig_result::no_signature || next == sig_result::wrong_hash ? next : first;
+}
+
 sig_result check_program_signature(const sig_trust* trust, const uint8_t* pe, size_t size, const pe_layout& layout,
-                                   span der) {
-    span content, data;
+                                   span der, bool nested = false) {
+    signed_data d;
+    span data, signed_hash;
     mbedtls_md_type_t type;
     uint8_t hash[MBEDTLS_MD_MAX_SIZE];
 
-    sig_result result = check_signed_data(trust, der, oid_program_digest, content);
-    if (result != sig_result::ok)
+    if (!read_signed_data(der, oid_program_digest, d))
+        return sig_result::bad_format;
+
+    sig_result result = check_signer(trust, d.by, d.certs, oid_program_digest, d.content);
+    if (result == sig_result::ok) {
+        const uint8_t* p = d.content.p;
+
+        if (!take(p, d.content.end(), SEQUENCE, data) || !take_digest(p, d.content.end(), type, signed_hash) ||
+            !pe_hash(pe, size, layout, type, hash))
+            result = sig_result::bad_format;
+        else if (!signed_hash.is({hash, mbedtls_md_get_size(mbedtls_md_info_from_type(type))}))
+            result = sig_result::wrong_hash;
+    }
+    if (nested)
         return result;
 
-    const uint8_t* p = content.p;
-    span signed_hash;
-    if (!take(p, content.end(), SEQUENCE, data) || !take_digest(p, content.end(), type, signed_hash))
-        return sig_result::bad_format;
-    if (!pe_hash(pe, size, layout, type, hash))
-        return sig_result::bad_format;
-    if (!signed_hash.is({hash, mbedtls_md_get_size(mbedtls_md_info_from_type(type))}))
-        return sig_result::wrong_hash;
-    return sig_result::ok;
+    // A driver signed twice keeps its second signature inside the first one, as an unsigned attribute. The
+    // first one is often SHA-1, for old Windows. The second one is a whole signature, checked like any other.
+    for (const uint8_t* p = d.by.unsigned_attrs.p; p < d.by.unsigned_attrs.end() && result != sig_result::ok;) {
+        span attr, name, values, value, whole;
+        int tag;
+
+        if (!take(p, d.by.unsigned_attrs.end(), SEQUENCE, attr))
+            break;
+        const uint8_t* a = attr.p;
+        if (!take(a, attr.end(), MBEDTLS_ASN1_OID, name) || !take(a, attr.end(), SET, values) ||
+            !name.is(oid_nested_signature))
+            continue;
+        for (a = values.p; result != sig_result::ok && take_any(a, values.end(), tag, value, whole);)
+            result = better(result, check_program_signature(trust, pe, size, layout, whole, true));
+    }
+    return result;
 }
 
 // True when the signed list of a catalog holds this SHA-256 as the digest of a program.
@@ -389,11 +437,13 @@ sig_trust* sig_trust_new(const sig_cert* roots, size_t count) {
     if (!trust)
         return nullptr;
     mbedtls_x509_crt_init(&trust->roots);
-    for (size_t i = 0; i < count; i++) {
-        if (mbedtls_x509_crt_parse_der(&trust->roots, roots[i].der, roots[i].size)) {
-            sig_trust_free(trust);
-            return nullptr;
-        }
+    // One certificate that can't be read must not take the others with it.
+    size_t usable = 0;
+    for (size_t i = 0; i < count; i++)
+        usable += !mbedtls_x509_crt_parse_der(&trust->roots, roots[i].der, roots[i].size);
+    if (!usable) {
+        sig_trust_free(trust);
+        return nullptr;
     }
     return trust;
 }
@@ -420,7 +470,7 @@ sig_result sig_check_embedded(const sig_trust* trust, const uint8_t* pe, size_t 
         if (length < 8 || length > size - at)
             return sig_result::bad_format;
         if (kind == 2) { // WIN_CERT_TYPE_PKCS_SIGNED_DATA
-            result = check_program_signature(trust, pe, size, layout, {pe + at + 8, length - 8});
+            result = better(result, check_program_signature(trust, pe, size, layout, {pe + at + 8, length - 8}));
             if (result == sig_result::ok)
                 return result;
         }
@@ -447,12 +497,14 @@ bool sig_catalog_mentions(const uint8_t* catalog, size_t size, const uint8_t has
 }
 
 sig_result sig_check_catalog(const sig_trust* trust, const uint8_t* catalog, size_t size, const uint8_t hash[32]) {
-    span list;
+    signed_data d;
 
-    sig_result result = check_signed_data(trust, {catalog, size}, oid_catalog_list, list);
+    if (!read_signed_data({catalog, size}, oid_catalog_list, d))
+        return sig_result::bad_format;
+    sig_result result = check_signer(trust, d.by, d.certs, oid_catalog_list, d.content);
     if (result != sig_result::ok)
         return result;
-    return catalog_lists(list, hash) ? sig_result::ok : sig_result::wrong_hash;
+    return catalog_lists(d.content, hash) ? sig_result::ok : sig_result::wrong_hash;
 }
 
 sig_result sig_check(const sig_trust* trust, const uint8_t* pe, size_t size, const sig_catalogs* catalogs, int* used) {
@@ -462,7 +514,9 @@ sig_result sig_check(const sig_trust* trust, const uint8_t* pe, size_t size, con
 
     *used = -1;
     sig_result result = sig_check_embedded(trust, pe, size);
-    if (result == sig_result::ok || result == sig_result::bad_format || !catalogs || !sig_pe_hash(pe, size, hash))
+    // A catalog vouches for the program's content, so it still counts when the signature inside is unreadable.
+    // Without readable headers there is no content to look up.
+    if (result == sig_result::ok || !catalogs || !sig_pe_hash(pe, size, hash))
         return result;
 
     for (size_t i = 0; catalogs->get(catalogs->context, i, &catalog, &catalog_size); i++) {
@@ -485,4 +539,73 @@ const char* sig_reason(sig_result result) {
         case sig_result::untrusted: return "it is signed by a key that this loader does not trust";
     }
     return "";
+}
+
+const char* sig_advice(sig_result result) {
+    switch (result) {
+        case sig_result::no_signature:
+        case sig_result::untrusted:
+            return "This may be the original file: old drivers and unsigned drivers fail this check too.\n"
+                   "Then this Windows only starts with Secure Boot off, or from a snapshot without the file.";
+        default:
+            return "Restart and pick a snapshot in the menu, or put the original file back.";
+    }
+}
+
+namespace {
+
+// The kernel looks for each of its seventy or so options anywhere in the text, so "X=TESTSIGNING" turns test
+// mode on. Naming the bad ones can't keep up with that. A word passes only when all of it is one of these.
+constexpr const char* safe_options[] = {"BASEVIDEO", "BOOTLOG", "CHECKSIGNATURES", "NOGUIBOOT", "NORESUME",
+                                        "SAFEBOOT:MINIMAL", "SAFEBOOT:NETWORK", "SOS"};
+constexpr char subvol[] = "SUBVOL="; // then the snapshot's number, in hexadecimal
+
+char upper(char c) { return c >= 'a' && c <= 'z' ? c - 'a' + 'A' : c; }
+
+bool starts(const char* word, size_t len, const char* name) {
+    for (; *name; name++, word++, len--) {
+        if (!len || upper(*word) != *name)
+            return false;
+    }
+    return true;
+}
+
+bool hex(const char* s, size_t len) {
+    for (size_t i = 0; i < len; i++) {
+        char c = upper(s[i]);
+
+        if (!(c >= '0' && c <= '9') && !(c >= 'A' && c <= 'F'))
+            return false;
+    }
+    return len >= 1 && len <= 16;
+}
+
+bool safe_option(const char* word, size_t len) {
+    for (const char* name : safe_options) {
+        if (strlen(name) == len && starts(word, len, name))
+            return true;
+    }
+    return starts(word, len, subvol) && hex(word + sizeof(subvol) - 1, len - (sizeof(subvol) - 1));
+}
+
+}
+
+void sig_safe_options(char* options, void (*dropped)(void* context, const char* word, size_t len), void* context) {
+    for (char* s = options; *s;) {
+        // Tabs and the like end a word too. The loader itself only splits at spaces, so make them spaces.
+        if ((unsigned char)*s <= ' ') {
+            *s++ = ' ';
+            continue;
+        }
+
+        char* end = s;
+        while ((unsigned char)*end > ' ')
+            end++;
+        if (!safe_option(s, end - s)) {
+            if (dropped)
+                dropped(context, s, end - s);
+            memset(s, ' ', end - s);
+        }
+        s = end;
+    }
 }

@@ -3,6 +3,9 @@
 // main damage ROOTS CATALOGS FILE ROUNDS: changes one byte of the program at a time. Every copy must be refused.
 // main fuzz ROOTS CATALOGS FILE ROUNDS: damages the signature of a program or a catalog. The sanitizers find
 //     the mistakes.
+// main unreadable ROOTS CATALOGS FILE: gives a program that only a catalog vouches for a signature nobody can
+//     read. The catalog must still count.
+// main options TEXT: prints the start options that the loader lets through when Secure Boot is on.
 // ROOTS and CATALOGS are folders. ROOTS holds the trusted certificates as .der files.
 #include <stdio.h>
 #include <stdlib.h>
@@ -95,6 +98,7 @@ static int run_check(const sig_trust* trust, const char* catalog_dir, char** nam
 
         if (result != sig_result::ok) {
             printf("refused: %s: %s\n", names[i], sig_reason(result));
+            printf("advice: %s\n", sig_advice(result));
             refused++;
         } else if (catalog < 0)
             inside++;
@@ -201,22 +205,64 @@ static int run_fuzz(const sig_trust* trust, const char* name, int rounds) {
             accepted += sig_check_embedded(trust, copy.data(), copy.size()) == sig_result::ok;
     }
     // A program stays accepted when the damage is in the timestamp or in a spare certificate: nothing signs those,
-    // and the program itself is unchanged.
+    // and the program itself is unchanged. The same holds when a second signature inside the first is still whole.
     printf("%s: %d rounds, %d still accepted\n", name, rounds, accepted);
     return is_catalog && accepted ? 1 : 0;
+}
+
+static int run_unreadable(const sig_trust* trust, const char* catalog_dir, const char* name) {
+    std::vector<bytes> catalogs = load_catalogs(catalog_dir);
+    bytes pe = load(name);
+    size_t pointer = signature_pointer(pe);
+    int catalog;
+
+    if (le32(pe, pointer) || check(trust, pe, catalogs, catalog) != sig_result::ok || catalog < 0) {
+        printf("%s is not a program that only a catalog vouches for\n", name);
+        return 1;
+    }
+
+    // Signing tools pad the program to 8 bytes, then add the signatures and point the header at them.
+    pe.resize((pe.size() + 7) / 8 * 8);
+    uint32_t entry[4] = {16, 0x00020200, 0xdeadbeef, 0xdeadbeef}; // length, type "signed data", then nonsense
+    uint32_t where[2] = {(uint32_t)pe.size(), sizeof(entry)};
+    memcpy(pe.data() + pointer, where, sizeof(where));
+    pe.insert(pe.end(), (uint8_t*)entry, (uint8_t*)entry + sizeof(entry));
+
+    sig_result result = check(trust, pe, catalogs, catalog);
+    if (result != sig_result::ok) {
+        printf("%s with an unreadable signature inside: %s\n", name, sig_reason(result));
+        return 1;
+    }
+    return 0;
+}
+
+static void print_dropped(void*, const char* word, size_t len) {
+    printf("dropped: %.*s\n", (int)len, word);
+}
+
+static int run_options(const char* text) {
+    std::string options = text;
+
+    sig_safe_options(options.data(), print_dropped, nullptr);
+    printf("kept: [%s]\n", options.c_str());
+    return 0;
 }
 
 int main(int argc, char** argv) {
     std::string mode = argc > 1 ? argv[1] : "";
     int result = 2;
 
-    if (argc < 5 || (mode != "check" && argc != 6))
+    if (mode == "options" && argc == 3)
+        return run_options(argv[2]);
+    if (argc < 5 || (mode != "check" && mode != "unreadable" && argc != 6))
         return 2;
     sig_trust* trust = load_trust(argv[2]);
     if (mode == "check")
         result = run_check(trust, argv[3], argv + 4, argc - 4);
     else if (mode == "damage")
         result = run_damage(trust, argv[3], argv[4], atoi(argv[5]));
+    else if (mode == "unreadable")
+        result = run_unreadable(trust, argv[3], argv[4]);
     else if (mode == "fuzz")
         result = run_fuzz(trust, argv[4], atoi(argv[5]));
     sig_trust_free(trust);

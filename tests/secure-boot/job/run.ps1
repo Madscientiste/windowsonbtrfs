@@ -13,11 +13,12 @@ if (Test-Path "$job\second") {
 # Only a catalog vouches for this driver. As a boot driver, it makes the loader search the catalogs.
 Set-ItemProperty HKLM:\SYSTEM\CurrentControlSet\Services\wmiacpi Start 0 -Type DWord
 
-# Test mode lets Windows load drivers that anyone signed. The loader has to ignore it.
+# Test mode lets Windows load drivers that anyone signed. The loader has to ignore it, also in the second
+# form: Windows looks for the word anywhere in its options.
 mountvol S: /S
 foreach ($ini in 'S:\EFI\Boot\freeldr.ini', 'S:\EFI\Microsoft\Boot\freeldr.ini') {
     $lines = Get-Content $ini | Where-Object { $_ -notmatch '^Options=' }
-    $lines -replace '^(SystemPath=.*)$', "`$1`r`nOptions=/TESTSIGNING" | Set-Content $ini
+    $lines -replace '^(SystemPath=.*)$', "`$1`r`nOptions=/TESTSIGNING /X=TESTSIGNING" | Set-Content $ini
 }
 mountvol S: /D
 New-Item -ItemType File "$job\second", "$job\reboot" | Out-Null

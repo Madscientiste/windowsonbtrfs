@@ -1,0 +1,3 @@
+summary = "The boot loader's rules for Secure Boot that need no Windows disk: start options, signers, long names"
+layer = "quick"
+args = []

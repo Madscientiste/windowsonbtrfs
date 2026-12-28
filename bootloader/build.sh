@@ -28,6 +28,11 @@ if [ ! -d "$GNU_EFI" ]; then
 fi
 EFI="$GNU_EFI/inc"
 
+# The loader trusts Microsoft's root for Windows, and DRIVER_CERT for our btrfs driver.
+DRIVER_CERT="${DRIVER_CERT:-$LAB/cache/test-signing/cert.pem}"
+[ -f "$DRIVER_CERT" ] || die "no certificate for our driver at $DRIVER_CERT: run driver/build.sh, or set DRIVER_CERT"
+"$ROOT/bootloader/keys/check-driver-cert.sh" "$DRIVER_CERT"
+
 use_mbedtls
 
 if [ ! -d "$SRC" ]; then
@@ -41,9 +46,6 @@ fi
 git -C "$SRC" checkout -q -- src CMakeLists.txt
 git -C "$SRC/btrfs" checkout -q -- src
 cp "$ROOT"/bootloader/{picker.cpp,hivelog.cpp,hivelog.h,sigcheck.cpp,sigcheck.h,sigload.cpp,sigload.h,mbedtls-config.h} "$SRC/src/"
-# The loader trusts Microsoft's root for Windows, and DRIVER_CERT for our btrfs driver.
-DRIVER_CERT="${DRIVER_CERT:-$LAB/cache/test-signing/cert.pem}"
-[ -f "$DRIVER_CERT" ] || die "no certificate for our driver at $DRIVER_CERT: run driver/build.sh, or set DRIVER_CERT"
 "$ROOT/bootloader/keys/embed.py" "$ROOT"/bootloader/keys/*.pem "$DRIVER_CERT" >"$SRC/src/sigkeys.cpp"
 for patch in "$ROOT"/bootloader/patches/*.patch; do
     git -C "$SRC" apply -C1 "$patch"

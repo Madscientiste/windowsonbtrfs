@@ -19,7 +19,7 @@ struct sig_cert {
     size_t size;
 };
 
-// The certificates that everything must lead to. Null when one of them can't be read.
+// The certificates that everything must lead to. One that can't be read is left out. Null when none is left.
 struct sig_trust;
 sig_trust* sig_trust_new(const sig_cert* roots, size_t count);
 void sig_trust_free(sig_trust* trust);
@@ -48,3 +48,10 @@ bool sig_catalog_mentions(const uint8_t* catalog, size_t size, const uint8_t has
 sig_result sig_check_catalog(const sig_trust* trust, const uint8_t* catalog, size_t size, const uint8_t hash[32]);
 
 const char* sig_reason(sig_result result);
+
+// What the person at the screen can do about a refused program.
+const char* sig_advice(sig_result result);
+
+// With Secure Boot on, only start options known to be harmless reach Windows. Blanks every other word, and
+// tells dropped about each one.
+void sig_safe_options(char* options, void (*dropped)(void* context, const char* word, size_t len), void* context);

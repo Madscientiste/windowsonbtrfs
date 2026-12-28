@@ -7,19 +7,12 @@ set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 . "$HERE/../../lab/env.sh"
 use_btrfs_progs
-use_mbedtls
 DISK="${1:?usage: test.sh DISK.qcow2}"
 DRIVER_CERT="${DRIVER_CERT:-$LAB/cache/test-signing/cert.pem}"
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 
-flags=(-g -O2 -fsanitize=address,undefined "-I$MBEDTLS/include" "-DMBEDTLS_CONFIG_FILE=\"$ROOT/bootloader/mbedtls-config.h\"")
-for f in asn1parse asn1write bignum bignum_core constant_time md oid pk pk_wrap pkparse platform_util rsa \
-    rsa_alt_helpers sha256 sha512 x509 x509_crt; do
-    gcc "${flags[@]}" -c "$MBEDTLS/library/$f.c" -o "$TMP/$f.o" &
-done
-wait
-g++ -std=c++20 -Wall -Wextra "${flags[@]}" "$HERE/main.cpp" "$ROOT/bootloader/sigcheck.cpp" "$TMP"/*.o -o "$TMP/test"
+"$HERE/build.sh" "$TMP"
 
 mkdir "$TMP/all" "$TMP/microsoft" "$TMP/ours"
 openssl x509 -in "$ROOT/bootloader/keys/microsoft-root-2010.pem" -outform DER -out "$TMP/microsoft/root.der"
@@ -54,6 +47,9 @@ grep -v '^catalog' "$TMP/drivers.txt"
 if grep '^refused' "$TMP/drivers.txt" | grep -v '^refused: drivers/btrfs.sys: it is signed by a key'; then
     fail "a driver was refused"
 fi
+# That file is the original one, so the advice must not be to put the original back.
+! grep -A1 '^refused: drivers/btrfs.sys' "$TMP/drivers.txt" | grep -q 'original file back' ||
+    fail "wrong advice for a file that is original but not trusted"
 # The first driver that only a catalog vouches for, and that catalog.
 read -r catalog_driver catalog < <(sed -n 's/^catalog: \([^:]*\): \(.*\)/\1 \2/p' "$TMP/drivers.txt") || true
 [ -n "$catalog_driver" ] || fail "no driver was checked through a catalog"
@@ -69,22 +65,15 @@ else
     echo "(no driver of ours on this disk, so that part is skipped)"
 fi
 
-echo "A signer we trust still needs the code signing use."
-for use in code-use server-use no-use; do
-    mkdir "$TMP/$use"
-    openssl x509 -in "$HERE/fixtures/$use.pem" -outform DER -out "$TMP/$use/signer.der"
-done
-"$TMP/test" check "$TMP/code-use" "$catalogs" "$HERE/fixtures/code-use.exe" >/dev/null || fail "a code signer was refused"
-for use in server-use no-use; do
-    ! "$TMP/test" check "$TMP/$use" "$catalogs" "$HERE/fixtures/$use.exe" >/dev/null || fail "the signer $use passed"
-done
-
 echo "One changed byte: 300 times for two drivers, 20 for the kernel, 15 for a driver that a catalog vouches for."
 for f in hal.dll drivers/disk.sys; do
     "$TMP/test" damage "$TMP/all" "$catalogs" "$f" 300 || fail "a changed $f was accepted"
 done
 "$TMP/test" damage "$TMP/all" "$catalogs" ntoskrnl.exe 20 || fail "a changed kernel was accepted"
 "$TMP/test" damage "$TMP/all" "$catalogs" "$catalog_driver" 15 || fail "a changed $catalog_driver was accepted"
+
+echo "A signature inside that nobody can read does not hide a good catalog."
+"$TMP/test" unreadable "$TMP/all" "$catalogs" "$catalog_driver" || fail "the catalog did not count"
 
 echo "Damaged signatures."
 "$TMP/test" fuzz "$TMP/all" "$catalogs" drivers/disk.sys 3000
