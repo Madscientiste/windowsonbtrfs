@@ -39,6 +39,8 @@ with `KEEP=1` to look at the disks. A test makes small disks on top of a base VM
   That Linux spans two partitions and has crashed, so its last file is only in its log. If Windows
   shows that Linux disk, it must read its files, and must be refused when it writes. Today Windows does not
   show it, so that part is skipped.
+  With `SECURE_BOOT=1`, Secure Boot is on from the first start of the new Windows. Windows must then accept our
+  driver because of the policy on its boot partition, without test mode.
 - **`install-laptop/test.sh [VM]`:** the same installation on a computer with two disks. The first disk holds
   an older Windows on NTFS and a free space. The second disk holds an Arch Linux and the only boot
   partition, which all systems share. The new Windows must reach the desktop, the Linux must not change,
@@ -55,6 +57,9 @@ with `KEEP=1` to look at the disks. A test makes small disks on top of a base VM
   that Windows knows which partition it was started from. Windows must also use AVX, the wide
   registers of the processor. It then writes a 50 MB file, reboots, and checks
   that the file is intact.
+- **`start-features/test.sh VM`:** asks Windows what its boot loader gave it: processor fixes, a new kernel
+  address at each start, the TPM's record of the start. It then turns on Hyper-V and memory integrity. Both
+  must run after a restart. Run it on the NTFS VM too: Microsoft's own loader passes.
 - **`features/job`:** tries the file features that Windows programs use, then Windows'
   own repair and install tools. Run it on the NTFS VM too, to know which failures are normal.
 - **`power-cut/test.sh VM [CUTS]`:** stops the VM dead while it writes, starts it again, and
@@ -70,7 +75,7 @@ with `KEEP=1` to look at the disks. A test makes small disks on top of a base VM
   mode must not pass in any spelling. A signer without the code signing use must be refused. A second
   signature inside the first must count. A 250-letter name must stay inside its message. It takes about
   15 seconds, and needs the boot loader's sources from one build.
-- **`secure-boot/test.sh VM`:** needs a VM from `tools/lab/secure-boot.sh`. A good Windows must start. Then
+- **`secure-boot/test.sh VM`:** needs a VM with Secure Boot on, and tests our own loader. A good Windows must start. Then
   Windows asks for test mode, and the loader must ignore that. Windows also makes a driver without a
   signature inside a boot driver, and the loader must find it in a catalog. Last, Linux changes one
   byte of a boot driver, and the loader must refuse to start.
@@ -78,6 +83,11 @@ with `KEEP=1` to look at the disks. A test makes small disks on top of a base VM
   older files, and work again after a delete.
 - **`snapshot/test.sh VM`:** takes snapshots, breaks Windows on purpose, then picks a
   snapshot in the boot menu. The old state must be back.
+- **`boot-manager-update/test.sh VM`:** Windows writes a new boot manager on the boot partition, as it does for
+  Secure Boot. Our loader must still be there, and Windows must start twice more.
+- **`backup-start/test.sh VM`:** picks "backup start" in the boot menu. Our own loader must start Windows alone.
+- **`snapshot-asleep/test.sh VM`:** hibernates a snapshot, then writes 500 MB from the normal Windows. The snapshot
+  must then start fresh. Its old session would write with an old idea of the disk.
 - **`snapshot-after-cut/test.sh VM`:** cuts the power while Windows writes safely, then starts
   a snapshot. Those last writes are only in the driver's log, and starting a snapshot writes on
   the disk. The other Windows must still have every one of them.
@@ -88,6 +98,9 @@ with `KEEP=1` to look at the disks. A test makes small disks on top of a base VM
   speed test, two downloads, a text file, a video. Windows then restarts, and all three must work again.
   Each step has a time, and most have a screenshot. Run it on the NTFS VM too, to compare. Only this test
   and `fl-studio` have internet. Their Windows can't reach this computer or private networks.
+- **`wsl/test.sh VM`:** installs WSL 2 with Ubuntu, and Docker Desktop. Linux and a container write big files and
+  many small ones. Windows restarts in between, and every file must be whole. The host downloads the installers
+  once (1.4 GB), so the VM needs no internet. Run it on the NTFS VM too, to compare the times.
 - **`safe-write-cut/test.sh VM [CUTS]`:** three programs overwrite parts of their files, and
   Windows confirms each write as safe. The power is cut, and every confirmed write must still be there.
   When a cut leaves the driver's log on the disk, a real Linux kernel replays that log on a copy. It has

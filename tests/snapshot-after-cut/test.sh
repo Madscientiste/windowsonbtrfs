@@ -34,8 +34,8 @@ root="$("$ROOT/tools/lab/check-disk.sh" "$RUN/vm/disk.qcow2" btrfs inspect-inter
 
 "$ROOT/tools/lab/vm.sh" again "$RUN/vm" >>"$RUN/vm.log" 2>&1 &
 pid=$!
-# "Snapshots" is below the only Windows, and opens on the newest one.
-python3 "$HERE/../snapshot/keys.py" "$RUN/vm" "$RUN/snapshot" down ret ret
+# "Snapshots" is one step up from the first line, and opens on the newest one.
+python3 "$HERE/../snapshot/keys.py" "$RUN/vm" "$RUN/snapshot" up ret ret
 wait "$pid" || die "FAIL: the snapshot did not start; see $RUN/vm.log"
 tr -d '\r' <"$serial" | grep -aqx 'STATE before' || die "FAIL: this is not the snapshot; see $serial"
 

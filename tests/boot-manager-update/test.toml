@@ -1,0 +1,2 @@
+summary = "Windows updates its own boot manager, and our loader still starts it"
+layer = "damage"

@@ -3,8 +3,8 @@
 Read [README.md](README.md) first, then [docs/status.md](docs/status.md) and [tests/README.md](tests/README.md).
 
 - **Virtual disks only:** never write to a real disk.
-- **Disk space:** `.lab`, your scratch folder and the worktrees stay under 80 GB together. Check with `du -sh`
-  before a large test. Over 80 GB, remove your own finished files first.
+- **Disk space:** `.lab`, your scratch folder and the worktrees stay under 120 GB together. Check with `du -sh`
+  before a large test. Over 120 GB, remove your own finished files first.
 - **Clean up:** a test removes its virtual disks when it ends, also when it fails. `wob test` does it for you.
 - **Small disks:** put an overlay on a base VM, as `tools/lab/vm.sh run` does. Never copy a whole disk.
 - **No backup:** `.lab` can be lost at any time. Push what is worth keeping.
