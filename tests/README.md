@@ -38,6 +38,10 @@ with `KEEP=1` to look at the disks. A test makes small disks on top of a base VM
   install in the free space, start from its own entry in the firmware's list, and leave the Linux as it was.
   That Linux spans two partitions and has crashed, so its last file is only in its log. Windows then reads its
   files, and must be refused when it writes.
+- **`install-laptop/test.sh [VM]`:** the same installation on a computer with two disks. The first disk holds
+  an older Windows on NTFS and a free space. The second disk holds an Arch Linux and the only boot
+  partition, which all systems share. The new Windows must reach the desktop, the Linux must not change,
+  and the older Windows must still start.
 - **`data-drive/test.sh`:** Linux makes an 8 GiB btrfs disk with zstd compression
   and 212 seed files. Windows installs WinBtrfs 1.10, reads the seed files, then writes,
   renames, deletes, links and snapshots files. Linux then runs `btrfs check` with data
