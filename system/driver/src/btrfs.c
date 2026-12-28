@@ -1206,12 +1206,11 @@ static NTSTATUS __stdcall drv_query_volume_information(_In_ PDEVICE_OBJECT Devic
             break;
         }
 
-#ifdef _MSC_VER // not in mingw yet
         case FileFsSectorSizeInformation:
         {
             FILE_FS_SECTOR_SIZE_INFORMATION* data = Irp->AssociatedIrp.SystemBuffer;
 
-            data->LogicalBytesPerSector = Vcb->superblock.sectorsize;
+            data->LogicalBytesPerSector = 512;
             data->PhysicalBytesPerSectorForAtomicity = Vcb->superblock.sectorsize;
             data->PhysicalBytesPerSectorForPerformance = Vcb->superblock.sectorsize;
             data->FileSystemEffectivePhysicalBytesPerSectorForAtomicity = Vcb->superblock.sectorsize;
