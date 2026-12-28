@@ -42,6 +42,10 @@ The tests below ran on Windows 11, with our build of the btrfs driver.
   (EFS), `chkdsk`, and the question "how far can this partition grow or shrink".
 - **Undoing a transaction:** a cancelled Windows update could leave half of its files. Take a
   snapshot first.
+- **SysMain stops with "Element not found":** SysMain is the service that preloads programs. It lists
+  volumes through Windows' device list, and the btrfs boot volume is not in it. The driver makes that
+  volume itself during boot, so Windows refuses it a device interface. Not fixed yet: see
+  `docs/ntfs-checks.md`. `tests/sysmain` fails until it is. The original WinBtrfs has the same gap.
 
 ## Not tested yet
 
@@ -134,10 +138,6 @@ Each fix is one patch in `driver/patches/`. Our own driver will need the same ru
   writes it. Windows' own trace logs do. The checksum was made from the first version, and the disk got
   the second. The driver now copies the data first, then uses the copy for both. The page file and files
   without checksums are not copied. The original WinBtrfs has the same bug.
-- **SysMain stopped with "Element not found"** (41): SysMain is the service that preloads programs. It
-  lists volumes through Windows' device list, and the btrfs boot volume was not in it. The driver makes
-  that volume itself during boot, so Windows refused it a device interface. The driver now offers one
-  through its bus device. The original WinBtrfs has the same gap.
 - **One wrong byte in the index** (our own bug, in an early version of 19): a write finished its
   bookkeeping after it had let go of its locks. A save could free that memory first, and the write then
   changed one byte of something else. Rule: finish everything before the locks are released.

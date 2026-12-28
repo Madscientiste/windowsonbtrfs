@@ -170,12 +170,25 @@ depends on what the previous SysMain still holds.
 and never reports it to Plug and Play (`boot_add_device`). Windows refuses an interface for such a
 device. Other btrfs volumes have one.
 
-**Fix:** patch 41. When Windows refuses the volume its own interface, the driver's bus device
-takes one, and its link leads to the volume. Windows refused a first version, which sent the open
-on with a reparse: that gave "access denied".
+**Fix: not found yet.** Four tries gave the driver's bus device a volume interface instead. Each
+time Windows created the interface, but the open still reached the bus device, not the volume.
+Evidence: test, with debug builds.
+
+- **Reparse:** the bus device sent the open on to the volume. Windows answered "access denied"
+  (`c0000022`), also for an administrator.
+- **New link right away:** Plug and Play made its own link later, to the bus device.
+- **New link at arrival:** deleting the old link succeeded, but creating the new one failed with
+  "name collision" (`c0000035`).
+- **Same, retried:** 50 tries over 5 seconds all gave "name collision". The link kept pointing to
+  the bus device.
+
+Guess: Plug and Play still holds the link open, so the delete never takes effect. The real fix is
+likely to report the boot volume to Plug and Play, as other volumes are. That changes how the
+driver starts Windows, so it needs its own work. The four tries are in the commit history of
+`feat/native-gaps`, and they are not in the driver.
 
 **Test:** `tests/sysmain`. The volume list must hold C:, and SysMain must run after boot and after
-5 restarts.
+5 restarts. It passes on NTFS and fails on btrfs today.
 
 ### Junctions and fsutil
 
@@ -506,7 +519,7 @@ Order of work:
 1. **Prove Store apps:** run the Notepad test with `AppXDeploymentServer.dll` in the list.
 2. **Find the Search cause:** start the service with the driver's debug log on. Record every
    "unknown" or "not implemented" line. Then fix that request in the driver (option 3). SysMain's
-   cause is found and fixed by patch 41.
+   cause is found, and `tests/sysmain` shows it. The fix is still open.
 3. **Read the places not searched:** OneDrive first, then the drivers.
 4. **Bigger features later:** a change journal would help Search, backups and sync tools.
    Growing the volume would help Disk Management.
