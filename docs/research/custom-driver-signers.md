@@ -29,7 +29,7 @@ The keys were the lab's own. Nothing was tried on a real computer.
 ## What to know before building on it
 
 - **Signature format:** `openssl cms` writes format version 3, and Windows then sees an empty policy. It must be
-  version 1. `tools/lab/sign-policy.sh` does this.
+  version 1. `system/driver/policy/make.sh` does this.
 - **Policy options:** a signed policy needs an update signer, and must drop the options "unsigned policy" (6)
   and "allow supplemental policies" (17). We also drop option 0, so the policy only covers drivers.
 - **The first start decides:** Windows writes `CustomKernelSignerLockedEnabled` under

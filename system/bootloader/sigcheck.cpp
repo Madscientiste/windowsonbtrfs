@@ -556,7 +556,7 @@ namespace {
 
 // The kernel looks for each of its seventy or so options anywhere in the text, so "X=TESTSIGNING" turns test
 // mode on. Naming the bad ones can't keep up with that. A word passes only when all of it is one of these.
-constexpr const char* safe_options[] = {"BASEVIDEO", "BOOTLOG", "CHECKSIGNATURES", "NOGUIBOOT", "NORESUME",
+constexpr const char* safe_options[] = {"BASEVIDEO", "BOOTLOG", "CHECKSIGNATURES", "MSLOADER", "NOGUIBOOT", "NORESUME",
                                         "SAFEBOOT:MINIMAL", "SAFEBOOT:NETWORK", "SOS"};
 constexpr char subvol[] = "SUBVOL="; // then the snapshot's number, in hexadecimal
 
