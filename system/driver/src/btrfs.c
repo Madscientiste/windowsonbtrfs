@@ -2102,8 +2102,8 @@ static NTSTATUS delete_fileref_fcb(_In_ file_ref* fileref, _In_opt_ PIRP Irp, _I
 
     // excise extents
 
-    if (fileref->fcb->type != BTRFS_FT_DIR && fileref->fcb->inode_item.size > 0) {
-        Status = excise_extents(fileref->fcb->Vcb, fileref->fcb, 0, sector_align(fileref->fcb->inode_item.size, fileref->fcb->Vcb->superblock.sectorsize), Irp, rollback);
+    if (fileref->fcb->type != BTRFS_FT_DIR) {
+        Status = excise_extents(fileref->fcb->Vcb, fileref->fcb, 0, WHOLE_FILE, Irp, rollback);
         if (!NT_SUCCESS(Status)) {
             ERR("excise_extents returned %08lx\n", Status);
             return Status;

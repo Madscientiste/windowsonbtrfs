@@ -1635,6 +1635,12 @@ static NTSTATUS rename_stream_to_file(device_extension* Vcb, file_ref* fileref, 
         return STATUS_INVALID_PARAMETER;
     }
 
+    Status = excise_extents(Vcb, ofr->fcb, 0, WHOLE_FILE, Irp, rollback);
+    if (!NT_SUCCESS(Status)) {
+        ERR("excise_extents returned %08lx\n", Status);
+        return Status;
+    }
+
     dummyfcb = create_fcb(Vcb, PagedPool);
     if (!dummyfcb) {
         ERR("out of memory\n");
@@ -2432,9 +2438,8 @@ static NTSTATUS rename_file_to_stream(device_extension* Vcb, file_ref* fileref, 
     dummyfcb->inode = fileref->fcb->inode;
     dummyfcb->hash = fileref->fcb->hash;
 
-    if (fileref->fcb->inode_item.size > 0) {
-        Status = excise_extents(Vcb, dummyfcb, 0, sector_align(fileref->fcb->inode_item.size, Vcb->superblock.sectorsize),
-                                Irp, rollback);
+    if (fileref->fcb->type != BTRFS_FT_DIR) {
+        Status = excise_extents(Vcb, dummyfcb, 0, WHOLE_FILE, Irp, rollback);
         if (!NT_SUCCESS(Status)) {
             ERR("excise_extents returned %08lx\n", Status);
             ExFreePool(utf8.Buffer);
