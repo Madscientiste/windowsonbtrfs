@@ -6462,7 +6462,7 @@ NTSTATUS __stdcall drv_set_ea(IN PDEVICE_OBJECT DeviceObject, IN PIRP Irp) {
         fcb->ea_xattr.Length = fcb->ea_xattr.MaximumLength = 0;
         fcb->ea_xattr.Buffer = NULL;
     } else {
-        uint16_t size = 0;
+        uint32_t size = 0;
         char *buf, *oldbuf;
 
         le = ealist.Flink;
@@ -6472,9 +6472,14 @@ NTSTATUS __stdcall drv_set_ea(IN PDEVICE_OBJECT DeviceObject, IN PIRP Irp) {
             if (size % 4 > 0)
                 size += 4 - (size % 4);
 
-            size += (uint16_t)offsetof(FILE_FULL_EA_INFORMATION, EaName[0]) + item->name.Length + 1 + item->value.Length;
+            size += (uint32_t)offsetof(FILE_FULL_EA_INFORMATION, EaName[0]) + item->name.Length + 1 + item->value.Length;
 
             le = le->Flink;
+        }
+
+        if (size > 0xffff) {
+            Status = STATUS_EA_TOO_LARGE;
+            goto end2;
         }
 
         buf = ExAllocatePoolWithTag(PagedPool, size, ALLOC_TAG);
@@ -6486,7 +6491,7 @@ NTSTATUS __stdcall drv_set_ea(IN PDEVICE_OBJECT DeviceObject, IN PIRP Irp) {
 
         oldbuf = fcb->ea_xattr.Buffer;
 
-        fcb->ea_xattr.Length = fcb->ea_xattr.MaximumLength = size;
+        fcb->ea_xattr.Length = fcb->ea_xattr.MaximumLength = (USHORT)size;
         fcb->ea_xattr.Buffer = buf;
 
         fcb->ealen = 4;

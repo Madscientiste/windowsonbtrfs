@@ -2028,7 +2028,7 @@ uint32_t inherit_mode(fcb* parfcb, bool is_dir) {
 static NTSTATUS file_create_parse_ea(fcb* fcb, FILE_FULL_EA_INFORMATION* ea) {
     NTSTATUS Status;
     LIST_ENTRY ealist, *le;
-    uint16_t size = 0;
+    uint32_t size = 0;
     char* buf;
 
     InitializeListHead(&ealist);
@@ -2183,9 +2183,14 @@ static NTSTATUS file_create_parse_ea(fcb* fcb, FILE_FULL_EA_INFORMATION* ea) {
         if (size % 4 > 0)
             size += 4 - (size % 4);
 
-        size += (uint16_t)offsetof(FILE_FULL_EA_INFORMATION, EaName[0]) + item->name.Length + 1 + item->value.Length;
+        size += (uint32_t)offsetof(FILE_FULL_EA_INFORMATION, EaName[0]) + item->name.Length + 1 + item->value.Length;
 
         le = le->Flink;
+    }
+
+    if (size > 0xffff) {
+        Status = STATUS_EA_TOO_LARGE;
+        goto end;
     }
 
     buf = ExAllocatePoolWithTag(PagedPool, size, ALLOC_TAG);
@@ -2195,7 +2200,7 @@ static NTSTATUS file_create_parse_ea(fcb* fcb, FILE_FULL_EA_INFORMATION* ea) {
         goto end;
     }
 
-    fcb->ea_xattr.Length = fcb->ea_xattr.MaximumLength = size;
+    fcb->ea_xattr.Length = fcb->ea_xattr.MaximumLength = (USHORT)size;
     fcb->ea_xattr.Buffer = buf;
 
     fcb->ealen = 4;
