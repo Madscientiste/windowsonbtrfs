@@ -39,7 +39,7 @@ boot_files() {
     dir="$(mktemp -d -p "$TMP")"
     part "$MIB" "$((511 * MIB))" "$TMP/linux.boot"
     mcopy -s -i "$TMP/linux.boot" ::/ "$dir/"
-    (cd "$dir" && find . -path './System Volume Information' -prune -o -printf '%p %s\n' -type f -exec sha256sum {} + | sort)
+    (cd "$dir" && find . -path './System Volume Information' -prune -o -type d -print -o -type f -printf '%p %s\n' -exec sha256sum {} + | sort)
 }
 # same WHEN: stops when the Linux is not as it was before the installation.
 same() {

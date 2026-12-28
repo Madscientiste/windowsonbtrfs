@@ -100,7 +100,7 @@ boot_files() {
     dir="$(mktemp -d -p "$TMP")"
     part "$two" "$ESP" "$((512 * MIB))" "$TMP/linux.boot"
     mcopy -s -i "$TMP/linux.boot" ::/ "$dir/"
-    (cd "$dir" && find . -path './System Volume Information' -prune -o -printf '%p %s\n' -type f ! -name 'BCD*' -exec sha256sum {} + | grep -v '/BCD' | sort)
+    (cd "$dir" && find . -path './System Volume Information' -prune -o -type d -print -o -type f -printf '%p %s\n' ! -name 'BCD*' -exec sha256sum {} + | grep -v '/BCD' | sort)
 }
 # same WHEN: stops when disk 1 is not as it was before the installation.
 same() {
