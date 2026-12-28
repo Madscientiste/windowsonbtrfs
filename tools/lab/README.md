@@ -93,16 +93,13 @@ the boot loader and its btrfs reader, and turns test mode off. It needs `uv`.
 
 ## Our own btrfs driver
 
-The driver is WinBtrfs 1.10 with the fixes in `system/driver/patches/`. Its certificate is made on this
+The driver's source is in `system/driver/`. Its certificate is made on this
 machine. These VMs use Windows' test mode, which also loads the driver later than at start-up.
 
 1. `system/driver/build.sh` builds the driver in a container.
 2. `tools/lab/update-driver.sh win11-btrfs` makes the base VM `win11-btrfs-patched` with it.
 3. `tools/lab/btrfs-progs/build.sh` builds a `btrfs check` without a false error on snapshots.
    `tools/lab/check-disk.sh` uses it.
-
-`--experimental` on the first two adds the patches in `system/driver/experimental/`, which are not safe
-for daily use.
 
 ## Hibernation
 

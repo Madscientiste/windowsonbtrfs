@@ -38,7 +38,7 @@ The tests below ran on Windows 11, with our build of the btrfs driver.
   programs wrote files. It then grew `C:` to 67 GiB, the end of the disk, and 16 GiB of files filled the
   new space at once. This ran on a disk made by our installer, with Linux in front of Windows. A power
   cut during the data move, or right after the partition change, left the disk clean. The page file and
-  memory dumps must be off for a shrink. It needs patches 45 and 46.
+  memory dumps must be off for a shrink.
 - **The boot volume is a device:** Windows now has C: in its list of devices, like its own volumes.
   SysMain, the service that preloads programs, finds C: there and runs. Before, it stopped with
   "Element not found". The original WinBtrfs has that gap.
@@ -118,7 +118,8 @@ numbers are only a rough guide.
 
 ## The driver bugs
 
-Each fix is one patch in `system/driver/patches/`. Our own driver will need the same rules.
+Each fix has its own commit in `system/driver/`. The numbers below are those of the patch files we had before:
+`git log --grep 'Former patch: 21'` finds the commit. Our own driver will need the same rules.
 
 - **Lost files after a power cut** (01, 03): "flush" and write-through did not save the
   index of the disk. Files that Windows called safe were gone.
