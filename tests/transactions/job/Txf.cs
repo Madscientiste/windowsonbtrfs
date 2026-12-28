@@ -469,10 +469,15 @@ public static class Txf
             new KeyValuePair<string, Func<string, string>>("the kept copy of a changed file can be read", KeptCopy),
             new KeyValuePair<string, Func<string, string>>("other programs wait as long as the transaction runs", LongTransaction),
             new KeyValuePair<string, Func<string, string>>("a delete that is taken back", DeleteTakenBack),
+            new KeyValuePair<string, Func<string, string>>("a delete with POSIX rules waits like any other", PosixDelete),
+            new KeyValuePair<string, Func<string, string>>("a transaction stays in one subvolume", TwoSubvolumes),
+            new KeyValuePair<string, Func<string, string>>("a volume can't be locked under a transaction", LockedVolume),
+            new KeyValuePair<string, Func<string, string>>("a volume dismounted under a transaction", DismountedVolume),
             new KeyValuePair<string, Func<string, string>>("requests that can't be undone", NoUndo),
             new KeyValuePair<string, Func<string, string>>("a rollback that tries a step again", d => Retried(d)),
             new KeyValuePair<string, Func<string, string>>("a rollback that stops", d => Stopped(d, "txf-test-undo-fail")),
-            new KeyValuePair<string, Func<string, string>>("a rollback that stops for low memory", d => Stopped(d, "txf-test-undo-nomem")) })
+            new KeyValuePair<string, Func<string, string>>("a rollback that stops for low memory", d => Stopped(d, "txf-test-undo-nomem")),
+            new KeyValuePair<string, Func<string, string>>("a volume dismounted in the middle of a rollback", DismountedInRollback) })
         {
             string d = Path.Combine(root, "t" + results.Count);
             Step(test.Key);
@@ -1080,6 +1085,213 @@ public static class Txf
         Need(CommitTransaction(t), "second commit");
         CloseHandle(t);
         return File.Exists(gone) ? "a delete was lost: the handle that asked for it closed first" : null;
+    }
+
+    /// Outside a transaction, a delete with POSIX rules takes the name away at the first close, whoever
+    /// closes. Inside one it waits for the transaction's handles like any other delete, so it can be taken back.
+    static string PosixDelete(string d)
+    {
+        string before = State(d, true), keep = Path.Combine(d, "delete.txt"), gone = Path.Combine(d, "gone.txt");
+        int posix = 3, no = 0; // 3: delete, with POSIX rules
+        IntPtr t = Begin();
+        SafeFileHandle reader = Open(keep, OpenExisting, IntPtr.Zero, Read, 0);
+        SafeFileHandle asks = Open(keep, OpenExisting, t, 0x10080, 0), other = Open(keep, OpenExisting, t, 0x10080, 0);
+        Need(!reader.IsInvalid && !asks.IsInvalid && !other.IsInvalid, "open the file three times");
+        if (!SetFileInformationByHandle(asks, 21, ref posix, 4))
+        {
+            int error = Marshal.GetLastWin32Error();
+            reader.Dispose();
+            asks.Dispose();
+            other.Dispose();
+            RollbackTransaction(t);
+            CloseHandle(t);
+            return "SKIP a delete with POSIX rules is refused inside a transaction: error " + error;
+        }
+        // Another program closes the file, then the handle that asked.
+        reader.Dispose();
+        asks.Dispose();
+        Need(SetFileInformationByHandle(other, 4, ref no, 4), "take the delete back");
+        other.Dispose();
+        Need(CommitTransaction(t), "commit");
+        CloseHandle(t);
+        if (!File.Exists(keep)) return "the file is gone, though its delete was taken back";
+        string problem = Same(before, d);
+        if (problem != null) return problem;
+        // Not taken back: the delete happens when the last handle of the transaction closes, not before.
+        t = Begin();
+        asks = Open(gone, OpenExisting, t, 0x10080, 0);
+        other = Open(gone, OpenExisting, t, 0x80, 0);
+        Need(!asks.IsInvalid && !other.IsInvalid, "open the second file twice");
+        Need(SetFileInformationByHandle(asks, 21, ref posix, 4), "ask for the second delete");
+        asks.Dispose();
+        if (Array.IndexOf(Directory.GetFiles(d), gone) < 0) problem = "the name went away while the transaction still had the file open";
+        other.Dispose();
+        Need(CommitTransaction(t), "second commit");
+        CloseHandle(t);
+        return problem ?? (File.Exists(gone) ? "a delete with POSIX rules was lost" : null);
+    }
+
+    /// The undo folder of a transaction is in one subvolume, and so is all that the transaction changes.
+    /// A file of a second subvolume is refused at once. So is its delete, which makes no note before the handles close.
+    static string TwoSubvolumes(string d)
+    {
+        string first = Path.Combine(d, "delete.txt"), sub = Path.Combine(d, "second"), second = Path.Combine(sub, "file.txt");
+        if (!Xattr(first, "trusted.lab")) return "SKIP not a btrfs disk";
+        var name = Encoding.Unicode.GetBytes("second");
+        var b = new byte[10 + name.Length];
+        b[8] = (byte)name.Length;
+        name.CopyTo(b, 10);
+        Need(Control(d, CreateSubvol, b), "create a subvolume");
+        File.WriteAllBytes(second, Bytes(157, 20000));
+        string before = State(d, true), problem = null;
+        int yes = 1;
+        IntPtr t = Begin();
+        using (SafeFileHandle one = Open(first, OpenExisting, t, 0x10080, 0), two = Open(second, OpenExisting, t, 0x10080, 0))
+        {
+            Need(!one.IsInvalid && !two.IsInvalid, "open a file in each subvolume");
+            Need(SetFileInformationByHandle(one, 4, ref yes, 4), "ask for a delete in the first subvolume");
+            if (SetFileInformationByHandle(two, 4, ref yes, 4)) problem = "a delete in a second subvolume was accepted";
+            // An overwrite keeps a copy of the file as soon as it opens it.
+            using (SafeFileHandle write = Open(second, CreateAlways, t))
+                if (!write.IsInvalid) problem = problem ?? "a file of a second subvolume was overwritten";
+        }
+        Need(RollbackTransaction(t), "rollback");
+        CloseHandle(t);
+        return problem ?? Same(before, d);
+    }
+
+    const uint LockVolume = 0x90018, UnlockVolume = 0x9001c, DismountVolume = 0x90020;
+
+    /// The second btrfs volume that test.sh attaches, as a path like E:\, or null.
+    static string DataVolume()
+    {
+        foreach (DriveInfo drive in DriveInfo.GetDrives())
+            if (drive.IsReady && drive.VolumeLabel == "TXFDATA") return drive.Name;
+        return null;
+    }
+
+    static SafeFileHandle OpenVolume(string volume)
+    {
+        return CreateFile(@"\\.\" + volume.Substring(0, 2), Read | Write, ShareAll, IntPtr.Zero, OpenExisting, 0, IntPtr.Zero);
+    }
+
+    static bool Ask(SafeFileHandle volume, uint code)
+    {
+        IoStatus io;
+        return NtFsControlFile(volume, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, out io, code, new byte[0], 0, IntPtr.Zero, 0) == 0;
+    }
+
+    // Other programs look into a volume now and then, and a volume with an open file can't be locked.
+    static bool LockSoon(string volume)
+    {
+        for (int i = 0; i < 25; i++)
+        {
+            using (SafeFileHandle v = OpenVolume(volume))
+            {
+                if (!v.IsInvalid && Ask(v, LockVolume))
+                {
+                    Ask(v, UnlockVolume);
+                    return true;
+                }
+            }
+            System.Threading.Thread.Sleep(200);
+        }
+        return false;
+    }
+
+    static bool Dismount(string volume)
+    {
+        using (SafeFileHandle v = OpenVolume(volume))
+            return !v.IsInvalid && Ask(v, DismountVolume);
+    }
+
+    // test.sh puts three files of this size on the second volume. Windows has not read them, so its
+    // cache holds none of them open, and the cases below change nothing that goes through the cache.
+    // A volume is only let go, and mounted again at the next open, once no file on it is open.
+    // run.ps1 stops the two Windows services that would write a file there in the middle of the test.
+    const int SeedSize = 13000;
+
+    static bool Back(string name)
+    {
+        for (int i = 0; i < 150; i++)
+        {
+            try { if (new FileInfo(name).Length == SeedSize) return true; }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
+            System.Threading.Thread.Sleep(200);
+        }
+        return false;
+    }
+
+    /// A program locks a volume to have it for itself, to check or to format it. A transaction that
+    /// changed a file still changes the volume when it ends. So it counts as an open file: no lock.
+    static string LockedVolume(string d)
+    {
+        string volume = DataVolume();
+        if (volume == null) return "SKIP no second btrfs volume";
+        string name = Path.Combine(volume, "lock.txt"), problem = null;
+        if (!Back(name)) return "the second volume has no lock.txt";
+        if (!LockSoon(volume)) return "the volume can't be locked before the transaction";
+        IntPtr t = Begin();
+        Need(Delete(name, t), "delete");
+        using (SafeFileHandle v = OpenVolume(volume))
+        {
+            Need(!v.IsInvalid, "open the volume");
+            if (Ask(v, LockVolume))
+            {
+                problem = "the volume was locked under a transaction that has deleted a file";
+                Ask(v, UnlockVolume);
+            }
+        }
+        Need(RollbackTransaction(t), "rollback");
+        CloseHandle(t);
+        if (problem == null && !LockSoon(volume)) problem = "the volume can't be locked after the transaction";
+        if (problem == null && !Back(name)) problem = "the rollback did not put the file back";
+        return problem;
+    }
+
+    /// A volume is dismounted while a transaction on it is open, with no file open. Nothing may be
+    /// written to it after that. The transaction is taken back when the volume is mounted again,
+    /// and a commit is refused.
+    static string DismountedVolume(string d)
+    {
+        string volume = DataVolume();
+        if (volume == null) return "SKIP no second btrfs volume";
+        string name = Path.Combine(volume, "dismount.txt");
+        foreach (bool commit in new[] { false, true })
+        {
+            if (!Back(name)) return "the second volume has no dismount.txt";
+            IntPtr t = Begin();
+            Need(Delete(name, t), "delete");
+            Need(Dismount(volume), "dismount");
+            bool ended = commit ? CommitTransaction(t) : RollbackTransaction(t);
+            CloseHandle(t);
+            if (commit && ended) return "a commit was confirmed on a volume that was dismounted";
+            if (!Back(name)) return "the file is not back after " + (commit ? "the refused commit" : "the rollback");
+        }
+        return null;
+    }
+
+    /// The same in the middle of a rollback. A test build of the btrfs driver needs 800 ms to give
+    /// up on the undo of a new file of this name, and the dismount comes in that time.
+    static string DismountedInRollback(string d)
+    {
+        string volume = DataVolume();
+        if (volume == null) return "SKIP no second btrfs volume";
+        string name = Path.Combine(volume, "during.txt");
+        if (!Back(name)) return "the second volume has no during.txt";
+        IntPtr t = Begin();
+        // Made first, so undone last.
+        using (SafeFileHandle h = Open(Path.Combine(volume, "txf-test-undo-nomem"), CreateNew, t)) Need(!h.IsInvalid, "make a file");
+        Need(Delete(name, t), "delete");
+        bool dismounted = false;
+        var other = new System.Threading.Thread(() => { System.Threading.Thread.Sleep(300); dismounted = Dismount(volume); });
+        other.Start();
+        RollbackTransaction(t);
+        CloseHandle(t);
+        other.Join();
+        if (!dismounted) return "the volume could not be dismounted";
+        return Back(name) ? null : "the file is not back";
     }
 
     /// Two requests of the btrfs driver change a file in a way that a rollback can't put back.
