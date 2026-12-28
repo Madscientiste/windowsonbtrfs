@@ -8102,10 +8102,12 @@ NTSTATUS do_flush(device_extension* Vcb) {
     else
         Status = STATUS_SUCCESS;
 
-    free_trees(Vcb);
-
-    if (!NT_SUCCESS(Status))
+    if (NT_SUCCESS(Status))
+        keep_trees(Vcb);
+    else {
         ERR("do_write returned %08lx\n", Status);
+        free_trees(Vcb);
+    }
 
     ExReleaseResourceLite(&Vcb->tree_lock);
 
@@ -8132,8 +8134,14 @@ void __stdcall flush_thread(void* context) {
         if (!(devobj->Vpb->Flags & VPB_MOUNTED) || Vcb->removing)
             break;
 
-        if (!Vcb->locked)
+        if (!Vcb->locked) {
             do_flush(Vcb);
+
+            ExAcquireResourceExclusiveLite(&Vcb->tree_lock, true);
+            reap_filerefs(Vcb);
+            reap_fcbs(Vcb);
+            ExReleaseResourceLite(&Vcb->tree_lock);
+        }
 
         KeSetTimer(&Vcb->flush_thread_timer, due_time, NULL);
     }
