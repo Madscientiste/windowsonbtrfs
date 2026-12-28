@@ -1103,6 +1103,10 @@ NTSTATUS txf_save(txn* t, file_ref* fileref) {
         goto end;
     }
 
+    // The copy gets the checksums that the file has in memory. Without this, the first program to
+    // open the copy would look for them on the disk, where a new file has none before the next save.
+    copy->csum_loaded = fcb->csum_loaded;
+
     // duplicate_fcb copies the list of extents, but takes no share in their blocks.
     while (!IsListEmpty(&copy->extents)) {
         extent* ext = CONTAINING_RECORD(RemoveHeadList(&copy->extents), extent, list_entry);
