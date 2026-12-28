@@ -71,7 +71,10 @@ boot_files >"$RUN/boot-files.txt"
 # The stick, with the lab's answers to Windows' questions.
 stick="$TMP/stick.img"
 cp --reflink=auto "$STICK" "$stick"
-printf '@"%%~dp0wob-install.exe" install --disk 0 --free-space %s\r\n@wpeutil shutdown\r\n' "$FREE" >"$TMP/start.cmd"
+# The first try fails, because the stick has no Windows number 99. It must give the free space back.
+printf '%s\r\n' "@set install=\"%~dp0wob-install.exe\" install --disk 0 --free-space $FREE" \
+    '@%install% --image 99' '@copy "%~dp0..\wob-install.log" "%~dp0first-try.log"' \
+    '@%install% --size 68719476736' '@wpeutil shutdown' >"$TMP/start.cmd"
 mcopy -o -i "$stick@@1M" "$TMP/start.cmd" ::/wob/
 mcopy -o -i "$stick@@1M" "$ROOT/lab/answer/autounattend.xml" ::/wob/unattend.xml
 mmd -i "$stick@@1M" ::/wob/extra
@@ -84,14 +87,13 @@ timeout 40m qemu-system-x86_64 -name lab-install -machine q35,accel=kvm -cpu hos
     -drive "if=pflash,format=raw,readonly=on,file=$OVMF_CODE" -drive "if=pflash,format=raw,file=$RUN/vm/vars.fd" \
     -drive "if=none,id=disk,file=$disk,format=qcow2,discard=unmap,detect-zeroes=unmap" \
     -device ide-hd,drive=disk,bus=ide.0 \
-    -device qemu-xhci -drive "if=none,id=stick,file=$stick,format=raw,snapshot=on" \
+    -device qemu-xhci -drive "if=none,id=stick,file=$stick,format=raw" \
     -device usb-storage,drive=stick,removable=on,bootindex=1 -device usb-tablet \
     -display none -vnc "127.0.0.1:${VNC:-1}" -nic none -serial "file:$RUN/serial.log" \
     -qmp "unix:$RUN/vm/qmp.sock,server=on,wait=off" || die "FAIL: the stick did not finish"
 
-# The installer leaves its log on the partition it starts Windows from.
-part "$FREE" "$((300 * MIB))" "$TMP/boot.raw"
-mcopy -n -i "$TMP/boot.raw" ::/wob-install.log "$RUN/" || die "FAIL: the installer did not get as far as its log"
+mcopy -n -i "$stick@@1M" ::/wob/first-try.log ::/wob-install.log "$RUN/" || die "FAIL: the installer left no log"
+grep -q '^removed the new partitions' "$RUN/first-try.log" || die "FAIL: the first try left its partitions, see $RUN/first-try.log"
 ! grep '^error:' "$RUN/wob-install.log" || die "FAIL: see $RUN/wob-install.log"
 echo "installed in $((SECONDS - start)) s"
 "$ROOT/lab/check-disk.sh" "$disk" >"$RUN/check-1.txt" || die "FAIL: btrfs check, see $RUN/check-1.txt"

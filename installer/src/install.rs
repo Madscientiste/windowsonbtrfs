@@ -31,6 +31,8 @@ struct Job<'a> {
     /// The folder of our own files on the stick.
     files: PathBuf,
     log: fs::File,
+    /// The disk that got new partitions, and their unique numbers.
+    added: Option<(u32, Vec<[u8; 16]>)>,
 }
 
 pub fn run(options: &Install, reporter: &Reporter) -> Result<()> {
@@ -41,13 +43,19 @@ pub fn run(options: &Install, reporter: &Reporter) -> Result<()> {
         step: 0,
         files: stick.join("wob"),
         log: fs::File::create(LOG).context(LOG)?,
+        added: None,
     };
     let result = job.run(options, &stick);
     if let Err(error) = &result {
         writeln!(job.log, "error: {error:#}").ok();
+        if let Err(error) = job.undo() {
+            writeln!(job.log, "error: the new partitions are still there: {error:#}").ok();
+        }
     }
     // The log is the only trace of what went wrong, and X: is gone after a restart.
-    fs::copy(LOG, format!(r"{BOOT}\wob-install.log")).ok();
+    for folder in [stick.as_path(), Path::new(&format!(r"{BOOT}\"))] {
+        fs::copy(LOG, folder.join("wob-install.log")).ok();
+    }
     result?;
     reporter.say(&Event::Done {
         seconds: clock.elapsed().as_secs(),
@@ -87,6 +95,7 @@ impl Job<'_> {
         let plan = disk.plan(target, options.size)?;
         writeln!(self.log, "{disk:?}\n{plan:?}")?;
         let made = windows::write_partitions(&disk, &plan)?;
+        self.added = Some((disk.number, made.iter().map(|p| p.id).collect()));
         let of = |role| {
             made.iter()
                 .find(|p| p.role == role)
@@ -176,6 +185,19 @@ impl Job<'_> {
             },
             r"\EFI\Microsoft\Boot\bootmgfw.efi",
         )
+    }
+
+    /// Gives the free space back, so that the user can try again.
+    fn undo(&mut self) -> Result<()> {
+        let Some((disk, ids)) = self.added.take() else {
+            return Ok(());
+        };
+        for letter in [WINDOWS, BOOT] {
+            windows::dismount(letter).ok();
+        }
+        windows::remove_partitions(disk, &ids)?;
+        writeln!(self.log, "removed the new partitions")?;
+        Ok(())
     }
 
     fn step(&mut self, name: &str) {

@@ -17,7 +17,7 @@ use windows_sys::{
     Win32::{
         Foundation::{
             CloseHandle, ERROR_ENVVAR_NOT_FOUND, ERROR_SERVICE_ALREADY_RUNNING,
-            ERROR_SERVICE_EXISTS, GetLastError, HANDLE,
+            ERROR_SERVICE_EXISTS, ERROR_SHARING_VIOLATION, GetLastError, HANDLE,
         },
         Security::{
             AdjustTokenPrivileges, LookupPrivilegeValueW, SE_PRIVILEGE_ENABLED,
@@ -154,6 +154,20 @@ impl Layout {
             "read the partitions",
         )?;
         Ok(layout)
+    }
+
+    fn write(&self, file: &File) -> Result<()> {
+        let size = size_of::<DRIVE_LAYOUT_INFORMATION_EX>()
+            + size_of::<PARTITION_INFORMATION_EX>()
+                * (self.header.PartitionCount as usize).saturating_sub(1);
+        request::<_, ()>(
+            file,
+            IOCTL_DISK_SET_DRIVE_LAYOUT_EX,
+            Some((self, size)),
+            None,
+            "write the partitions",
+        )?;
+        update(file)
     }
 
     fn slot(&mut self, index: usize) -> &mut PARTITION_INFORMATION_EX {
@@ -365,16 +379,7 @@ pub fn write_partitions(disk: &Disk, plan: &Plan) -> Result<Vec<Made>> {
         *layout.slot(count) = entry(new)?;
         layout.header.PartitionCount += 1;
     }
-    let size = size_of::<DRIVE_LAYOUT_INFORMATION_EX>()
-        + size_of::<PARTITION_INFORMATION_EX>() * (layout.header.PartitionCount as usize - 1);
-    request::<_, ()>(
-        &file,
-        IOCTL_DISK_SET_DRIVE_LAYOUT_EX,
-        Some((&*layout, size)),
-        None,
-        "write the partitions",
-    )?;
-    update(&file)?;
+    layout.write(&file)?;
 
     let after = Layout::read(&file)?;
     let now = after.summary();
@@ -382,22 +387,7 @@ pub fn write_partitions(disk: &Disk, plan: &Plan) -> Result<Vec<Made>> {
         before.iter().all(|old| now.contains(old)),
         "a partition that was there before has changed"
     );
-    let mut geometry: DISK_GEOMETRY_EX = unsafe { zeroed() };
-    request::<(), _>(
-        &file,
-        IOCTL_DISK_GET_DRIVE_GEOMETRY_EX,
-        None,
-        Some((&mut geometry, size_of::<DISK_GEOMETRY_EX>())),
-        "read the disk",
-    )?;
-    let sector = u64::from(geometry.Geometry.BytesPerSector);
-    let header = read_at(&mut file, sector, sector as usize)?;
-    let corrected = gpt::correction(&header, |at, size| read_at(&mut file, at * sector, size))?;
-    if let Some(header) = corrected {
-        file.seek(SeekFrom::Start(sector))?;
-        file.write_all(&header)
-            .context("correct the partition table")?;
-    }
+    let sector = correct_table(&mut file)?;
     plan.new
         .iter()
         .map(|new| {
@@ -415,6 +405,46 @@ pub fn write_partitions(disk: &Disk, plan: &Plan) -> Result<Vec<Made>> {
             })
         })
         .collect()
+}
+
+/// Removes what `write_partitions` added, after an installation that failed.
+pub fn remove_partitions(disk: u32, ids: &[[u8; 16]]) -> Result<()> {
+    let mut file = open_disk(disk, true).context("open the disk")?;
+    let mut layout = Layout::read(&file)?;
+    let all: Vec<_> = layout.entries().copied().collect();
+    let mut count = 0;
+    for old in &all {
+        if ids.contains(&bytes(unsafe { old.Anonymous.Gpt.PartitionId })) {
+            continue;
+        }
+        *layout.slot(count) = *old;
+        count += 1;
+    }
+    layout.header.PartitionCount = count as u32;
+    layout.write(&file)?;
+    correct_table(&mut file)?;
+    Ok(())
+}
+
+/// Windows can write a wrong table on a disk that Linux partitioned. Returns the disk's sector size.
+fn correct_table(file: &mut File) -> Result<u64> {
+    let mut geometry: DISK_GEOMETRY_EX = unsafe { zeroed() };
+    request::<(), _>(
+        file,
+        IOCTL_DISK_GET_DRIVE_GEOMETRY_EX,
+        None,
+        Some((&mut geometry, size_of::<DISK_GEOMETRY_EX>())),
+        "read the disk",
+    )?;
+    let sector = u64::from(geometry.Geometry.BytesPerSector);
+    let header = read_at(file, sector, sector as usize)?;
+    let corrected = gpt::correction(&header, |at, size| read_at(file, at * sector, size))?;
+    if let Some(header) = corrected {
+        file.seek(SeekFrom::Start(sector))?;
+        file.write_all(&header)
+            .context("correct the partition table")?;
+    }
+    Ok(sector)
 }
 
 fn entry(new: &New) -> Result<PARTITION_INFORMATION_EX> {
@@ -597,6 +627,17 @@ pub fn flush(letter: &str) -> Result<()> {
     volume.sync_all().with_context(|| format!("save {letter}"))
 }
 
+/// Makes Windows let go of a volume, whatever still uses it.
+pub fn dismount(letter: &str) -> Result<()> {
+    let volume = OpenOptions::new()
+        .read(true)
+        .write(true)
+        .open(format!(r"\\.\{letter}"))?;
+    request::<(), ()>(&volume, FSCTL_DISMOUNT_VOLUME, None, None, "let go of the volume")?;
+    unsafe { DeleteVolumeMountPointW(wide(&format!(r"{letter}\")).as_ptr()) };
+    Ok(())
+}
+
 /// Writes a setting of the driver in the small Windows, for all disks or for the file system `id`.
 fn set_driver_option(id: &str, name: &str, value: u32) -> Result<()> {
     let key = format!(r"SYSTEM\CurrentControlSet\Services\btrfs\{id}");
@@ -619,7 +660,12 @@ fn set_driver_option(id: &str, name: &str, value: u32) -> Result<()> {
 
 /// Starts our btrfs driver in the small Windows that runs now. It may only write to the file system `id`.
 pub fn start_driver(driver: &Path, id: &str) -> Result<()> {
-    fs::copy(driver, r"X:\Windows\System32\drivers\btrfs.sys").context("copy the driver")?;
+    // After a failed installation, the driver still runs, and Windows keeps its file open.
+    if let Err(error) = fs::copy(driver, r"X:\Windows\System32\drivers\btrfs.sys")
+        && error.raw_os_error() != Some(ERROR_SHARING_VIOLATION as i32)
+    {
+        return Err(error).context("copy the driver");
+    }
     let (name, path) = (wide("btrfs"), wide(r"system32\drivers\btrfs.sys"));
     unsafe {
         let manager = OpenSCManagerW(null(), null(), SC_MANAGER_ALL_ACCESS);
