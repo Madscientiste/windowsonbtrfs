@@ -255,55 +255,15 @@ void flush_subvol_fcbs(root* subvol) {
     }
 }
 
-static NTSTATUS do_create_snapshot(device_extension* Vcb, PFILE_OBJECT parent, fcb* subvol_fcb, PANSI_STRING utf8, PUNICODE_STRING name, bool readonly, PIRP Irp) {
-    uint64_t id;
+// Makes a new root with the same contents as subvol. The caller gives it a name, and saves the volume.
+static NTSTATUS copy_subvol(device_extension* Vcb, root* subvol, bool readonly, root** newroot, PIRP Irp) {
     NTSTATUS Status;
-    root *r, *subvol = subvol_fcb->subvol;
+    root* r;
     struct btrfs_key searchkey;
     traverse_ptr tp;
-    uint64_t address, *root_num;
+    uint64_t id, address, *root_num;
     LARGE_INTEGER time;
     struct btrfs_timespec now;
-    fcb* fcb = parent->FsContext;
-    ccb* ccb = parent->FsContext2;
-    LIST_ENTRY* le;
-    file_ref *fileref, *fr;
-    dir_child* dc = NULL;
-
-    if (!ccb) {
-        ERR("error - ccb was NULL\n");
-        return STATUS_INTERNAL_ERROR;
-    }
-
-    if (!(ccb->access & FILE_ADD_SUBDIRECTORY)) {
-        WARN("insufficient privileges\n");
-        return STATUS_ACCESS_DENIED;
-    }
-
-    fileref = ccb->fileref;
-
-    if (fileref->fcb == Vcb->dummy_fcb)
-        return STATUS_ACCESS_DENIED;
-
-    // flush open files on this subvol
-
-    flush_subvol_fcbs(subvol);
-
-    // flush metadata
-
-    if (Vcb->need_write)
-        Status = do_write(Vcb, Irp);
-    else
-        Status = STATUS_SUCCESS;
-
-    free_trees(Vcb);
-
-    if (!NT_SUCCESS(Status)) {
-        ERR("do_write returned %08lx\n", Status);
-        return Status;
-    }
-
-    // create new root
 
     id = InterlockedIncrement64(&Vcb->root_root->lastinode);
     Status = create_root(Vcb, id, &r, true, Vcb->superblock.generation, Irp);
@@ -416,6 +376,60 @@ static NTSTATUS do_create_snapshot(device_extension* Vcb, PFILE_OBJECT parent, f
 
     mark_subvol_dirty(Vcb, subvol);
 
+    *newroot = r;
+
+    return STATUS_SUCCESS;
+}
+
+static NTSTATUS do_create_snapshot(device_extension* Vcb, PFILE_OBJECT parent, fcb* subvol_fcb, PANSI_STRING utf8, PUNICODE_STRING name, bool readonly, PIRP Irp) {
+    NTSTATUS Status;
+    root *r, *subvol = subvol_fcb->subvol;
+    struct btrfs_timespec now;
+    fcb* fcb = parent->FsContext;
+    ccb* ccb = parent->FsContext2;
+    LIST_ENTRY* le;
+    file_ref *fileref, *fr;
+    dir_child* dc = NULL;
+
+    if (!ccb) {
+        ERR("error - ccb was NULL\n");
+        return STATUS_INTERNAL_ERROR;
+    }
+
+    if (!(ccb->access & FILE_ADD_SUBDIRECTORY)) {
+        WARN("insufficient privileges\n");
+        return STATUS_ACCESS_DENIED;
+    }
+
+    fileref = ccb->fileref;
+
+    if (fileref->fcb == Vcb->dummy_fcb)
+        return STATUS_ACCESS_DENIED;
+
+    // flush open files on this subvol
+
+    flush_subvol_fcbs(subvol);
+
+    // flush metadata
+
+    if (Vcb->need_write)
+        Status = do_write(Vcb, Irp);
+    else
+        Status = STATUS_SUCCESS;
+
+    free_trees(Vcb);
+
+    if (!NT_SUCCESS(Status)) {
+        ERR("do_write returned %08lx\n", Status);
+        return Status;
+    }
+
+    Status = copy_subvol(Vcb, subvol, readonly, &r, Irp);
+    if (!NT_SUCCESS(Status))
+        return Status;
+
+    now = r->root_item.otime;
+
     // create fileref for entry in other subvolume
 
     fr = create_fileref(Vcb);
@@ -504,6 +518,246 @@ static NTSTATUS do_create_snapshot(device_extension* Vcb, PFILE_OBJECT parent, f
 
     if (!NT_SUCCESS(Status))
         ERR("do_write returned %08lx\n", Status);
+
+    return Status;
+}
+
+// Adds subvol to the folder dirid of parent, under a name that is still free there.
+static NTSTATUS name_subvol(device_extension* Vcb, root* parent, uint64_t dirid, root* subvol, char* name, PIRP Irp) {
+    NTSTATUS Status;
+    struct btrfs_key searchkey;
+    traverse_ptr tp;
+    struct btrfs_dir_item* di[2];
+    struct btrfs_root_ref* rr;
+    struct btrfs_inode_item* ii;
+    uint64_t index;
+    uint16_t len, disize;
+    size_t base = strlen(name);
+
+    // "name", then "name (2)" and so on
+    for (unsigned int n = 2;; n++) {
+        len = (uint16_t)strlen(name);
+
+        searchkey.objectid = dirid;
+        searchkey.type = BTRFS_DIR_ITEM_KEY;
+        searchkey.offset = calc_crc32c(0xfffffffe, (uint8_t*)name, len);
+
+        Status = find_item(Vcb, parent, &tp, &searchkey, false, Irp);
+        if (!NT_SUCCESS(Status))
+            return Status;
+
+        if (keycmp(tp.item->key, searchkey))
+            break;
+
+        if (n == 100)
+            return STATUS_OBJECT_NAME_COLLISION;
+
+        sprintf(&name[base], " (%u)", n);
+    }
+
+    searchkey.type = BTRFS_DIR_INDEX_KEY;
+    searchkey.offset = 0xffffffffffffffff;
+
+    Status = find_item(Vcb, parent, &tp, &searchkey, false, Irp);
+    if (!NT_SUCCESS(Status))
+        return Status;
+
+    index = tp.item->key.objectid == dirid && tp.item->key.type == BTRFS_DIR_INDEX_KEY ? tp.item->key.offset + 1 : 2;
+
+    disize = (uint16_t)sizeof(struct btrfs_dir_item) + len;
+
+    for (unsigned int i = 0; i < 2; i++) {
+        di[i] = ExAllocatePoolWithTag(PagedPool, disize, ALLOC_TAG);
+        if (!di[i])
+            return STATUS_INSUFFICIENT_RESOURCES;
+
+        di[i]->location.objectid = subvol->id;
+        di[i]->location.type = BTRFS_ROOT_ITEM_KEY;
+        di[i]->location.offset = 0xffffffffffffffff;
+        di[i]->transid = Vcb->superblock.generation;
+        di[i]->data_len = 0;
+        di[i]->name_len = len;
+        di[i]->type = BTRFS_FT_DIR;
+        RtlCopyMemory(&di[i][1], name, len);
+
+        Status = insert_tree_item(Vcb, parent, dirid, i == 0 ? BTRFS_DIR_ITEM_KEY : BTRFS_DIR_INDEX_KEY,
+                                  i == 0 ? calc_crc32c(0xfffffffe, (uint8_t*)name, len) : index, di[i], disize, NULL, Irp);
+        if (!NT_SUCCESS(Status))
+            return Status;
+    }
+
+    rr = ExAllocatePoolWithTag(PagedPool, sizeof(struct btrfs_root_ref) + len, ALLOC_TAG);
+    if (!rr)
+        return STATUS_INSUFFICIENT_RESOURCES;
+
+    rr->dirid = dirid;
+    rr->sequence = index;
+    rr->name_len = len;
+    RtlCopyMemory(&rr[1], name, len);
+
+    Status = add_root_ref(Vcb, subvol->id, parent->id, rr, Irp);
+    if (!NT_SUCCESS(Status))
+        return Status;
+
+    Status = update_root_backref(Vcb, subvol->id, parent->id, Irp);
+    if (!NT_SUCCESS(Status))
+        return Status;
+
+    subvol->parent = parent->id;
+
+    // a folder's size counts each name twice
+
+    searchkey.type = BTRFS_INODE_ITEM_KEY;
+    searchkey.offset = 0xffffffffffffffff;
+
+    Status = find_item(Vcb, parent, &tp, &searchkey, false, Irp);
+    if (!NT_SUCCESS(Status))
+        return Status;
+
+    if (tp.item->key.objectid != dirid || tp.item->key.type != BTRFS_INODE_ITEM_KEY || tp.item->size < sizeof(struct btrfs_inode_item))
+        return STATUS_INTERNAL_ERROR;
+
+    searchkey.offset = tp.item->key.offset;
+
+    ii = ExAllocatePoolWithTag(PagedPool, sizeof(struct btrfs_inode_item), ALLOC_TAG);
+    if (!ii)
+        return STATUS_INSUFFICIENT_RESOURCES;
+
+    RtlCopyMemory(ii, tp.item->data, sizeof(struct btrfs_inode_item));
+    ii->size += len * 2;
+    ii->transid = Vcb->superblock.generation;
+    ii->sequence++;
+
+    Status = delete_tree_item(Vcb, &tp);
+    if (!NT_SUCCESS(Status))
+        return Status;
+
+    return insert_tree_item(Vcb, parent, dirid, BTRFS_INODE_ITEM_KEY, searchkey.offset, ii, sizeof(struct btrfs_inode_item), NULL, Irp);
+}
+
+/* Windows can't run from a read-only snapshot, and running from a writable one would change it. So this makes
+ * a writable copy beside it, named "2026-12-27 14.05 Copy of ...". Nothing is on the disk until the caller saves
+ * the volume. */
+NTSTATUS copy_boot_snapshot(device_extension* Vcb, root* snapshot, root** copy, PIRP Irp) {
+    NTSTATUS Status;
+    struct btrfs_key searchkey;
+    traverse_ptr tp;
+    struct btrfs_root_ref* rr;
+    root* parent = NULL;
+    LARGE_INTEGER time, local;
+    TIME_FIELDS tf;
+    uint64_t dirid;
+    char name[256];
+    size_t start, len;
+
+    searchkey.objectid = snapshot->id;
+    searchkey.type = BTRFS_ROOT_BACKREF_KEY;
+    searchkey.offset = 0xffffffffffffffff;
+
+    Status = find_item(Vcb, Vcb->root_root, &tp, &searchkey, false, Irp);
+    if (!NT_SUCCESS(Status))
+        return Status;
+
+    if (tp.item->key.objectid != snapshot->id || tp.item->key.type != BTRFS_ROOT_BACKREF_KEY || tp.item->size < sizeof(struct btrfs_root_ref))
+        return STATUS_INTERNAL_ERROR;
+
+    rr = (struct btrfs_root_ref*)tp.item->data;
+
+    if (tp.item->size < sizeof(struct btrfs_root_ref) + rr->name_len)
+        return STATUS_INTERNAL_ERROR;
+
+    for (LIST_ENTRY* le = Vcb->roots.Flink; le != &Vcb->roots; le = le->Flink) {
+        root* r = CONTAINING_RECORD(le, root, list_entry);
+
+        if (r->id == tp.item->key.offset)
+            parent = r;
+    }
+
+    if (!parent)
+        return STATUS_INTERNAL_ERROR;
+
+    if (parent->root_item.flags & BTRFS_ROOT_SUBVOL_RDONLY)
+        return STATUS_ACCESS_DENIED;
+
+    KeQuerySystemTime(&time);
+    ExSystemTimeToLocalTime(&time, &local);
+    RtlTimeToTimeFields(&local, &tf);
+    sprintf(name, "%04i-%02i-%02i %02i.%02i Copy of ", tf.Year, tf.Month, tf.Day, tf.Hour, tf.Minute);
+
+    // keep room for a number at the end, and don't cut a character in two
+    start = strlen(name);
+    len = min(rr->name_len, sizeof(name) - start - sizeof(" (99)"));
+
+    while (len < rr->name_len && len > 0 && (((uint8_t*)&rr[1])[len] & 0xc0) == 0x80) {
+        len--;
+    }
+
+    RtlCopyMemory(&name[start], &rr[1], len);
+    name[start + len] = 0;
+    dirid = rr->dirid;
+
+    Status = copy_subvol(Vcb, snapshot, false, copy, Irp);
+    if (!NT_SUCCESS(Status))
+        return Status;
+
+    return name_subvol(Vcb, parent, dirid, *copy, name, Irp);
+}
+
+// Makes the Windows that is running now the one that starts by default.
+static NTSTATUS set_default_subvol(device_extension* Vcb, KPROCESSOR_MODE processor_mode, PIRP Irp) {
+    static const char name[] = "default";
+    NTSTATUS Status;
+    struct btrfs_key searchkey;
+    traverse_ptr tp;
+    struct btrfs_dir_item* di;
+    root* subvol;
+    uint16_t disize = sizeof(struct btrfs_dir_item) + sizeof(name) - 1;
+
+    if (!SeSinglePrivilegeCheck(RtlConvertLongToLuid(SE_MANAGE_VOLUME_PRIVILEGE), processor_mode))
+        return STATUS_PRIVILEGE_NOT_HELD;
+
+    if (Vcb->readonly)
+        return STATUS_MEDIA_WRITE_PROTECTED;
+
+    di = ExAllocatePoolWithTag(PagedPool, disize, ALLOC_TAG);
+    if (!di)
+        return STATUS_INSUFFICIENT_RESOURCES;
+
+    ExAcquireResourceExclusiveLite(&Vcb->tree_lock, true);
+
+    subvol = Vcb->root_fileref->fcb->subvol;
+
+    di->location.objectid = subvol->id;
+    di->location.type = BTRFS_ROOT_ITEM_KEY;
+    di->location.offset = 0xffffffffffffffff;
+    di->transid = Vcb->superblock.generation;
+    di->data_len = 0;
+    di->name_len = sizeof(name) - 1;
+    di->type = BTRFS_FT_DIR;
+    RtlCopyMemory(&di[1], name, sizeof(name) - 1);
+
+    searchkey.objectid = Vcb->superblock.root_dir_objectid;
+    searchkey.type = BTRFS_DIR_ITEM_KEY;
+    searchkey.offset = calc_crc32c(0xfffffffe, (uint8_t*)name, sizeof(name) - 1);
+
+    Status = find_item(Vcb, Vcb->root_root, &tp, &searchkey, false, Irp);
+
+    if (NT_SUCCESS(Status) && !keycmp(tp.item->key, searchkey))
+        Status = delete_tree_item(Vcb, &tp);
+
+    if (NT_SUCCESS(Status))
+        Status = insert_tree_item(Vcb, Vcb->root_root, searchkey.objectid, searchkey.type, searchkey.offset, di, disize, NULL, Irp);
+
+    if (NT_SUCCESS(Status)) {
+        Vcb->superblock.incompat_flags |= BTRFS_FEATURE_INCOMPAT_DEFAULT_SUBVOL;
+        Vcb->need_write = true;
+        Status = do_flush(Vcb);
+    } else {
+        ERR("could not change the default subvolume: %08lx\n", Status);
+        ExFreePool(di);
+    }
+
+    ExReleaseResourceLite(&Vcb->tree_lock);
 
     return Status;
 }
@@ -6360,6 +6614,10 @@ NTSTATUS fsctl_request(PDEVICE_OBJECT DeviceObject, PIRP* Pirp, uint32_t type) {
         case FSCTL_BTRFS_READ_SEND_BUFFER:
             Status = read_send_buffer(DeviceObject->DeviceExtension, IrpSp->FileObject, map_user_buffer(Irp, NormalPagePriority), IrpSp->Parameters.FileSystemControl.OutputBufferLength,
                                       &Irp->IoStatus.Information, Irp->RequestorMode);
+            break;
+
+        case FSCTL_BTRFS_SET_DEFAULT_SUBVOL:
+            Status = set_default_subvol(DeviceObject->DeviceExtension, Irp->RequestorMode, Irp);
             break;
 
         case FSCTL_BTRFS_RESIZE:

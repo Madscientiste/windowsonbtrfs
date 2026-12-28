@@ -6836,7 +6836,7 @@ static NTSTATUS delete_root_ref(device_extension* Vcb, uint64_t subvolid, uint64
 #pragma warning(push)
 #pragma warning(suppress: 28194)
 #endif
-static NTSTATUS add_root_ref(_In_ device_extension* Vcb, _In_ uint64_t subvolid, _In_ uint64_t parsubvolid, _In_ __drv_aliasesMem struct btrfs_root_ref* rr, _In_opt_ PIRP Irp) {
+NTSTATUS add_root_ref(_In_ device_extension* Vcb, _In_ uint64_t subvolid, _In_ uint64_t parsubvolid, _In_ __drv_aliasesMem struct btrfs_root_ref* rr, _In_opt_ PIRP Irp) {
     struct btrfs_key searchkey;
     traverse_ptr tp;
     NTSTATUS Status;
@@ -6895,7 +6895,7 @@ static NTSTATUS add_root_ref(_In_ device_extension* Vcb, _In_ uint64_t subvolid,
 #pragma warning(pop)
 #endif
 
-static NTSTATUS update_root_backref(device_extension* Vcb, uint64_t subvolid, uint64_t parsubvolid, PIRP Irp) {
+NTSTATUS update_root_backref(device_extension* Vcb, uint64_t subvolid, uint64_t parsubvolid, PIRP Irp) {
     struct btrfs_key searchkey;
     traverse_ptr tp;
     uint8_t* data;
