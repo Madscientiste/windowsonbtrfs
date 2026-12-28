@@ -66,11 +66,12 @@ What this means for our driver, best value first:
 | Work | Who gains | Size | Needs a name answer |
 | --- | --- | --- | --- |
 | Grow and shrink C: in our own tool | anyone who moves to a bigger disk. The driver already resizes | small | no |
-| Answer "short names are off" (code 0x9023c) | programs that ask before they use short names | small | no |
-| Protect names that start with `$Kernel.` | Smart App Control: a program may be able to fake where a file came from | small | no |
 | Change journal | Windows Search finds changes without watching folders | large | no |
 | Upgrade from an ISO | the yearly Windows upgrade, when started by hand | not known | probably, for `Setup.exe` |
 | NTFS volume data, bitmap, moving blocks | Optimize Drives, shadow copies: we replace those | large, risky | yes |
+
+Two small ones are done (patch 43): the driver says that short names are off, and only Windows' kernel can
+write the names that start with `$Kernel.`.
 
 If the driver ever reports a file's change number (`FSCTL_READ_FILE_USN_DATA`), it must change on every write.
 Defender uses it to skip files it has already scanned.

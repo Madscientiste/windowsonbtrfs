@@ -88,6 +88,8 @@ with `KEEP=1` to look at the disks. A test makes small disks on top of a base VM
   the functions that use it, and compare them with an inventory. A new file must never get "NTFS".
 - **`sysmain/job`:** lists volumes the way SysMain does, and C: must be in the list. SysMain must then
   run after boot and after 5 restarts. It fails on btrfs today: the boot volume has no volume interface.
+- **`kernel-marks/job`:** a program writes named marks on files. Its own must stay, those of Windows' kernel
+  must be dropped, and more than 64 KB must be refused. Run it on the NTFS VM too: both must pass.
 - **`link-list/job`:** makes 600 links, then compares the volume's hidden list of links with a walk
   through all folders. The setup of a new Windows reads that list.
 - **`same-name/test.sh VM [SECONDS]`:** four programs create the same file at once. Exactly one may

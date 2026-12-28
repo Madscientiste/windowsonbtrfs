@@ -140,6 +140,13 @@ Each fix is one patch in `driver/patches/`. Our own driver will need the same ru
   writes it. Windows' own trace logs do. The checksum was made from the first version, and the disk got
   the second. The driver now copies the data first, then uses the copy for both. The page file and files
   without checksums are not copied. The original WinBtrfs has the same bug.
+- **Too many marks on one file** (42): a program can put small named values on a file. Windows calls them
+  extended attributes. Above 64 KB in total the driver counted wrong, and wrote past the end of its
+  memory. It now refuses, as NTFS does. The original WinBtrfs has the same bug.
+- **Marks that only Windows may write** (43): names that start with `$Kernel.` belong to Windows' kernel, which
+  trusts them. The driver let every program write them. It now drops those, as NTFS does. Marks
+  given while a file is emptied were never saved, and now they are. Windows can also ask if the disk
+  makes short names such as `PROGRA~1`, and the driver answers no.
 - **One wrong byte in the index** (our own bug, in an early version of 19): a write finished its
   bookkeeping after it had let go of its locks. A save could free that memory first, and the write then
   changed one byte of something else. Rule: finish everything before the locks are released.
