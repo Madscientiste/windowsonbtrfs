@@ -17,6 +17,7 @@ set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 . "$HERE/../../lab/env.sh"
 VM="${1:?usage: test.sh VM}"
+export ASLEEP=1 # most starts here end in hibernation
 RUN="${RUN_DIR:-$LAB/runs/$(date +%Y%m%d-%H%M%S)-$VM-hibernate}"
 export MEM="${MEM:-4G}" RUN_TIMEOUT="${RUN_TIMEOUT:-15m}"
 [[ "$MEM" =~ ^[2-9]G$ ]] || die "MEM must be 2G to 9G"

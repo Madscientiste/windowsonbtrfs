@@ -149,8 +149,9 @@ for job in boot install; do
         die "FAIL: the $job job in the new Windows, see $RUN/$job.log"
     same "in the $job job"
 done
-# The second disk's own loader is Microsoft's, and starts the old Windows.
-BOOT_DISK2=1 RUN_DIR="$RUN/old" "$ROOT/lab/vm.sh" run "$name" "$HERE/old" >"$RUN/old.log" 2>&1 ||
+# The second disk's own loader is Microsoft's, and starts the old Windows. That one was installed on a SATA disk,
+# and Windows can't start when its disk becomes an NVMe one.
+DISK_BUS=sata BOOT_DISK2=1 RUN_DIR="$RUN/old" "$ROOT/lab/vm.sh" run "$name" "$HERE/old" >"$RUN/old.log" 2>&1 ||
     die "FAIL: the old Windows, see $RUN/old.log"
 [ "$before" = "$(linux_hash)" ] || die "FAIL: the old Windows has changed the Linux"
 echo "PASS: both Windows start, and the Linux did not change ($((SECONDS - start)) s)"

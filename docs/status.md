@@ -39,6 +39,8 @@ The tests below ran on Windows 11, with our build of the btrfs driver.
 - **Our own installer:** a USB stick installs Windows 11 in the free space of a disk, beside a Linux. The
   copy takes about 8 minutes in a VM, then Windows sets itself up and reaches the desktop. The Linux files
   stay the same. When an installation fails, the stick gives the space back, and a second try works.
+  It also works on two virtual disks laid out like Shaade's laptop: the older Windows still starts, and its
+  disk check finds no errors.
 
 ## What does not work
 
@@ -51,6 +53,12 @@ The tests below ran on Windows 11, with our build of the btrfs driver.
   volumes through Windows' device list, and the btrfs boot volume is not in it. The driver makes that
   volume itself during boot, so Windows refuses it a device interface. Not fixed yet: see
   `docs/ntfs-checks.md`. `tests/sysmain` fails until it is. The original WinBtrfs has the same gap.
+
+- **Crash dumps:** when Windows crashes, it can't save its memory for later study (event 46, "not supported").
+  Windows itself works without it.
+- **Very old scheduled tasks:** the part that reads the task format from before Windows Vista does not
+  start (event 701). Normal scheduled tasks work.
+- **Windows' own recovery screen:** our installer does not set up the recovery partition of Windows.
 
 The NTFS tools we replace instead of repairing are in [alternatives.md](alternatives.md).
 

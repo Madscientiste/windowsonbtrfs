@@ -21,7 +21,7 @@ checked() {
     echo "$1: btrfs check: no error"
 }
 
-RUN_DIR="$RUN/vm" "$ROOT/lab/vm.sh" run "$VM" "$RUN/job" >"$RUN/vm.log" 2>&1 || die "the VM did not stop by itself; see $RUN/vm.log"
+ASLEEP=1 RUN_DIR="$RUN/vm" "$ROOT/lab/vm.sh" run "$VM" "$RUN/job" >"$RUN/vm.log" 2>&1 || die "the VM did not stop by itself; see $RUN/vm.log"
 [ "$(log | tail -1)" = READY ] || die "Windows did not hibernate: $(log | tail -1)"
 checked asleep
 if [ "$MODE" != --untouched ]; then
