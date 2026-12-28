@@ -4052,6 +4052,31 @@ static ACCESS_MASK backup_access(ACCESS_STATE* access_state, KPROCESSOR_MODE pro
     return granted;
 }
 
+// What the rules of its folder allow on a file, whatever the file's own rules say. As on NTFS, a user who
+// may delete the children of a folder may delete this file, and one who may list the folder may read its attributes.
+ACCESS_MASK folder_access(file_ref* fileref, PSECURITY_SUBJECT_CONTEXT subjcont, bool subjcont_locked, KPROCESSOR_MODE processor_mode) {
+    static const ACCESS_MASK rights[][2] = { { FILE_DELETE_CHILD, DELETE }, { FILE_LIST_DIRECTORY, FILE_READ_ATTRIBUTES } };
+    ACCESS_MASK allowed = 0;
+
+    if (!fileref->parent)
+        return 0;
+
+    ExAcquireResourceSharedLite(fileref->parent->fcb->Header.Resource, true);
+
+    for (unsigned int i = 0; i < sizeof(rights) / sizeof(rights[0]); i++) {
+        ACCESS_MASK granted;
+        NTSTATUS Status;
+
+        if (SeAccessCheck(fileref->parent->fcb->sd, subjcont, subjcont_locked, rights[i][0], 0, NULL,
+                          IoGetFileObjectGenericMapping(), processor_mode, &granted, &Status))
+            allowed |= rights[i][1];
+    }
+
+    ExReleaseResourceLite(fileref->parent->fcb->Header.Resource);
+
+    return allowed;
+}
+
 static NTSTATUS open_file2(device_extension* Vcb, ULONG RequestedDisposition, file_ref* fileref, ACCESS_MASK* granted_access,
                            PFILE_OBJECT FileObject, UNICODE_STRING* fn, ULONG options, PIRP Irp, LIST_ENTRY* rollback,
                            oplock_context** opctx) {
@@ -4081,31 +4106,43 @@ static NTSTATUS open_file2(device_extension* Vcb, ULONG RequestedDisposition, fi
     }
 
     if (IrpSp->Parameters.Create.SecurityContext->DesiredAccess != 0) {
-        fcb* sd_fcb = (fileref->fcb->ads || fileref->fcb == Vcb->dummy_fcb) ? fileref->parent->fcb : fileref->fcb;
+        file_ref* sd_fileref = (fileref->fcb->ads || fileref->fcb == Vcb->dummy_fcb) ? fileref->parent : fileref;
+        fcb* sd_fcb = sd_fileref->fcb;
+        PSECURITY_SUBJECT_CONTEXT subjcont = &IrpSp->Parameters.Create.SecurityContext->AccessState->SubjectSecurityContext;
 
         KPROCESSOR_MODE mode = IrpSp->Flags & SL_FORCE_ACCESS_CHECK ? UserMode : Irp->RequestorMode;
         ACCESS_MASK desired = IrpSp->Parameters.Create.SecurityContext->DesiredAccess, already = 0;
+        BOOLEAN allowed;
 
-        SeLockSubjectContext(&IrpSp->Parameters.Create.SecurityContext->AccessState->SubjectSecurityContext);
+        SeLockSubjectContext(subjcont);
 
         if (IrpSp->Parameters.Create.Options & FILE_OPEN_FOR_BACKUP_INTENT)
             already = backup_access(IrpSp->Parameters.Create.SecurityContext->AccessState, mode, desired);
 
-        ExAcquireResourceSharedLite(sd_fcb->Header.Resource, true);
+        if (desired & MAXIMUM_ALLOWED)
+            already |= folder_access(sd_fileref, subjcont, true, mode);
 
-        if (!SeAccessCheck(sd_fcb->sd, &IrpSp->Parameters.Create.SecurityContext->AccessState->SubjectSecurityContext,
-                           true, desired & ~already, already, NULL,
-                           IoGetFileObjectGenericMapping(), mode,
-                           granted_access, &Status)) {
+        ExAcquireResourceSharedLite(sd_fcb->Header.Resource, true);
+        allowed = SeAccessCheck(sd_fcb->sd, subjcont, true, desired & ~already, already, NULL,
+                                IoGetFileObjectGenericMapping(), mode, granted_access, &Status);
+        ExReleaseResourceLite(sd_fcb->Header.Resource);
+
+        if (!allowed && !(desired & MAXIMUM_ALLOWED) && desired & ~already & (DELETE | FILE_READ_ATTRIBUTES)) {
+            already |= desired & folder_access(sd_fileref, subjcont, true, mode);
+
+            ExAcquireResourceSharedLite(sd_fcb->Header.Resource, true);
+            allowed = SeAccessCheck(sd_fcb->sd, subjcont, true, desired & ~already, already, NULL,
+                                    IoGetFileObjectGenericMapping(), mode, granted_access, &Status);
             ExReleaseResourceLite(sd_fcb->Header.Resource);
-            SeUnlockSubjectContext(&IrpSp->Parameters.Create.SecurityContext->AccessState->SubjectSecurityContext);
+        }
+
+        if (!allowed) {
+            SeUnlockSubjectContext(subjcont);
             TRACE("SeAccessCheck failed, returning %08lx\n", Status);
             goto end;
         }
 
-        ExReleaseResourceLite(sd_fcb->Header.Resource);
-
-        SeUnlockSubjectContext(&IrpSp->Parameters.Create.SecurityContext->AccessState->SubjectSecurityContext);
+        SeUnlockSubjectContext(subjcont);
     } else
         *granted_access = 0;
 

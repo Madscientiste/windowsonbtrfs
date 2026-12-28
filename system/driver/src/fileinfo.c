@@ -3213,11 +3213,15 @@ static NTSTATUS set_rename_information(device_extension* Vcb, PIRP Irp, PFILE_OB
     }
 
     if (oldfileref) {
+        ACCESS_MASK already;
+
         SeCaptureSubjectContext(&subjcont);
+
+        already = folder_access(oldfileref, &subjcont, false, Irp->RequestorMode) & DELETE;
 
         ExAcquireResourceSharedLite(oldfileref->fcb->Header.Resource, true);
 
-        if (!SeAccessCheck(oldfileref->fcb->sd, &subjcont, false, DELETE, 0, NULL,
+        if (!SeAccessCheck(oldfileref->fcb->sd, &subjcont, false, DELETE & ~already, already, NULL,
                            IoGetFileObjectGenericMapping(), Irp->RequestorMode, &access, &Status)) {
             ExReleaseResourceLite(oldfileref->fcb->Header.Resource);
             SeReleaseSubjectContext(&subjcont);
@@ -3834,11 +3838,15 @@ static NTSTATUS set_link_information(device_extension* Vcb, PIRP Irp, PFILE_OBJE
     }
 
     if (oldfileref) {
+        ACCESS_MASK already;
+
         SeCaptureSubjectContext(&subjcont);
+
+        already = folder_access(oldfileref, &subjcont, false, Irp->RequestorMode) & DELETE;
 
         ExAcquireResourceSharedLite(oldfileref->fcb->Header.Resource, true);
 
-        if (!SeAccessCheck(oldfileref->fcb->sd, &subjcont, false, DELETE, 0, NULL,
+        if (!SeAccessCheck(oldfileref->fcb->sd, &subjcont, false, DELETE & ~already, already, NULL,
                            IoGetFileObjectGenericMapping(), Irp->RequestorMode, &access, &Status)) {
             ExReleaseResourceLite(oldfileref->fcb->Header.Resource);
             SeReleaseSubjectContext(&subjcont);
