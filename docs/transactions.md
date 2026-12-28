@@ -202,6 +202,9 @@ ran at that time would work on freed memory.
 - **An end that finds the volume gone writes nothing.** Its notes are on the disk, and the next
   mount undoes or finishes the transaction from them. A commit whose first half comes too late
   answers no. The files stay closed in memory until the volume is freed.
+  One gap is left: a commit already said yes in its first half, and the volume goes away before the
+  second. The program then sees a commit, and the next mount undoes it. The time between the two is a
+  few milliseconds, and `C:` only goes away at the end of a shutdown.
 - **A dismount waits for an end that already runs.** The end sets a flag before it looks at the
   volume, and the dismount looks at the flags after it marked the volume. So one of the two sees the
   other, and nothing is written once the dismount has returned.
