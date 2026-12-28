@@ -79,8 +79,14 @@ Its firmware has Secure Boot on, and only starts what our own key or Microsoft's
 the boot loader and its btrfs reader, and turns test mode off. It needs `uv`.
 
 - **The keys** are in `.lab/cache/secure-boot/`. They are for test VMs only.
-- **The limit:** Quibble does not check the Windows files that it loads. Windows' kernel does not check
-  our driver either, because the loader hands it over at start.
+- **The loader's own check:** with Secure Boot on, Quibble checks the signature of each program it loads,
+  and refuses to start Windows when one fails. It trusts Microsoft's root for Windows and the lab's test
+  certificate for our driver. [../docs/loader-signatures.md](../docs/loader-signatures.md) says what this
+  protects and what it does not.
+- **Test mode:** with Secure Boot on, Quibble only passes a short list of harmless options from
+  `freeldr.ini` to Windows. `TESTSIGNING` is not on it.
+- **`BUILD=NAME`:** `lab/update-bootloader.sh` and `lab/secure-boot.sh` then take the loader that
+  `bootloader/build.sh` built with the same `BUILD`.
 
 ## Our own btrfs driver
 
