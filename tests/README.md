@@ -117,15 +117,16 @@ with `KEEP=1` to look at the disks. A test makes small disks on top of a base VM
   patch 41, which makes the boot volume a device that Windows knows.
 - **`kernel-marks/job`:** a program writes named marks on files. Its own must stay, those of Windows' kernel
   must be dropped, and more than 64 KB must be refused. Run it on the NTFS VM too: both must pass.
-- **`transactions/test.sh VM`:** changes files inside a transaction, a group of changes that all
-  happen or none does. After a commit the files must be the same as without a transaction. After a
-  rollback, or when the program dies, every file must be as it was: content, times, access rules and
-  extended attributes. It also tries what other programs do meanwhile: they read the files, hold them
-  open, or want to write them. It tries that again 36 seconds later, once the driver has forgotten
-  the files. More cases cover a file that is deleted and then changed, a delete that is taken back,
-  two transactions on one file, and symbolic links. On btrfs, no program may write into the driver's
-  undo folders. The kept copy of a file that was just made must be readable there. Run it on the NTFS VM too: it skips some cases there, and says why. Which case Windows
-  stopped in is in `out/progress.txt`.
+- **`transactions/test.sh VM`:** changes files inside a transaction, a group of changes that all happen
+  or none does. After a commit the files must be the same as without a transaction. After a rollback, or
+  when the program dies, every file must be as it was: content, times, access rules and extended
+  attributes. It also tries what other programs do meanwhile: they read the files, hold them open, or
+  want to write them. It tries that again 36 seconds later, once the driver has forgotten the files. The
+  rollback then puts back a file that grew twice and is still open. More cases cover a file that is
+  deleted and then changed, a delete that is taken back, two transactions on one file, and symbolic
+  links. On btrfs, no program may write into the driver's undo folders. The kept copy of a file that was
+  just made must be readable there. Run it on the NTFS VM too: it skips some cases there, and says why.
+  Which case Windows stopped in is in `out/progress.txt`.
   `TEST_BUILD=1` wants a test build of the driver (`DEFINE=TXF_TEST driver/build.sh`). Then a failed
   transaction must not be committed. One rollback must try a step again and end. Two rollbacks stop
   on purpose, one of them for low memory, and a program then writes new content into their files.

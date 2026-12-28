@@ -1015,10 +1015,14 @@ public static class Txf
     {
         string before = State(d, true), problem = null;
         string changed = Path.Combine(d, "overwrite.txt"), made = Path.Combine(d, "made.txt"), moved = Path.Combine(d, "moved.txt");
+        string grown = Path.Combine(d, "append.txt");
         IntPtr t = Begin();
         WriteAt(changed, t, OpenExisting, 0, Bytes(140, 5000), -1);
         WriteAt(made, t, CreateNew, 0, Bytes(141, 100), -1);
         Need(Move(Path.Combine(d, "from.txt"), moved, 0, t), "rename");
+        // A file that grows twice is in several pieces on the disk after the save.
+        WriteAt(grown, t, OpenExisting, -1, Bytes(142, 9000), -1);
+        WriteAt(grown, t, OpenExisting, -1, Bytes(143, 9000), -1);
         FlushDrive(d.Substring(0, 1));
         System.Threading.Thread.Sleep(36000);
         FlushDrive(d.Substring(0, 1));
@@ -1036,8 +1040,14 @@ public static class Txf
             if (!h.IsInvalid) problem = problem ?? "36 seconds later, a second transaction opened the file for writing";
         Need(CommitTransaction(t2), "commit of the second transaction");
         CloseHandle(t2);
+        // The transaction has the grown file open, with new content in the cache, when the rollback
+        // puts the old pieces back in place of the forgotten file's.
+        var open = new FileStream(Open(grown, OpenExisting, t), FileAccess.ReadWrite);
+        open.Write(Bytes(144, 100000), 0, 100000);
+        open.Flush();
         Need(RollbackTransaction(t), "rollback");
         CloseHandle(t);
+        try { open.Dispose(); } catch (IOException) { }
         return problem ?? Same(before, d);
     }
 
