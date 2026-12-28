@@ -12,6 +12,9 @@
 
 bool sig_secure_boot();
 
+// A line for the tests, on the serial port.
+void sig_serial(const char* line);
+
 // With Secure Boot on, blanks the options that would let unsigned code into Windows.
 void sig_filter_options(char* options);
 

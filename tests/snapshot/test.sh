@@ -47,6 +47,8 @@ wait "$pid" || true
 results() {
     tr -d '\r' <"$RUN/vm/out/results.txt" | tail -n +$((seen + 1)) | tee "$RUN/$1.txt"
     seen=$((seen + $(wc -l <"$RUN/$1.txt")))
+    grep -aq '^LOADER-START microsoft' "$RUN/vm/serial.log" || die "FAIL: Microsoft's loader did not start this Windows"
+    ! grep -aq '^LOADER-START own' "$RUN/vm/serial.log" || die "FAIL: Microsoft's loader gave up, and ours took over"
 }
 
 # The place and age of the snapshot's tree. btrfs never writes over a tree, so the same place means no change.
@@ -61,8 +63,8 @@ BTRFS="$LAB/tools/btrfs-progs-lab/btrfs"
 seen=$(wc -l <"$RUN/first.txt")
 before="$(fingerprint)"
 
-# "Snapshots" is below the only Windows, and opens on the newest one. From there, "Daily" is third from the end.
-start snapshot down ret up up up ret
+# "Snapshots" is the last line, so one step up from the first. It opens on the newest one. From there, "Daily" is third from the end.
+start snapshot up ret up up up ret
 wait "$pid" || die "the snapshot did not finish; see $RUN/vm.log"
 results second
 grep -qx 'state: before' "$RUN/second.txt" || die "FAIL: this is not the snapshot"
@@ -75,7 +77,7 @@ wait "$pid" || die "the kept Windows did not finish; see $RUN/vm.log"
 results third
 grep -qx 'state: changed in the copy' "$RUN/third.txt" || die "FAIL: the kept Windows is not the one that starts"
 
-start again down ret up up up ret
+start again up ret up up up ret
 wait "$pid" || die "the snapshot did not finish the second time; see $RUN/vm.log"
 results fourth
 grep -qx 'state: before' "$RUN/fourth.txt" || die "FAIL: the snapshot changed when it was started"

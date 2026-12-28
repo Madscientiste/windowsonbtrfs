@@ -1,0 +1,2 @@
+summary = "The backup entry in the boot menu starts Windows with our own loader only"
+layer = "features"
