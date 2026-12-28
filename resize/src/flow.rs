@@ -34,14 +34,16 @@ pub fn shrink(drive: &str, size: u64, reporter: &Reporter) -> Result<()> {
 
 fn run(volume: &Volume, steps: &[Step], reporter: &Reporter) -> Result<()> {
     let (mut state, mut device) = windows::state(volume)?;
-    // The partition we change must hold the file system the driver runs.
-    let on_disk = windows::superblock_on_disk(&state)?;
     ensure!(
-        on_disk.fsid == volume.fsid()?,
-        "partition {} does not hold the btrfs of {}",
-        state.partition.number,
-        state.drive
+        !matches!(volume.balance()?, Balance::Running { .. }),
+        "the driver is moving data on {} already. Wait until it is done",
+        volume.drive
     );
+    if steps.is_empty() {
+        reporter.say(&Event::Step {
+            name: &format!("Nothing to change: {} has this size already", state.drive),
+        });
+    }
     for step in steps {
         match *step {
             Step::Partition(size) => partition(volume, &state, size, reporter)?,
@@ -88,11 +90,6 @@ fn file_system(volume: &Volume, device: u64, size: u64, reporter: &Reporter) -> 
     reporter.say(&Event::Step {
         name: &format!("The file system becomes {size} bytes"),
     });
-    ensure!(
-        !matches!(volume.balance()?, Balance::Running { .. }),
-        "the driver is moving data on {} already. Wait until it is done",
-        volume.drive
-    );
     if volume.resize(device, size)? {
         reporter.say(&Event::Step {
             name: "The driver moves the data that lies past the new end",

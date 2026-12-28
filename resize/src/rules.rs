@@ -92,7 +92,8 @@ impl State {
     pub fn grow(&self, size: Option<u64>) -> Result<Vec<Step>> {
         self.check()?;
         let most = self.partition.size + self.free_after();
-        let size = round(size.unwrap_or(most));
+        // Without a size, a partition that is not a whole number of MiB never becomes smaller.
+        let size = size.map_or(round(most).max(self.file_system), round);
         ensure!(
             size <= most,
             "{} can grow to {most} bytes at most: the free space behind its partition is {} bytes",
@@ -276,6 +277,26 @@ mod tests {
     }
 
     #[test]
+    fn grow_without_room_does_nothing_on_a_partition_of_odd_size() {
+        let odd = 58 * GIB + 4096;
+        // The recovery partition starts right behind ours.
+        let full = |file_system| {
+            let mut s = state(file_system, odd);
+            s.others[3].start = START + odd;
+            s
+        };
+        assert_eq!(full(odd).free_after(), 0);
+        assert!(full(odd).grow(None).unwrap().is_empty());
+        assert!(full(odd - 4096).grow(None).unwrap().is_empty());
+        let mut s = state(odd, odd);
+        s.others.retain(|p| p.number != 4);
+        assert_eq!(
+            s.grow(None).unwrap(),
+            [Step::Partition(62 * GIB), Step::FileSystem(62 * GIB)]
+        );
+    }
+
+    #[test]
     fn grow_to_the_same_size_does_nothing() {
         assert!(state(60 * GIB, 60 * GIB).grow(None).unwrap().is_empty());
     }
@@ -301,7 +322,12 @@ mod tests {
     #[test]
     fn shrink_refuses_a_larger_size() {
         assert!(state(58 * GIB, 58 * GIB).shrink(59 * GIB).is_err());
-        assert!(state(58 * GIB, 58 * GIB).shrink(58 * GIB).unwrap().is_empty());
+        assert!(
+            state(58 * GIB, 58 * GIB)
+                .shrink(58 * GIB)
+                .unwrap()
+                .is_empty()
+        );
     }
 
     #[test]

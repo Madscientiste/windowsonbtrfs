@@ -34,3 +34,10 @@ check_disk() {
     echo "file system: $fs bytes, partition: $part bytes"
     [ -n "$fs" ] && [ "$fs" -le "$part" ] || { echo "FAIL: the file system is larger than its partition"; return 1; }
 }
+
+# same_table DISK.qcow2 DISK.qcow2: the partition tables differ at most in the size of C:, the one
+# partition of the type "basic data".
+same_table() {
+    local size_of_c='$3 == "EBD0A0A2-B9E5-4433-87C0-68B6B72699C7" { $2 = "-" } 1'
+    diff <(partitions "$1" | awk "$size_of_c") <(partitions "$2" | awk "$size_of_c")
+}

@@ -51,7 +51,7 @@ The tests below ran on Windows 11, with our build of the btrfs driver.
 
 - **Names of more than 255 bytes:** btrfs can't store a name of 200 Japanese characters. NTFS can.
 - **NTFS-only features:** the change journal, shadow copies, NTFS compression, file encryption
-  (EFS), `chkdsk`, and the question "how far can this partition grow or shrink".
+  (EFS) and `chkdsk`. Windows' own tools still can't resize `C:`: `wob-resize` does it instead.
 - **Undoing a transaction:** a cancelled Windows update could leave half of its files. Take a
   snapshot first.
 - **SysMain stops with "Element not found":** SysMain is the service that preloads programs. It lists
@@ -171,8 +171,10 @@ Each fix is one patch in `driver/patches/`. Our own driver will need the same ru
 - **A shrink that moved data failed** (45): at the end of a shrink, the driver checks that no
   chunk lies past the new end. The chunks it had just emptied were still listed until the next commit,
   so it gave up with "disk full". It now commits first. The volume also kept the partition size it saw
-  at the start, so programs got the old size after a resize. It now asks the partition each time. The
-  original WinBtrfs has both bugs.
+  at the start, so programs got the old size after a resize. It now asks the partition each time.
+  After a grow, the driver marked the wrong space as free: the space past the new end, not the new
+  space. Files written before the next restart failed, and Linux found chunks past the end of the
+  device. The original WinBtrfs has these three bugs.
 - **One wrong byte in the index** (our own bug, in an early version of 19): a write finished its
   bookkeeping after it had let go of its locks. A save could free that memory first, and the write then
   changed one byte of something else. Rule: finish everything before the locks are released.

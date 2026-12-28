@@ -29,6 +29,19 @@ diff --git a/src/balance.c b/src/balance.c
  
                      Status = regenerate_space_list(Vcb, dev);
                      if (!NT_SUCCESS(Status))
+diff --git a/src/fsctl.c b/src/fsctl.c
+--- a/src/fsctl.c
++++ b/src/fsctl.c
+@@ -5072,7 +5072,8 @@
+             goto end;
+         }
+ 
+-        Status = space_list_add2(&dev->space, NULL, dev->devitem.total_bytes,
++        // The new space starts where the device used to end.
++        Status = space_list_add2(&dev->space, NULL, old_size,
+                                  delta, NULL, NULL);
+         if (!NT_SUCCESS(Status)) {
+             dev->devitem.total_bytes = old_size;
 diff --git a/src/volume.c b/src/volume.c
 --- a/src/volume.c
 +++ b/src/volume.c

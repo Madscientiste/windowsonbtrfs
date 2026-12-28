@@ -2,7 +2,8 @@
 #   0. turns the page file and the other paging files off, as a shrink needs, then restarts;
 #   1. deletes the crash dump log of the last start, then restarts once more;
 #   2. shrinks C: while two programs write files, then restarts;
-#   3. checks the files, grows C: back, turns the paging files on again, then restarts;
+#   3. checks the files, grows C: into all the free space, fills 16 GB of it, turns the paging files
+#      on again, then restarts;
 #   4. checks the files and the sizes once more.
 # Every result goes to out\results.txt as PASS or FAIL.
 param([string]$Out)
@@ -11,6 +12,7 @@ $job = Split-Path -Parent $MyInvocation.MyCommand.Path
 if (Test-Path "$job\cut.txt") { & "$job\cut.ps1" -Out $Out; return }
 . "$job\content.ps1"
 Add-Type -Path "$job\Length.cs"
+Add-Type -Path "$job\Fill.cs"
 $resize = "$job\wob-resize.exe"
 $dir = 'C:\wobt\resize'
 $log = "$Out\results.txt"
@@ -61,6 +63,36 @@ function CheckFiles {
 }
 
 # Restarts Windows after this phase. The runner then starts this script again.
+# Reserves 16 files of 1 GB, writes a block every 64 MB through the cache, and reads each back from
+# the disk. Their new chunks land in the space a grow added. Returns what failed.
+function FillNewSpace {
+    $fill = 'C:\wobt\fill'
+    New-Item -ItemType Directory -Force $fill | Out-Null
+    $block = New-Object byte[] (64KB)
+    [Random]::new(7).NextBytes($block)
+    $want = [Convert]::ToBase64String($block)
+    $got = New-Object byte[] (64KB)
+    for ($i = 0; $i -lt 16; $i++) {
+        try {
+            $f = [IO.FileStream]::new("$fill\f$i.bin", [IO.FileMode]::Create, [IO.FileAccess]::ReadWrite, [IO.FileShare]::None, 4096, [IO.FileOptions]::WriteThrough)
+            [Fill]::Reserve($f, 1GB)
+            $f.SetLength(1GB)
+            for ($at = 0; $at -lt 1GB; $at += 64MB) { $f.Position = $at; $f.Write($block, 0, $block.Length); $f.Flush($true) }
+            $f.Close()
+            # 0x20000000 is FILE_FLAG_NO_BUFFERING: the read comes from the disk.
+            $f = [IO.FileStream]::new("$fill\f$i.bin", [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::Read, 4096, [IO.FileOptions]0x20000000)
+            for ($at = 0; $at -lt 1GB; $at += 64MB) {
+                $f.Position = $at
+                if ($f.Read($got, 0, $got.Length) -ne $got.Length -or [Convert]::ToBase64String($got) -ne $want) { "file $i differs at $($at / 1MB) MB" }
+            }
+            $f.Close()
+        } catch {
+            "file ${i}: $(("$_" -replace '\s+', ' ').Trim())"
+            if ($f) { $f.Dispose() }
+        }
+    }
+}
+
 function Next($phase) {
     $phase | Out-File -Encoding ascii "$Out\phase.txt"
     New-Item -ItemType File "$job\reboot" | Out-Null
@@ -126,28 +158,36 @@ if ($phase -eq 0) {
     $shrunk = Get-Content "$Out\shrunk.json" | ConvertFrom-Json
     CheckFiles
     Check 'the sizes are the same after a restart' { Same (Sizes (Show)) (Sizes $shrunk) }
+    # All the free space, down to a whole MiB.
+    $all = [math]::Floor(($before.partition.size + $before.free_after) / 1MB) * 1MB
+    "C: grows to $all" | Out-File -Append -Encoding ascii $log
     Check 'the grow succeeds' { Same (Resize grow C:) 0 }
-    Check 'C: and its partition are as large as before' {
-        Same (Sizes (Show)) "file system $($before.partition.size + $before.free_after), partition $($before.partition.size + $before.free_after), free after 0"
+    Check 'C: and its partition take all the free space' {
+        Same (Sizes (Show)) "file system $all, partition $all, free after $($before.partition.size + $before.free_after - $all)"
     }
-    Check 'Windows sees the larger partition' { Same (PartitionOfC).Size ($before.partition.size + $before.free_after) }
-    Check 'the volume gives programs its new length' { Same ([Length]::Of('C:')) ($before.partition.size + $before.free_after) }
+    Check 'Windows sees the larger partition' { Same (PartitionOfC).Size $all }
+    Check 'the volume gives programs its new length' { Same ([Length]::Of('C:')) $all }
     Check 'Windows sees the larger volume' {
         $size = (Get-Volume C).Size
         if ($size -le $shrunk.file_system) { throw "Windows still says $size bytes" }
     }
     Check 'the other partitions stay' { Same (Others) (Get-Content "$Out\others.txt") }
+    Check 'files can fill the new space before a restart' {
+        $failed = @(FillNewSpace)
+        if ($failed) { throw "$($failed.Count) failures: $($failed[0..4] -join ' | ')" }
+    }
+    "$all" | Out-File -Encoding ascii "$Out\grown.txt"
     & "$job\paging-files.ps1" -On $true
     $next = 4
 } else {
     $before = Get-Content "$Out\before.json" | ConvertFrom-Json
     CheckFiles
+    $all = [int64](Get-Content "$Out\grown.txt")
     Check 'the sizes are the same after a restart' {
-        $all = $before.partition.size + $before.free_after
-        Same (Sizes (Show)) "file system $all, partition $all, free after 0"
+        Same (Sizes (Show)) "file system $all, partition $all, free after $($before.partition.size + $before.free_after - $all)"
     }
     Check 'Windows has its page file again' { if (-not (Get-CimInstance Win32_PageFileUsage)) { throw 'no page file' } }
-    Check 'the volume gives programs its length' { Same ([Length]::Of('C:')) ($before.partition.size + $before.free_after) }
+    Check 'the volume gives programs its length' { Same ([Length]::Of('C:')) $all }
     Check 'the other partitions stay' { Same (Others) (Get-Content "$Out\others.txt") }
     'DONE' | Out-File -Append -Encoding ascii $log
 }

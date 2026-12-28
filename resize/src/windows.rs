@@ -197,6 +197,13 @@ pub fn state(volume: &Volume) -> Result<(State, Device)> {
         .iter()
         .find(|p| p.number == device.partition)
         .with_context(|| format!("partition {} is not in the table", device.partition))?;
+    ensure!(
+        device.max_size == partition.size,
+        "the driver sees {} bytes for partition {}, but the table says {} bytes. Restart Windows first",
+        device.max_size,
+        partition.number,
+        partition.size
+    );
     let state = State {
         drive: volume.drive.clone(),
         disk: device.disk,
@@ -207,6 +214,13 @@ pub fn state(volume: &Volume) -> Result<(State, Device)> {
         usable_end: layout.usable().1,
         devices: devices.len() as u64,
     };
+    // The partition we may change must hold the file system the driver runs.
+    ensure!(
+        superblock_on_disk(&state)?.fsid == volume.fsid()?,
+        "partition {} does not hold the btrfs of {}",
+        partition.number,
+        volume.drive
+    );
     Ok((state, device))
 }
 
