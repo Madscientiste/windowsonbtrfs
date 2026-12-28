@@ -1,5 +1,5 @@
 # The power cut test of a shrink (see tests/resize-cut/test.sh).
-# First start: turns the page file off, as a shrink needs, and restarts.
+# First start: turns the page file and the other paging files off, as a shrink needs, and restarts.
 # Second start: writes 300 files, then shrinks C:. The host cuts the power while the driver moves data.
 # Third start (job\target.txt, from the host): checks the files and the sizes, then runs the same shrink to its end.
 # Lines for the host go to the serial port, because a cut can lose what Windows wrote to the job disk.
@@ -9,9 +9,9 @@ $job = Split-Path -Parent $MyInvocation.MyCommand.Path
 . "$job\content.ps1"
 $resize = "$job\wob-resize.exe"
 $dir = 'C:\wobt\cut'
-if (-not (Test-Path "$job\page-file-off.txt")) {
-    & "$job\page-file.ps1" -On $false
-    New-Item -ItemType File "$job\page-file-off.txt", "$job\reboot" | Out-Null
+if (-not (Test-Path "$job\paging-files-off.txt")) {
+    & "$job\paging-files.ps1" -On $false
+    New-Item -ItemType File "$job\paging-files-off.txt", "$job\reboot" | Out-Null
     return
 }
 $port = New-Object System.IO.Ports.SerialPort 'COM1', 115200

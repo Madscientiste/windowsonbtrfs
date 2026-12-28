@@ -33,8 +33,14 @@ old MBR table.
 The smallest size is the data plus 1 GiB of room. Above it, a shrink can still fail when the data is
 spread out. The driver then stops, and the sizes stay as they were.
 
-The driver can't move the page file or the hibernation file. When one of them lies past the new
-end, the shrink is refused. Turn hibernation off with `powercfg /h off`, or the page file off in the
-system settings. Then restart, and try again.
+The driver can't move a file that Windows writes as memory. These are the page file, the hibernation
+file and the crash dump log, `C:\DumpStack.log.tmp`. When one of them lies past the new end, the shrink
+is refused. Turn them off first, restart, and try again:
+
+- **Page file:** System properties, Advanced, Performance settings, Virtual memory: no paging file.
+- **Hibernation:** `powercfg /h off`.
+- **Crash dump log:** set `EnableLogFile` to 0 in `HKLM\SYSTEM\CurrentControlSet\Control\CrashControl`.
+
+Turn them on again after the shrink.
 
 `build.sh` builds `wob-resize.exe`. The tests are `tests/resize` and `tests/resize-cut`.

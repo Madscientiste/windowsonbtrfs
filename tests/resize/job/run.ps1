@@ -1,7 +1,7 @@
 # The resize test (see test.sh). Each start of Windows runs the next phase:
-#   0. turns the page file off, as a shrink needs, then restarts;
+#   0. turns the page file and the other paging files off, as a shrink needs, then restarts;
 #   1. shrinks C: while two programs write files, then restarts;
-#   2. checks the files, grows C: back, turns the page file on again, then restarts;
+#   2. checks the files, grows C: back, turns the paging files on again, then restarts;
 #   3. checks the files and the sizes once more.
 # Every result goes to out\results.txt as PASS or FAIL.
 param([string]$Out)
@@ -64,10 +64,13 @@ function Next($phase) {
 }
 
 if ($phase -eq 0) {
-    & "$job\page-file.ps1" -On $false
+    & "$job\paging-files.ps1" -On $false
     $next = 1
 } elseif ($phase -eq 1) {
-    Check 'Windows runs without a page file' { Same (Get-CimInstance Win32_PageFileUsage).Name '' }
+    Check 'Windows runs without paging files' {
+        Same (Get-ChildItem C:\ -Force -Filter *.sys).Name ''
+        Same (Test-Path C:\DumpStack.log.tmp) False
+    }
     $before = Show
     $before | ConvertTo-Json -Depth 4 | Out-File -Encoding ascii "$Out\before.json"
     Others | Out-File -Encoding ascii "$Out\others.txt"
@@ -124,7 +127,7 @@ if ($phase -eq 0) {
         if ($size -le $shrunk.file_system) { throw "Windows still says $size bytes" }
     }
     Check 'the other partitions stay' { Same (Others) (Get-Content "$Out\others.txt") }
-    & "$job\page-file.ps1" -On $true
+    & "$job\paging-files.ps1" -On $true
     $next = 3
 } else {
     $before = Get-Content "$Out\before.json" | ConvertFrom-Json
@@ -133,7 +136,10 @@ if ($phase -eq 0) {
         $all = $before.partition.size + $before.free_after
         Same (Sizes (Show)) "file system $all, partition $all, free after 0"
     }
-    Check 'Windows has its page file again' { if (-not (Get-CimInstance Win32_PageFileUsage)) { throw 'no page file' } }
+    Check 'Windows has its page file again' {
+        if (-not (Get-CimInstance Win32_PageFileUsage)) { throw 'no page file' }
+        Same (Test-Path C:\DumpStack.log.tmp) True
+    }
     Check 'the volume gives programs its length' { Same ([Length]::Of('C:')) ($before.partition.size + $before.free_after) }
     Check 'the other partitions stay' { Same (Others) (Get-Content "$Out\others.txt") }
     'DONE' | Out-File -Append -Encoding ascii $log

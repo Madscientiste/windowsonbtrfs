@@ -88,6 +88,11 @@ fn file_system(volume: &Volume, device: u64, size: u64, reporter: &Reporter) -> 
     reporter.say(&Event::Step {
         name: &format!("The file system becomes {size} bytes"),
     });
+    ensure!(
+        !matches!(volume.balance()?, Balance::Running { .. }),
+        "the driver is moving data on {} already. Wait until it is done",
+        volume.drive
+    );
     if volume.resize(device, size)? {
         loop {
             sleep(Duration::from_secs(2));

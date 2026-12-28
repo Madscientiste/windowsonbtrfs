@@ -149,9 +149,10 @@ impl Volume {
             driver::STATUS_SUCCESS => Ok(false),
             driver::STATUS_MORE_PROCESSING_REQUIRED => Ok(true),
             driver::STATUS_DEVICE_NOT_READY => bail!(
-                "the driver can't shrink {} now. Either it is moving data already, or the page file or \
-                 the hibernation file lies past {size} bytes. Turn hibernation off (powercfg /h off) or \
-                 the page file off, restart, and try again",
+                "the driver can't shrink {} below {size} bytes: Windows uses a file past that point as \
+                 memory, and the driver can't move it. Turn off the page file, hibernation \
+                 (powercfg /h off) and the crash dump log (EnableLogFile in \
+                 HKLM\\SYSTEM\\CurrentControlSet\\Control\\CrashControl). Then restart, and try again",
                 self.drive
             ),
             status => bail!(
