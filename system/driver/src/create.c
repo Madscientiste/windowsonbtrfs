@@ -2025,7 +2025,7 @@ uint32_t inherit_mode(fcb* parfcb, bool is_dir) {
     return mode;
 }
 
-static NTSTATUS file_create_parse_ea(fcb* fcb, FILE_FULL_EA_INFORMATION* ea) {
+static NTSTATUS file_create_parse_ea(fcb* fcb, FILE_FULL_EA_INFORMATION* ea, KPROCESSOR_MODE mode, bool new_file) {
     NTSTATUS Status;
     LIST_ENTRY ealist, *le;
     uint32_t size = 0;
@@ -2035,15 +2035,16 @@ static NTSTATUS file_create_parse_ea(fcb* fcb, FILE_FULL_EA_INFORMATION* ea) {
 
     do {
         STRING s;
-        bool found = false;
+        bool found;
 
         s.Length = s.MaximumLength = ea->EaNameLength;
         s.Buffer = ea->EaName;
 
         RtlUpperString(&s, &s);
+        found = ignore_ea(&s, mode);
 
         le = ealist.Flink;
-        while (le != &ealist) {
+        while (!found && le != &ealist) {
             ea_item* item = CONTAINING_RECORD(le, ea_item, list_entry);
 
             if (item->name.Length == s.Length && RtlCompareMemory(item->name.Buffer, s.Buffer, s.Length) == s.Length) {
@@ -2127,7 +2128,7 @@ static NTSTATUS file_create_parse_ea(fcb* fcb, FILE_FULL_EA_INFORMATION* ea) {
             fcb->inode_item.mode &= ~allowed;
             fcb->inode_item.mode |= val & allowed;
 
-            if (fcb->type != BTRFS_FT_DIR) {
+            if (new_file && fcb->type != BTRFS_FT_DIR) {
                 if (__S_ISTYPE(val, __S_IFCHR)) {
                     fcb->type = BTRFS_FT_CHRDEV;
                     fcb->inode_item.mode &= ~__S_IFMT;
@@ -2503,7 +2504,7 @@ static NTSTATUS file_create2(_In_ PIRP Irp, _In_opt_ PFILE_OBJECT FileObject, _R
     fcb->sd_dirty = true;
 
     if (ea && ealen > 0) {
-        Status = file_create_parse_ea(fcb, ea);
+        Status = file_create_parse_ea(fcb, ea, Irp->RequestorMode, true);
         if (!NT_SUCCESS(Status)) {
             ERR("file_create_parse_ea returned %08lx\n", Status);
             free_fcb(fcb);
@@ -3809,53 +3810,28 @@ static NTSTATUS open_file3_inner(device_extension* Vcb, PIRP Irp, ACCESS_MASK gr
 
             if (Irp->AssociatedIrp.SystemBuffer && IrpSp->Parameters.Create.EaLength > 0) {
                 ULONG offset;
-                FILE_FULL_EA_INFORMATION* eainfo;
 
                 Status = IoCheckEaBufferValidity(Irp->AssociatedIrp.SystemBuffer, IrpSp->Parameters.Create.EaLength, &offset);
                 if (!NT_SUCCESS(Status)) {
                     ERR("IoCheckEaBufferValidity returned %08lx (error at offset %lu)\n", Status, offset);
                     return Status;
                 }
+            }
 
-                fileref->fcb->ealen = 4;
+            if (fileref->fcb->ea_xattr.Length > 0) {
+                ExFreePool(fileref->fcb->ea_xattr.Buffer);
+                fileref->fcb->ea_xattr.Buffer = NULL;
+                fileref->fcb->ea_xattr.Length = fileref->fcb->ea_xattr.MaximumLength = 0;
 
-                // capitalize EA name
-                eainfo = Irp->AssociatedIrp.SystemBuffer;
-                do {
-                    STRING s;
+                fileref->fcb->ea_changed = true;
+                fileref->fcb->ealen = 0;
+            }
 
-                    s.Length = s.MaximumLength = eainfo->EaNameLength;
-                    s.Buffer = eainfo->EaName;
-
-                    RtlUpperString(&s, &s);
-
-                    fileref->fcb->ealen += 5 + eainfo->EaNameLength + eainfo->EaValueLength;
-
-                    if (eainfo->NextEntryOffset == 0)
-                        break;
-
-                    eainfo = (FILE_FULL_EA_INFORMATION*)(((uint8_t*)eainfo) + eainfo->NextEntryOffset);
-                } while (true);
-
-                if (fileref->fcb->ea_xattr.Buffer)
-                    ExFreePool(fileref->fcb->ea_xattr.Buffer);
-
-                fileref->fcb->ea_xattr.Buffer = ExAllocatePoolWithTag(pool_type, IrpSp->Parameters.Create.EaLength, ALLOC_TAG);
-                if (!fileref->fcb->ea_xattr.Buffer) {
-                    ERR("out of memory\n");
-                    return STATUS_INSUFFICIENT_RESOURCES;
-                }
-
-                fileref->fcb->ea_xattr.Length = fileref->fcb->ea_xattr.MaximumLength = (USHORT)IrpSp->Parameters.Create.EaLength;
-                RtlCopyMemory(fileref->fcb->ea_xattr.Buffer, Irp->AssociatedIrp.SystemBuffer, fileref->fcb->ea_xattr.Length);
-            } else {
-                if (fileref->fcb->ea_xattr.Length > 0) {
-                    ExFreePool(fileref->fcb->ea_xattr.Buffer);
-                    fileref->fcb->ea_xattr.Buffer = NULL;
-                    fileref->fcb->ea_xattr.Length = fileref->fcb->ea_xattr.MaximumLength = 0;
-
-                    fileref->fcb->ea_changed = true;
-                    fileref->fcb->ealen = 0;
+            if (Irp->AssociatedIrp.SystemBuffer && IrpSp->Parameters.Create.EaLength > 0) {
+                Status = file_create_parse_ea(fileref->fcb, Irp->AssociatedIrp.SystemBuffer, Irp->RequestorMode, false);
+                if (!NT_SUCCESS(Status)) {
+                    ERR("file_create_parse_ea returned %08lx\n", Status);
+                    return Status;
                 }
             }
 
