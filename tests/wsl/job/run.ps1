@@ -35,12 +35,16 @@ function Install($file, $arguments) {
     if (!$p.WaitForExit(900000)) { throw 'still installing after 15 minutes' }
     if ($p.ExitCode -notin 0, 3010) { throw "the installer ended with $($p.ExitCode)" }
 }
-function Linux($command) { Run $wsl -d Ubuntu -u root -- sh -c $command }
+# --exec: with --, another shell in Linux would change the command first.
+function Linux($command) { Run $wsl -d Ubuntu -u root --exec sh -c $command }
 function Start-Docker {
     Start-Process 'C:\Program Files\Docker\Docker\Docker Desktop.exe'
     $end = (Get-Date).AddMinutes(8)
     while ((Get-Date) -lt $end) {
-        try { return Run $docker info --format '{{.OSType}} {{.KernelVersion}}' } catch { Start-Sleep 3 }
+        # "docker info" also succeeds while the server is still starting.
+        $version = try { Run $docker version --format '{{.Server.Version}}' } catch { '' }
+        if ("$version" -match '^\d+\.') { return $version }
+        Start-Sleep 3
     }
     throw 'Docker did not start in 8 minutes'
 }
