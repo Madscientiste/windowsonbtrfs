@@ -3561,6 +3561,9 @@ NTSTATUS __stdcall drv_read(PDEVICE_OBJECT DeviceObject, PIRP Irp) {
         goto exit;
     }
 
+    if (page_file_io(Vcb, Irp, false, &Status))
+        goto end;
+
     ccb = FileObject->FsContext2;
 
     if (!ccb) {

@@ -3471,6 +3471,12 @@ static NTSTATUS set_end_of_file_information(device_extension* Vcb, PIRP Irp, PFI
         goto end;
     }
 
+    if (fcb->Header.Flags2 & FSRTL_FLAG2_IS_PAGING_FILE) {
+        Status = update_page_map(fcb);
+        if (!NT_SUCCESS(Status))
+            goto end;
+    }
+
     ccfs.AllocationSize = fcb->Header.AllocationSize;
     ccfs.FileSize = fcb->Header.FileSize;
     ccfs.ValidDataLength = fcb->Header.ValidDataLength;
@@ -3616,6 +3622,12 @@ static NTSTATUS set_allocation_information(device_extension* Vcb, PIRP Irp, PFIL
     } else {
         Status = STATUS_SUCCESS;
         goto end;
+    }
+
+    if (fcb->Header.Flags2 & FSRTL_FLAG2_IS_PAGING_FILE) {
+        Status = update_page_map(fcb);
+        if (!NT_SUCCESS(Status))
+            goto end;
     }
 
     ccfs.AllocationSize = fcb->Header.AllocationSize;

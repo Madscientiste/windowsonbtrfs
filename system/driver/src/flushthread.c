@@ -5977,6 +5977,7 @@ static NTSTATUS drop_chunk(device_extension* Vcb, chunk* c, LIST_ENTRY* batchlis
     struct btrfs_key searchkey;
     traverse_ptr tp;
     uint64_t i, factor;
+    KIRQL irql;
 
     TRACE("dropping chunk %I64x\n", c->offset);
 
@@ -6229,7 +6230,9 @@ static NTSTATUS drop_chunk(device_extension* Vcb, chunk* c, LIST_ENTRY* batchlis
     if (c->chunk_item->type & BTRFS_BLOCK_GROUP_SYSTEM)
         remove_from_bootstrap(Vcb, 0x100, BTRFS_CHUNK_ITEM_KEY, c->offset);
 
+    KeAcquireSpinLock(&Vcb->chunks_list_lock, &irql);
     RemoveEntryList(&c->list_entry);
+    KeReleaseSpinLock(&Vcb->chunks_list_lock, irql);
 
     // clear raid56 incompat flag if dropping last RAID5/6 chunk
 
