@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Make a base VM that uses our build of the btrfs driver, on top of one from lab/to-btrfs.sh.
+# Make a base VM that uses our build of the btrfs driver, on top of one from tests/install/test.sh or lab/to-btrfs.sh.
 # Usage: lab/update-driver.sh VM [--experimental]   (needs driver/build.sh first, with the same option)
 # Output: base VM named VM-patched, or VM-patched-experimental. It only stores its difference with VM, so keep both.
 set -euo pipefail
@@ -9,7 +9,7 @@ set -- "$VM" "${2:-}"
 BASE="$LAB/vms/$VM"
 DST="$BASE-patched${2#-}"
 SYS="$LAB/winbtrfs${2#-}/btrfs.sys"
-[ -f "$BASE/freeldr.ini" ] || die "$VM was not made by lab/to-btrfs.sh"
+[ -f "$BASE/freeldr.ini" ] || die "$VM has no freeldr.ini, so it does not start from btrfs"
 [ -f "$SYS" ] || die "run driver/build.sh first"
 [ ! -e "$DST" ] || die "$DST already exists"
 
@@ -34,7 +34,7 @@ tr -d '\0' <"$TMP/run/out/status.txt" | grep -q exit-ok || die "the driver was n
 mv "$TMP/run/disk.qcow2" "$TMP/run/vars.fd" "$TMP/run/tpm" "$TMP/new/"
 cp "$BASE/os.txt" "$TMP/new/"
 # Our build has a test signature. Windows accepts it from the boot loader, but later only in test mode.
-sed '/^SystemPath=/a Options=/TESTSIGNING' "$BASE/freeldr.ini" >"$TMP/new/freeldr.ini"
+sed '/^Options=\/TESTSIGNING/d; /^SystemPath=/a Options=/TESTSIGNING' "$BASE/freeldr.ini" >"$TMP/new/freeldr.ini"
 mv "$TMP/new" "$DST"
 chmod a-w "$DST/disk.qcow2" "$DST/vars.fd"
 "$ROOT/lab/update-bootloader.sh" "$(basename "$DST")"

@@ -55,7 +55,7 @@ turns them off.
 ## Asking a real Linux
 
 `lab/linux-vm.sh DISK.qcow2 SCRIPT` starts a small Linux on the disk of a stopped VM and runs `SCRIPT` in
-it. It takes about 15 seconds. The Windows partition is `/dev/vda3` there. Use a copy of the disk when
+it. It takes about 15 seconds. The Windows partition is `$WINDOWS` there. Use a copy of the disk when
 the VM is still needed, because Linux can change it.
 
 ## Tests

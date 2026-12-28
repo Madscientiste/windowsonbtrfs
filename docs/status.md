@@ -1,6 +1,6 @@
 # Status
 
-Updated on 2026-12-27. The plan is in [plan.md](plan.md), the lab guide in
+Updated on 2026-12-28. The plan is in [plan.md](plan.md), the lab guide in
 [../lab/README.md](../lab/README.md).
 
 ## Where it stands
@@ -38,6 +38,13 @@ The tests below ran on Windows 11, with our build of the btrfs driver.
 - **A real Windows update:** the December 2026 update (KB5143899) installs. Windows restarts on the
   new version, and its own checks and the disk check are clean. The install step took 18 to 23
   minutes, and less than 7 on NTFS.
+- **Our own installer:** a USB stick installs Windows 11 in the free space of a disk, beside a Linux. The
+  copy takes about 8 minutes in a VM, then Windows sets itself up and reaches the desktop. The Linux files
+  stay the same. When an installation fails, the stick gives the space back, and a second try works.
+  It also works on two virtual disks laid out like Shaade's laptop: the older Windows still starts, and its
+  disk check finds no errors.
+  The tests for hibernation, power cuts, the registry, safe writes and random writes also pass on a Windows
+  that this installer made. Windows Search runs on it.
 
 ## What does not work
 
@@ -50,6 +57,12 @@ The tests below ran on Windows 11, with our build of the btrfs driver.
   `docs/ntfs-checks.md`. `tests/sysmain` fails until it is. The original WinBtrfs has the same gap.
 - **Hiding a transaction:** other programs see the changes of a file transaction before it is
   confirmed. NTFS hides them until then.
+
+- **Crash dumps:** when Windows crashes, it can't save its memory for later study (event 46, "not supported").
+  Windows itself works without it.
+- **Very old scheduled tasks:** the part that reads the task format from before Windows Vista does not
+  start (event 701). Normal scheduled tasks work.
+- **Windows' own recovery screen:** our installer does not set up the recovery partition of Windows.
 
 The NTFS tools we replace instead of repairing are in [alternatives.md](alternatives.md).
 
