@@ -3909,36 +3909,19 @@ static NTSTATUS open_file3(device_extension* Vcb, PIRP Irp, ACCESS_MASK granted_
             break;
     }
 
-    // Make sure paging files don't have any extents marked as being prealloc,
-    // as this would mean we'd have to lock exclusively when writing.
-    if (IrpSp->Flags & SL_OPEN_PAGING_FILE) {
-        LIST_ENTRY* le;
-        bool changed = false;
+    if (IrpSp->Flags & SL_OPEN_PAGING_FILE && !fileref->fcb->ads && fileref->fcb->type == BTRFS_FT_REG_FILE) {
+        fileref->fcb->Header.Flags2 |= FSRTL_FLAG2_IS_PAGING_FILE;
 
         ExAcquireResourceExclusiveLite(fileref->fcb->Header.Resource, true);
 
-        le = fileref->fcb->extents.Flink;
-
-        while (le != &fileref->fcb->extents) {
-            extent* ext = CONTAINING_RECORD(le, extent, list_entry);
-
-            if (ext->extent_data.type == BTRFS_FILE_EXTENT_PREALLOC) {
-                ext->extent_data.type = BTRFS_FILE_EXTENT_REG;
-                changed = true;
-            }
-
-            le = le->Flink;
-        }
+        Status = prepare_page_file(fileref->fcb, Irp, rollback);
+        if (NT_SUCCESS(Status))
+            Status = update_page_map(fileref->fcb);
 
         ExReleaseResourceLite(fileref->fcb->Header.Resource);
 
-        if (changed) {
-            fileref->fcb->extents_changed = true;
-            fileref->fcb->rewrite_extents = true;
-            mark_fcb_dirty(fileref->fcb);
-        }
-
-        fileref->fcb->Header.Flags2 |= FSRTL_FLAG2_IS_PAGING_FILE;
+        if (!NT_SUCCESS(Status))
+            return Status;
     }
 
 #ifdef DEBUG_FCB_REFCOUNTS

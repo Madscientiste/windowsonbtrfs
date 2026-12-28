@@ -89,25 +89,25 @@ bool find_data_address_in_chunk(device_extension* Vcb, chunk* c, uint64_t length
 
 __attribute__((nonnull(1)))
 chunk* get_chunk_from_address(device_extension* Vcb, uint64_t address) {
-    LIST_ENTRY* le2;
+    chunk* found = NULL;
+    KIRQL irql;
 
-    ExAcquireResourceSharedLite(&Vcb->chunk_lock, true);
+    // Not chunk_lock: a save can hold that while it waits for memory from the page file,
+    // and reading the page file comes through here.
+    KeAcquireSpinLock(&Vcb->chunks_list_lock, &irql);
 
-    le2 = Vcb->chunks.Flink;
-    while (le2 != &Vcb->chunks) {
-        chunk* c = CONTAINING_RECORD(le2, chunk, list_entry);
+    for (LIST_ENTRY* le = Vcb->chunks.Flink; le != &Vcb->chunks; le = le->Flink) {
+        chunk* c = CONTAINING_RECORD(le, chunk, list_entry);
 
         if (address >= c->offset && address < c->offset + c->chunk_item->length) {
-            ExReleaseResourceLite(&Vcb->chunk_lock);
-            return c;
+            found = c;
+            break;
         }
-
-        le2 = le2->Flink;
     }
 
-    ExReleaseResourceLite(&Vcb->chunk_lock);
+    KeReleaseSpinLock(&Vcb->chunks_list_lock, irql);
 
-    return NULL;
+    return found;
 }
 
 typedef struct {
@@ -621,6 +621,7 @@ NTSTATUS alloc_chunk(device_extension* Vcb, uint64_t flags, chunk** pc, bool ful
     c->changed = false;
     c->space_changed = false;
     c->using_fst_bitmaps = false;
+    c->page_file = false;
     c->balance_num = 0;
 
     InitializeListHead(&c->space);
@@ -688,6 +689,9 @@ end:
         if (s) ExFreePool(s);
     } else {
         bool done = false;
+        KIRQL irql;
+
+        KeAcquireSpinLock(&Vcb->chunks_list_lock, &irql);
 
         le = Vcb->chunks.Flink;
         while (le != &Vcb->chunks) {
@@ -704,6 +708,8 @@ end:
 
         if (!done)
             InsertTailList(&Vcb->chunks, &c->list_entry);
+
+        KeReleaseSpinLock(&Vcb->chunks_list_lock, irql);
 
         c->created = true;
         c->changed = true;
@@ -727,7 +733,7 @@ static NTSTATUS prepare_raid0_write(_Pre_satisfies_(_Curr_->chunk_item->num_stri
     PMDL master_mdl;
     PFN_NUMBER* pfns;
 
-    stripeoff = ExAllocatePoolWithTag(PagedPool, sizeof(uint64_t) * c->chunk_item->num_stripes, ALLOC_TAG);
+    stripeoff = ExAllocatePoolWithTag(NonPagedPool, sizeof(uint64_t) * c->chunk_item->num_stripes, ALLOC_TAG);
     if (!stripeoff) {
         ERR("out of memory\n");
         return STATUS_INSUFFICIENT_RESOURCES;
@@ -949,7 +955,7 @@ static NTSTATUS prepare_raid10_write(_Pre_satisfies_(_Curr_->chunk_item->sub_str
 
     pos = 0;
 
-    stripeoff = ExAllocatePoolWithTag(PagedPool, sizeof(uint64_t) * c->chunk_item->num_stripes / c->chunk_item->sub_stripes, ALLOC_TAG);
+    stripeoff = ExAllocatePoolWithTag(NonPagedPool, sizeof(uint64_t) * c->chunk_item->num_stripes / c->chunk_item->sub_stripes, ALLOC_TAG);
     if (!stripeoff) {
         ERR("out of memory\n");
         return STATUS_INSUFFICIENT_RESOURCES;
@@ -1326,7 +1332,7 @@ static NTSTATUS prepare_raid5_write(device_extension* Vcb, chunk* c, uint64_t ad
         }
     }
 
-    stripeoff = ExAllocatePoolWithTag(PagedPool, sizeof(uint64_t) * c->chunk_item->num_stripes, ALLOC_TAG);
+    stripeoff = ExAllocatePoolWithTag(NonPagedPool, sizeof(uint64_t) * c->chunk_item->num_stripes, ALLOC_TAG);
     if (!stripeoff) {
         ERR("out of memory\n");
         Status = STATUS_INSUFFICIENT_RESOURCES;
@@ -1744,7 +1750,7 @@ static NTSTATUS prepare_raid6_write(device_extension* Vcb, chunk* c, uint64_t ad
         }
     }
 
-    stripeoff = ExAllocatePoolWithTag(PagedPool, sizeof(uint64_t) * c->chunk_item->num_stripes, ALLOC_TAG);
+    stripeoff = ExAllocatePoolWithTag(NonPagedPool, sizeof(uint64_t) * c->chunk_item->num_stripes, ALLOC_TAG);
     if (!stripeoff) {
         ERR("out of memory\n");
         Status = STATUS_INSUFFICIENT_RESOURCES;
@@ -1931,7 +1937,7 @@ NTSTATUS write_data(_In_ device_extension* Vcb, _In_ uint64_t address, _In_reads
         }
     }
 
-    stripes = ExAllocatePoolWithTag(PagedPool, sizeof(write_stripe) * c->chunk_item->num_stripes, ALLOC_TAG);
+    stripes = ExAllocatePoolWithTag(NonPagedPool, sizeof(write_stripe) * c->chunk_item->num_stripes, ALLOC_TAG);
     if (!stripes) {
         ERR("out of memory\n");
         return STATUS_INSUFFICIENT_RESOURCES;
@@ -3302,7 +3308,7 @@ static NTSTATUS insert_chunk_fragmented(fcb* fcb, uint64_t start, uint64_t lengt
 }
 
 __attribute__((nonnull(1,4)))
-static NTSTATUS insert_prealloc_extent(fcb* fcb, uint64_t start, uint64_t length, LIST_ENTRY* rollback) {
+NTSTATUS insert_prealloc_extent(fcb* fcb, uint64_t start, uint64_t length, LIST_ENTRY* rollback) {
     LIST_ENTRY* le;
     chunk* c;
     uint64_t flags;
@@ -3744,12 +3750,12 @@ void release_space(fcb* fcb, uint64_t length) {
 __attribute__((nonnull(1,6)))
 NTSTATUS extend_file(fcb* fcb, file_ref* fileref, uint64_t end, bool prealloc, PIRP Irp, LIST_ENTRY* rollback) {
     uint64_t oldalloc, newalloc;
-    bool cur_inline;
+    bool cur_inline, page_file = fcb->Header.Flags2 & FSRTL_FLAG2_IS_PAGING_FILE;
     NTSTATUS Status;
 
     TRACE("(%p, %p, %I64x, %u)\n", fcb, fileref, end, prealloc);
 
-    if (!fcb->ads && !prealloc && !(fcb->atts & FILE_ATTRIBUTE_SPARSE_FILE) && end > fcb->Vcb->options.max_inline &&
+    if (!fcb->ads && !prealloc && !page_file && !(fcb->atts & FILE_ATTRIBUTE_SPARSE_FILE) && end > fcb->Vcb->options.max_inline &&
         end > (uint64_t)fcb->Header.AllocationSize.QuadPart) {
         Status = reserve_space(fcb, sector_align(end, fcb->Vcb->superblock.sectorsize) - fcb->Header.AllocationSize.QuadPart);
         if (!NT_SUCCESS(Status)) {
@@ -3910,7 +3916,7 @@ NTSTATUS extend_file(fcb* fcb, file_ref* fileref, uint64_t end, bool prealloc, P
                 newalloc = sector_align(end, fcb->Vcb->superblock.sectorsize);
 
                 if (newalloc > oldalloc) {
-                    if (prealloc) {
+                    if (prealloc || page_file) {
                         // FIXME - try and extend previous extent first
 
                         Status = insert_prealloc_extent(fcb, oldalloc, newalloc - oldalloc, rollback);
@@ -3941,7 +3947,7 @@ NTSTATUS extend_file(fcb* fcb, file_ref* fileref, uint64_t end, bool prealloc, P
             if (end > fcb->Vcb->options.max_inline) {
                 newalloc = sector_align(end, fcb->Vcb->superblock.sectorsize);
 
-                if (prealloc) {
+                if (prealloc || page_file) {
                     Status = insert_prealloc_extent(fcb, 0, newalloc, rollback);
 
                     if (!NT_SUCCESS(Status)) {
@@ -5421,6 +5427,10 @@ NTSTATUS __stdcall drv_write(IN PDEVICE_OBJECT DeviceObject, IN PIRP Irp) {
         Status = STATUS_INVALID_PARAMETER;
         goto end;
     }
+
+    // After a failed save too: Windows stops when it can't page.
+    if (page_file_io(Vcb, Irp, true, &Status))
+        goto end;
 
     if (!ccb) {
         ERR("ccb was NULL\n");

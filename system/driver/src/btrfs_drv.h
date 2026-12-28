@@ -208,6 +208,7 @@ typedef struct _fcb_nonpaged {
     ERESOURCE resource;
     ERESOURCE paging_resource;
     ERESOURCE dir_children_lock;
+    struct _page_file* page_file; // for paging on a page file, see pagefile.c
 } fcb_nonpaged;
 
 struct _root;
@@ -591,6 +592,7 @@ typedef struct {
     bool changed;
     bool space_changed;
     bool using_fst_bitmaps;
+    bool page_file; // a page file has space here, so a balance leaves it alone
     uint64_t last_alloc;
     uint16_t last_stripe;
     LIST_ENTRY partial_stripes;
@@ -855,6 +857,7 @@ typedef struct _device_extension {
     LIST_ENTRY dirty_subvols;
     ERESOURCE dirty_subvols_lock;
     ERESOURCE chunk_lock;
+    KSPIN_LOCK chunks_list_lock; // to change the list: this one inside chunk_lock
     volatile LONG64 reserved; // sum of every fcb's reserved
     HANDLE flush_thread_handle;
     KTIMER flush_thread_timer;
@@ -1360,6 +1363,7 @@ chunk* get_chunk_from_address(device_extension* Vcb, uint64_t address) __attribu
 NTSTATUS alloc_chunk(device_extension* Vcb, uint64_t flags, chunk** pc, bool full_size) __attribute__((nonnull(1,3)));
 NTSTATUS write_data(_In_ device_extension* Vcb, _In_ uint64_t address, _In_reads_bytes_(length) void* data, _In_ uint32_t length, _In_ write_data_context* wtc,
                     _In_opt_ PIRP Irp, _In_opt_ chunk* c, _In_ bool file_write, _In_ uint64_t irp_offset, _In_ ULONG priority) __attribute__((nonnull(1,3,5)));
+NTSTATUS insert_prealloc_extent(fcb* fcb, uint64_t start, uint64_t length, LIST_ENTRY* rollback);
 NTSTATUS write_data_complete(device_extension* Vcb, uint64_t address, void* data, uint32_t length, PIRP Irp, chunk* c, bool file_write,
                              uint64_t irp_offset, ULONG priority) __attribute__((nonnull(1,3)));
 void free_write_data_stripes(write_data_context* wtc) __attribute__((nonnull(1)));
@@ -1494,6 +1498,12 @@ NTSTATUS do_write(device_extension* Vcb, PIRP Irp);
 NTSTATUS do_flush(device_extension* Vcb);
 NTSTATUS flush_disk_caches(device_extension* Vcb);
 NTSTATUS write_log_superblock(device_extension* Vcb, uint64_t log_root, uint8_t level);
+
+// in pagefile.c
+NTSTATUS prepare_page_file(fcb* fcb, PIRP Irp, LIST_ENTRY* rollback);
+NTSTATUS update_page_map(fcb* fcb);
+void free_page_file(fcb* fcb);
+bool page_file_io(device_extension* Vcb, PIRP Irp, bool write, NTSTATUS* pStatus);
 
 // in treelog.c
 void init_log(device_extension* Vcb);
