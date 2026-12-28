@@ -1,6 +1,6 @@
 # File transactions on btrfs: the design
 
-Written on 2026-12-27, changed on 2026-12-28 after a review. It covers stages 2 and 3 of step 10 in
+Written on 2026-12-27, changed on 2026-12-28 after two reviews. It covers stages 2 and 3 of step 10 in
 [plan.md](plan.md): undo a cancelled transaction, and undo an unconfirmed one after a power cut.
 Stage 4 is not built.
 
@@ -52,6 +52,10 @@ folder. These numbers stay the same when a file or a folder above it moves insid
 transaction stays in one subvolume. An undo step only runs when the number at the name is still the
 one in the note. So a note never touches a file that took the name later.
 
+A changed file is found by its number alone, wherever it is. So a transaction can delete a file and
+still change it, through a handle from before the delete or through a second name. The rollback
+first puts the content back, in the undo folder, and then the file.
+
 Opening a file by its number is upstream code. For a folder that had moved, it gave the deleted old
 name until the next save. Patch 40 fixes that too: the rollback of a moved folder needs it.
 
@@ -64,6 +68,8 @@ The driver runs the notes in `\$Txf` as the system. So no program may write any 
 
 - **No change inside.** Every create, write, delete, rename and hard link in `\$Txf` is refused.
   This holds for all users, and for requests that come from the kernel, such as a file server's.
+  The one exception is an administrator who deletes a folder with the "failed" mark, as described
+  below.
 - **The name is taken.** No program can create, rename or link anything to `$Txf` at the top of a
   subvolume, in any case of letters.
 - **Notes can't be written.** The driver's own "set attribute" request refuses the names of notes.
@@ -77,12 +83,38 @@ The driver runs the notes in `\$Txf` as the system. So no program may write any 
 
 A step can fail: another program took the old name of a file, or the memory ran out. Then the driver
 stops at that step. The earlier changes count on it, so undoing them would hit the wrong files. The
-undo folder stays with its notes and kept files, and gets a "failed" mark. The driver never tries it
-again on its own: weeks later, the same numbers could be other files. Look at it from Linux, then
-delete it there.
+undo folder stays with its notes and kept files. What comes next depends on the reason:
+
+- **Low memory:** the folder gets no mark. The next start of Windows tries the rest again.
+- **Any other reason:** the folder gets a "failed" mark. The driver never tries it again on its own:
+  weeks later, the same numbers could be other files.
+
+Both write an error into Windows' system event log, with the source `btrfs` and the event number
+1000. Its text names the folder, for example
+`\$Txf\000000000000002a: the rollback of a file transaction stopped`. Its data holds the status code
+of the step that failed. The driver has no text file for its events, so the Event Viewer first says
+that the description can't be found.
+
+One case does not stop a rollback. When another program put files into a new folder of the
+transaction, the rollback leaves that folder with those files, and goes on.
 
 A transaction can also fail before its end: a change stops half way, or a delete can't be done. From
 then on the driver refuses its requests, and refuses its commit. KTM then cancels the transaction.
+
+### Clearing a failed folder
+
+The files of the transaction stay as the stopped rollback left them. The kept files in the failed
+folder hold their old content, and an administrator can read and copy them. Once nothing in it is
+needed, an administrator removes the folder from Windows:
+
+```
+rd /s /q C:\$Txf\000000000000002a
+```
+
+The driver allows this only for a folder with the "failed" mark. The person must be allowed to
+delete it by its access rules, which name the system and administrators. Every other undo folder
+stays closed.
+A folder that stopped for low memory has no mark, so it can't be removed: restart Windows.
 
 ## Commit, rollback and power cut
 
@@ -115,6 +147,8 @@ The driver's lock order stays: `tree_lock`, then `size_lock`, then the file's `H
 - **No new lock around operations.** A transaction counts the operations in flight (a Windows
   "rundown" counter). Commit and rollback wait for zero, and hold no file system lock while they wait.
 - **The undo list** has one small mutex. Only the locks of the undo folders are taken inside it.
+- **The first undo folder of a subvolume** is looked for and made under one mutex. So two
+  transactions that start together can't both make `\$Txf`.
 - **Joining a transaction** calls KTM, and KTM calls the driver back at the end. The join has its own
   lock, so the lock that the callback needs is never held across a call to KTM.
 - **Notes are written under the same `tree_lock` hold as their change.** A save takes `tree_lock`
@@ -131,6 +165,12 @@ The driver's lock order stays: `tree_lock`, then `size_lock`, then the file's `H
 - **One writer side per file.** A program outside the transaction can't change, rename, replace or
   delete a file that a running transaction changed. A transaction can't open a file for writing
   while another program has it open for writing. NTFS has the same rule.
+- **One transaction per file.** The first transaction that changes a file has it until it ends. A
+  change or a delete from a second transaction is refused (error 6800), also through a handle that
+  it opened earlier.
+- **Symbolic links to files** work like files: a transaction can change, delete or replace one, and
+  turn a file into one. A file with several names that becomes a link keeps its old kind under the
+  other names until Linux repairs it. The driver does the same without a transaction.
 - **A name that someone else took in the meantime.** If the old name of a file is taken when the
   file must move back, the rollback stops there, as described above. Nothing is deleted.
 - **Registry and files together, at a power cut.** Windows updates change the registry in the same
@@ -161,6 +201,12 @@ Seen with tests/transactions on Windows build 26300:
 - **An overwrite of a file with extra streams:** NTFS accepts it. The btrfs driver refuses it. After
   the rollback of one, Windows itself stopped on NTFS with error 0x34, so the test skips that case
   there.
+- **Two transactions on one file:** NTFS refuses the second one when it opens the file (error 32).
+  The btrfs driver lets it open, and refuses its first change (error 6800).
+- **A new folder of a transaction:** on NTFS, another program can't put a file into it. On btrfs it
+  can, because the folder shows at once.
+- **A file that becomes a symbolic link through its handle:** NTFS wants the privilege to make links
+  switched on (status c0000061). The btrfs driver does not ask for it, with or without a transaction.
 
 ## Sizes
 
@@ -174,8 +220,13 @@ and on the disk until the transaction ends. So the largest transaction needed ab
 files share their data with the originals, and take space only where the originals change.
 
 `DEFINE=TXF_TEST driver/build.sh` builds a test driver. It writes these counts to the serial port,
-one line per transaction. It also gives up on a transaction that creates a file named
-`txf-test-fail`, which is how the test of a failed commit works.
+one line per transaction. Three file names make it fail on purpose, which is how the tests see a
+failure:
+
+- **`txf-test-fail`:** a transaction that creates this file fails, so its commit is refused.
+- **`txf-test-undo-fail`:** the rollback can't undo the creation of this file, and stops there.
+- **`txf-test-undo-nomem`:** the same, but the step fails like low memory, and only until the next
+  start of Windows.
 
 ## What stage 4 would add
 
