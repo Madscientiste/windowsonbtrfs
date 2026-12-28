@@ -1,0 +1,40 @@
+# wob-resize
+
+Windows' own tools only grow or shrink NTFS and ReFS volumes. Disk Management, `diskpart` and
+`Resize-Partition` refuse a btrfs `C:`. `wob-resize` does the same job for btrfs. Run it as
+administrator in the running Windows:
+
+```bat
+wob-resize show C:
+wob-resize grow C:
+wob-resize shrink C: --size 64424509440
+```
+
+- **`show`:** prints the size of the file system, of its partition, and of the free space right
+  behind the partition. It also prints the smallest size: a shrink below it can't work.
+- **`grow`:** grows the partition into the free space right behind it, then the file system.
+  `--size BYTES` stops earlier.
+- **`shrink`:** the driver makes the file system smaller first, and moves the data that lies past the
+  new end. This can take minutes. Only then does the partition shrink.
+- **`--json`:** one JSON object per line, for other programs, like the installer.
+
+Sizes are rounded down to whole MiB. The tool never moves another partition, and it checks that the
+others are the same afterwards. It refuses a btrfs that spans several partitions, and a disk with an
+old MBR table.
+
+## How a shrink stays safe
+
+1. The tool refuses a size below the smallest size before it changes anything.
+2. The driver moves the data and saves the new size. A power cut here leaves the partition as it
+   was, so the file system always fits in it.
+3. The tool reads the superblock, the first block of the btrfs, straight from the disk. It cuts the
+   partition only when that block says the file system is no larger.
+
+The smallest size is the data plus 1 GiB of room. Above it, a shrink can still fail when the data is
+spread out. The driver then stops, and the sizes stay as they were.
+
+The driver can't move the page file or the hibernation file. When one of them lies past the new
+end, the shrink is refused. Turn hibernation off with `powercfg /h off`, or the page file off in the
+system settings. Then restart, and try again.
+
+`build.sh` builds `wob-resize.exe`. The tests are `tests/resize` and `tests/resize-cut`.

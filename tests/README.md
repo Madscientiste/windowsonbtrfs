@@ -87,6 +87,13 @@ with `KEEP=1` to look at the disks. A test makes small disks on top of a base VM
   With `--untouched` Linux adds nothing, and Windows must go on where it was.
 - **`windows-update/test.sh VM`:** installs a real monthly Windows update (a 5 GB download),
   restarts, and compares the version number. Run it on an NTFS VM too, to know that the update is good.
+- **`resize/test.sh VM [GIB]`:** shrinks `C:` to 25 GiB with `wob-resize`, while two programs write
+  files. The driver has to move data for that. Windows restarts, then `C:` grows back and Windows
+  restarts again. Each time, every file must be whole. Linux then checks the disk, and the partition
+  table must be as before.
+- **`resize-cut/test.sh VM [GIB]`:** cuts the power while the driver moves data for a shrink. The
+  disk check must be clean, and the partition must not be smaller than the file system. After the
+  restart, the files must be whole, and the same shrink must work.
 - **`random-writes/test.sh VM [SECONDS]`:** four programs change files at random, and compare
   each file with a copy in memory. Then again after a reboot.
 - **`shrink-while-reading/test.sh VM [SECONDS]`:** 16 programs open, read, shorten and close the same
