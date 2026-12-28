@@ -41,6 +41,7 @@ The tests below ran on Windows 11, with our build of the btrfs driver.
 - **Installing Windows parts:** Telnet and WSL install and stay on after a reboot.
 - **Real programs:** Chrome, VS Code and VLC install from the internet, work, and still work after a restart.
   The test opens websites, runs a speed test, edits a file and plays a video.
+  FL Studio also installs. It plays a demo song and exports it as a sound file, before and after a restart.
 - **AVX:** Windows uses these wide registers of the processor, as on any computer. It only does so when the
   boot loader allows it. Without that, the VS Code installer crashed, and games could too.
 - **File transactions:** Windows installs its parts inside them. A transaction is a group of file

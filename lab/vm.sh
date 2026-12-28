@@ -18,6 +18,7 @@
 # upstream Quibble can hang with them. DISK_BUS=nvme makes the system disk an NVMe one, as in a laptop.
 # DISK2=FILE.qcow2 adds a second NVMe disk. The firmware's own boot list then decides what starts, or
 # BOOT_DISK2=1 starts the second disk's default loader. "run" writes to FILE itself, not to a copy.
+# SOUND=FILE.wav adds a sound card, and records what Windows plays.
 set -euo pipefail
 
 . "$(dirname "$0")/env.sh"
@@ -64,6 +65,7 @@ base_args() {
         -display none -vnc "127.0.0.1:$VNC" \
         -qmp "unix:$dir/qmp.sock,server=on,wait=off" \
         -serial "file:$dir/serial.log"
+    [ -z "${SOUND:-}" ] || printf '%s\n' -audiodev "wav,id=sound,path=$SOUND" -device ich9-intel-hda -device hda-output,audiodev=sound
     [ -z "${DISK2:-}" ] || printf '%s\n' \
         -drive "if=none,id=sys2,file=$DISK2,format=qcow2,discard=unmap,detect-zeroes=unmap" \
         -device "nvme,serial=lab2,drive=sys2${BOOT_DISK2:+,bootindex=1}"

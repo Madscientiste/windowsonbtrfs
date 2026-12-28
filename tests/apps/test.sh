@@ -2,7 +2,7 @@
 # Installs Chrome, VS Code and VLC in a throwaway Windows, uses each one, restarts Windows and uses them again.
 # Passes when every step works and the btrfs disk is clean. Run it on an NTFS VM too, to compare.
 # Usage: tests/apps/test.sh VM      (needs ffmpeg and the internet; screenshots go in the run's folder)
-# This is the only test with internet. Its Windows can't reach this computer or private networks (lab/internet.py).
+# Its Windows has internet, but can't reach this computer or private networks (lab/internet.py).
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 . "$HERE/../../lab/env.sh"
