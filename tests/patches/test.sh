@@ -7,6 +7,7 @@ set -euo pipefail
 RUN="${RUN_DIR:-$LAB/runs/$(date +%Y%m%d-%H%M%S)-patches}"
 mkdir -p "$RUN"
 failed=0
+shopt -s nullglob # driver/experimental/ can be empty
 
 # try NAME SOURCE [OPTION]... -- PATCH...
 try() {

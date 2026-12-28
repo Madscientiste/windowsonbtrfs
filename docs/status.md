@@ -30,24 +30,26 @@ The tests below ran on Windows 11, with our build of the btrfs driver.
   any more.
 - **NVMe:** Windows starts from an NVMe disk.
 - **File features:** most work as on NTFS. The failures are listed below.
-- **Installing Windows parts:** Telnet and WSL install and stay on after a reboot, but only
-  with the experimental driver. That driver accepts file transactions and can't undo them.
-- **A real Windows update:** the December 2026 update (KB5143899) installs with the experimental
-  driver. Windows restarts on the new version, and its own checks and the disk check are clean. The
-  normal driver refuses it at the last step, with error 6832. The install step took 18 minutes, and
-  less than 7 on NTFS.
+- **Installing Windows parts:** Telnet and WSL install and stay on after a reboot.
+- **File transactions:** Windows installs its parts inside them. A transaction is a group of file
+  changes that all happen, or none does. A cancelled one is undone, also when its program dies or
+  the power is cut. [The design page](transactions.md) lists the limits.
+- **A real Windows update:** the December 2026 update (KB5143899) installs. Windows restarts on the
+  new version, and its own checks and the disk check are clean. The install step took 18 to 23
+  minutes, and less than 7 on NTFS.
 
 ## What does not work
 
 - **Names of more than 255 bytes:** btrfs can't store a name of 200 Japanese characters. NTFS can.
 - **NTFS-only features:** the change journal, shadow copies, NTFS compression, file encryption
   (EFS), `chkdsk`, and the question "how far can this partition grow or shrink".
-- **Undoing a transaction:** a cancelled Windows update could leave half of its files. Take a
-  snapshot first.
 - **SysMain stops with "Element not found":** SysMain is the service that preloads programs. It lists
   volumes through Windows' device list, and the btrfs boot volume is not in it. The driver makes that
   volume itself during boot, so Windows refuses it a device interface. Not fixed yet: see
   `docs/ntfs-checks.md`. `tests/sysmain` fails until it is. The original WinBtrfs has the same gap.
+
+- **Hiding a transaction:** other programs see the changes of a file transaction before it is
+  confirmed. NTFS hides them until then.
 
 The NTFS tools we replace instead of repairing are in [alternatives.md](alternatives.md).
 
@@ -100,6 +102,8 @@ Each fix is one patch in `driver/patches/`. Our own driver will need the same ru
 - **Slow lists and small files** (06, 14, 15): the driver threw its index away after each save.
   It read each page from start to end. It also blocked everyone while the disk confirmed a save.
 
+- **Windows parts and updates refused** (40): Windows installs them inside file transactions, and
+  the driver refused those with error 6832. It now accepts them and can undo them.
 - **Slow safe writes** (21): each one saved the whole index of the disk. The driver now writes only
   the change, in the same log format as Linux.
 - **Small changes to a big file** (19): the driver wrote the list of all parts of the file again. It now

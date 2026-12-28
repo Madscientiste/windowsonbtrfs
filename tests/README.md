@@ -101,6 +101,12 @@ with `KEEP=1` to look at the disks. A test makes small disks on top of a base VM
   run after boot and after 5 restarts. It fails on btrfs today: the boot volume has no volume interface.
 - **`kernel-marks/job`:** a program writes named marks on files. Its own must stay, those of Windows' kernel
   must be dropped, and more than 64 KB must be refused. Run it on the NTFS VM too: both must pass.
+- **`transactions/test.sh VM`:** changes files inside a transaction, a group of changes that all
+  happen or none does. After a commit the files must be the same as without a transaction. After a
+  rollback, or when the program dies, every file must be as it was. Run it on the NTFS VM too.
+- **`transactions-cut/test.sh VM [CUTS]`:** the power is cut in the middle of transactions. At the
+  next start, each folder must hold all the changes of its transaction or none of them. It must hold
+  all of them when Windows had confirmed the transaction.
 - **`link-list/job`:** makes 600 links, then compares the volume's hidden list of links with a walk
   through all folders. The setup of a new Windows reads that list.
 - **`same-name/test.sh VM [SECONDS]`:** four programs create the same file at once. Exactly one may
