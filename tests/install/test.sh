@@ -4,6 +4,8 @@
 # also when somebody opens the Linux files in Windows.
 # Usage: tests/install/test.sh [VM]     (needs apps/installer/build.sh first)
 #   VM: keeps the result as a base VM with this name
+# SECURE_BOOT=1 turns Secure Boot on after the installation, with the lab's own keys. Windows then starts for the
+# first time with our driver policy in place, without test mode.
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 . "$HERE/../../tools/lab/env.sh"
@@ -11,6 +13,7 @@ find_ovmf
 use_btrfs_progs
 STICK="$LAB/installer/stick.img"
 [ -f "$STICK" ] || die "run apps/installer/build.sh first"
+KEYS="$LAB/cache/secure-boot"
 RUN="${RUN_DIR:-$LAB/runs/$(date +%Y%m%d-%H%M%S)-install}"
 VM="${1:-}"
 [ -z "$VM" ] || [ ! -e "$LAB/vms/$VM" ] || die "$VM already exists"
@@ -82,6 +85,15 @@ mcopy -o -i "$stick@@1M" "$ROOT/tools/lab/answer/autounattend.xml" ::/wob/unatte
 mmd -i "$stick@@1M" ::/wob/extra
 mcopy -i "$stick@@1M" "$ROOT"/tools/lab/answer/{specialize,finish,lab-runner}.ps1 ::/wob/extra/
 
+if [ -n "${SECURE_BOOT:-}" ]; then
+    mkdir "$TMP/unsigned"
+    mcopy -i "$stick@@1M" ::/wob/loader/quibble.efi ::/wob/loader/btrfs.efi "$TMP/unsigned/"
+    "$ROOT/tools/lab/sign-efi.sh" "$TMP/unsigned" "$TMP/signed"
+    mcopy -o -i "$stick@@1M" "$TMP"/signed/*.efi ::/wob/loader/
+    "$ROOT/system/driver/policy/make.sh" "$LAB/cache/test-signing/cert.pem" "$KEYS/PK.key" "$KEYS/PK.crt" "$TMP/policy"
+    mcopy -s -i "$stick@@1M" "$TMP/policy" ::/wob/
+fi
+
 echo "Installing. Watch: VNC 127.0.0.1:$((5900 + ${VNC:-1}))"
 cp "$OVMF_VARS" "$RUN/vm/vars.fd"
 start=$SECONDS
@@ -100,6 +112,13 @@ grep -q '^removed the new partitions' "$RUN/first-try.log" || die "FAIL: the fir
 echo "installed in $((SECONDS - start)) s"
 "$ROOT/tools/lab/check-disk.sh" "$disk" >"$RUN/check-1.txt" || die "FAIL: btrfs check, see $RUN/check-1.txt"
 
+if [ -n "${SECURE_BOOT:-}" ]; then
+    owner="$(uuidgen)"
+    uvx --quiet --from virt-firmware==26.12.1 virt-fw-vars -i "$RUN/vm/vars.fd" -o "$TMP/vars.fd" \
+        --enroll-cert "$KEYS/PK.crt" --add-kek "$owner" "$KEYS/KEK.crt" --add-db "$owner" "$KEYS/db.crt" --sb 2>/dev/null
+    mv "$TMP/vars.fd" "$RUN/vm/vars.fd"
+    echo "keys in $KEYS" >"$RUN/vm/secure-boot"
+fi
 ln -s "$RUN/vm" "$LAB/vms/$name"
 xorriso -as mkisofs -quiet -J -V LABANSWER -o "$RUN/vm/answer.iso" "$ROOT/tools/lab/answer"
 "$ROOT/tools/lab/vm.sh" resume "$name" >"$RUN/first-start.log" 2>&1 ||

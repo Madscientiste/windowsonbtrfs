@@ -161,6 +161,7 @@ impl Job<'_> {
                 "/nofirmwaresync",
             ],
         )?;
+        self.set_boot_options()?;
         self.put_loader(&id)?;
 
         self.step("settings");
@@ -267,7 +268,8 @@ impl Job<'_> {
         let pnp = format!(r"{HIVE}\ControlSet001\Control\Pnp");
         let values = [
             (&key, "Type", "REG_DWORD", "1"),
-            (&key, "Start", "REG_DWORD", "1"),
+            // Microsoft's loader only loads the drivers with start type 0.
+            (&key, "Start", "REG_DWORD", "0"),
             (&key, "ErrorControl", "REG_DWORD", "1"),
             (
                 &key,
@@ -275,7 +277,7 @@ impl Job<'_> {
                 "REG_EXPAND_SZ",
                 r"system32\drivers\btrfs.sys",
             ),
-            (&key, "Group", "REG_SZ", "File System"),
+            (&key, "Group", "REG_SZ", "Boot File System"),
             (&key, "DisplayName", "REG_SZ", "btrfs"),
             // Windows may read the disk of a Linux beside it, and only write to its own.
             (&key, "Readonly", "REG_DWORD", "1"),
@@ -293,6 +295,31 @@ impl Job<'_> {
         result
     }
 
+    /// Lets Microsoft's loader accept our driver, and keeps it from starting a repair that knows no btrfs.
+    fn set_boot_options(&mut self) -> Result<()> {
+        let store = format!(r"{BOOT}\EFI\Microsoft\Boot\BCD");
+        for (name, value) in [
+            // The driver has a test signature. With Secure Boot on, the policy below replaces this.
+            ("testsigning", "on"),
+            ("recoveryenabled", "no"),
+            ("bootstatuspolicy", "IgnoreAllFailures"),
+        ] {
+            self.run_tool(
+                "bcdedit.exe",
+                &["/store", &store, "/set", "{default}", name, value],
+            )?;
+        }
+        // Windows decides at its very first start whether it accepts such a policy, so it has to be there by then.
+        let policy = self.files.join("policy");
+        if policy.is_dir() {
+            copy_folder(
+                &policy,
+                Path::new(&format!(r"{BOOT}\EFI\Microsoft\Boot\CiPolicies\Active")),
+            )?;
+        }
+        Ok(())
+    }
+
     /// Puts our loader where the firmware and Windows look for Microsoft's, and keeps Microsoft's beside it.
     fn put_loader(&self, btrfs: &str) -> Result<()> {
         let efi = PathBuf::from(format!(r"{BOOT}\EFI"));
@@ -303,7 +330,7 @@ impl Job<'_> {
         )?;
         let settings = format!(
             "[FREELOADER]\r\nDefaultOS=Windows\r\nTimeOut=3\r\n\r\n[Operating Systems]\r\nWindows=\"{NAME}\"\r\n\r\n\
-             [Windows]\r\nSystemPath=btrfs({btrfs})\\Windows\r\nOptions=/TESTSIGNING\r\n"
+             [Windows]\r\nSystemPath=btrfs({btrfs})\\Windows\r\nOptions=/TESTSIGNING /MSLOADER\r\n"
         );
         for (folder, name) in [
             (efi.join("Boot"), "bootx64.efi"),
