@@ -118,6 +118,10 @@ set(SRC_FILES src/balance.c
     src/write.c
     ${CMAKE_CURRENT_BINARY_DIR}/btrfs.rc)
 
+if(CMAKE_C_FLAGS MATCHES "LOG_REFUSALS")
+    list(APPEND SRC_FILES src/refusals.c)
+endif()
+
 # Work around bug in MSVC version of cmake - see https://gitlab.kitware.com/cmake/cmake/-/merge_requests/4257
 set(CMAKE_ASM_MASM_COMPILE_OPTIONS_MSVC_RUNTIME_LIBRARY_MultiThreaded         "")
 set(CMAKE_ASM_MASM_COMPILE_OPTIONS_MSVC_RUNTIME_LIBRARY_MultiThreadedDLL      "")
