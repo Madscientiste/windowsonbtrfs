@@ -272,9 +272,9 @@ Administrators group. The computer is now `LAB-VM`, and `lab` is an administrato
   to the virtual TPM. It did not on the devbox.
 - **Ntfs2btrfs:** version 20260810 needs CMake 3.28, and Ubuntu 22.04 has 3.22.
   `tools/converter/build.sh` builds it in a container.
-- **Windows takes the boot back:** once it can read its boot partition, it makes its own loader
-  the first choice again, and that loader can't read btrfs. The lab puts Quibble in that place
-  too, and keeps the original as `bootmgfw-microsoft.efi`. A Windows update may undo this.
+- **Windows takes the boot back:** once it can read its boot partition, it makes its own boot entry the first
+  choice again. Our installer makes that entry point to our loader. A Windows that was converted from NTFS in the
+  lab has Quibble in the place of Microsoft's file instead. Windows can then overwrite it with an update.
 - **Hyper-V features:** `tools/lab/vm.sh` turns them on. Upstream Quibble can hang with them,
   so set `HYPERV=0` for its tests.
 - **Windows 11 version:** the VM says build 26300, but its kernel is 26100.10248. The

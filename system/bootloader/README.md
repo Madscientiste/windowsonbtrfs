@@ -5,8 +5,9 @@ btrfs by itself.
 
 ## What happens at a start
 
-1. **The menu:** ours takes the place of `EFI\Microsoft\Boot\bootmgfw.efi`. Microsoft's loader is kept beside it
-   as `bootmgfw-microsoft.efi`, unchanged.
+1. **The menu:** the computer starts `EFI\WindowsOnBtrfs\loader.efi`, which is ours. Microsoft's loader stays in
+   its own place, `EFI\Microsoft\Boot\bootmgfw.efi`. Windows replaces that file when it updates its boot
+   manager, so ours can't be there. Windows' own boot entry (`{bootmgr}`) also points to our file.
 2. **The files:** our small `btrfs.efi` gives the firmware access to btrfs, and Microsoft's loader reads Windows
    through the firmware. For a snapshot, it shows the snapshot as if it were the whole disk.
 3. **The note:** Microsoft's loader only tells Windows on which partition it starts. So we leave the disk's

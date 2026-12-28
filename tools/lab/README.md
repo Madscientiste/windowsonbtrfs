@@ -114,7 +114,7 @@ make each shutdown a hibernation, and Linux could then change the disk under the
   one disk, no compression, no copy-on-write. Until the file is closed, it refuses a balance, a
   shrink and the removal of a disk.
 - **Resuming:** Quibble reads the start of `hiberfil.sys`. When a session waits there, it starts
-  Microsoft's boot manager, `bootmgfw-microsoft.efi`. That one reads `winresume.efi` and the
+  Microsoft's boot manager. That one reads `winresume.efi` and the
   session through Quibble's btrfs reader. The reader writes only to `\hiberfil.sys`, where the
   resume loader marks the session as used, and flushes the disk after each write.
 - **Any other start:** Quibble first wipes the start of the file, so the session can't come back
