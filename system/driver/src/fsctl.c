@@ -5405,6 +5405,31 @@ static NTSTATUS get_csum_info(device_extension* Vcb, PFILE_OBJECT FileObject, bt
     return Status;
 }
 
+#ifndef FSCTL_CHECK_FOR_SECTION
+#define FSCTL_CHECK_FOR_SECTION CTL_CODE(FILE_DEVICE_FILE_SYSTEM, 210, METHOD_BUFFERED, FILE_ANY_ACCESS)
+#endif
+
+// Undocumented. Windows servicing asks this before it replaces a file: is the file running as a program?
+static NTSTATUS check_for_section(PFILE_OBJECT FileObject) {
+    NTSTATUS Status = STATUS_SUCCESS;
+    fcb* fcb = FileObject ? FileObject->FsContext : NULL;
+    ccb* ccb = FileObject ? FileObject->FsContext2 : NULL;
+
+    if (!fcb || !ccb || fcb == fcb->Vcb->volume_fcb || fcb->type != BTRFS_FT_REG_FILE)
+        return STATUS_INVALID_PARAMETER;
+
+    ExAcquireResourceExclusiveLite(fcb->Header.Resource, true);
+
+    if (fcb->deleted || (ccb->fileref && ccb->fileref->deleted))
+        Status = STATUS_FILE_DELETED;
+    else if (!MmFlushImageSection(&fcb->nonpaged->segment_object, MmFlushForDelete))
+        Status = STATUS_SHARING_VIOLATION;
+
+    ExReleaseResourceLite(fcb->Header.Resource);
+
+    return Status;
+}
+
 NTSTATUS fsctl_request(PDEVICE_OBJECT DeviceObject, PIRP* Pirp, uint32_t type) {
     PIRP Irp = *Pirp;
     PIO_STACK_LOCATION IrpSp = IoGetCurrentIrpStackLocation(Irp);
@@ -5771,6 +5796,10 @@ NTSTATUS fsctl_request(PDEVICE_OBJECT DeviceObject, PIRP* Pirp, uint32_t type) {
         case FSCTL_TXFS_CREATE_MINIVERSION:
             WARN("STUB: FSCTL_TXFS_CREATE_MINIVERSION\n");
             Status = STATUS_INVALID_DEVICE_REQUEST;
+            break;
+
+        case FSCTL_CHECK_FOR_SECTION:
+            Status = check_for_section(IrpSp->FileObject);
             break;
 
         case FSCTL_TXFS_TRANSACTION_ACTIVE:
