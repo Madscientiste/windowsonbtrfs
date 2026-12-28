@@ -268,6 +268,7 @@ impl Job<'_> {
         let key = format!(r"{HIVE}\ControlSet001\Services\btrfs");
         let ours = format!(r"{key}\{btrfs}");
         let pnp = format!(r"{HIVE}\ControlSet001\Control\Pnp");
+        let power = format!(r"{HIVE}\ControlSet001\Control\Session Manager\Power");
         let values = [
             (&key, "Type", "REG_DWORD", "1"),
             // Microsoft's loader only loads the drivers with start type 0.
@@ -286,6 +287,8 @@ impl Job<'_> {
             (&ours, "Readonly", "REG_DWORD", "0"),
             // Windows looks for its disk once, and stops when it comes late. This lets it retry for 30 seconds.
             (&pnp, "PollBootPartitionTimeout", "REG_DWORD", "30000"),
+            // Fast Startup makes each shutdown a hibernation, and Linux could change the disk under it.
+            (&power, "HiberbootEnabled", "REG_DWORD", "0"),
         ];
         let result = values.iter().try_for_each(|(key, name, kind, value)| {
             self.run_tool(

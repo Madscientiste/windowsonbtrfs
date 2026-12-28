@@ -44,7 +44,8 @@ tr -d '\0' <"$TMP/run/out/status.txt" | grep -q exit-ok || die "the driver was n
 mv "$TMP/run/disk.qcow2" "$TMP/run/vars.fd" "$TMP/run/tpm" "$TMP/new/"
 cp "$BASE/os.txt" "$TMP/new/"
 # Our build has a test signature. Windows accepts it from the boot loader, but later only in test mode.
-sed '/^Options=\/TESTSIGNING/d; /^SystemPath=/a Options=/TESTSIGNING /MSLOADER' "$BASE/freeldr.ini" >"$TMP/new/freeldr.ini"
+# The backup entry stays on our own loader.
+sed '/^Options=\/TESTSIGNING/d; /^\[Backup\]/,$ s|^SystemPath=.*|&\nOptions=/TESTSIGNING|; t; /^SystemPath=/a Options=/TESTSIGNING /MSLOADER' "$BASE/freeldr.ini" >"$TMP/new/freeldr.ini"
 mv "$TMP/new" "$DST"
 chmod a-w "$DST/disk.qcow2" "$DST/vars.fd"
 "$ROOT/tools/lab/update-bootloader.sh" "$(basename "$DST")"

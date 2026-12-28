@@ -198,7 +198,17 @@ Start Windows with Microsoft's own loader when its menu entry has the option /MS
          EFI_OPEN_SUBVOL_PROTOCOL* open_subvol;
 --- a/src/menu.cpp
 +++ b/src/menu.cpp
-@@ -690,7 +690,16 @@
+@@ -662,7 +662,8 @@
+         memcpy(snap.options, opt->options, len);
+         memcpy(&snap.options[len], s, p - s + 1);
+ 
+-        for (at = num; at > 0 && sort[at - 1] < when; at--) {
++        // The list is in order of creation, so a copy from the same minute goes above its original.
++        for (at = num; at > 0 && sort[at - 1] <= when; at--) {
+             sort[at] = sort[at - 1];
+             out[at] = out[at - 1];
+         }
+@@ -690,7 +691,16 @@
              new_selected = num;
  
          all[num++] = options[i];
