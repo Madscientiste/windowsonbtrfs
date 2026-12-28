@@ -17,7 +17,7 @@ use windows_sys::{
     Win32::{
         Foundation::{
             CloseHandle, ERROR_ENVVAR_NOT_FOUND, ERROR_SERVICE_ALREADY_RUNNING,
-            ERROR_SERVICE_EXISTS, ERROR_SHARING_VIOLATION, GetLastError, HANDLE,
+            ERROR_SERVICE_EXISTS, GetLastError, HANDLE,
         },
         Security::{
             AdjustTokenPrivileges, LookupPrivilegeValueW, SE_PRIVILEGE_ENABLED,
@@ -660,11 +660,10 @@ fn set_driver_option(id: &str, name: &str, value: u32) -> Result<()> {
 
 /// Starts our btrfs driver in the small Windows that runs now. It may only write to the file system `id`.
 pub fn start_driver(driver: &Path, id: &str) -> Result<()> {
-    // After a failed installation, the driver still runs, and Windows keeps its file open.
-    if let Err(error) = fs::copy(driver, r"X:\Windows\System32\drivers\btrfs.sys")
-        && error.raw_os_error() != Some(ERROR_SHARING_VIOLATION as i32)
-    {
-        return Err(error).context("copy the driver");
+    // After a failed installation the driver still runs, and Windows keeps its file open.
+    let copy = Path::new(r"X:\Windows\System32\drivers\btrfs.sys");
+    if !copy.exists() {
+        fs::copy(driver, copy).context("copy the driver")?;
     }
     let (name, path) = (wide("btrfs"), wide(r"system32\drivers\btrfs.sys"));
     unsafe {
