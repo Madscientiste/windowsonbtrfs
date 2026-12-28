@@ -144,19 +144,20 @@ Windows features such as WSL can't be turned on, and updates are likely to fail 
 
 btrfs already saves a group of changes in one go, so it is a good base. Four stages:
 
-1. **Accept them.** The driver says yes to a transaction, and makes the changes right away. A
-   cancelled transaction is not undone, so a snapshot has to come first. This is a patch in
-   `driver/experimental/`, kept out of the normal driver.
+1. **Accept them.** The driver says yes to a transaction, and makes the changes right away.
    Done on 2026-12-27: Telnet and WSL install and stay on after a reboot.
 2. **Undo them.** Before the first change to a file, the driver keeps a cheap btrfs copy of it. The
    driver registers with Windows' transaction manager, which tells it when to undo or confirm.
+   Done on 2026-12-27: a cancelled transaction, or one of a dead program, leaves every file as it was.
 3. **Survive a power cut.** The list of kept copies is saved on the disk. At the next start, the
    driver undoes every transaction that was not confirmed.
+   Done on 2026-12-27: after 16 power cuts while transactions ran, none was left half-done.
 4. **Hide them until confirmed.** Other programs keep seeing the old files until then, as on
    NTFS.
 
 It passes when Telnet and WSL install, a cancelled transaction leaves every file as it was,
-and a power cut in the middle does too.
+and a power cut in the middle does too. Stages 1 to 3 are in the normal driver since 2026-12-27.
+[The design page](transactions.md) lists what still waits for stage 4.
 
 ## Tools
 

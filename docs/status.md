@@ -38,12 +38,14 @@ The tests below ran on Windows 11, with our build of the btrfs driver.
   SysMain, the service that preloads programs, finds C: there and runs. Before, it stopped with
   "Element not found". The original WinBtrfs has that gap.
 - **File features:** most work as on NTFS. The failures are listed below.
-- **Installing Windows parts:** Telnet and WSL install and stay on after a reboot, but only
-  with the experimental driver. That driver accepts file transactions and can't undo them.
-- **A real Windows update:** the December 2026 update (KB5143899) installs with the experimental
-  driver. Windows restarts on the new version, and its own checks and the disk check are clean. The
-  normal driver refuses it at the last step, with error 6832. The install step took 18 minutes, and
-  less than 7 on NTFS.
+- **Installing Windows parts:** Telnet and WSL install and stay on after a reboot.
+- **File transactions:** Windows installs its parts inside them. A transaction is a group of file
+  changes that all happen, or none does. A cancelled one is undone, also when its program dies or
+  the power is cut. No program can write into the driver's undo folders. [The design
+  page](transactions.md) lists the limits.
+- **A real Windows update:** the December 2026 update (KB5143899) installs. Windows restarts on the
+  new version, and its own checks and the disk check are clean. The install step took 9 to 11
+  minutes, and less than 7 on NTFS.
 - **Our own installer:** a USB stick installs Windows 11 in the free space of a disk, beside a Linux. The
   copy takes about 8 minutes in a VM, then Windows sets itself up and reaches the desktop. The Linux files
   stay the same. When an installation fails, the stick gives the space back, and a second try works.
@@ -57,8 +59,8 @@ The tests below ran on Windows 11, with our build of the btrfs driver.
 - **Names of more than 255 bytes:** btrfs can't store a name of 200 Japanese characters. NTFS can.
 - **NTFS-only features:** the change journal, shadow copies, NTFS compression, file encryption
   (EFS) and `chkdsk`. Windows' own tools still can't resize `C:`: `wob-resize` does it instead.
-- **Undoing a transaction:** a cancelled Windows update could leave half of its files. Take a
-  snapshot first.
+- **Hiding a transaction:** other programs see the changes of a file transaction before it is
+  confirmed. NTFS hides them until then.
 
 - **Crash dumps:** when Windows crashes, it can't save its memory for later study (event 46, "not supported").
   Windows itself works without it.
@@ -117,6 +119,8 @@ Each fix is one patch in `driver/patches/`. Our own driver will need the same ru
 - **Slow lists and small files** (06, 14, 15): the driver threw its index away after each save.
   It read each page from start to end. It also blocked everyone while the disk confirmed a save.
 
+- **Windows parts and updates refused** (40): Windows installs them inside file transactions, and
+  the driver refused those with error 6832. It now accepts them and can undo them.
 - **Slow safe writes** (21): each one saved the whole index of the disk. The driver now writes only
   the change, in the same log format as Linux.
 - **Small changes to a big file** (19): the driver wrote the list of all parts of the file again. It now
