@@ -29,7 +29,7 @@ The tests below ran on Windows 11, with our build of the btrfs driver.
   The checksum still matches what is on the disk. Before this fix, Windows could not read such a block
   any more.
 - **NVMe:** Windows starts from an NVMe disk.
-- **Growing and shrinking C::** [`wob-resize`](../resize/README.md) shrank `C:` from 79 to 25 GiB while
+- **Resizing the Windows volume:** [`wob-resize`](../resize/README.md) shrank `C:` from 79 to 25 GiB while
   programs wrote files, then grew it back. A power cut during a shrink left the disk clean. The page
   file and memory dumps must be off for a shrink. It needs patch 45.
 - **File features:** most work as on NTFS. The failures are listed below.
