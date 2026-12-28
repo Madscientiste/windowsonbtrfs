@@ -2207,6 +2207,7 @@ void uninit(_In_ device_extension* Vcb) {
     ExDeleteResourceLite(&Vcb->fileref_lock);
     ExDeleteResourceLite(&Vcb->load_lock);
     ExDeleteResourceLite(&Vcb->tree_lock);
+    ExDeleteResourceLite(&Vcb->commit_lock);
     ExDeleteResourceLite(&Vcb->chunk_lock);
     ExDeleteResourceLite(&Vcb->dirty_fcbs_lock);
     ExDeleteResourceLite(&Vcb->dirty_filerefs_lock);
@@ -3711,6 +3712,7 @@ static NTSTATUS load_chunk_root(_In_ _Requires_lock_held_(_Curr_->tree_lock) dev
                 InitializeListHead(&c->space);
                 InitializeListHead(&c->space_size);
                 InitializeListHead(&c->deleting);
+                InitializeListHead(&c->committing);
                 InitializeListHead(&c->changed_extents);
 
                 InitializeListHead(&c->range_locks);
@@ -4559,6 +4561,8 @@ static NTSTATUS mount_vol(_In_ PDEVICE_OBJECT DeviceObject, _In_ PIRP Irp) {
     Vcb->vde = vde;
 
     ExInitializeResourceLite(&Vcb->tree_lock);
+    ExInitializeResourceLite(&Vcb->commit_lock);
+    InitializeListHead(&Vcb->committing_chunks);
     Vcb->need_write = false;
 
     ExInitializeResourceLite(&Vcb->fcb_lock);
@@ -5092,6 +5096,7 @@ exit:
                 reap_fcb(Vcb->volume_fcb);
 
             ExDeleteResourceLite(&Vcb->tree_lock);
+            ExDeleteResourceLite(&Vcb->commit_lock);
             ExDeleteResourceLite(&Vcb->load_lock);
             ExDeleteResourceLite(&Vcb->fcb_lock);
             ExDeleteResourceLite(&Vcb->fileref_lock);
