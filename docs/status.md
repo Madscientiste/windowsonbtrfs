@@ -159,6 +159,9 @@ Each fix is one patch in `driver/patches/`. Our own driver will need the same ru
   writes it. Windows' own trace logs do. The checksum was made from the first version, and the disk got
   the second. The driver now copies the data first, then uses the copy for both. The page file and files
   without checksums are not copied. The original WinBtrfs has the same bug.
+- **Big writes lost speed to that copy** (47): the driver asked Windows for a new block of memory for each
+  large write, and Windows is slow at that. It now reuses a few blocks. Writing a big file went from about
+  470 to 816 MB/s in a VM, close to the 935 from before the copy.
 - **Windows sometimes waited for its own disk at start-up** (41): this only happened with a second btrfs
   disk in the computer, such as a Linux. Windows asked for our list of disks while the driver was still
   preparing the boot disk. Windows then marked that disk as "not started" and refused to open it. After
