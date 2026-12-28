@@ -3608,7 +3608,7 @@ NTSTATUS truncate_file(fcb* fcb, uint64_t end, PIRP Irp, LIST_ENTRY* rollback) {
             return Status;
         }
 
-        Status = excise_extents(fcb->Vcb, fcb, 0, fcb->inode_item.size, Irp, rollback);
+        Status = excise_extents(fcb->Vcb, fcb, 0, WHOLE_FILE, Irp, rollback);
         if (!NT_SUCCESS(Status)) {
             ERR("excise_extents returned %08lx\n", Status);
             ExFreePool(buf);
@@ -3675,8 +3675,7 @@ NTSTATUS truncate_file(fcb* fcb, uint64_t end, PIRP Irp, LIST_ENTRY* rollback) {
     if (fcb->reserved > end)
         release_space(fcb, fcb->reserved - end);
 
-    Status = excise_extents(fcb->Vcb, fcb, sector_align(end, fcb->Vcb->superblock.sectorsize),
-                            sector_align(fcb->inode_item.size, fcb->Vcb->superblock.sectorsize), Irp, rollback);
+    Status = excise_extents(fcb->Vcb, fcb, sector_align(end, fcb->Vcb->superblock.sectorsize), WHOLE_FILE, Irp, rollback);
     if (!NT_SUCCESS(Status)) {
         ERR("excise_extents returned %08lx\n", Status);
         return Status;

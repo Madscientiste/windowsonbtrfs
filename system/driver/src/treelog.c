@@ -1348,7 +1348,7 @@ static NTSTATUS replay_file(device_extension* Vcb, log_tree* t, log_pos pos, PIR
     NTSTATUS Status;
     struct btrfs_item* item = log_item(t, &pos);
     struct btrfs_inode_item* ii = log_item_data(t, &pos);
-    uint64_t inode = item->key.objectid, nbytes, old_size;
+    uint64_t inode = item->key.objectid, nbytes;
     fcb* fcb;
 
     // Linux also logs that a file merely exists, with generation 0.
@@ -1359,17 +1359,14 @@ static NTSTATUS replay_file(device_extension* Vcb, log_tree* t, log_pos pos, PIR
     if (!NT_SUCCESS(Status))
         return Status;
 
-    old_size = fcb->inode_item.size;
     nbytes = fcb->inode_item.nbytes;
     ii->nlink = fcb->inode_item.nlink;
     RtlCopyMemory(&fcb->inode_item, ii, sizeof(struct btrfs_inode_item));
     fcb->inode_item.nbytes = nbytes;
 
-    if (ii->size < old_size) {
-        Status = excise_extents(Vcb, fcb, sector_align(ii->size, Vcb->superblock.sectorsize), sector_align(old_size, Vcb->superblock.sectorsize), Irp, NULL);
-        if (!NT_SUCCESS(Status))
-            goto end;
-    }
+    Status = excise_extents(Vcb, fcb, sector_align(ii->size, Vcb->superblock.sectorsize), WHOLE_FILE, Irp, NULL);
+    if (!NT_SUCCESS(Status))
+        goto end;
 
     for (pos.slot++; (item = log_item(t, &pos)) && item->key.objectid == inode; pos.slot++) {
         if (item->key.type != BTRFS_EXTENT_DATA_KEY)

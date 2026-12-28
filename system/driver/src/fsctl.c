@@ -3817,7 +3817,7 @@ static NTSTATUS duplicate_extents(device_extension* Vcb, PFILE_OBJECT FileObject
             unsigned int inline_len;
             struct btrfs_file_extent_item* ed;
 
-            Status = excise_extents(Vcb, fcb, 0, sector_align(fcb->inode_item.size, Vcb->superblock.sectorsize), Irp, &rollback);
+            Status = excise_extents(Vcb, fcb, 0, WHOLE_FILE, Irp, &rollback);
             if (!NT_SUCCESS(Status)) {
                 ERR("excise_extents returned %08lx\n", Status);
                 ExFreePool(data2);
