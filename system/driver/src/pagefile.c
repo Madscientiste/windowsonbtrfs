@@ -299,3 +299,5 @@ bool page_file_io(device_extension* Vcb, PIRP Irp, bool write, NTSTATUS* pStatus
 
     return true;
 }
+
+// SPDX-License-Identifier: LGPL-3.0-or-later

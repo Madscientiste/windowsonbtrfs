@@ -1,7 +1,14 @@
 # The btrfs driver
 
 Windows uses it to read and write btrfs, including its own `C:` drive. It started as WinBtrfs 1.10, by Mark
-Harmstone, and our fixes are on top. WinBtrfs' licence, the LGPL, is in [LICENCE](LICENCE).
+Harmstone, and our fixes from December 2026 are on top.
+
+**Licence:** the whole driver, our changes included, is under the LGPL, version 3 or later. Its text is in
+[LICENCE](LICENCE). It builds on the GPL, whose text is in [LICENCE.GPL](LICENCE.GPL).
+
+**Fix numbers:** some pages say "former patch 41". Our first 44 fixes were numbered patch files, and
+`git log --grep 'Former patch: 41'` finds the commit that replaced
+number 41.
 
 - **`src/`:** the driver. `git blame` on a line leads to the commit that says why it is there.
   - `treelog.c` logs safe writes and replays the log after a power cut.
@@ -12,6 +19,7 @@ Harmstone, and our fixes are on top. WinBtrfs' licence, the LGPL, is in [LICENCE
   - `refusals.c` is for test builds with `DEFINE=LOG_REFUSALS`. The driver then writes each request that it
     refuses to the serial port, with the name of the program that asked. It shows what Windows misses.
 - **`src/zstd/` and `src/zlib/`:** compression code from others, unchanged. Each has its own licence file.
+  zstd can be used under two licences, and we use its BSD one.
 - **`ntfs-checks.toml`:** the Windows files that ask for that name, and what we answer. The driver's list
   and some lab tests are made from it. [This page](../../docs/ntfs-checks.md) explains it.
 - **`ntfs-scan.py`:** scans a Windows image for the text "NTFS", and compares what it finds with `ntfs-checks.toml`.

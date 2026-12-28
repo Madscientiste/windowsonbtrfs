@@ -70,7 +70,7 @@ What this means for our driver, best value first:
 | Upgrade from an ISO | the yearly Windows upgrade, when started by hand | not known | probably, for `Setup.exe` |
 | NTFS volume data, bitmap, moving blocks | Optimize Drives, shadow copies: we replace those | large, risky | yes |
 
-Two small ones are done (patch 43): the driver says that short names are off, and only Windows' kernel can
+Two small ones are done (former patch 43): the driver says that short names are off, and only Windows' kernel can
 write the names that start with `$Kernel.`.
 
 If the driver ever reports a file's change number (`FSCTL_READ_FILE_USN_DATA`), it must change on every write.
@@ -155,7 +155,7 @@ stops with 0xD0000002. That value is the kernel code "not implemented"
 (STATUS_NOT_IMPLEMENTED) wrapped as an error number.
 
 **In the lab VM it runs.** Measured on 2026-12-28 in the lab's Windows on btrfs: WSearch
-started by itself about 3 minutes after each of 3 boots. It did so with patch 41 and without it.
+started by itself about 3 minutes after each of 3 boots. It did so with former patch 41 and without it.
 Windows starts this service late on purpose. Before that, it shows "stopped" with error 1077,
 which only means "not started yet in this boot". Evidence: test.
 
@@ -181,7 +181,7 @@ name is not NTFS, or the request fails, it asks the plain size question. Both wa
 `DvcInfoGetFileSystemInfo` only serves ReadyBoost cache sticks.
 
 **What a person saw:** SysMain stopped with "Element not found" (1168). It is the service that
-preloads programs. Patch 41 fixes it.
+preloads programs. Former patch 41 fixes it.
 
 **Cause:** not the name. SysMain keeps a list of volumes, made from Windows' list of devices with
 a "volume" interface. A device interface is how Windows announces a device to programs. The btrfs
@@ -202,7 +202,7 @@ depends on what the previous SysMain still holds.
 and did not report it to Plug and Play (`boot_add_device`). Windows refuses an interface for such
 a device. Other btrfs volumes have one.
 
-**Fix, in patch 41:** the driver reports the boot volume to Plug and Play. It differs from other
+**Fix, in former patch 41:** the driver reports the boot volume to Plug and Play. It differs from other
 btrfs volumes in three ways, each for a measured reason. Evidence: test.
 
 - **Which device is reported:** a volume has two devices. One is hidden and reported, with a made-up
@@ -228,7 +228,7 @@ made its own link again.
 
 **Test:** `tests/sysmain`. The volume list must hold C:, Windows must show C: once, and the boot
 volume must be a started device. SysMain must run after two boots and after 5 restarts. It passes
-on NTFS and on btrfs, and fails without patch 41.
+on NTFS and on btrfs, and fails without former patch 41.
 
 ### Junctions and fsutil
 
@@ -560,7 +560,7 @@ Order of work:
 1. **Prove Store apps:** run the Notepad test with `AppXDeploymentServer.dll` in the list.
 2. **Find the Search cause:** start the service with the driver's debug log on. Record every
    "unknown" or "not implemented" line. Then fix that request in the driver (option 3). SysMain
-   is fixed by patch 41, and `tests/sysmain` shows it.
+   is fixed by former patch 41, and `tests/sysmain` shows it.
 3. **Read the places not searched:** OneDrive first, then the drivers.
 4. **Bigger features later:** a change journal would help Search, backups and sync tools.
    Growing the volume would help Disk Management.
@@ -644,7 +644,7 @@ trusts that folder. `tests/ntfs-scan` tests the scan on small made-up files.
 ## Not proven
 
 - **Search on a new Windows:** the driver log showed the refused request, a "storage reserve" mark on a
-  file. Patch 38 answers it. Search has not yet been checked on a finished new Windows.
+  file. Former patch 38 answers it. Search has not yet been checked on a finished new Windows.
 - **Why SysMain fails only sometimes:** the ReadyBoost device open was read in the code, not traced live.
 - **Danger of "NTFS" for shadow copies, BitLocker and Reset:** reasoning, not tested.
 - **Visible effect of the lock screen widget check:** a guess.
