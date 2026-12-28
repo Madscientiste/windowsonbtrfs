@@ -54,6 +54,9 @@ $start | Set-Content "$job\start.txt"
 Say "start $start"
 switch ($start) {
     1 {
+        # The lab's network never answers a name lookup, and Docker's service then waits about 30 of its 45 seconds.
+        # Without a network card the lookup fails at once, as on a computer that is offline.
+        Get-NetAdapter -Physical | Disable-NetAdapter -Confirm:$false
         Step 'turn on virtual machines' {
             Enable-WindowsOptionalFeature -Online -NoRestart -FeatureName VirtualMachinePlatform | Out-Null
         }
