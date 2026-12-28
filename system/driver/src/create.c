@@ -4025,6 +4025,33 @@ static void __stdcall oplock_complete(PVOID Context, PIRP Irp) {
     KeSetEvent(&ctx->event, 0, false);
 }
 
+static bool has_privilege(ACCESS_STATE* access_state, KPROCESSOR_MODE processor_mode, ULONG privilege) {
+    PRIVILEGE_SET privset;
+
+    privset.PrivilegeCount = 1;
+    privset.Control = PRIVILEGE_SET_ALL_NECESSARY;
+    privset.Privilege[0].Luid = RtlConvertLongToLuid(privilege);
+    privset.Privilege[0].Attributes = 0;
+
+    return SePrivilegeCheck(&privset, &access_state->SubjectSecurityContext, processor_mode) ? true : false;
+}
+
+// What a program that opens a file for backup may do, whatever the file's rules say.
+static ACCESS_MASK backup_access(ACCESS_STATE* access_state, KPROCESSOR_MODE processor_mode, ACCESS_MASK desired) {
+    static const ACCESS_MASK backup = READ_CONTROL | ACCESS_SYSTEM_SECURITY | FILE_GENERIC_READ | FILE_TRAVERSE;
+    static const ACCESS_MASK restore = WRITE_DAC | WRITE_OWNER | ACCESS_SYSTEM_SECURITY | FILE_GENERIC_WRITE | FILE_ADD_FILE |
+                                       FILE_ADD_SUBDIRECTORY | DELETE;
+    ACCESS_MASK granted = 0;
+
+    if (desired & (backup | MAXIMUM_ALLOWED) && has_privilege(access_state, processor_mode, SE_BACKUP_PRIVILEGE))
+        granted |= desired & MAXIMUM_ALLOWED ? backup & ~ACCESS_SYSTEM_SECURITY : desired & backup;
+
+    if (desired & (restore | MAXIMUM_ALLOWED) && has_privilege(access_state, processor_mode, SE_RESTORE_PRIVILEGE))
+        granted |= desired & MAXIMUM_ALLOWED ? restore & ~ACCESS_SYSTEM_SECURITY : desired & restore;
+
+    return granted;
+}
+
 static NTSTATUS open_file2(device_extension* Vcb, ULONG RequestedDisposition, file_ref* fileref, ACCESS_MASK* granted_access,
                            PFILE_OBJECT FileObject, UNICODE_STRING* fn, ULONG options, PIRP Irp, LIST_ENTRY* rollback,
                            oplock_context** opctx) {
@@ -4056,13 +4083,19 @@ static NTSTATUS open_file2(device_extension* Vcb, ULONG RequestedDisposition, fi
     if (IrpSp->Parameters.Create.SecurityContext->DesiredAccess != 0) {
         fcb* sd_fcb = (fileref->fcb->ads || fileref->fcb == Vcb->dummy_fcb) ? fileref->parent->fcb : fileref->fcb;
 
+        KPROCESSOR_MODE mode = IrpSp->Flags & SL_FORCE_ACCESS_CHECK ? UserMode : Irp->RequestorMode;
+        ACCESS_MASK desired = IrpSp->Parameters.Create.SecurityContext->DesiredAccess, already = 0;
+
         SeLockSubjectContext(&IrpSp->Parameters.Create.SecurityContext->AccessState->SubjectSecurityContext);
+
+        if (IrpSp->Parameters.Create.Options & FILE_OPEN_FOR_BACKUP_INTENT)
+            already = backup_access(IrpSp->Parameters.Create.SecurityContext->AccessState, mode, desired);
 
         ExAcquireResourceSharedLite(sd_fcb->Header.Resource, true);
 
         if (!SeAccessCheck(sd_fcb->sd, &IrpSp->Parameters.Create.SecurityContext->AccessState->SubjectSecurityContext,
-                           true, IrpSp->Parameters.Create.SecurityContext->DesiredAccess, 0, NULL,
-                           IoGetFileObjectGenericMapping(), IrpSp->Flags & SL_FORCE_ACCESS_CHECK ? UserMode : Irp->RequestorMode,
+                           true, desired & ~already, already, NULL,
+                           IoGetFileObjectGenericMapping(), mode,
                            granted_access, &Status)) {
             ExReleaseResourceLite(sd_fcb->Header.Resource);
             SeUnlockSubjectContext(&IrpSp->Parameters.Create.SecurityContext->AccessState->SubjectSecurityContext);
