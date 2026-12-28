@@ -1,6 +1,7 @@
 # Usage guide
 
-How to install Windows on btrfs, update it, go back to a snapshot, and change the size of `C:`.
+How to install Windows on btrfs, update it, go back to a snapshot, and change the size of `C:`. The last part
+says what to do [when Windows doesn't start](#when-windows-doesnt-start).
 
 > [!WARNING]
 > **Virtual machines only.** Nothing was tried on a real computer yet. This guide uses the project's test
@@ -77,7 +78,7 @@ by itself yet.
 ## Go back to a snapshot
 
 1. Restart Windows. The boot menu waits 3 seconds, so press an arrow key.
-2. Choose **Snapshots**, and press Enter.
+2. Choose **Snapshots**, and press Enter. This line only shows when you have a snapshot.
 3. Choose a snapshot, and press Enter.
 
 Windows starts as it was at that moment. The snapshot itself never changes: you run a copy of it. The copy
@@ -115,17 +116,16 @@ tests/windows-update/test.sh win11-btrfs
 
 ### Our driver and boot loader
 
-Build them again, make a new stick, and install a new VM from it:
+A new driver goes into a new VM, `win11-btrfs-patched`. It needs the old VM, so keep both. The new VM also
+gets the boot loader you built last.
 
 ```sh
 cargo wob build driver
 cargo wob build bootloader
-cargo wob build installer
-tests/install/test.sh win11-btrfs-new
+tools/lab/update-driver.sh win11-btrfs
 ```
 
-Your old VM stays as it was. Its files are not in the new one. There is no simple way yet to update the driver
-inside a Windows you already use.
+It starts from the Windows you installed. What you changed in `my-windows` is not in it.
 
 ## Resize C:
 
@@ -158,8 +158,57 @@ C:\wob-resize.exe grow C:
 
 A shrink can take minutes, because it moves files first.
 
-## Coming later
+## Use Secure Boot
 
-- **Secure Boot:** this part waits for work that is not finished. Secure Boot must be off while you install.
-- **When Windows doesn't start:** this part waits for the same work. Until then, try
-  [a snapshot](#go-back-to-a-snapshot).
+Secure Boot is a setting of the computer. It only lets signed programs start. Our driver is not signed by
+Microsoft, so two things are needed:
+
+- **Your own keys,** which sign our boot loader. The computer must trust them.
+- **A policy file,** signed with your main key. It tells Microsoft's loader to trust our driver.
+
+The order matters:
+
+1. Install with Secure Boot **off**.
+2. Turn it **on** before Windows starts for the first time. Windows decides at that start whether it accepts
+   the policy.
+
+In the lab, one command makes the keys and the policy, and follows that order. It also needs
+[uv](https://docs.astral.sh/uv/), a tool that runs Python programs.
+
+```sh
+SECURE_BOOT=1 tests/install/test.sh win11-btrfs-sb
+```
+
+These keys are for test VMs only. [The installer's page](../apps/installer/README.md#make-a-stick) says which
+files go on a stick.
+
+## When Windows doesn't start
+
+Try these in order.
+
+### 1. Use the backup start
+
+Restart, and choose **Windows on btrfs (backup start)** in the boot menu. It is the same Windows, with the same
+files. Only the way it starts is different: it uses our loader alone, without Microsoft's.
+
+This helps when the normal start stops on an error screen. Memory integrity and Hyper-V don't run in this mode,
+so use it to repair, not every day.
+
+### 2. Go back to a snapshot
+
+If the backup start fails too, Windows itself is probably broken. [Start a snapshot](#go-back-to-a-snapshot). If
+it works, run `snapshot.exe --keep` in it.
+
+### 3. No boot menu at all
+
+Open the computer's own boot list, and choose **Windows on btrfs**. The installer adds that line.
+
+### It stopped after you turned on Secure Boot
+
+Windows may have refused the policy file. That happens when Secure Boot was still off at its first start. The
+backup start doesn't need the policy. For the normal start, install again in the order above.
+
+### Get your files out
+
+Linux can read the disk, even when Windows doesn't start. In the lab, shut the VM down, then use
+[the small Linux of the lab](../tools/lab/README.md#asking-a-real-linux).
