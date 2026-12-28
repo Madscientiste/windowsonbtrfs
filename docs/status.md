@@ -82,7 +82,8 @@ The tests below ran on Windows 11, with our build of the btrfs driver.
   gives it, on NTFS too. At the second start after its installation, it needed about 47 seconds on btrfs and 33 on
   NTFS. So it sometimes fails there on btrfs. Later starts were in time.
 - **More work for Windows Defender:** in that same start, Defender used 33 seconds of processor time on btrfs, and 11
-  on NTFS. That was one start of each, read 61 and 41 seconds after power-on. We don't know why yet. A guess: without a change journal, it checks files again that it already knows.
+  on NTFS. That was one start of each, read 61 and 41 seconds after power-on. We don't know why yet. A guess:
+  without a change journal, it checks files again that it already knows.
 - **Windows' own recovery screen:** our installer does not set up the recovery partition of Windows.
 
 The NTFS tools we replace instead of repairing are in [alternatives.md](alternatives.md).
