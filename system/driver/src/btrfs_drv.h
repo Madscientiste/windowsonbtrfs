@@ -207,6 +207,7 @@ typedef struct _fcb_nonpaged {
     SECTION_OBJECT_POINTERS segment_object;
     ERESOURCE resource;
     ERESOURCE paging_resource;
+    ERESOURCE size_lock; // the cache of a file must not be used while it learns a new size; before Header.Resource
     ERESOURCE dir_children_lock;
     struct _page_file* page_file; // for paging on a page file, see pagefile.c
 } fcb_nonpaged;
