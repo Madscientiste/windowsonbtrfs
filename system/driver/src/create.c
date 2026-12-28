@@ -4669,6 +4669,18 @@ NTSTATUS open_fileref_by_inode(_Requires_exclusive_lock_held_(_Curr_->fcb_lock) 
     return STATUS_SUCCESS;
 }
 
+// The hidden list of all links on an NTFS volume. Windows Setup reads it, and so do tools that list mount points.
+static bool is_reparse_list_name(const UNICODE_STRING* fn) {
+    UNICODE_STRING list = RTL_CONSTANT_STRING(L"$Extend\\$Reparse:$R:$INDEX_ALLOCATION"), us = *fn;
+
+    if (us.Length >= sizeof(WCHAR) && us.Buffer[0] == '\\') {
+        us.Buffer++;
+        us.Length -= sizeof(WCHAR);
+    }
+
+    return RtlEqualUnicodeString(&us, &list, true);
+}
+
 static NTSTATUS open_file(PDEVICE_OBJECT DeviceObject, _Requires_lock_held_(_Curr_->tree_lock) device_extension* Vcb, PIRP Irp,
                           LIST_ENTRY* rollback, oplock_context** opctx) {
     PFILE_OBJECT FileObject = NULL;
@@ -4681,7 +4693,7 @@ static NTSTATUS open_file(PDEVICE_OBJECT DeviceObject, _Requires_lock_held_(_Cur
     file_ref *related, *fileref = NULL;
     POOL_TYPE pool_type = IrpSp->Flags & SL_OPEN_PAGING_FILE ? NonPagedPool : PagedPool;
     ACCESS_MASK granted_access;
-    bool loaded_related = false;
+    bool loaded_related = false, reparse_list = false;
     unsigned int tries = 0;
     UNICODE_STRING fn;
 
@@ -4762,6 +4774,10 @@ static NTSTATUS open_file(PDEVICE_OBJECT DeviceObject, _Requires_lock_held_(_Cur
         if (fn.Length == sizeof(uint64_t)) {
             uint64_t inode;
 
+            // As on NTFS, a handle to the volume itself is enough.
+            if (!related && FileObject->RelatedFileObject && FileObject->RelatedFileObject->FsContext == Vcb->volume_fcb)
+                related = Vcb->root_fileref;
+
             if (!related) {
                 WARN("cannot open by short file ID unless related fileref also provided\n");
                 Status = STATUS_INVALID_PARAMETER;
@@ -4819,6 +4835,22 @@ static NTSTATUS open_file(PDEVICE_OBJECT DeviceObject, _Requires_lock_held_(_Cur
     if (related && fn.Length != 0 && fn.Buffer[0] == '\\') {
         Status = STATUS_INVALID_PARAMETER;
         goto exit;
+    }
+
+    if (RequestedDisposition == FILE_OPEN && !(IrpSp->Flags & SL_OPEN_TARGET_DIRECTORY) && (!related || related == Vcb->root_fileref) &&
+        is_reparse_list_name(&fn)) {
+        // It shows the whole disk, so NTFS keeps it for administrators.
+        if (Irp->RequestorMode == UserMode &&
+            !SeTokenIsAdmin(SeQuerySubjectContextToken(&IrpSp->Parameters.Create.SecurityContext->AccessState->SubjectSecurityContext))) {
+            Status = STATUS_ACCESS_DENIED;
+            goto exit;
+        }
+
+        fileref = Vcb->root_fileref;
+        increase_fileref_refcount(fileref);
+        reparse_list = true;
+        Status = STATUS_SUCCESS;
+        goto loaded;
     }
 
     if (!related && RequestedDisposition != FILE_OPEN && !(IrpSp->Flags & SL_OPEN_TARGET_DIRECTORY)) {
@@ -4908,6 +4940,9 @@ loaded:
     if (NT_SUCCESS(Status)) { // file already exists
         Status = open_file2(Vcb, RequestedDisposition, fileref, &granted_access, FileObject, &fn,
                             options, Irp, rollback, opctx);
+
+        if (NT_SUCCESS(Status) && reparse_list)
+            ((struct _ccb*)FileObject->FsContext2)->reparse_list = true;
     } else {
         Status = file_create(Irp, Vcb, FileObject, related, loaded_related, &fn, RequestedDisposition, options, rollback);
 

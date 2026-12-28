@@ -727,6 +727,223 @@ next:
     return STATUS_SUCCESS;
 }
 
+static int __cdecl compare_reparse_entries(const void* a, const void* b) {
+    const reparse_entry *r1 = a, *r2 = b;
+
+    if (r1->tag != r2->tag)
+        return r1->tag < r2->tag ? -1 : 1;
+
+    return r1->inode < r2->inode ? -1 : (r1->inode > r2->inode ? 1 : 0);
+}
+
+typedef struct {
+    reparse_entry* entries;
+    ULONG count, max;
+} reparse_entries;
+
+static NTSTATUS add_reparse_entry(reparse_entries* list, ULONG tag, uint64_t inode) {
+    if (list->count == list->max) {
+        ULONG max = list->max ? list->max * 2 : 256;
+        reparse_entry* entries = ExAllocatePoolWithTag(PagedPool, max * sizeof(reparse_entry), ALLOC_TAG);
+
+        if (!entries)
+            return STATUS_INSUFFICIENT_RESOURCES;
+
+        if (list->entries) {
+            RtlCopyMemory(entries, list->entries, list->count * sizeof(reparse_entry));
+            ExFreePool(list->entries);
+        }
+
+        list->entries = entries;
+        list->max = max;
+    }
+
+    list->entries[list->count].tag = tag;
+    list->entries[list->count].inode = inode;
+    list->count++;
+
+    return STATUS_SUCCESS;
+}
+
+static bool xattr_says_reparse(const struct btrfs_dir_item* di, uint16_t size) {
+    while (size >= sizeof(*di) && size >= sizeof(*di) + di->name_len + di->data_len) {
+        uint16_t len = sizeof(*di) + di->name_len + di->data_len;
+        char* name = (char*)&di[1];
+        ULONG atts;
+
+        if (di->name_len == sizeof(EA_DOSATTRIB) - 1 && RtlCompareMemory(name, EA_DOSATTRIB, di->name_len) == di->name_len)
+            return get_file_attributes_from_xattr(name + di->name_len, di->data_len, &atts) && atts & FILE_ATTRIBUTE_REPARSE_POINT;
+
+        size -= len;
+        di = (const struct btrfs_dir_item*)((const uint8_t*)di + len);
+    }
+
+    return false;
+}
+
+#define REPARSE_SCAN_ITEMS 100000
+
+// btrfs has no list of links, so read the whole index of the subvolume. Other programs get a turn between two parts.
+static NTSTATUS find_reparse_points(device_extension* Vcb, root* subvol, reparse_entries* list, PIRP Irp) {
+    struct btrfs_key key = { 0, 0, 0 };
+    uint64_t inode = 0;
+    uint32_t mode = 0;
+    bool more = true;
+
+    while (more) {
+        traverse_ptr tp, next_tp;
+        ULONG items = 0;
+        NTSTATUS Status = STATUS_SUCCESS;
+
+        ExAcquireResourceExclusiveLite(&Vcb->tree_lock, true);
+
+        if (Vcb->need_write && !Vcb->readonly)
+            Status = do_write(Vcb, Irp);
+
+        if (NT_SUCCESS(Status))
+            keep_trees(Vcb);
+        else
+            free_trees(Vcb);
+
+        ExConvertExclusiveToSharedLite(&Vcb->tree_lock);
+
+        if (NT_SUCCESS(Status))
+            Status = find_item(Vcb, subvol, &tp, &key, false, Irp);
+
+        while (NT_SUCCESS(Status) && more) {
+            const struct btrfs_key* k = &tp.item->key;
+
+            if (k->type == BTRFS_INODE_ITEM_KEY && tp.item->size >= sizeof(struct btrfs_inode_item)) {
+                inode = k->objectid;
+                mode = ((struct btrfs_inode_item*)tp.item->data)->mode;
+
+                if (__S_ISTYPE(mode, __S_IFLNK) && keycmp(tp.item->key, key) >= 0)
+                    Status = add_reparse_entry(list, IO_REPARSE_TAG_SYMLINK, inode);
+            } else if (k->type == BTRFS_XATTR_ITEM_KEY && k->offset == EA_DOSATTRIB_HASH && k->objectid == inode &&
+                       !__S_ISTYPE(mode, __S_IFLNK) && keycmp(tp.item->key, key) >= 0 && xattr_says_reparse((struct btrfs_dir_item*)tp.item->data, tp.item->size)) {
+                uint8_t type = __S_ISTYPE(mode, __S_IFDIR) ? BTRFS_FT_DIR : BTRFS_FT_REG_FILE;
+                ULONG tag = get_reparse_tag(Vcb, subvol, inode, type, FILE_ATTRIBUTE_REPARSE_POINT, false, Irp);
+
+                if (tag != 0)
+                    Status = add_reparse_entry(list, tag, inode);
+            }
+
+            if (!NT_SUCCESS(Status))
+                break;
+
+            more = find_next_item(Vcb, &tp, &next_tp, false, Irp);
+
+            if (more) {
+                tp = next_tp;
+
+                if (++items >= REPARSE_SCAN_ITEMS) {
+                    key = tp.item->key;
+                    break;
+                }
+            }
+        }
+
+        ExReleaseResourceLite(&Vcb->tree_lock);
+
+        if (!NT_SUCCESS(Status))
+            return Status;
+    }
+
+    if (list->count != 0)
+        qsort(list->entries, list->count, sizeof(reparse_entry), compare_reparse_entries);
+
+    return STATUS_SUCCESS;
+}
+
+typedef struct {
+    int64_t FileReference;
+    ULONG Tag;
+} reparse_point_information;
+
+// As on NTFS, the list is in the order of the tags, and a program can start at one of them.
+static NTSTATUS query_reparse_list(device_extension* Vcb, fcb* fcb, ccb* ccb, PIRP Irp) {
+    PIO_STACK_LOCATION IrpSp = IoGetCurrentIrpStackLocation(Irp);
+    PUNICODE_STRING name = IrpSp->Parameters.QueryDirectory.FileName;
+    ULONG length = IrpSp->Parameters.QueryDirectory.Length, count = 0;
+    bool initial = IrpSp->Flags & SL_RESTART_SCAN;
+    reparse_point_information* out;
+    NTSTATUS Status;
+
+    if (length < sizeof(reparse_point_information))
+        return STATUS_INFO_LENGTH_MISMATCH;
+
+    out = map_user_buffer(Irp, NormalPagePriority);
+    if (Irp->MdlAddress && !out)
+        return STATUS_INSUFFICIENT_RESOURCES;
+
+    if (!ccb->reparse_entries) {
+        reparse_entries list = { NULL, 0, 0 };
+
+        // One entry too many, so that an empty list is known too.
+        Status = find_reparse_points(Vcb, fcb->subvol, &list, Irp);
+        if (NT_SUCCESS(Status))
+            Status = add_reparse_entry(&list, 0xffffffff, 0);
+
+        if (!NT_SUCCESS(Status)) {
+            ERR("could not list the reparse points: %08lx\n", Status);
+            if (list.entries)
+                ExFreePool(list.entries);
+            return Status;
+        }
+
+        ExAcquireResourceExclusiveLite(&Vcb->tree_lock, true);
+
+        if (!ccb->reparse_entries) {
+            ccb->reparse_count = list.count - 1;
+            ccb->reparse_entries = list.entries;
+            list.entries = NULL;
+        }
+
+        ExReleaseResourceLite(&Vcb->tree_lock);
+
+        if (list.entries)
+            ExFreePool(list.entries);
+
+        initial = true;
+    }
+
+    ExAcquireResourceExclusiveLite(&Vcb->tree_lock, true);
+
+    if (initial) {
+        ULONG tag = 0;
+
+        if (name && name->Buffer && name->Length >= sizeof(ULONG))
+            RtlCopyMemory(&tag, name->Buffer, sizeof(ULONG));
+
+        ccb->reparse_pos = 0;
+        while (ccb->reparse_pos < ccb->reparse_count && ccb->reparse_entries[ccb->reparse_pos].tag < tag)
+            ccb->reparse_pos++;
+    }
+
+    while (ccb->reparse_pos < ccb->reparse_count && length >= sizeof(*out)) {
+        const reparse_entry* re = &ccb->reparse_entries[ccb->reparse_pos];
+
+        RtlZeroMemory(&out[count], sizeof(*out));
+        out[count].FileReference = make_file_id(fcb->subvol, re->inode);
+        out[count].Tag = re->tag;
+        ccb->reparse_pos++;
+        count++;
+        length -= sizeof(*out);
+
+        if (IrpSp->Flags & SL_RETURN_SINGLE_ENTRY)
+            break;
+    }
+
+    ExReleaseResourceLite(&Vcb->tree_lock);
+
+    Irp->IoStatus.Information = count * sizeof(*out);
+
+    if (count == 0)
+        return initial ? STATUS_NO_SUCH_FILE : STATUS_NO_MORE_FILES;
+
+    return STATUS_SUCCESS;
+}
+
 static NTSTATUS query_directory(PIRP Irp) {
     PIO_STACK_LOCATION IrpSp;
     NTSTATUS Status, status2;
@@ -774,6 +991,12 @@ static NTSTATUS query_directory(PIRP Irp) {
         ERR("Vcb was NULL\n");
         return STATUS_INVALID_PARAMETER;
     }
+
+    if (ccb->reparse_list != (IrpSp->Parameters.QueryDirectory.FileInformationClass == FileReparsePointInformation))
+        return STATUS_INVALID_INFO_CLASS;
+
+    if (ccb->reparse_list)
+        return query_reparse_list(Vcb, fcb, ccb, Irp);
 
     if (fileref->fcb == Vcb->dummy_fcb)
         return STATUS_NO_MORE_FILES;
