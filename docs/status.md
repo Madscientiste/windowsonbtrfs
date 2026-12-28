@@ -84,26 +84,29 @@ The NTFS tools we replace instead of repairing are in [alternatives.md](alternat
 
 ## Speed
 
-Windows 11 in the same VM, on NTFS and on btrfs with our driver. Each number is the median of
-three rounds, measured on 2026-12-27 with `tests/benchmark/test.sh`.
+Windows 11 in the same VM, on NTFS and on btrfs with our driver and boot loader. Each number is the median of
+three rounds, measured on 2026-12-28 with `tests/benchmark/test.sh`. The server also does other work, so the
+numbers are only a rough guide.
 
 | Test | NTFS | btrfs |
 | --- | --- | --- |
-| Power on to desktop | 28.9 s | 29.9 s |
-| Write a big file | 2125 MB/s | 809 MB/s |
-| Random 4 KB writes, one at a time | 5122 per s | 372 per s |
-| Random 4 KB writes, 32 at a time | 11131 per s | 1471 per s |
-| Create 10,000 small files | 5.8 s | 10.0 s |
-| Read 10,000 small files | 0.4 s | 1.8 s |
-| Delete 10,000 small files | 1.0 s | 0.7 s |
-| Copy the `Fonts` folder | 1.6 s | 0.7 s |
-| List `System32` | 0.6 s | 6.8 s |
+| Power on to desktop | 32.9 s | 38.0 s |
+| Write a big file | 1978 MB/s | 763 MB/s |
+| Random 4 KB writes, one at a time | 10,099 per s | 4,008 per s |
+| Random 4 KB writes, 32 at a time | 14,628 per s | 4,427 per s |
+| Safe 4 KB writes, one at a time | 9,752 per s | 957 per s |
+| Safe 4 KB writes, 32 at a time | 12,593 per s | 2,958 per s |
+| Create 10,000 small files | 3.2 s | 25.7 s |
+| Read 10,000 small files | 0.4 s | 5.5 s |
+| Delete 10,000 small files | 0.8 s | 0.6 s |
+| Copy the `Fonts` folder | 1.7 s | 0.2 s |
+| List `System32` | 0.6 s | 0.3 s |
 
-- **This table is older than the log for safe writes.** It also ran at a low disk priority, which
-  Windows gives to background tasks. A new measurement with the current driver is still to do.
-- **The slow `System32` list comes from an old conversion.** This VM was converted before the fix for
-  the "compressed" marks. With the marks corrected, the list took 0.6 s.
-- **Big reads look 11 times faster on btrfs.** They are left out of the table, because they
+- **Safe small writes are the weak point.** A program that asks "is it on the disk?" after each small write
+  waits about ten times longer. Making them faster is a later project.
+- **Small files vary a lot.** This table used a Windows that was installed the same day. The same driver
+  creates the 10,000 files in 10.6 s on an older installation. We don't know why yet.
+- **Reads of big files look 9 times faster on btrfs.** They are left out of the table, because they
   probably come from memory and not from the disk.
 
 ## The driver bugs
