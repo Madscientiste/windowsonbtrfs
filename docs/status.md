@@ -149,6 +149,9 @@ Each fix is one patch in `driver/patches/`. Our own driver will need the same ru
   trusts them. The driver let every program write them. It now drops those, as NTFS does. Marks
   given while a file is emptied were never saved, and now they are. Windows can also ask if the disk
   makes short names such as `PROGRA~1`, and the driver answers no.
+- **A crash after a disk was let go** (44): Windows and the driver share a small record that ties a disk to its
+  file system. When a disk was dismounted and later removed, that record was freed twice, and Windows
+  crashed soon after. The original WinBtrfs has the same bug.
 - **One wrong byte in the index** (our own bug, in an early version of 19): a write finished its
   bookkeeping after it had let go of its locks. A save could free that memory first, and the write then
   changed one byte of something else. Rule: finish everything before the locks are released.
