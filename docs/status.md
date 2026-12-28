@@ -1,6 +1,6 @@
 # Status
 
-Updated on 2026-12-27. The plan is in [plan.md](plan.md), the lab guide in
+Updated on 2026-12-28. The plan is in [plan.md](plan.md), the lab guide in
 [../lab/README.md](../lab/README.md).
 
 ## Where it stands
@@ -36,6 +36,9 @@ The tests below ran on Windows 11, with our build of the btrfs driver.
   driver. Windows restarts on the new version, and its own checks and the disk check are clean. The
   normal driver refuses it at the last step, with error 6832. The install step took 18 minutes, and
   less than 7 on NTFS.
+- **Our own installer:** a USB stick installs Windows 11 in the free space of a disk, beside a Linux. The
+  copy takes about 8 minutes in a VM, then Windows sets itself up and reaches the desktop. The Linux files
+  stay the same. When an installation fails, the stick gives the space back, and a second try works.
 
 ## What does not work
 
