@@ -2593,6 +2593,22 @@ static NTSTATUS is_volume_dirty(device_extension* Vcb, PIRP Irp) {
     return STATUS_SUCCESS;
 }
 
+static NTSTATUS query_persistent_volume_state(PIRP Irp) {
+    PIO_STACK_LOCATION IrpSp = IoGetCurrentIrpStackLocation(Irp);
+    FILE_FS_PERSISTENT_VOLUME_INFORMATION* info = Irp->AssociatedIrp.SystemBuffer;
+
+    if (!info || IrpSp->Parameters.FileSystemControl.InputBufferLength < sizeof(*info) ||
+        IrpSp->Parameters.FileSystemControl.OutputBufferLength < sizeof(*info) || info->Version != 1)
+        return STATUS_INVALID_PARAMETER;
+
+    info->VolumeFlags = info->FlagMask & PERSISTENT_VOLUME_STATE_SHORT_NAME_CREATION_DISABLED;
+    info->Reserved = 0;
+
+    Irp->IoStatus.Information = sizeof(*info);
+
+    return STATUS_SUCCESS;
+}
+
 static NTSTATUS get_compression(PIRP Irp) {
     PIO_STACK_LOCATION IrpSp = IoGetCurrentIrpStackLocation(Irp);
     USHORT* compression;
@@ -5855,6 +5871,10 @@ NTSTATUS fsctl_request(PDEVICE_OBJECT DeviceObject, PIRP* Pirp, uint32_t type) {
 
         case FSCTL_IS_VOLUME_DIRTY:
             Status = is_volume_dirty(DeviceObject->DeviceExtension, Irp);
+            break;
+
+        case FSCTL_QUERY_PERSISTENT_VOLUME_STATE:
+            Status = query_persistent_volume_state(Irp);
             break;
 
         case FSCTL_ALLOW_EXTENDED_DASD_IO:

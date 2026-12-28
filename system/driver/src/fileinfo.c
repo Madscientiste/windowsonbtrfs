@@ -6332,15 +6332,16 @@ NTSTATUS __stdcall drv_set_ea(IN PDEVICE_OBJECT DeviceObject, IN PIRP Irp) {
 
     do {
         STRING s;
-        bool found = false;
+        bool found;
 
         s.Length = s.MaximumLength = ea->EaNameLength;
         s.Buffer = ea->EaName;
 
         RtlUpperString(&s, &s);
+        found = ignore_ea(&s, Irp->RequestorMode);
 
         le = ealist.Flink;
-        while (le != &ealist) {
+        while (!found && le != &ealist) {
             item = CONTAINING_RECORD(le, ea_item, list_entry);
 
             if (item->name.Length == s.Length &&
