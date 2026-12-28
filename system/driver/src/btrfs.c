@@ -4322,7 +4322,7 @@ static NTSTATUS mount_vol(_In_ PDEVICE_OBJECT DeviceObject, _In_ PIRP Irp) {
     OBJECT_ATTRIBUTES oa;
     device_extension* real_devext;
     KIRQL irql;
-    bool direct_mount = false;
+    bool direct_mount = false, boot_volume = false;
 
     TRACE("(%p, %p)\n", DeviceObject, Irp);
 
@@ -4528,8 +4528,10 @@ static NTSTATUS mount_vol(_In_ PDEVICE_OBJECT DeviceObject, _In_ PIRP Irp) {
     }
 
     if (pdode) {
-        if (RtlCompareMemory(&boot_uuid, &pdode->uuid, BTRFS_UUID_SIZE) == BTRFS_UUID_SIZE && boot_subvol != 0)
+        if (RtlCompareMemory(&boot_uuid, &pdode->uuid, BTRFS_UUID_SIZE) == BTRFS_UUID_SIZE && boot_subvol != 0) {
             Vcb->options.subvol_id = boot_subvol;
+            boot_volume = true;
+        }
 
         if (pdode->children_loaded < pdode->num_children && (!Vcb->options.allow_degraded || !finished_probing || degraded_wait)) {
             ERR("could not mount as %I64u device(s) missing\n", pdode->num_children - pdode->children_loaded);
@@ -4991,6 +4993,37 @@ static NTSTATUS mount_vol(_In_ PDEVICE_OBJECT DeviceObject, _In_ PIRP Irp) {
             Vcb->readonly = true; // the log stays on the disk, and nothing half restored is saved
 
         reap_fcbs(Vcb);
+    }
+
+    // After the log: the copy writes at once, and until then the log's own space still looks free.
+    if (boot_volume && root_fcb->subvol->id == boot_subvol &&
+        root_fcb->subvol->root_item.flags & BTRFS_ROOT_SUBVOL_RDONLY && !Vcb->readonly) {
+        root* copy;
+
+        Status = copy_boot_snapshot(Vcb, root_fcb->subvol, &copy, Irp);
+
+        if (NT_SUCCESS(Status)) {
+            root_fcb->subvol->fcbs_ptrs[root_fcb->hash >> 24] = NULL;
+            RemoveEntryList(&root_fcb->list_entry);
+
+            root_fcb->subvol = copy;
+            root_fcb->atts &= ~FILE_ATTRIBUTE_READONLY; // it came from the snapshot
+            InsertTailList(&copy->fcbs, &root_fcb->list_entry);
+            copy->fcbs_ptrs[root_fcb->hash >> 24] = &root_fcb->list_entry;
+
+            Vcb->need_write = true;
+            Status = do_flush(Vcb);
+
+            if (!NT_SUCCESS(Status))
+                ERR("could not save the copy of the snapshot: %08lx\n", Status);
+            else // so that mounting again finds the copy
+                boot_subvol = Vcb->options.subvol_id = copy->id;
+        } else {
+            ERR("copy_boot_snapshot returned %08lx\n", Status);
+            Vcb->readonly = true; // nothing half copied is saved
+        }
+
+        Status = STATUS_SUCCESS; // after a failed write, the volume is read-only
     }
 
     // Before anyone opens a file: undo the transactions that a power cut left open.

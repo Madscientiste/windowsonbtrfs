@@ -1550,6 +1550,7 @@ NTSTATUS fsctl_request(PDEVICE_OBJECT DeviceObject, PIRP* Pirp, uint32_t type);
 void do_unlock_volume(device_extension* Vcb);
 void trim_whole_device(device* dev);
 void flush_subvol_fcbs(root* subvol);
+NTSTATUS copy_boot_snapshot(device_extension* Vcb, root* snapshot, root** copy, PIRP Irp);
 bool fcb_is_inline(fcb* fcb);
 NTSTATUS dismount_volume(device_extension* Vcb, bool shutdown, PIRP Irp);
 
@@ -1559,6 +1560,8 @@ _Function_class_(KSTART_ROUTINE)
 void __stdcall flush_thread(void* context);
 
 NTSTATUS do_write(device_extension* Vcb, PIRP Irp);
+NTSTATUS add_root_ref(device_extension* Vcb, uint64_t subvolid, uint64_t parsubvolid, struct btrfs_root_ref* rr, PIRP Irp);
+NTSTATUS update_root_backref(device_extension* Vcb, uint64_t subvolid, uint64_t parsubvolid, PIRP Irp);
 NTSTATUS do_flush(device_extension* Vcb);
 NTSTATUS flush_disk_caches(device_extension* Vcb);
 NTSTATUS write_log_superblock(device_extension* Vcb, uint64_t log_root, uint8_t level);
