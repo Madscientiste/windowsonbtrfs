@@ -1433,6 +1433,7 @@ void __stdcall flush_thread(void* context);
 
 NTSTATUS do_write(device_extension* Vcb, PIRP Irp);
 NTSTATUS do_flush(device_extension* Vcb);
+NTSTATUS write_file_safe(device_extension* Vcb, PIRP Irp, bool wait, bool deferred_write);
 void release_space(fcb* fcb, uint64_t length);
 NTSTATUS get_tree_new_address(device_extension* Vcb, tree* t, PIRP Irp);
 NTSTATUS flush_fcb(fcb* fcb, bool cache, LIST_ENTRY* batchlist, PIRP Irp);
