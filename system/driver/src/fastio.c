@@ -284,7 +284,8 @@ static NTSTATUS __stdcall fast_io_acquire_for_mod_write(PFILE_OBJECT FileObject,
 
     // Make sure we don't get interrupted by the flush thread, which can cause a deadlock
 
-    if (!ExAcquireResourceSharedLite(&fcb->Vcb->tree_lock, false))
+    // See acquire_for_lazy_write.
+    if (!ExAcquireSharedStarveExclusive(&fcb->Vcb->tree_lock, false))
         return STATUS_CANT_WAIT;
 
     if (!ExAcquireResourceExclusiveLite(fcb->Header.Resource, false)) {
@@ -334,7 +335,8 @@ static NTSTATUS __stdcall fast_io_acquire_for_ccflush(PFILE_OBJECT FileObject, P
     if (!fcb)
         return STATUS_INVALID_PARAMETER;
 
-    ExAcquireResourceSharedLite(&fcb->Vcb->tree_lock, true);
+    // See acquire_for_lazy_write.
+    ExAcquireSharedStarveExclusive(&fcb->Vcb->tree_lock, true);
     ExAcquireResourceExclusiveLite(fcb->Header.Resource, true);
 
     IoSetTopLevelIrp((PIRP)FSRTL_CACHE_TOP_LEVEL_IRP);
