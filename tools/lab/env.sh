@@ -105,10 +105,14 @@ find_windows() {
 # Windows makes its own loader the first boot choice again once it can read this partition, and
 # that loader can't read btrfs. So Quibble takes its place too, and the original stays beside it.
 put_quibble() {
-    local esp="$1" build="$2" ini="$3" dir name
-    mdir -i "$esp" ::/EFI/Microsoft/Boot/bootmgfw-microsoft.efi >/dev/null 2>&1 ||
-        mren -i "$esp" ::/EFI/Microsoft/Boot/bootmgfw.efi ::/EFI/Microsoft/Boot/bootmgfw-microsoft.efi
-    for name in Boot/bootx64.efi Microsoft/Boot/bootmgfw.efi; do
+    local esp="$1" build="$2" ini="$3" dir name names=(Boot/bootx64.efi WindowsOnBtrfs/loader.efi)
+    if ! mdir -i "$esp" ::/EFI/WindowsOnBtrfs >/dev/null 2>&1; then
+        # Not from our installer: the VM only knows Microsoft's place.
+        names=(Boot/bootx64.efi Microsoft/Boot/bootmgfw.efi)
+        mdir -i "$esp" ::/EFI/Microsoft/Boot/bootmgfw-microsoft.efi >/dev/null 2>&1 ||
+            mren -i "$esp" ::/EFI/Microsoft/Boot/bootmgfw.efi ::/EFI/Microsoft/Boot/bootmgfw-microsoft.efi
+    fi
+    for name in "${names[@]}"; do
         dir="::/EFI/$(dirname "$name")"
         mmd -D s -i "$esp" "$dir/drivers" 2>/dev/null || true
         mcopy -o -i "$esp" "$build/quibble.efi" "::/EFI/$name"

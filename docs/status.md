@@ -9,7 +9,8 @@ Windows 10 and Windows 11 start from btrfs in a VM. All of this ran on virtual d
 The tests below ran on Windows 11, with our build of the btrfs driver.
 
 - **Power cuts:** the test stopped Windows dead 20 times while it wrote. No file that Windows
-  had called safe was lost, up to 948 files, and the disk check was clean each time.
+  had called safe was lost, up to 948 files, and the disk check was clean each time. A real disk also loses
+  what is still in its own cache. The test does not do that yet.
 - **Registry after a power cut:** 6 cuts, and Windows read the last safe value each time.
 - **Full disk:** Windows says that the disk is full, keeps the older files, and works again after a
   delete. About 1.3 GB is still free at that point.
@@ -18,10 +19,14 @@ The tests below ran on Windows 11, with our build of the btrfs driver.
 - **Safe small writes:** the driver now writes them to a small log, like Linux does. After a cut,
   Windows replays the log. A real Linux replays our log too, and Windows replays the log of Linux.
 - **Low memory:** Windows works through a long shortage of memory, with its page file on btrfs.
-- **Secure Boot:** Windows starts with Secure Boot on and our own keys, without test mode. Our loader
-  checks the signature of each program it loads, in about 0.3 to 0.5 seconds. A boot driver with one
-  changed byte stops the start, with a message on the screen. The registry and older signed files are
-  not protected: see [loader-signatures.md](loader-signatures.md).
+- **Microsoft's own loader:** our loader shows the menu, then Microsoft's starts Windows. Windows then runs
+  memory integrity and Hyper-V, and gets processor fixes and a random kernel address. See
+  [the boot loader](../system/bootloader/README.md).
+- **Secure Boot:** Windows starts with Secure Boot on and our own keys, without test mode. A policy file, signed
+  with the PC's own key, tells Microsoft's loader to trust our driver:
+  [custom-driver-signers.md](research/custom-driver-signers.md). The backup start uses our own loader. It
+  checks the signature of each program it loads, and refuses a driver with one changed byte. The registry and
+  older signed files are not protected there: see [loader-signatures.md](loader-signatures.md).
 - **Hibernation:** Windows hibernates and goes on where it was, even while programs write. If Linux
   changed the disk in between, Windows starts fresh instead, and what Linux wrote stays whole. The
   same happens when the resume itself fails.
@@ -71,6 +76,8 @@ The tests below ran on Windows 11, with our build of the btrfs driver.
   Windows itself works without it.
 - **Very old scheduled tasks:** the part that reads the task format from before Windows Vista does not
   start (event 701). Normal scheduled tasks work.
+- **Docker Desktop, once:** at the second start after its installation, its service is not ready within Windows'
+  limit of 45 seconds, and Docker does not start. Later starts work. WSL 2 with a Linux inside works.
 - **Windows' own recovery screen:** our installer does not set up the recovery partition of Windows.
 
 The NTFS tools we replace instead of repairing are in [alternatives.md](alternatives.md).
@@ -268,9 +275,9 @@ Administrators group. The computer is now `LAB-VM`, and `lab` is an administrato
   to the virtual TPM. It did not on the devbox.
 - **Ntfs2btrfs:** version 20260810 needs CMake 3.28, and Ubuntu 22.04 has 3.22.
   `tools/converter/build.sh` builds it in a container.
-- **Windows takes the boot back:** once it can read its boot partition, it makes its own loader
-  the first choice again, and that loader can't read btrfs. The lab puts Quibble in that place
-  too, and keeps the original as `bootmgfw-microsoft.efi`. A Windows update may undo this.
+- **Windows takes the boot back:** once it can read its boot partition, it makes its own boot entry the first
+  choice again. Our installer makes that entry point to our loader. A Windows that was converted from NTFS in the
+  lab has Quibble in the place of Microsoft's file instead. Windows can then overwrite it with an update.
 - **Hyper-V features:** `tools/lab/vm.sh` turns them on. Upstream Quibble can hang with them,
   so set `HYPERV=0` for its tests.
 - **Windows 11 version:** the VM says build 26300, but its kernel is 26100.10248. The

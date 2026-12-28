@@ -16,7 +16,7 @@ Set-ItemProperty HKLM:\SYSTEM\CurrentControlSet\Services\wmiacpi Start 0 -Type D
 # Test mode lets Windows load drivers that anyone signed. The loader has to ignore it, also in the second
 # form: Windows looks for the word anywhere in its options.
 mountvol S: /S
-foreach ($ini in 'S:\EFI\Boot\freeldr.ini', 'S:\EFI\Microsoft\Boot\freeldr.ini') {
+foreach ($ini in (Get-ChildItem S:\EFI -Recurse -Filter freeldr.ini).FullName) {
     $lines = Get-Content $ini | Where-Object { $_ -notmatch '^Options=' }
     $lines -replace '^(SystemPath=.*)$', "`$1`r`nOptions=/TESTSIGNING /X=TESTSIGNING" | Set-Content $ini
 }
