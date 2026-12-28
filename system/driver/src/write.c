@@ -5478,6 +5478,7 @@ NTSTATUS __stdcall drv_write(IN PDEVICE_OBJECT DeviceObject, IN PIRP Irp) {
     fcb* fcb = FileObject ? FileObject->FsContext : NULL;
     ccb* ccb = FileObject ? FileObject->FsContext2 : NULL;
     bool wait = FileObject ? IoIsOperationSynchronous(Irp) : true, later = false;
+    txn* t = NULL;
 
     FsRtlEnterFileSystem();
 
@@ -5538,6 +5539,13 @@ NTSTATUS __stdcall drv_write(IN PDEVICE_OBJECT DeviceObject, IN PIRP Irp) {
         goto end;
     }
 
+    // Inside a transaction, the old state of the file is kept first. The cache's own writes come later.
+    if (!(Irp->Flags & IRP_PAGING_IO) && !(IrpSp->MinorFunction & IRP_MN_COMPLETE)) {
+        Status = txf_before_change(FileObject, &t);
+        if (!NT_SUCCESS(Status))
+            goto end;
+    }
+
     try {
         if (IrpSp->MinorFunction & IRP_MN_COMPLETE) {
             CcMdlWriteComplete(IrpSp->FileObject, &IrpSp->Parameters.Write.ByteOffset, Irp->MdlAddress);
@@ -5578,6 +5586,8 @@ end:
     }
 
 exit:
+    txf_after_change(t);
+
     if (top_level)
         IoSetTopLevelIrp(NULL);
 

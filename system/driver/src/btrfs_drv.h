@@ -358,6 +358,9 @@ typedef struct _fcb {
     LIST_ENTRY list_entry_dirty;
 
     uint64_t reserved; // bytes the file has grown by that have no place on the disk yet
+
+    uint64_t txn_id;    // the transaction that changed this file last, see txf.c
+    uint64_t txn_saved; // the transaction that can undo every change to this file
 } fcb;
 
 typedef struct _file_ref {
@@ -379,6 +382,8 @@ typedef struct _file_ref {
     LIST_ENTRY list_entry;
     LIST_ENTRY list_entry_dirty;
     LIST_ENTRY list_entry_reap;
+
+    uint64_t txn_id; // the transaction that asked for the delete
 } file_ref;
 
 typedef struct {
@@ -423,6 +428,10 @@ typedef struct _ccb {
     reparse_entry* reparse_entries;
     ULONG reparse_count;
     ULONG reparse_pos;
+    struct _txn* txn; // the transaction this handle was opened in
+    LIST_ENTRY txn_entry;
+    bool txn_writer;  // it counts in the file's share_access.Writers
+    bool txn_closed;  // its cleanup has begun
 } ccb;
 
 struct _device_extension;
@@ -907,7 +916,10 @@ typedef struct _device_extension {
     NPAGED_LOOKASIDE_LIST range_lock_lookaside;
     NPAGED_LOOKASIDE_LIST fcb_np_lookaside;
     LIST_ENTRY list_entry;
+    uint64_t txn_last;
 } device_extension;
+
+#include "txf.h"
 
 typedef struct {
     uint32_t type;
@@ -1474,6 +1486,10 @@ NTSTATUS stream_set_end_of_file_information(device_extension* Vcb, uint16_t end,
 NTSTATUS fileref_get_filename(file_ref* fileref, PUNICODE_STRING fn, USHORT* name_offset, ULONG* preqlen);
 void insert_dir_child_into_hash_lists(fcb* fcb, dir_child* dc);
 void remove_dir_child_from_hash_lists(fcb* fcb, dir_child* dc);
+NTSTATUS duplicate_fcb(fcb* oldfcb, fcb** pfcb);
+NTSTATUS create_directory_fcb(device_extension* Vcb, root* r, fcb* parfcb, fcb** pfcb);
+NTSTATUS rename_in_same_directory(file_ref* fileref, ccb* ccb, file_ref* related, ANSI_STRING* utf8, UNICODE_STRING* fnus, PIRP Irp);
+NTSTATUS move_across_directories(file_ref* fileref, ccb* ccb, file_ref* related, ANSI_STRING* utf8, UNICODE_STRING* fnus, PIRP Irp);
 void add_fcb_to_subvol(_In_ _Requires_exclusive_lock_held_(_Curr_->Vcb->fcb_lock) fcb* fcb);
 void remove_fcb_from_subvol(_In_ _Requires_exclusive_lock_held_(_Curr_->Vcb->fcb_lock) fcb* fcb);
 
@@ -1512,6 +1528,7 @@ NTSTATUS find_file_in_dir(PUNICODE_STRING filename, fcb* fcb, root** subvol, uin
 uint32_t inherit_mode(fcb* parfcb, bool is_dir);
 file_ref* create_fileref(device_extension* Vcb);
 NTSTATUS open_fileref_by_inode(_Requires_exclusive_lock_held_(_Curr_->fcb_lock) device_extension* Vcb, root* subvol, uint64_t inode, file_ref** pfr, PIRP Irp);
+NTSTATUS fcb_load_csums(_Requires_lock_held_(_Curr_->tree_lock) device_extension* Vcb, fcb* fcb, PIRP Irp);
 
 // in fsctl.c
 NTSTATUS fsctl_request(PDEVICE_OBJECT DeviceObject, PIRP* Pirp, uint32_t type);

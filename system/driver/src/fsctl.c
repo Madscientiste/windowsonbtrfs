@@ -592,6 +592,9 @@ static NTSTATUS create_snapshot(device_extension* Vcb, PFILE_OBJECT FileObject, 
     if (!NT_SUCCESS(Status))
         return Status;
 
+    if (txf_reserved(fileref, &nameus))
+        return STATUS_ACCESS_DENIED;
+
     utf8.Buffer = NULL;
 
     Status = utf16_to_utf8(NULL, 0, &len, nameus.Buffer, nameus.Length);
@@ -819,6 +822,9 @@ static NTSTATUS create_subvol(device_extension* Vcb, PFILE_OBJECT FileObject, vo
     Status = check_file_name_valid(&nameus, bcs->posix, false);
     if (!NT_SUCCESS(Status))
         return Status;
+
+    if (txf_reserved(fileref, &nameus))
+        return STATUS_ACCESS_DENIED;
 
     utf8.Buffer = NULL;
 
@@ -2332,7 +2338,8 @@ static NTSTATUS lock_volume(device_extension* Vcb, PIRP Irp) {
 
     ExAcquireResourceExclusiveLite(&Vcb->fileref_lock, true);
 
-    if (Vcb->root_fileref && Vcb->root_fileref->fcb && (Vcb->root_fileref->open_count > 0 || has_open_children(Vcb->root_fileref))) {
+    if (Vcb->root_fileref && Vcb->root_fileref->fcb && (Vcb->root_fileref->open_count > 0 || has_open_children(Vcb->root_fileref) ||
+        txf_busy(Vcb))) {
         Status = STATUS_ACCESS_DENIED;
         ExReleaseResourceLite(&Vcb->fileref_lock);
         goto end;
@@ -2701,6 +2708,8 @@ NTSTATUS dismount_volume(device_extension* Vcb, bool shutdown, PIRP Irp) {
 
     if (!open_files)
         uninit(Vcb);
+    else
+        txf_wait_ends(Vcb);
 
     return STATUS_SUCCESS;
 }
@@ -3924,6 +3933,12 @@ static NTSTATUS mknod(device_extension* Vcb, PFILE_OBJECT FileObject, void* data
     if (bmn->name[0] == '.' && (bmn->namelen == sizeof(WCHAR) || (bmn->namelen == 2 * sizeof(WCHAR) && bmn->name[1] == '.')))
         return STATUS_OBJECT_NAME_INVALID;
 
+    name.Buffer = bmn->name;
+    name.Length = name.MaximumLength = bmn->namelen;
+
+    if (txf_reserved(parfileref, &name))
+        return STATUS_ACCESS_DENIED;
+
     Status = utf16_to_utf8(NULL, 0, &len, bmn->name, bmn->namelen);
     if (!NT_SUCCESS(Status)) {
         ERR("utf16_to_utf8 returned %08lx\n", Status);
@@ -4373,6 +4388,7 @@ static NTSTATUS fsctl_set_xattr(device_extension* Vcb, PFILE_OBJECT FileObject, 
     bool is_ntacl;
 
     static const char stream_pref[] = "user.";
+    static const char txf_prefix[] = "trusted.txf.";
 
     TRACE("(%p, %p, %p, %lu)\n", Vcb, FileObject, data, datalen);
 
@@ -4403,6 +4419,10 @@ static NTSTATUS fsctl_set_xattr(device_extension* Vcb, PFILE_OBJECT FileObject, 
         WARN("insufficient privileges\n");
         return STATUS_ACCESS_DENIED;
     }
+
+    // The notes of transactions have these names, and the driver runs what they say.
+    if (bsxa->namelen >= sizeof(txf_prefix) - 1 && RtlCompareMemory(bsxa->data, txf_prefix, sizeof(txf_prefix) - 1) == sizeof(txf_prefix) - 1)
+        return STATUS_ACCESS_DENIED;
 
     is_ntacl = bsxa->namelen == sizeof(EA_NTACL) - 1 &&
                RtlCompareMemory(bsxa->data, EA_NTACL, sizeof(EA_NTACL) - 1) == sizeof(EA_NTACL) - 1;
@@ -5655,16 +5675,77 @@ static NTSTATUS check_for_section(PFILE_OBJECT FileObject) {
     return Status;
 }
 
+// Windows servicing reads the size of NTFS's transaction log, to make sure that a transaction fits.
+// We have no such log, so describe a big empty one.
+static NTSTATUS query_txf_log(TXFS_QUERY_RM_INFORMATION* info, ULONG length, ULONG_PTR* retlen) {
+    static const ULONG containers = 1024, container_size = 10 * 1024 * 1024;
+
+    if (!info || length < sizeof(TXFS_QUERY_RM_INFORMATION))
+        return STATUS_BUFFER_TOO_SMALL;
+
+    RtlZeroMemory(info, sizeof(TXFS_QUERY_RM_INFORMATION));
+    info->BytesRequired = sizeof(TXFS_QUERY_RM_INFORMATION);
+    info->LogContainerSize = container_size;
+    info->LogContainerCount = info->LogContainerCountMax = containers;
+    info->LogContainerCountMin = 2;
+    info->LogGrowthIncrement = 1;
+    info->Flags = TXFS_RM_FLAG_LOG_GROWTH_INCREMENT_NUM_CONTAINERS;
+    info->LoggingMode = TXFS_LOGGING_MODE_SIMPLE;
+    info->RmState = TXFS_RM_STATE_ACTIVE;
+    info->LogCapacity = info->LogFree = (ULONGLONG)containers * container_size;
+
+    *retlen = sizeof(TXFS_QUERY_RM_INFORMATION);
+
+    return STATUS_SUCCESS;
+}
+
 NTSTATUS fsctl_request(PDEVICE_OBJECT DeviceObject, PIRP* Pirp, uint32_t type) {
     PIRP Irp = *Pirp;
     PIO_STACK_LOCATION IrpSp = IoGetCurrentIrpStackLocation(Irp);
     NTSTATUS Status;
+    txn* t = NULL;
 
     if (IrpSp->FileObject && IrpSp->FileObject->FsContext) {
         device_extension* Vcb = DeviceObject->DeviceExtension;
 
         if (Vcb->type == VCB_TYPE_FS)
             FsRtlCheckOplock(fcb_oplock(IrpSp->FileObject->FsContext), Irp, NULL, NULL, NULL);
+    }
+
+    // Inside a transaction, the old state of the file is kept before a request that changes it.
+    switch (type) {
+        case FSCTL_SET_COMPRESSION:
+        case FSCTL_SET_OBJECT_ID:
+        case FSCTL_SET_REPARSE_POINT:
+        case FSCTL_DELETE_REPARSE_POINT:
+        case FSCTL_SET_OBJECT_ID_EXTENDED:
+        case FSCTL_SET_SPARSE:
+        case FSCTL_SET_ZERO_DATA:
+        case FSCTL_SET_INTEGRITY_INFORMATION:
+        case FSCTL_DUPLICATE_EXTENTS_TO_FILE:
+            if (((device_extension*)DeviceObject->DeviceExtension)->type != VCB_TYPE_FS)
+                break;
+
+            Status = txf_before_change(IrpSp->FileObject, &t);
+            if (!NT_SUCCESS(Status))
+                return Status;
+
+            break;
+
+        // These two change what no note can put back.
+        case FSCTL_BTRFS_SET_INODE_INFO:
+        case FSCTL_BTRFS_SET_XATTR:
+            if (((device_extension*)DeviceObject->DeviceExtension)->type != VCB_TYPE_FS)
+                break;
+
+            Status = txf_refuse(IrpSp->FileObject);
+            if (!NT_SUCCESS(Status))
+                return Status;
+
+            break;
+
+        default:
+            break;
     }
 
     switch (type) {
@@ -5972,13 +6053,12 @@ NTSTATUS fsctl_request(PDEVICE_OBJECT DeviceObject, PIRP* Pirp, uint32_t type) {
             break;
 
         case FSCTL_TXFS_MODIFY_RM:
-            WARN("STUB: FSCTL_TXFS_MODIFY_RM\n");
-            Status = STATUS_INVALID_DEVICE_REQUEST;
+            Status = STATUS_SUCCESS; // Asks for a bigger transaction log, and we have none.
             break;
 
         case FSCTL_TXFS_QUERY_RM_INFORMATION:
-            WARN("STUB: FSCTL_TXFS_QUERY_RM_INFORMATION\n");
-            Status = STATUS_INVALID_DEVICE_REQUEST;
+            Status = query_txf_log(Irp->AssociatedIrp.SystemBuffer, IrpSp->Parameters.FileSystemControl.OutputBufferLength,
+                                   &Irp->IoStatus.Information);
             break;
 
         case FSCTL_TXFS_ROLLFORWARD_REDO:
@@ -6280,6 +6360,8 @@ NTSTATUS fsctl_request(PDEVICE_OBJECT DeviceObject, PIRP* Pirp, uint32_t type) {
             Status = STATUS_INVALID_DEVICE_REQUEST;
             break;
     }
+
+    txf_after_change(t);
 
     return Status;
 }
