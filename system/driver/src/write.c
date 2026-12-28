@@ -626,6 +626,7 @@ NTSTATUS alloc_chunk(device_extension* Vcb, uint64_t flags, chunk** pc, bool ful
     InitializeListHead(&c->space);
     InitializeListHead(&c->space_size);
     InitializeListHead(&c->deleting);
+    InitializeListHead(&c->committing);
     InitializeListHead(&c->changed_extents);
 
     InitializeListHead(&c->range_locks);
@@ -5108,7 +5109,7 @@ NTSTATUS write_file_safe(device_extension* Vcb, PIRP Irp, bool wait, bool deferr
 
     if (Irp->Flags & IRP_PAGING_IO) {
         // We can't write the trees here, but Windows tries again later. So have them written by then.
-        if (Status == STATUS_DISK_FULL && Vcb->need_write) {
+        if (Status == STATUS_DISK_FULL) {
             LARGE_INTEGER now = { .QuadPart = -1 };
 
             KeSetTimer(&Vcb->flush_thread_timer, now, NULL);
@@ -5118,7 +5119,7 @@ NTSTATUS write_file_safe(device_extension* Vcb, PIRP Irp, bool wait, bool deferr
     }
 
     // Space from deleted files only comes back once the trees are written.
-    if (Status == STATUS_DISK_FULL && wait && Vcb->need_write && NT_SUCCESS(do_flush(Vcb)))
+    if (Status == STATUS_DISK_FULL && wait && NT_SUCCESS(do_flush(Vcb)))
         Status = write_file(Vcb, Irp, wait, deferred_write);
 
     // A write-through handle promises that each write is on the disk when it returns.

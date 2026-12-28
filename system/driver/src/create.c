@@ -1200,7 +1200,10 @@ NTSTATUS open_fcb(_Requires_lock_held_(_Curr_->tree_lock) _Requires_exclusive_lo
                     continue;
 
                 if (ed->disk_num_bytes != 0 && is_tree_unique(Vcb, tp.tree, Irp))
-                    unique = is_extent_unique(Vcb, ed->disk_bytenr, ed->disk_num_bytes, Irp);
+                    // During a save, the disk can still have another user of this extent, such as a snapshot
+                    // deleted a moment ago. The free space caches are never shared, and have to stay in place.
+                    unique = (!Vcb->saving || subvol == Vcb->root_root) &&
+                             is_extent_unique(Vcb, ed->disk_bytenr, ed->disk_num_bytes, Irp);
             }
 
             ext = ExAllocatePoolWithTag(pooltype, offsetof(extent, extent_data) + tp.item->size, ALLOC_TAG);
