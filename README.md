@@ -200,7 +200,8 @@ Windows is a trademark of Microsoft. Microsoft did not make this project.
 
 ## Licence
 
-This project is under the [LGPL](LICENSE), version 3 or later. You may use, change and share it. When you share
-a changed version, you must share its source code too, under the same licence.
+This project is under the [GNU Lesser General Public License](LICENSE) (LGPL), version 3 or later. You may use,
+change and share it. When you share it, built or changed, you must give its source code too. A changed version
+stays under the same licence.
 
 A few parts from other projects keep their own licence. [This list](LICENSES/README.md) names them.
