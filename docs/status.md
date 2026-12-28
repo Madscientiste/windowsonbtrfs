@@ -42,6 +42,10 @@ The tests below ran on Windows 11, with our build of the btrfs driver.
   (EFS), `chkdsk`, and the question "how far can this partition grow or shrink".
 - **Undoing a transaction:** a cancelled Windows update could leave half of its files. Take a
   snapshot first.
+- **SysMain stops with "Element not found":** SysMain is the service that preloads programs. It lists
+  volumes through Windows' device list, and the btrfs boot volume is not in it. The driver makes that
+  volume itself during boot, so Windows refuses it a device interface. Not fixed yet: see
+  `docs/ntfs-checks.md`. `tests/sysmain` fails until it is. The original WinBtrfs has the same gap.
 
 The NTFS tools we replace instead of repairing are in [alternatives.md](alternatives.md).
 
