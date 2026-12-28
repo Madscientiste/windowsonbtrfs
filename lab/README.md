@@ -64,17 +64,20 @@ They are in [../tests](../tests/README.md).
 
 ## Booting Windows from btrfs
 
-1. `bootloader/build.sh master` builds the boot loader, with the fixes in `quibble/patches/`.
-2. `converter/build.sh` builds the tool that converts NTFS to btrfs.
-3. `lab/to-btrfs.sh win10 master` makes the base VM `win10-btrfs-master`.
-4. `HYPERV=0 lab/vm.sh run win10-btrfs-master tests/boot/job` runs the boot test.
+1. `installer/build.sh` builds our install stick. [../installer/README.md](../installer/README.md) says what
+   it needs first.
+2. `tests/install/test.sh win11-stick` installs Windows from it, next to a small Linux. It keeps the result
+   as the base VM `win11-stick`.
+3. `lab/update-driver.sh win11-stick` makes the base VM `win11-stick-patched`, with the driver from
+   `driver/build.sh`. The tests use this one.
 
-After a new Quibble build, `lab/update-bootloader.sh win10-btrfs-master` puts it in that VM
-without converting again.
+After a new Quibble build, `lab/update-bootloader.sh win11-stick` puts it in that VM without installing again.
+
+`lab/to-btrfs.sh win10 master` converts an NTFS base VM instead, into `win10-btrfs-master`.
 
 ## Secure Boot with our own keys
 
-`lab/secure-boot.sh win11-btrfs-pr144-patched` makes the base VM `win11-btrfs-pr144-patched-secureboot`.
+`lab/secure-boot.sh win11-stick-patched` makes the base VM `win11-stick-patched-secureboot`.
 Its firmware has Secure Boot on, and only starts what our own key or Microsoft's signed. The script signs
 the boot loader and its btrfs reader, and turns test mode off. It needs `uv`.
 
@@ -90,15 +93,15 @@ the boot loader and its btrfs reader, and turns test mode off. It needs `uv`.
 
 ## Our own btrfs driver
 
-The driver is WinBtrfs 1.10 with the fixes in `winbtrfs/patches/`. Its certificate is made on this
+The driver is WinBtrfs 1.10 with the fixes in `driver/patches/`. Its certificate is made on this
 machine. These VMs use Windows' test mode, which also loads the driver later than at start-up.
 
 1. `driver/build.sh` builds the driver in a container.
-2. `lab/update-driver.sh win11-btrfs-pr144` makes the base VM `win11-btrfs-pr144-patched` with it.
+2. `lab/update-driver.sh win11-stick` makes the base VM `win11-stick-patched` with it.
 3. `lab/btrfs-progs/build.sh` builds a `btrfs check` without a false error on snapshots.
    `lab/check-disk.sh` uses it.
 
-`--experimental` on the first two adds the patches in `winbtrfs/experimental/`, which are not safe
+`--experimental` on the first two adds the patches in `driver/experimental/`, which are not safe
 for daily use.
 
 ## Hibernation
@@ -124,8 +127,8 @@ make each shutdown a hibernation, and Linux could then change the disk under the
   of the session in a firmware variable. The same session at the next start means the attempt
   never finished. The boot manager stopped on its own screen, or the machine went down before the
   session was marked. Quibble then wipes it, and Windows starts fresh.
-- **The limit:** nothing stops Linux from mounting the partition while Windows is hibernated.
-  A resume after that damages the disk.
+- **A disk that changed meanwhile:** when Linux wrote to the partition after Windows hibernated, the
+  saved session can't come back. Windows starts fresh, and Linux's changes stay.
 
 ## The boot menu and snapshots
 

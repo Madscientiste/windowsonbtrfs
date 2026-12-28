@@ -154,7 +154,7 @@ driver does not set the flag.
 stops with 0xD0000002. That value is the kernel code "not implemented"
 (STATUS_NOT_IMPLEMENTED) wrapped as an error number.
 
-**In the lab VM it runs.** Measured on 2026-12-28 in `win11-btrfs-pr144-patched`: WSearch
+**In the lab VM it runs.** Measured on 2026-12-28 in the lab's Windows on btrfs: WSearch
 started by itself about 3 minutes after each of 3 boots. It did so with patch 41 and without it.
 Windows starts this service late on purpose. Before that, it shows "stopped" with error 1077,
 which only means "not started yet in this boot". Evidence: test.
