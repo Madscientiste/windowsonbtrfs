@@ -578,7 +578,13 @@ pub fn mount_btrfs(id: &str, letter: &str) -> Result<()> {
             return None;
         };
         set_letter(&volume, letter).ok()?;
-        fs::read_dir(format!(r"{letter}\")).ok()
+        // On a second try the driver runs during the format, and mounts the disk before it may write to it.
+        let probe = format!(r"{letter}\wob-probe");
+        if fs::write(&probe, "").is_err() {
+            dismount(letter).ok();
+            return None;
+        }
+        fs::remove_file(probe).ok()
     })
     .map(|_| ())
 }

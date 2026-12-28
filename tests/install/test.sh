@@ -72,9 +72,10 @@ boot_files >"$RUN/boot-files.txt"
 stick="$TMP/stick.img"
 cp --reflink=auto "$STICK" "$stick"
 # The first try fails, because the stick has no Windows number 99. It must give the free space back.
-printf '%s\r\n' "@set install=\"%~dp0wob-install.exe\" install --disk 0 --free-space $FREE" \
-    '@%install% --image 99' '@copy "%~dp0..\wob-install.log" "%~dp0first-try.log"' \
-    '@%install% --size 68719476736' '@wpeutil shutdown' >"$TMP/start.cmd"
+# The stick itself can be disk 0 or 1, and has no free space.
+printf '%s\r\n' "@set install=\"%~dp0wob-install.exe\" install --free-space $FREE" \
+    '@for %%d in (0 1) do @%install% --disk %%d --image 99 & type "%~dp0..\wob-install.log" >>"%~dp0first-try.log"' \
+    '@%install% --size 68719476736 --disk 0 || %install% --size 68719476736 --disk 1' '@wpeutil shutdown' >"$TMP/start.cmd"
 mcopy -o -i "$stick@@1M" "$TMP/start.cmd" ::/wob/
 mcopy -o -i "$stick@@1M" "$ROOT/lab/answer/autounattend.xml" ::/wob/unattend.xml
 mmd -i "$stick@@1M" ::/wob/extra

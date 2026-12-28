@@ -84,7 +84,11 @@ impl Job<'_> {
         }
 
         self.step("partitions");
-        let disk = windows::disks()?
+        let disks = windows::disks()?;
+        for disk in &disks {
+            writeln!(self.log, "{disk:?}")?;
+        }
+        let disk = disks
             .into_iter()
             .find(|disk| disk.number == options.disk)
             .with_context(|| format!("there is no disk {}", options.disk))?;
@@ -93,7 +97,7 @@ impl Job<'_> {
             None => Target::WholeDisk,
         };
         let plan = disk.plan(target, options.size)?;
-        writeln!(self.log, "{disk:?}\n{plan:?}")?;
+        writeln!(self.log, "{plan:?}")?;
         let made = windows::write_partitions(&disk, &plan)?;
         self.added = Some((disk.number, made.iter().map(|p| p.id).collect()));
         let of = |role| {
