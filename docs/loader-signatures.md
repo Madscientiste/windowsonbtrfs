@@ -21,7 +21,11 @@ The check runs on the bytes read from the disk, before the loader reads the prog
 
 A good signature inside the file is enough. Without one, the loader looks for the file's hash in the
 catalog files of `System32\CatRoot`. A catalog is a signed list of file hashes. The loader checks the
-catalog's own signature in the same way.
+catalog's own signature in the same way. A catalog also counts when the file has a signature inside
+that the loader can't read.
+
+A driver can carry two signatures, with the second one stored inside the first. Signing tools do that
+when the first one is SHA-1, for old Windows. The loader reads both, and one good signature is enough.
 
 ## Which boot files need a catalog
 
@@ -47,13 +51,44 @@ that was useful in memory, and tries it first for the next file.
 - **The certificate of our btrfs driver.** `bootloader/build.sh` puts it into the loader. The default is
   the lab's test certificate. `DRIVER_CERT=FILE` gives another one, for the key Shaade makes later.
 
-Both are inside the loader, so the firmware's check of the loader covers them. Only RSA keys of 2048 bits or more and SHA-256,
-SHA-384 or SHA-512 are accepted. SHA-1 signatures are refused. The signer's certificate must list code signing
-among its uses. A certificate with no list of uses is refused.
+Both are inside the loader, so the firmware's check of the loader covers them. Only RSA keys of 2048
+bits or more and SHA-256, SHA-384 or SHA-512 are accepted. SHA-1 signatures are refused. The signer's
+certificate must list code signing among its uses. A certificate with no list of uses is refused.
+
+The build runs `bootloader/keys/check-driver-cert.sh` on `DRIVER_CERT`, and fails for a certificate that
+these rules refuse. Otherwise the loader would build fine, and then refuse our driver at every start.
+A certificate that the loader can't read is left out, and the others stay trusted.
 
 The loader does not look at the dates of certificates. The certificate that signed this kernel is valid
 from August 2026 to August 2027, and Windows must still start after that. The clock of a computer is
 also easy to change.
+
+## Start options
+
+`freeldr.ini` gives Windows its start options, and nobody signs that file. Some options turn off
+Windows' own checks. `TESTSIGNING` is one: Windows then loads drivers that anyone signed.
+
+The Windows kernel looks for each option anywhere in the text. This was read in the code of kernel
+26100.10248: it makes the text upper case, then searches it for about seventy words. So `X=TESTSIGNING`
+turns test mode on too, and a list of bad words can't keep up with seventy options.
+
+With Secure Boot on, the loader does the opposite. A word passes only when all of it is on a short list.
+The loader blanks every other word, and says so on the screen.
+
+- **The list:** `BASEVIDEO`, `BOOTLOG`, `CHECKSIGNATURES`, `NOGUIBOOT`, `NORESUME`, `SAFEBOOT:MINIMAL`,
+  `SAFEBOOT:NETWORK`, `SOS`, and `SUBVOL=` followed by a snapshot's number.
+- **What is lost:** a harmless option that is not on the list is ignored too, such as `NOEXECUTE=OPTIN`.
+  Quibble's own `KERNEL=`, `HAL=` and `DEBUGPORT=` are ignored as well. To allow one more option, add it
+  to `safe_options` in `bootloader/sigcheck.cpp`.
+
+## What the screen says after a refusal
+
+The screen names the file and the reason, then gives advice that fits the reason:
+
+- **The file was changed, or its signature is damaged:** restart and pick a snapshot, or put the
+  original file back.
+- **No signature, or a signer that the loader does not trust:** the file may be the original one. Then
+  this Windows only starts with Secure Boot off, or from a snapshot without the file.
 
 ## The library
 
@@ -79,7 +114,8 @@ An attacker here can write to the disk while Windows is off, but has none of the
 | --- | --- |
 | Changes the kernel, a boot driver, or our btrfs driver | Refused, Windows does not start |
 | Puts an unsigned or self-signed driver in a boot driver's place | Refused |
-| Adds `TESTSIGNING` or `DEBUG` to `freeldr.ini` | The loader ignores the option when Secure Boot is on |
+| Adds `TESTSIGNING` or `DEBUG` to `freeldr.ini`, in any spelling | The loader ignores the option when Secure Boot is on |
+| Gives a boot driver a 250-letter name in the registry | The loader cuts the name in its messages |
 | Puts another program that Microsoft signed in a driver's place, such as an older version | **Accepted** |
 | Changes the registry | **Accepted** |
 | Puts back an older loader that our key signed | **Accepted by the firmware** |
@@ -124,9 +160,14 @@ the VM test reads it.
 - **`bootloader/sigcheck.cpp`:** the check itself. It makes no firmware calls, so it also runs on Linux.
 - **`bootloader/sigload.cpp`:** the firmware side: is Secure Boot on, the catalogs folder, the messages.
 - **`bootloader/patches/verify-signatures.patch`:** the few lines that call them from Quibble.
+- **`bootloader/patches/long-names.patch`:** Quibble built each message in 255 bytes, without a length
+  check on the names in it. A name from the registry could write past that. A message now keeps the
+  first 100 bytes of each name.
 - **`tests/loader-signatures/test.sh DISK`:** runs the check on Linux, on the real files of a VM's disk and
-  on damaged copies. Its `fixtures` folder has three small programs, each signed by its own signer. Only
-  the signer with the code signing use passes.
+  on damaged copies.
+- **`tests/loader-rules/test.sh`:** checks the rules that need no Windows disk. These are the start
+  options, the signer's uses, a second signature inside the first, the build's certificate check, and
+  long names. It uses the small signed programs in `tests/loader-signatures/fixtures`.
 - **`tests/secure-boot/test.sh VM`:** starts a good Windows with Secure Boot on. Then one that asks for
   test mode and has a catalog driver as a boot driver. Then one with a changed byte in a boot driver,
   which must be refused.
@@ -140,3 +181,15 @@ is on.
 - **Windows 10:** only Windows 11 was tested. The lab had no Windows 10 on btrfs at the time.
 - **A real computer:** drivers of other makers were only seen in the VM's `System32\drivers`, not loaded.
 - **A second Windows after a refusal:** the loader was not tried on a snapshot right after it refused one.
+- **Old drivers of other makers:** a boot driver that leads to Microsoft's old root for other companies
+  is refused. The stock WinBtrfs 1.10 is one. As far as we know, Windows itself still starts them.
+- **Drivers signed twice:** only a small program made for the test was tried, not a maker's driver.
+- **A driver from Microsoft's hardware program:** none was loaded. Its signer should lead to the 2010
+  root and have the code signing use. One start with such a boot driver would show it.
+- **Catalogs with SHA-1 hashes only:** the loader skips them, so a driver they list is refused.
+- **Insider preview Windows:** its kernel may lead to another Microsoft root, and would then be refused.
+  This comes from memory and was not checked.
+- **The start options in other parts of Windows:** only the kernel's search was read. The short list
+  does not depend on it.
+- **Other long texts from the registry:** only the names in Quibble's messages are cut. Its reading of
+  the registry has more fixed-size buffers that were not reviewed.

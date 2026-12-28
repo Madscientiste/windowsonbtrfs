@@ -83,7 +83,8 @@ the boot loader and its btrfs reader, and turns test mode off. It needs `uv`.
   and refuses to start Windows when one fails. It trusts Microsoft's root for Windows and the lab's test
   certificate for our driver. [../docs/loader-signatures.md](../docs/loader-signatures.md) says what this
   protects and what it does not.
-- **Test mode:** with Secure Boot on, Quibble ignores `TESTSIGNING` in `freeldr.ini`.
+- **Test mode:** with Secure Boot on, Quibble only passes a short list of harmless options from
+  `freeldr.ini` to Windows. `TESTSIGNING` is not on it.
 - **`BUILD=NAME`:** `lab/update-bootloader.sh` and `lab/secure-boot.sh` then take the loader that
   `bootloader/build.sh` built with the same `BUILD`.
 
