@@ -1,0 +1,393 @@
+/* Sleep and hibernation.
+ *
+ * While Windows sleeps, another system can change the disk. Windows then wakes up with an old idea
+ * of what is where, and its first write would destroy data. So no write leaves the driver from the
+ * moment Windows goes to sleep until the disk has proven to be as we left it. */
+
+#include "btrfs_drv.h"
+
+#ifndef _MSC_VER
+DECLSPEC_IMPORT void __stdcall HalReturnToFirmware(ULONG Action);
+#define HalRebootRoutine 3
+#endif
+
+extern LIST_ENTRY VcbList;
+extern PDRIVER_OBJECT drvobj;
+
+#define WAIT_STEP_MS 10
+#define DRAIN_STEPS 6000 // a minute
+#define READ_TRIES 50
+#define READ_STEP_MS 200
+
+static KSPIN_LOCK sleep_lock;
+static KEVENT awake;
+static LONG asleep;  // set until the disks are checked
+static LONG naps;
+static ULONGLONG slept_before;
+static bool checking, check_again;
+static LONG writers;
+static PIO_WORKITEM check_item;
+
+typedef struct {
+    uint32_t type; // VCB_TYPE_WATCHER
+    PDEVICE_OBJECT lower;
+    PIO_WORKITEM drain_item;
+    PIRP sleep_irp;
+} watcher_extension;
+
+static PDRIVER_DISPATCH real_dispatch[IRP_MJ_MAXIMUM_FUNCTION + 1];
+static KMUTEX watcher_lock;
+
+static void wait_ms(ULONG ms) {
+    LARGE_INTEGER time;
+
+    time.QuadPart = -10000ll * ms;
+    KeDelayExecutionThread(KernelMode, false, &time);
+}
+
+static void wake_up(void);
+
+// How long the computer has slept since it started.
+static ULONGLONG time_slept(void) {
+    ULONGLONG unbiased = KeQueryUnbiasedInterruptTime();
+
+    return KeQueryInterruptTime() - unbiased;
+}
+
+LONG sleep_count(void) {
+    return InterlockedCompareExchange(&naps, 0, 0);
+}
+
+// Goes around each group of writes, from sending them to their end. Must not be nested.
+void begin_disk_write(void) {
+    while (true) {
+        InterlockedIncrement(&writers);
+
+        if (InterlockedCompareExchange(&asleep, 0, 0) == 0)
+            return;
+
+        InterlockedDecrement(&writers);
+
+        // The caller may hold a lock that another driver needs before Windows gets to wake our disk up.
+        // So look at the clock too: it only shows more sleep once the computer is running again.
+        LARGE_INTEGER second;
+        second.QuadPart = -10000000;
+
+        if (KeWaitForSingleObject(&awake, Executive, KernelMode, false, &second) == STATUS_TIMEOUT &&
+            time_slept() > slept_before + 5000000)
+            wake_up();
+    }
+}
+
+void end_disk_write(void) {
+    InterlockedDecrement(&writers);
+}
+
+static bool is_gone(NTSTATUS Status) {
+    return Status == STATUS_NO_SUCH_DEVICE || Status == STATUS_DEVICE_DOES_NOT_EXIST || Status == STATUS_DELETE_PENDING ||
+           Status == STATUS_DEVICE_NOT_CONNECTED || Status == STATUS_DEVICE_REMOVED || Status == STATUS_NO_MEDIA_IN_DEVICE;
+}
+
+// The checksum covers the whole superblock, and each mount for writing changes it.
+static NTSTATUS read_csum(PDEVICE_OBJECT devobj, PFILE_OBJECT fileobj, uint8_t* csum) {
+    NTSTATUS Status;
+    struct btrfs_super_block* sb;
+    ULONG to_read = (ULONG)sector_align(sizeof(struct btrfs_super_block), max(devobj->SectorSize, 1));
+
+    sb = ExAllocatePoolWithTag(NonPagedPool, to_read, ALLOC_TAG);
+    if (!sb)
+        return STATUS_INSUFFICIENT_RESOURCES;
+
+    Status = sync_read_phys(devobj, fileobj, superblock_addrs[0], to_read, (PUCHAR)sb, true);
+    if (NT_SUCCESS(Status))
+        RtlCopyMemory(csum, sb->csum, sizeof(sb->csum));
+
+    ExFreePool(sb);
+
+    return Status;
+}
+
+void remember_superblock(device* dev) {
+    NTSTATUS Status = read_csum(dev->devobj, dev->fileobj, dev->written_csum);
+
+    if (!NT_SUCCESS(Status)) {
+        ERR("could not read the superblock: %08lx\n", Status);
+        RtlZeroMemory(dev->written_csum, sizeof(dev->written_csum));
+    }
+}
+
+static bool same_as_before(PDEVICE_OBJECT devobj, device* dev) {
+    NTSTATUS Status = STATUS_SUCCESS;
+    uint8_t csum[sizeof(dev->written_csum)];
+
+    // The disk itself is still waking up.
+    for (unsigned int i = 0; i < READ_TRIES; i++) {
+        Status = read_csum(devobj, dev->fileobj, csum);
+
+        if (NT_SUCCESS(Status))
+            return RtlCompareMemory(csum, dev->written_csum, sizeof(csum)) == sizeof(csum);
+
+        // Somebody unplugged the disk. Nothing can be written to it any more.
+        if (is_gone(Status))
+            return true;
+
+        wait_ms(READ_STEP_MS);
+    }
+
+    ERR("could not read the superblock after waking up: %08lx\n", Status);
+
+    return false;
+}
+
+// Takes no locks: their owners may be waiting for this to finish. The lists of volumes and disks only
+// change between begin_disk_write and end_disk_write, so they stay the same during the check.
+_Function_class_(IO_WORKITEM_ROUTINE)
+static void __stdcall check_disks(PDEVICE_OBJECT DeviceObject, PVOID con) {
+    bool done;
+
+    UNUSED(DeviceObject);
+    UNUSED(con);
+
+    do {
+        LONG nap = naps;
+        KIRQL irql;
+
+        for (LIST_ENTRY* le = VcbList.Flink; le != &VcbList; le = le->Flink) {
+            device_extension* Vcb = CONTAINING_RECORD(le, device_extension, list_entry);
+
+            for (LIST_ENTRY* le2 = Vcb->devices.Flink; le2 != &Vcb->devices; le2 = le2->Flink) {
+                device* dev = CONTAINING_RECORD(le2, device, list_entry);
+                PDEVICE_OBJECT devobj = dev->devobj; // becomes NULL when somebody unplugs the disk
+                bool same;
+
+                if (!devobj)
+                    continue;
+
+                ObReferenceObject(devobj);
+                same = same_as_before(devobj, dev);
+                ObDereferenceObject(devobj);
+
+                if (!same) {
+                    ERR("another system changed the disk during sleep, restarting\n");
+
+                    // Not a bugcheck: that writes a dump to where the page file used to be.
+                    HalReturnToFirmware(HalRebootRoutine);
+                }
+            }
+        }
+
+        KeAcquireSpinLock(&sleep_lock, &irql);
+
+        if (nap == naps) {
+            InterlockedExchange(&asleep, 0);
+            KeSetEvent(&awake, 0, false);
+        }
+
+        // Windows went back to sleep during the check.
+        done = nap == naps || !check_again;
+        checking = !done;
+        check_again = false;
+
+        KeReleaseSpinLock(&sleep_lock, irql);
+    } while (!done);
+}
+
+static void close_gate(void) {
+    KIRQL irql;
+
+    KeAcquireSpinLock(&sleep_lock, &irql);
+    naps++;
+    check_again = false; // an older wake-up must not open the gate
+    slept_before = time_slept();
+    KeClearEvent(&awake);
+    InterlockedExchange(&asleep, 1);
+    KeReleaseSpinLock(&sleep_lock, irql);
+}
+
+// A write that the disk holds back would otherwise go out before the check.
+static void drain_writes(void) {
+    unsigned int i;
+
+    for (i = 0; i < DRAIN_STEPS && InterlockedCompareExchange(&writers, 0, 0) != 0; i++)
+        wait_ms(WAIT_STEP_MS);
+
+    if (i == DRAIN_STEPS)
+        ERR("going to sleep with %li writes not finished\n", writers);
+}
+
+static NTSTATUS pass_power_irp(watcher_extension* ext, PIRP Irp) {
+    PoStartNextPowerIrp(Irp);
+    IoSkipCurrentIrpStackLocation(Irp);
+
+    return PoCallDriver(ext->lower, Irp);
+}
+
+_Function_class_(IO_WORKITEM_ROUTINE)
+static void __stdcall drain_and_pass(PDEVICE_OBJECT DeviceObject, PVOID con) {
+    watcher_extension* ext = DeviceObject->DeviceExtension;
+
+    UNUSED(con);
+
+    drain_writes();
+    pass_power_irp(ext, ext->sleep_irp);
+}
+
+static void wake_up(void) {
+    KIRQL irql;
+    bool start;
+
+    KeAcquireSpinLock(&sleep_lock, &irql);
+    start = asleep && !checking;
+    check_again = asleep && checking;
+    checking = checking || start;
+    KeReleaseSpinLock(&sleep_lock, irql);
+
+    if (start)
+        IoQueueWorkItem(check_item, check_disks, CriticalWorkQueue, NULL);
+}
+
+_Function_class_(IO_COMPLETION_ROUTINE)
+static NTSTATUS __stdcall usage_completion(PDEVICE_OBJECT DeviceObject, PIRP Irp, PVOID con) {
+    PDEVICE_OBJECT lower = con;
+
+    // The disk below can't be paged out any more once it holds a page file, so neither can we.
+    if (lower->Flags & DO_POWER_PAGABLE)
+        DeviceObject->Flags |= DO_POWER_PAGABLE;
+    else
+        DeviceObject->Flags &= ~DO_POWER_PAGABLE;
+
+    if (Irp->PendingReturned)
+        IoMarkIrpPending(Irp);
+
+    return STATUS_CONTINUE_COMPLETION;
+}
+
+static NTSTATUS watcher_dispatch(PDEVICE_OBJECT DeviceObject, PIRP Irp) {
+    watcher_extension* ext = DeviceObject->DeviceExtension;
+    PIO_STACK_LOCATION IrpSp = IoGetCurrentIrpStackLocation(Irp);
+    PDEVICE_OBJECT lower = ext->lower;
+    UCHAR major = IrpSp->MajorFunction, minor = IrpSp->MinorFunction;
+    NTSTATUS Status;
+
+    if (major == IRP_MJ_POWER) {
+        if (minor == IRP_MN_SET_POWER && IrpSp->Parameters.Power.Type == SystemPowerState) {
+            SYSTEM_POWER_STATE state = IrpSp->Parameters.Power.State.SystemState;
+
+            if (state == PowerSystemWorking)
+                wake_up();
+            else if (state < PowerSystemShutdown && check_item) {
+                close_gate();
+
+                if (KeGetCurrentIrql() < DISPATCH_LEVEL)
+                    drain_writes();
+                else {
+                    IoMarkIrpPending(Irp);
+                    ext->sleep_irp = Irp;
+                    IoQueueWorkItem(ext->drain_item, drain_and_pass, CriticalWorkQueue, NULL);
+                    return STATUS_PENDING;
+                }
+            }
+        }
+
+        return pass_power_irp(ext, Irp);
+    }
+
+    if (major == IRP_MJ_PNP && minor == IRP_MN_DEVICE_USAGE_NOTIFICATION) {
+        IoCopyCurrentIrpStackLocationToNext(Irp);
+        IoSetCompletionRoutine(Irp, usage_completion, lower, true, true, true);
+        return IoCallDriver(lower, Irp);
+    }
+
+    IoSkipCurrentIrpStackLocation(Irp);
+    Status = IoCallDriver(lower, Irp);
+
+    if (major == IRP_MJ_PNP && minor == IRP_MN_REMOVE_DEVICE) {
+        IoDetachDevice(lower);
+        IoFreeWorkItem(ext->drain_item);
+        IoDeleteDevice(DeviceObject);
+    }
+
+    return Status;
+}
+
+_Function_class_(DRIVER_DISPATCH)
+static NTSTATUS __stdcall dispatch(PDEVICE_OBJECT DeviceObject, PIRP Irp) {
+    uint32_t* type = DeviceObject->DeviceExtension;
+
+    if (type && *type == VCB_TYPE_WATCHER)
+        return watcher_dispatch(DeviceObject, Irp);
+
+    return real_dispatch[IoGetCurrentIrpStackLocation(Irp)->MajorFunction](DeviceObject, Irp);
+}
+
+// Puts a small device on top of the partition's, to hear when its disk goes to sleep. Our own devices are
+// no use for that: they are not in the stack of the disk, so Windows gives them no fixed order with it. The
+// system-wide callback for sleep comes too early, as Windows still waits for writes after it.
+void watch_sleep(PDEVICE_OBJECT devobj) {
+    NTSTATUS Status;
+    PDEVICE_OBJECT watcher, top = IoGetAttachedDeviceReference(devobj);
+    watcher_extension* ext;
+    bool found = false;
+
+    KeWaitForSingleObject(&watcher_lock, Executive, KernelMode, false, NULL);
+
+    while (top) {
+        PDEVICE_OBJECT next = IoGetLowerDeviceObject(top);
+        uint32_t* type = top->DeviceExtension;
+
+        found = found || (top->DriverObject == drvobj && type && *type == VCB_TYPE_WATCHER);
+        ObDereferenceObject(top);
+        top = next;
+    }
+
+    if (found)
+        goto end;
+
+    Status = IoCreateDevice(drvobj, sizeof(watcher_extension), NULL, devobj->DeviceType, 0, false, &watcher);
+    if (!NT_SUCCESS(Status)) {
+        ERR("IoCreateDevice returned %08lx\n", Status);
+        goto end;
+    }
+
+    ext = watcher->DeviceExtension;
+    ext->type = VCB_TYPE_WATCHER;
+    ext->drain_item = IoAllocateWorkItem(watcher);
+    if (!ext->drain_item) {
+        ERR("out of memory\n");
+        IoDeleteDevice(watcher);
+        goto end;
+    }
+
+    Status = IoAttachDeviceToDeviceStackSafe(watcher, devobj, &ext->lower);
+    if (!NT_SUCCESS(Status)) {
+        ERR("IoAttachDeviceToDeviceStackSafe returned %08lx\n", Status);
+        IoFreeWorkItem(ext->drain_item);
+        IoDeleteDevice(watcher);
+        goto end;
+    }
+
+    watcher->Characteristics |= ext->lower->Characteristics & (FILE_REMOVABLE_MEDIA | FILE_READ_ONLY_DEVICE | FILE_FLOPPY_DISKETTE);
+    watcher->Flags |= ext->lower->Flags & (DO_BUFFERED_IO | DO_DIRECT_IO | DO_POWER_PAGABLE);
+    watcher->Flags &= ~DO_DEVICE_INITIALIZING;
+
+end:
+    KeReleaseMutex(&watcher_lock, false);
+}
+
+// Comes after the driver has filled in its MajorFunction table.
+void init_sleep(PDEVICE_OBJECT DeviceObject) {
+    KeInitializeSpinLock(&sleep_lock);
+    KeInitializeEvent(&awake, NotificationEvent, true);
+    KeInitializeMutex(&watcher_lock, 0);
+
+    check_item = IoAllocateWorkItem(DeviceObject);
+    if (!check_item)
+        ERR("out of memory\n");
+
+    for (unsigned int i = 0; i <= IRP_MJ_MAXIMUM_FUNCTION; i++) {
+        real_dispatch[i] = drvobj->MajorFunction[i];
+        drvobj->MajorFunction[i] = dispatch;
+    }
+}
+
+// SPDX-License-Identifier: LGPL-3.0-or-later
