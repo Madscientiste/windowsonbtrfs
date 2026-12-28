@@ -122,7 +122,8 @@ make each shutdown a hibernation, and Linux could then change the disk under the
   `/NORESUME` in `freeldr.ini`.
 - **A snapshot that hibernated:** its session is never resumed, because another Windows may have changed the
   disk since. Quibble can't wipe that file, as snapshots can share its blocks. Quibble's own loader then
-  starts the snapshot fresh.
+  starts the snapshot fresh. Most snapshots still share the file of the normal Windows. Quibble then sees the
+  session there, so the normal entry resumes it, and any other entry wipes it for both.
 - **A refused resume:** Microsoft's boot manager then asks for `winload.efi`, to start Windows
   itself. That start would skip our note for the driver, so Quibble's btrfs reader watches for it. Quibble wipes the session and restarts the machine,
   and Windows starts fresh. The same happens when the boot manager returns to Quibble.

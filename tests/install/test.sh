@@ -143,7 +143,7 @@ if [ -n "$VM" ]; then
     disk="$RUN/vm/disk.qcow2"
     find_windows "$disk"
     part "$ESP_START" "$ESP_SIZE" "$TMP/new.boot"
-    mcopy -i "$TMP/new.boot" ::/EFI/Microsoft/Boot/freeldr.ini "$RUN/vm/" # for tools/lab/update-driver.sh
+    mcopy -i "$TMP/new.boot" ::/EFI/WindowsOnBtrfs/freeldr.ini "$RUN/vm/" # for tools/lab/update-driver.sh
     mv "$RUN/vm" "$LAB/vms/$VM"
 fi
 echo "PASS: Windows is installed in $((SECONDS - start)) s, and the Linux beside it did not change"

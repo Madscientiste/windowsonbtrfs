@@ -18,6 +18,11 @@ switch ($start) {
     }
     2 {
         Say "start 2 in: $(Get-Content C:\lab\who.txt)"
+        # A new hibernation file. Until then the snapshot shares the blocks of the normal Windows' file, and our
+        # loader sees the session there too: it then resumes it at once, on a disk that did not change.
+        powercfg /h off
+        powercfg /h on
+        powercfg /h /type full
         New-Item -ItemType File $marker | Out-Null
         Write-VolumeCache C
         $before = Get-Date
