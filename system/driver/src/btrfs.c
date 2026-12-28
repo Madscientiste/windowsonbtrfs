@@ -1228,7 +1228,6 @@ static NTSTATUS __stdcall drv_query_volume_information(_In_ PDEVICE_OBJECT Devic
 
             break;
         }
-#endif
 
         default:
             Status = STATUS_INVALID_PARAMETER;
@@ -1978,6 +1977,9 @@ static NTSTATUS close_file(_In_ PFILE_OBJECT FileObject, _In_ PIRP Irp) {
 
         if (ccb->filename.Buffer)
             ExFreePool(ccb->filename.Buffer);
+
+        if (ccb->reparse_entries)
+            ExFreePool(ccb->reparse_entries);
 
         // FIXME - use refcounts for fileref
         fileref = ccb->fileref;
