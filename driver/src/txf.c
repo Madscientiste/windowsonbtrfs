@@ -998,12 +998,20 @@ static NTSTATUS share_extents(struct _fcb* from_fcb, struct _fcb* to_fcb, LIST_E
         }
     }
 
+    // The list is in the order of the offsets, and every search in it counts on that. The extents that
+    // to_fcb no longer uses are still in it until the next save, so the new ones can't just go to its end.
+    le = to_fcb->extents.Flink;
+
     while (!IsListEmpty(&added)) {
         extent* ext = CONTAINING_RECORD(RemoveHeadList(&added), extent, list_entry);
 
-        if (NT_SUCCESS(Status))
-            InsertTailList(&to_fcb->extents, &ext->list_entry);
-        else {
+        if (NT_SUCCESS(Status)) {
+            while (le != &to_fcb->extents && CONTAINING_RECORD(le, extent, list_entry)->offset < ext->offset) {
+                le = le->Flink;
+            }
+
+            InsertTailList(le, &ext->list_entry); // before le
+        } else {
             if (ext->csum)
                 ExFreePool(ext->csum);
 
