@@ -88,8 +88,8 @@ with `KEEP=1` to look at the disks. A test makes small disks on top of a base VM
 - **`windows-update/test.sh VM`:** installs a real monthly Windows update (a 5 GB download),
   restarts, and compares the version number. Run it on an NTFS VM too, to know that the update is good.
 - **`resize/test.sh VM [GIB]`:** shrinks `C:` to 25 GiB with `wob-resize`, while two programs write
-  files. The driver has to move data for that. Windows first turns off its page file and memory dumps,
-  because the driver can't move them. Windows restarts, then `C:` grows back and Windows
+  files. Windows first writes 768 MB that the driver has to move. Before that, it turns off its page
+  file and memory dumps, because the driver can't move them. It needs a driver with patch 45. Windows restarts, then `C:` grows back and Windows
   restarts again. Each time, every file must be whole. Linux then checks the disk, and the partition
   table must be as before.
 - **`resize-cut/test.sh VM [GIB]`:** cuts the power while the driver moves data for a shrink. The
