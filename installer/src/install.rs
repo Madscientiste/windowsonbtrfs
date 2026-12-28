@@ -264,6 +264,7 @@ impl Job<'_> {
         )?;
         let key = format!(r"{HIVE}\ControlSet001\Services\btrfs");
         let ours = format!(r"{key}\{btrfs}");
+        let pnp = format!(r"{HIVE}\ControlSet001\Control\Pnp");
         let values = [
             (&key, "Type", "REG_DWORD", "1"),
             (&key, "Start", "REG_DWORD", "1"),
@@ -279,6 +280,8 @@ impl Job<'_> {
             // Windows may read the disk of a Linux beside it, and only write to its own.
             (&key, "Readonly", "REG_DWORD", "1"),
             (&ours, "Readonly", "REG_DWORD", "0"),
+            // Windows looks for its disk once, and stops when it comes late. This lets it retry for 30 seconds.
+            (&pnp, "PollBootPartitionTimeout", "REG_DWORD", "30000"),
         ];
         let result = values.iter().try_for_each(|(key, name, kind, value)| {
             self.run_tool(

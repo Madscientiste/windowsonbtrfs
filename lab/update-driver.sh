@@ -27,6 +27,8 @@ $sys = "C:\Windows\System32\drivers\$name"
 Copy-Item "$job\btrfs.sys" $sys
 if ((Get-FileHash $sys).Hash -ne (Get-FileHash "$job\btrfs.sys").Hash) { throw 'the copy differs' }
 Set-ItemProperty HKLM:\SYSTEM\CurrentControlSet\Services\btrfs ImagePath "system32\drivers\$name"
+# The installer sets this too. Without it, Windows looks for its disk only once.
+Set-ItemProperty HKLM:\SYSTEM\CurrentControlSet\Control\Pnp PollBootPartitionTimeout 30000 -Type DWord
 PS
 HYPERV=0 RUN_DIR="$TMP/run" "$ROOT/lab/vm.sh" run "$VM" "$TMP/job"
 tr -d '\0' <"$TMP/run/out/status.txt" | grep -q exit-ok || die "the driver was not installed"
