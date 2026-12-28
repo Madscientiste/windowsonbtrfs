@@ -6,7 +6,7 @@
 set -euo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
-. "$HERE/../../lab/env.sh"
+. "$HERE/../../tools/lab/env.sh"
 VM="${1:-win11}"
 RUN="${RUN_DIR:-$LAB/runs/$(date +%Y%m%d-%H%M%S)-$VM-data-drive}"
 use_btrfs_progs
@@ -23,7 +23,7 @@ cp "$HERE/job/run.ps1" "$RUN/job/"
 pack_winbtrfs "$RUN/job/winbtrfs"
 
 echo "[3/4] Running it in the $VM VM"
-RUN_DIR="$RUN/vm" "$ROOT/lab/vm.sh" run "$VM" "$RUN/job" "$RUN/btrfs.img" || echo "the VM run failed; checking what is there"
+RUN_DIR="$RUN/vm" "$ROOT/tools/lab/vm.sh" run "$VM" "$RUN/job" "$RUN/btrfs.img" || echo "the VM run failed; checking what is there"
 
 echo "[4/4] Checking the disk from Linux"
 "$HERE/verify.sh" "$RUN"

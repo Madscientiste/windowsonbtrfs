@@ -1,7 +1,7 @@
 # Status
 
 Updated on 2026-12-28. The plan is in [plan.md](plan.md), the lab guide in
-[../lab/README.md](../lab/README.md).
+[../tools/lab/README.md](../tools/lab/README.md).
 
 ## Where it stands
 
@@ -29,7 +29,7 @@ The tests below ran on Windows 11, with our build of the btrfs driver.
   The checksum still matches what is on the disk. Before this fix, Windows could not read such a block
   any more.
 - **NVMe:** Windows starts from an NVMe disk.
-- **Resizing the Windows volume:** [`wob-resize`](../resize/README.md) shrank `C:` from 64 to 25 GiB while
+- **Resizing the Windows volume:** [`wob-resize`](../apps/resize/README.md) shrank `C:` from 64 to 25 GiB while
   programs wrote files. It then grew `C:` to 67 GiB, the end of the disk, and 16 GiB of files filled the
   new space at once. This ran on a disk made by our installer, with Linux in front of Windows. A power
   cut during the data move, or right after the partition change, left the disk clean. The page file and
@@ -111,7 +111,7 @@ numbers are only a rough guide.
 
 ## The driver bugs
 
-Each fix is one patch in `driver/patches/`. Our own driver will need the same rules.
+Each fix is one patch in `system/driver/patches/`. Our own driver will need the same rules.
 
 - **Lost files after a power cut** (01, 03): "flush" and write-through did not save the
   index of the disk. Files that Windows called safe were gone.
@@ -214,8 +214,8 @@ bytes where a file has a long run of zeros. It damaged 251 of the 253 signed dri
 `btrfs check` saw nothing, because it does not know what a file should contain.
 
 The cause is a copy loop that promises the compiler aligned addresses. At `-O3`, GCC 14 and 15
-then skip some bytes. `converter/patches/unaligned-copy.patch` fixes it.
-`lab/to-btrfs.sh` now also compares system files with Microsoft's signatures. The Windows 10
+then skip some bytes. `tools/converter/patches/unaligned-copy.patch` fixes it.
+`tools/lab/to-btrfs.sh` now also compares system files with Microsoft's signatures. The Windows 10
 VM was not affected: all 837 signed files match.
 
 A second bug only cost speed. The unpacked files kept the mark "this file is compressed", so the
@@ -224,7 +224,7 @@ driver opened each one to list a folder. `unpacked-attributes.patch` removes the
 
 ## The Quibble bugs
 
-The fixes are in `bootloader/patches/`, and `bootloader/build.sh` applies them. The first
+The fixes are in `system/bootloader/patches/`, and `system/bootloader/build.sh` applies them. The first
 three each stopped the boot before the next could show.
 
 - **A variable never set** (`loader-pages-spanned.patch`): Quibble wrote through an address
@@ -253,7 +253,7 @@ three each stopped the boot before the next could show.
   its first start. Quibble refused to go on without one. It now loads every boot driver instead.
 
 To find where Windows stops, freeze the VM and read its registers and stack through QEMU's
-monitor. `lab/debug/symbols.py` then turns the addresses into kernel function names.
+monitor. `tools/lab/debug/symbols.py` then turns the addresses into kernel function names.
 
 ## The admin account problem, solved
 
@@ -267,11 +267,11 @@ Administrators group. The computer is now `LAB-VM`, and `lab` is an administrato
 - **swtpm on Ubuntu:** its AppArmor profile looked like it could block QEMU's connection
   to the virtual TPM. It did not on the devbox.
 - **Ntfs2btrfs:** version 20260810 needs CMake 3.28, and Ubuntu 22.04 has 3.22.
-  `converter/build.sh` builds it in a container.
+  `tools/converter/build.sh` builds it in a container.
 - **Windows takes the boot back:** once it can read its boot partition, it makes its own loader
   the first choice again, and that loader can't read btrfs. The lab puts Quibble in that place
   too, and keeps the original as `bootmgfw-microsoft.efi`. A Windows update may undo this.
-- **Hyper-V features:** `lab/vm.sh` turns them on. Upstream Quibble can hang with them,
+- **Hyper-V features:** `tools/lab/vm.sh` turns them on. Upstream Quibble can hang with them,
   so set `HYPERV=0` for its tests.
 - **Windows 11 version:** the VM says build 26300, but its kernel is 26100.10248. The
   Quibble patch is for 26100, so no other VM is needed.
@@ -279,11 +279,11 @@ Administrators group. The computer is now `LAB-VM`, and `lab` is an administrato
 - **Devbox disk space:** 111 GB free on 2026-12-26, shared with the homelab. The lab used
   48 GB on the laptop. Keep it under 60 GB there: delete the downloaded images in
   `.lab/iso/cache` once the ISOs are built, and old test runs.
-- **Typing into a VM:** `lab/type.py SOCKET "text" +ctrl+shift+ret` types on the French
+- **Typing into a VM:** `tools/lab/type.py SOCKET "text" +ctrl+shift+ret` types on the French
   keyboard layout.
 
 ## Moving to another machine
 
 Git holds the scripts and docs. The ISOs and VMs are in `.lab/`, which git ignores.
-`lab/fetch-windows.sh` and `lab/vm.sh install` rebuild them. The other machine needs KVM
+`tools/lab/fetch-windows.sh` and `tools/lab/vm.sh install` rebuild them. The other machine needs KVM
 and the tools listed in the lab guide.

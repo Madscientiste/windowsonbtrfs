@@ -2,15 +2,15 @@
 # Installs Windows on btrfs from the USB stick, in the free space of a disk that already holds a Linux.
 # Windows must reach the desktop, start from its own entry in the firmware's list, and leave the Linux as it was,
 # also when somebody opens the Linux files in Windows.
-# Usage: tests/install/test.sh [VM]     (needs installer/build.sh first)
+# Usage: tests/install/test.sh [VM]     (needs apps/installer/build.sh first)
 #   VM: keeps the result as a base VM with this name
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
-. "$HERE/../../lab/env.sh"
+. "$HERE/../../tools/lab/env.sh"
 find_ovmf
 use_btrfs_progs
 STICK="$LAB/installer/stick.img"
-[ -f "$STICK" ] || die "run installer/build.sh first"
+[ -f "$STICK" ] || die "run apps/installer/build.sh first"
 RUN="${RUN_DIR:-$LAB/runs/$(date +%Y%m%d-%H%M%S)-install}"
 VM="${1:-}"
 [ -z "$VM" ] || [ ! -e "$LAB/vms/$VM" ] || die "$VM already exists"
@@ -64,7 +64,7 @@ mkfs.btrfs -q -L arch -d single -m dup "$TMP/root1.raw" "$TMP/root2.raw"
 dd if="$TMP/root1.raw" of="$TMP/disk.raw" bs=1M seek=512 conv=notrunc,sparse status=none
 dd if="$TMP/root2.raw" of="$TMP/disk.raw" bs=1M seek=1792 conv=notrunc,sparse status=none
 qemu-img convert -O qcow2 "$TMP/disk.raw" "$disk"
-"$ROOT/lab/linux-vm.sh" "$disk" "$HERE/linux.sh" >"$RUN/linux.log" 2>&1 || true
+"$ROOT/tools/lab/linux-vm.sh" "$disk" "$HERE/linux.sh" >"$RUN/linux.log" 2>&1 || true
 grep -aq '^READY' "$RUN/linux.log" || die "the Linux did not write its files, see $RUN/linux.log"
 before="$(linux_hash)"
 boot_files >"$RUN/boot-files.txt"
@@ -78,9 +78,9 @@ printf '%s\r\n' "@set install=\"%~dp0wob-install.exe\" install --free-space $FRE
     '@for %%d in (0 1) do @%install% --disk %%d --image 99 & type "%~dp0..\wob-install.log" >>"%~dp0first-try.log"' \
     '@%install% --size 68719476736 --disk 0 || %install% --size 68719476736 --disk 1' '@wpeutil shutdown' >"$TMP/start.cmd"
 mcopy -o -i "$stick@@1M" "$TMP/start.cmd" ::/wob/
-mcopy -o -i "$stick@@1M" "$ROOT/lab/answer/autounattend.xml" ::/wob/unattend.xml
+mcopy -o -i "$stick@@1M" "$ROOT/tools/lab/answer/autounattend.xml" ::/wob/unattend.xml
 mmd -i "$stick@@1M" ::/wob/extra
-mcopy -i "$stick@@1M" "$ROOT"/lab/answer/{specialize,finish,lab-runner}.ps1 ::/wob/extra/
+mcopy -i "$stick@@1M" "$ROOT"/tools/lab/answer/{specialize,finish,lab-runner}.ps1 ::/wob/extra/
 
 echo "Installing. Watch: VNC 127.0.0.1:$((5900 + ${VNC:-1}))"
 cp "$OVMF_VARS" "$RUN/vm/vars.fd"
@@ -98,16 +98,16 @@ mcopy -n -i "$stick@@1M" ::/wob/first-try.log ::/wob-install.log "$RUN/" || die 
 grep -q '^removed the new partitions' "$RUN/first-try.log" || die "FAIL: the first try left its partitions, see $RUN/first-try.log"
 ! grep '^error:' "$RUN/wob-install.log" || die "FAIL: see $RUN/wob-install.log"
 echo "installed in $((SECONDS - start)) s"
-"$ROOT/lab/check-disk.sh" "$disk" >"$RUN/check-1.txt" || die "FAIL: btrfs check, see $RUN/check-1.txt"
+"$ROOT/tools/lab/check-disk.sh" "$disk" >"$RUN/check-1.txt" || die "FAIL: btrfs check, see $RUN/check-1.txt"
 
 ln -s "$RUN/vm" "$LAB/vms/$name"
-xorriso -as mkisofs -quiet -J -V LABANSWER -o "$RUN/vm/answer.iso" "$ROOT/lab/answer"
-"$ROOT/lab/vm.sh" resume "$name" >"$RUN/first-start.log" 2>&1 ||
+xorriso -as mkisofs -quiet -J -V LABANSWER -o "$RUN/vm/answer.iso" "$ROOT/tools/lab/answer"
+"$ROOT/tools/lab/vm.sh" resume "$name" >"$RUN/first-start.log" 2>&1 ||
     die "FAIL: Windows did not finish its setup, see $RUN/first-start.log"
 same "during the setup of Windows"
-"$ROOT/lab/check-disk.sh" "$disk" >"$RUN/check-2.txt" || die "FAIL: btrfs check, see $RUN/check-2.txt"
+"$ROOT/tools/lab/check-disk.sh" "$disk" >"$RUN/check-2.txt" || die "FAIL: btrfs check, see $RUN/check-2.txt"
 
-RUN_DIR="$RUN/beside" "$ROOT/lab/vm.sh" run "$name" "$HERE/job" >"$RUN/beside.log" 2>&1 ||
+RUN_DIR="$RUN/beside" "$ROOT/tools/lab/vm.sh" run "$name" "$HERE/job" >"$RUN/beside.log" 2>&1 ||
     die "FAIL: Windows and the Linux disk, see $RUN/beside.log"
 disk="$RUN/beside/disk.qcow2"
 same "while Windows read it"
@@ -116,7 +116,7 @@ if [ -n "$VM" ]; then
     disk="$RUN/vm/disk.qcow2"
     find_windows "$disk"
     part "$ESP_START" "$ESP_SIZE" "$TMP/new.boot"
-    mcopy -i "$TMP/new.boot" ::/EFI/Microsoft/Boot/freeldr.ini "$RUN/vm/" # for lab/update-driver.sh
+    mcopy -i "$TMP/new.boot" ::/EFI/Microsoft/Boot/freeldr.ini "$RUN/vm/" # for tools/lab/update-driver.sh
     mv "$RUN/vm" "$LAB/vms/$VM"
 fi
 echo "PASS: Windows is installed in $((SECONDS - start)) s, and the Linux beside it did not change"

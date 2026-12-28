@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Print the first 4 bytes of C:\\hiberfil.sys, read from a btrfs partition image that is not mounted.
 
-Usage: lab/check-disk.sh DISK.qcow2 python3 -I tests/hibernate/header.py BTRFS {}
+Usage: tools/lab/check-disk.sh DISK.qcow2 python3 -I tests/hibernate/header.py BTRFS {}
 BTRFS is the btrfs program to use. Windows writes HIBR there when the file holds a saved session.
 """
 import re

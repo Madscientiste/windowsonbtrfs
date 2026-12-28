@@ -49,7 +49,7 @@ function Check-Signature($file) {
     '{0:n0} MB' -f ((Get-Item $file).Length / 1MB)
 }
 
-function Find-Program { (Get-ChildItem 'C:\Program Files\Image-Line\FL Studio*\FL64.exe' | Select-Object -First 1).FullName }
+function Find-Program { (Get-ChildItem 'C:\Program Files\Image-Line\FL Studio*\FL64.exe' -ErrorAction SilentlyContinue | Select-Object -First 1).FullName }
 function Find-Song {
     Get-ChildItem (Join-Path (Split-Path (Find-Program)) 'Data') -Recurse -Filter *.flp | Where-Object FullName -match 'demo' |
         Sort-Object Length -Descending | Select-Object -First 1

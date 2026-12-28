@@ -8,19 +8,24 @@ system many Linux computers use. It keeps snapshots, so a broken Windows can go 
 
 ## The parts
 
+- **`apps/`:** programs a person runs.
+- **`system/`:** what runs under Windows.
+- **`crates/`:** Rust code that the apps share.
+- **`tools/`:** what the lab needs to build and test.
+
 | Folder | What it is |
 | --- | --- |
-| [`driver/`](driver/README.md) | The btrfs driver for Windows: WinBtrfs with our fixes |
-| [`bootloader/`](bootloader/README.md) | Starts Windows from btrfs, with a menu: Quibble with our fixes |
-| [`installer/`](installer/README.md) | A USB stick that installs Windows on btrfs |
-| `disk/` | Partition tables and btrfs superblocks, for the installer and `wob-resize` |
-| [`converter/`](converter/README.md) | Turns an NTFS disk into btrfs: Ntfs2btrfs with our fixes |
-| [`recovery/`](recovery/README.md) | Takes snapshots from inside Windows |
-| [`resize/`](resize/README.md) | `wob-resize`: grows or shrinks `C:` and its partition |
-| [`cli/`](cli/README.md) | `wob`, the command that builds and tests everything |
-| [`lab/`](lab/README.md) | Makes and runs the Windows VMs |
+| [`apps/wob/`](apps/wob/README.md) | `wob`, the command that builds and tests everything |
+| [`apps/installer/`](apps/installer/README.md) | A USB stick that installs Windows on btrfs |
+| [`apps/resize/`](apps/resize/README.md) | `wob-resize`: grows or shrinks `C:` and its partition |
+| [`apps/recovery/`](apps/recovery/README.md) | Takes snapshots from inside Windows |
+| [`system/driver/`](system/driver/README.md) | The btrfs driver for Windows: WinBtrfs with our fixes |
+| [`system/bootloader/`](system/bootloader/README.md) | Starts Windows from btrfs, with a menu: Quibble with our fixes |
+| `crates/disk/` | Partition tables and btrfs superblocks, for the installer and `wob-resize` |
+| [`tools/lab/`](tools/lab/README.md) | Makes and runs the Windows VMs |
+| [`tools/converter/`](tools/converter/README.md) | Turns an NTFS disk into btrfs: Ntfs2btrfs with our fixes |
 | [`tests/`](tests/README.md) | One folder per test |
-| [`docs/`](docs/plan.md) | The plan, the status and the research |
+| [`docs/`](docs/plan.md) | The plan, the status, the [decisions](docs/decisions/) and the research |
 
 ## Start
 
@@ -33,7 +38,8 @@ cargo wob build driver
 cargo wob test
 ```
 
-Then make the test VMs with the [lab guide](lab/README.md). They need about 40 GB.
+Then make the test VMs with the [lab guide](tools/lab/README.md). They need about 40 GB. A test runs on the
+driver inside its VM. To test a driver you just built, first put it in a VM with `tools/lab/update-driver.sh`.
 
 ## Credits
 

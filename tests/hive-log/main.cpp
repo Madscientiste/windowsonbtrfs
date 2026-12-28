@@ -9,7 +9,7 @@
 #include <string.h>
 #include <string>
 #include <vector>
-#include "../../quibble/hivelog.h"
+#include "../../system/bootloader/hivelog.h"
 
 using bytes = std::vector<uint8_t>;
 

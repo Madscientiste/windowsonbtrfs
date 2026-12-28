@@ -3,12 +3,12 @@
 # must not be smaller than the file system. The same shrink then runs to its end. Linux checks the
 # whole btrfs after the cut, and at the end.
 # Usage: tests/resize-cut/test.sh VM [GIB] [WHEN]
-#   GIB: the new size of C:, 25 by default. On win11-stick, the last data lies past 25 GiB.
+#   GIB: the new size of C:, 25 by default. On win11-btrfs, the last data lies past 25 GiB.
 #   WHEN: "move" cuts up to 2 seconds after the driver starts to move data (the default).
 #         "partition" cuts right after wob-resize says that the partition changes.
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
-. "$HERE/../../lab/env.sh"
+. "$HERE/../../tools/lab/env.sh"
 . "$HERE/../resize/lib.sh"
 VM="${1:?usage: test.sh VM [GIB] [move|partition]}"
 WHEN="${3:-move}"
@@ -25,7 +25,7 @@ serial="$RUN/vm/serial.log"
 fail() { echo "FAIL: $*"; exit 1; }
 line() { tr -d '\r' <"$serial" | sed -n "s/^$1 //p" | tail -1; }
 
-RUN_DIR="$RUN/vm" "$ROOT/lab/vm.sh" run "$VM" "$RUN/job" >"$RUN/vm.log" 2>&1 &
+RUN_DIR="$RUN/vm" "$ROOT/tools/lab/vm.sh" run "$VM" "$RUN/job" >"$RUN/vm.log" 2>&1 &
 pid=$!
 # The cut comes at a random time, up to 2 seconds after the mark. In "partition", wob-resize waits
 # 3 seconds after it wrote the new table, so the cut lands during that write or just after it.
@@ -37,9 +37,9 @@ for ((t = 0; t < 36000; t++)); do
     ! grep -aq "^RESIZE .*$mark" "$serial" 2>/dev/null || break
     ! grep -aq '^RESIZE-EXIT' "$serial" 2>/dev/null || fail "the shrink ended without the line \"$mark\": give a smaller size"
 done
-[ "$t" -lt 36000 ] || { "$ROOT/lab/vm.sh" shot "$RUN/vm" "$RUN/stuck.png"; fail "the shrink did not get there in 30 minutes"; }
+[ "$t" -lt 36000 ] || { "$ROOT/tools/lab/vm.sh" shot "$RUN/vm" "$RUN/stuck.png"; fail "the shrink did not get there in 30 minutes"; }
 sleep "$delay"
-python3 -I "$ROOT/lab/qmp.py" "$RUN/vm/qmp.sock" quit || true
+python3 -I "$ROOT/tools/lab/qmp.py" "$RUN/vm/qmp.sock" quit || true
 wait "$pid" || true
 tr -d '\r' <"$serial" >"$RUN/serial-1.log"
 echo "cut $delay s after \"$mark\", $(grep -c '"progress"' "$RUN/serial-1.log") progress reports"
@@ -49,7 +49,7 @@ target="$(line TARGET)"
 [ -n "$target" ] || fail "the job said no target size"
 
 echo "$target" | mcopy -o -i "$RUN/vm/job.img@@1M" - ::/job/target.txt
-"$ROOT/lab/vm.sh" again "$RUN/vm" >>"$RUN/vm.log" 2>&1 || fail "the second start failed; see $RUN/vm.log"
+"$ROOT/tools/lab/vm.sh" again "$RUN/vm" >>"$RUN/vm.log" 2>&1 || fail "the second start failed; see $RUN/vm.log"
 tr -d '\r' <"$serial" >"$RUN/serial-2.log"
 grep -E '^(FILES-BAD|AFTER|AGAIN|END)' "$RUN/serial-2.log"
 [ "$(line FILES-BAD)" = 0 ] || fail "files were damaged"

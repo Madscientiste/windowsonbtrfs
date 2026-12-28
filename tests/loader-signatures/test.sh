@@ -5,7 +5,7 @@
 # DRIVER_CERT=FILE is the certificate of our btrfs driver (default: the lab's test certificate).
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
-. "$HERE/../../lab/env.sh"
+. "$HERE/../../tools/lab/env.sh"
 use_btrfs_progs
 DISK="${1:?usage: test.sh DISK.qcow2}"
 DRIVER_CERT="${DRIVER_CERT:-$LAB/cache/test-signing/cert.pem}"
@@ -15,11 +15,11 @@ trap 'rm -rf "$TMP"' EXIT
 "$HERE/build.sh" "$TMP"
 
 mkdir "$TMP/all" "$TMP/microsoft" "$TMP/ours"
-openssl x509 -in "$ROOT/bootloader/keys/microsoft-root-2010.pem" -outform DER -out "$TMP/microsoft/root.der"
+openssl x509 -in "$ROOT/system/bootloader/keys/microsoft-root-2010.pem" -outform DER -out "$TMP/microsoft/root.der"
 openssl x509 -in "$DRIVER_CERT" -outform DER -out "$TMP/ours/driver.der"
 cp "$TMP/microsoft/root.der" "$TMP/ours/driver.der" "$TMP/all/"
 
-"$ROOT/lab/check-disk.sh" "$DISK" btrfs restore -i --path-regex \
+"$ROOT/tools/lab/check-disk.sh" "$DISK" btrfs restore -i --path-regex \
     '^/(|Windows(|/System32(|/CatRoot(|/.*)|/drivers(|/[^/]*\.sys)|/config(|/SYSTEM)|/[^/]*\.(dll|exe|sys|DLL|EXE))))$' \
     {} "$TMP" >/dev/null
 cd "$TMP/Windows/System32"

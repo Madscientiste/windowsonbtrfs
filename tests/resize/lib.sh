@@ -3,7 +3,7 @@
 
 # start_run GIB: C: shrinks to GIB. Builds wob-resize, and puts the job in $RUN/job. The disks go when the test ends.
 start_run() {
-    "$ROOT/resize/build.sh" >/dev/null
+    "$ROOT/apps/resize/build.sh" >/dev/null
     mkdir -p "$RUN/job"
     cp "$HERE/../resize/job/"* "$ROOT/target/x86_64-pc-windows-gnu/release/wob-resize.exe" "$RUN/job/"
     echo "$1" >"$RUN/job/size-gib.txt"
@@ -22,15 +22,15 @@ partitions() {
 
 # check_disk DISK.qcow2: btrfs check, and the file system must fit in its partition.
 check_disk() {
-    if "$ROOT/lab/check-disk.sh" "$1" >"$RUN/check.txt" 2>&1; then
+    if "$ROOT/tools/lab/check-disk.sh" "$1" >"$RUN/check.txt" 2>&1; then
         echo "btrfs check: no error"
     else
         echo "FAIL: btrfs check found errors, see $RUN/check.txt"
         return 1
     fi
     local fs part
-    fs="$("$ROOT/lab/check-disk.sh" "$1" btrfs inspect-internal dump-super {} | awk '$1 == "dev_item.total_bytes" { print $2 }')"
-    part="$("$ROOT/lab/check-disk.sh" "$1" stat -c %s {})"
+    fs="$("$ROOT/tools/lab/check-disk.sh" "$1" btrfs inspect-internal dump-super {} | awk '$1 == "dev_item.total_bytes" { print $2 }')"
+    part="$("$ROOT/tools/lab/check-disk.sh" "$1" stat -c %s {})"
     echo "file system: $fs bytes, partition: $part bytes"
     [ -n "$fs" ] && [ "$fs" -le "$part" ] || { echo "FAIL: the file system is larger than its partition"; return 1; }
 }
