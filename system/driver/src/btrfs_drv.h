@@ -221,6 +221,8 @@ typedef struct {
     bool ondisk;  // the tree has an item at this offset
     bool indexed; // fcb->extent_index points here
     bool dead;    // no rollback can bring it back
+    bool csum_saved; // the checksum tree has the checksums of this extent
+    bool logged;  // the log has it, if fcb->log_generation is the current one
     void* csum;
 
     LIST_ENTRY list_entry;
@@ -296,6 +298,8 @@ typedef struct _fcb {
     ULONG extent_index_count;
     ULONG extent_count;         // items in the tree at the last save
     bool rewrite_extents;       // something changed the list without filling changed_extents
+    bool no_log;                // a change that the log can't hold, such as a smaller size
+    uint64_t log_generation;    // the log of this generation has the file
     ANSI_STRING reparse_xattr;
     ANSI_STRING ea_xattr;
     ULONG ealen;
@@ -527,6 +531,7 @@ typedef struct {
     PDEVICE_OBJECT devobj;
     PFILE_OBJECT fileobj;
     struct btrfs_dev_item devitem;
+    struct btrfs_dev_item saved_devitem; // as in the last full save
     bool removable;
     bool seeding;
     bool readonly;
@@ -800,6 +805,22 @@ typedef struct _device_extension {
     bool commit_alone;
     volatile bool saving; // the disk does not use the trees in memory yet
     LIST_ENTRY committing_chunks;
+
+    struct {
+        bool usable;
+        bool broken; // needs a full save before it can be used again
+        FAST_MUTEX mutex; // for requests
+        LIST_ENTRY requests;
+        bool working;
+        WORK_QUEUE_ITEM work;
+        LIST_ENTRY trees;
+        LIST_ENTRY free_blocks;
+        LIST_ENTRY old_blocks; // the log on the disk still uses them
+        void* root_block;
+        struct btrfs_super_block superblock; // as in the last full save
+        uint8_t chunk_tree_uuid[BTRFS_UUID_SIZE];
+    } log;
+
     PNOTIFY_SYNC NotifySync;
     LIST_ENTRY DirNotifyList;
     bool need_write;
@@ -1471,7 +1492,16 @@ void __stdcall flush_thread(void* context);
 
 NTSTATUS do_write(device_extension* Vcb, PIRP Irp);
 NTSTATUS do_flush(device_extension* Vcb);
-NTSTATUS write_file_safe(device_extension* Vcb, PIRP Irp, bool wait, bool deferred_write);
+NTSTATUS flush_disk_caches(device_extension* Vcb);
+NTSTATUS write_log_superblock(device_extension* Vcb, uint64_t log_root, uint8_t level);
+
+// in treelog.c
+void init_log(device_extension* Vcb);
+void discard_log(_Requires_exclusive_lock_held_(_Curr_->tree_lock) device_extension* Vcb);
+NTSTATUS flush_file(device_extension* Vcb, PFILE_OBJECT FileObject, PIRP Irp);
+bool flush_file_later(device_extension* Vcb, PFILE_OBJECT FileObject, PIRP Irp);
+NTSTATUS replay_log(_Requires_exclusive_lock_held_(_Curr_->tree_lock) device_extension* Vcb, uint64_t log_root, uint8_t level, PIRP Irp);
+NTSTATUS write_file_safe(device_extension* Vcb, PIRP Irp, bool wait, bool deferred_write, bool* later);
 void release_space(fcb* fcb, uint64_t length);
 NTSTATUS get_tree_new_address(device_extension* Vcb, tree* t, PIRP Irp);
 NTSTATUS flush_fcb(fcb* fcb, bool cache, LIST_ENTRY* batchlist, PIRP Irp);

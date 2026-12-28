@@ -610,7 +610,7 @@ static NTSTATUS __stdcall drv_flush_buffers(_In_ PDEVICE_OBJECT DeviceObject, _I
     // superblock are written. Minor functions 2 (data only) and 3 (no sync) don't ask for that. The
     // registry flushes with 1 (IRP_MN_FLUSH_AND_PURGE), which does.
     if (NT_SUCCESS(Status) && IrpSp->MinorFunction != 2 && IrpSp->MinorFunction != 3 && !Vcb->readonly && !Vcb->locked)
-        Status = do_flush(Vcb);
+        Status = IrpSp->MinorFunction == 1 ? do_flush(Vcb) : flush_file(Vcb, FileObject, Irp);
 
 end:
     Irp->IoStatus.Status = Status;
@@ -4395,6 +4395,8 @@ static void calculate_sector_shift(device_extension* Vcb) {
 }
 
 static NTSTATUS mount_vol(_In_ PDEVICE_OBJECT DeviceObject, _In_ PIRP Irp) {
+    uint64_t log_root = 0;
+    uint8_t log_root_level = 0;
     PIO_STACK_LOCATION IrpSp;
     PDEVICE_OBJECT NewDeviceObject = NULL;
     PDEVICE_OBJECT DeviceToMount, readobj;
@@ -4567,6 +4569,7 @@ static NTSTATUS mount_vol(_In_ PDEVICE_OBJECT DeviceObject, _In_ PIRP Irp) {
     ExInitializeResourceLite(&Vcb->tree_lock);
     ExInitializeResourceLite(&Vcb->commit_lock);
     InitializeListHead(&Vcb->committing_chunks);
+    init_log(Vcb);
     Vcb->need_write = false;
 
     ExInitializeResourceLite(&Vcb->fcb_lock);
@@ -4660,8 +4663,10 @@ static NTSTATUS mount_vol(_In_ PDEVICE_OBJECT DeviceObject, _In_ PIRP Irp) {
     Vcb->superblock.incompat_flags |= BTRFS_FEATURE_INCOMPAT_MIXED_BACKREF;
 
     if (Vcb->superblock.log_root != 0) {
-        FIXME("FIXME - replay transaction log (clearing for now)\n");
+        log_root = Vcb->superblock.log_root;
+        log_root_level = Vcb->superblock.log_root_level;
         Vcb->superblock.log_root = 0;
+        Vcb->superblock.log_root_level = 0;
     }
 
     switch (Vcb->superblock.csum_type) {
@@ -5066,6 +5071,16 @@ static NTSTATUS mount_vol(_In_ PDEVICE_OBJECT DeviceObject, _In_ PIRP Irp) {
     Vcb->devobj = NewDeviceObject;
 
     ExInitializeResourceLite(&Vcb->send_load_lock);
+
+    if (log_root != 0 && !Vcb->readonly) {
+        if (NT_SUCCESS(replay_log(Vcb, log_root, log_root_level, Irp))) {
+            Vcb->need_write = true;
+            do_flush(Vcb);
+        } else
+            Vcb->readonly = true; // the log stays on the disk, and nothing half restored is saved
+
+        reap_fcbs(Vcb);
+    }
 
 exit:
     if (Vcb) {

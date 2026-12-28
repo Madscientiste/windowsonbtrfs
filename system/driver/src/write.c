@@ -2492,6 +2492,8 @@ LIST_ENTRY* find_extent(fcb* fcb, uint64_t offset, bool exclusive) {
 }
 
 void extent_changed(fcb* fcb, extent* ext) {
+    ext->logged = false;
+
     if (ext->changed.Flink)
         RemoveEntryList(&ext->changed);
 
@@ -2668,6 +2670,7 @@ NTSTATUS excise_extents(device_extension* Vcb, fcb* fcb, uint64_t start_data,
                         newext->ignore = false;
                         newext->inserted = true;
                         newext->ondisk = newext->indexed = newext->dead = false;
+                        newext->csum_saved = ext->csum_saved;
                         newext->changed.Flink = NULL;
 
                         if (ext->csum) {
@@ -2737,6 +2740,7 @@ NTSTATUS excise_extents(device_extension* Vcb, fcb* fcb, uint64_t start_data,
                         newext->ignore = false;
                         newext->inserted = true;
                         newext->ondisk = newext->indexed = newext->dead = false;
+                        newext->csum_saved = ext->csum_saved;
                         newext->changed.Flink = NULL;
 
                         if (ext->csum) {
@@ -2843,6 +2847,7 @@ NTSTATUS excise_extents(device_extension* Vcb, fcb* fcb, uint64_t start_data,
                         newext1->ignore = false;
                         newext1->inserted = true;
                         newext1->ondisk = newext1->indexed = newext1->dead = false;
+                        newext1->csum_saved = ext->csum_saved;
                         newext1->changed.Flink = NULL;
 
                         newext2->offset = end_data;
@@ -2851,6 +2856,7 @@ NTSTATUS excise_extents(device_extension* Vcb, fcb* fcb, uint64_t start_data,
                         newext2->ignore = false;
                         newext2->inserted = true;
                         newext2->ondisk = newext2->indexed = newext2->dead = false;
+                        newext2->csum_saved = ext->csum_saved;
                         newext2->changed.Flink = NULL;
 
                         if (ext->csum) {
@@ -2959,7 +2965,7 @@ NTSTATUS add_extent_to_fcb(_In_ fcb* fcb, _In_ uint64_t offset, _In_reads_bytes_
     ext->unique = unique;
     ext->ignore = false;
     ext->inserted = true;
-    ext->ondisk = ext->indexed = ext->dead = false;
+    ext->ondisk = ext->indexed = ext->dead = ext->csum_saved = false;
     ext->changed.Flink = NULL;
     ext->csum = csum;
 
@@ -3563,6 +3569,8 @@ NTSTATUS truncate_file(fcb* fcb, uint64_t end, PIRP Irp, LIST_ENTRY* rollback) {
 
     // FIXME - convert into inline extent if short enough
 
+    fcb->no_log = true;
+
     if (end > 0 && fcb_is_inline(fcb)) {
         uint8_t* buf;
         bool make_inline = end <= fcb->Vcb->options.max_inline;
@@ -4067,7 +4075,7 @@ static NTSTATUS do_write_file_prealloc(fcb* fcb, extent* ext, uint64_t start_dat
         newext->unique = ext->unique;
         newext->ignore = false;
         newext->inserted = true;
-        newext->ondisk = newext->indexed = newext->dead = false;
+        newext->ondisk = newext->indexed = newext->dead = newext->csum_saved = false;
         newext->changed.Flink = NULL;
 
         if (rollback) {
@@ -4146,7 +4154,7 @@ static NTSTATUS do_write_file_prealloc(fcb* fcb, extent* ext, uint64_t start_dat
         newext1->unique = ext->unique;
         newext1->ignore = false;
         newext1->inserted = true;
-        newext1->ondisk = newext1->indexed = newext1->dead = false;
+        newext1->ondisk = newext1->indexed = newext1->dead = newext1->csum_saved = false;
         newext1->changed.Flink = NULL;
 
         if (rollback) {
@@ -4169,7 +4177,7 @@ static NTSTATUS do_write_file_prealloc(fcb* fcb, extent* ext, uint64_t start_dat
         newext2->unique = ext->unique;
         newext2->ignore = false;
         newext2->inserted = true;
-        newext2->ondisk = newext2->indexed = newext2->dead = false;
+        newext2->ondisk = newext2->indexed = newext2->dead = newext2->csum_saved = false;
         newext2->changed.Flink = NULL;
         newext2->csum = NULL;
 
@@ -4260,7 +4268,7 @@ static NTSTATUS do_write_file_prealloc(fcb* fcb, extent* ext, uint64_t start_dat
         newext1->unique = ext->unique;
         newext1->ignore = false;
         newext1->inserted = true;
-        newext1->ondisk = newext1->indexed = newext1->dead = false;
+        newext1->ondisk = newext1->indexed = newext1->dead = newext1->csum_saved = false;
         newext1->changed.Flink = NULL;
         newext1->csum = NULL;
 
@@ -4285,7 +4293,7 @@ static NTSTATUS do_write_file_prealloc(fcb* fcb, extent* ext, uint64_t start_dat
         newext2->unique = ext->unique;
         newext2->ignore = false;
         newext2->inserted = true;
-        newext2->ondisk = newext2->indexed = newext2->dead = false;
+        newext2->ondisk = newext2->indexed = newext2->dead = newext2->csum_saved = false;
         newext2->changed.Flink = NULL;
 
         if (rollback) {
@@ -4390,7 +4398,7 @@ static NTSTATUS do_write_file_prealloc(fcb* fcb, extent* ext, uint64_t start_dat
         newext1->unique = ext->unique;
         newext1->ignore = false;
         newext1->inserted = true;
-        newext1->ondisk = newext1->indexed = newext1->dead = false;
+        newext1->ondisk = newext1->indexed = newext1->dead = newext1->csum_saved = false;
         newext1->changed.Flink = NULL;
         newext1->csum = NULL;
 
@@ -4416,7 +4424,7 @@ static NTSTATUS do_write_file_prealloc(fcb* fcb, extent* ext, uint64_t start_dat
         newext2->unique = ext->unique;
         newext2->ignore = false;
         newext2->inserted = true;
-        newext2->ondisk = newext2->indexed = newext2->dead = false;
+        newext2->ondisk = newext2->indexed = newext2->dead = newext2->csum_saved = false;
         newext2->changed.Flink = NULL;
 
         if (rollback) {
@@ -4438,7 +4446,7 @@ static NTSTATUS do_write_file_prealloc(fcb* fcb, extent* ext, uint64_t start_dat
         newext3->unique = ext->unique;
         newext3->ignore = false;
         newext3->inserted = true;
-        newext3->ondisk = newext3->indexed = newext3->dead = false;
+        newext3->ondisk = newext3->indexed = newext3->dead = newext3->csum_saved = false;
         newext3->changed.Flink = NULL;
         newext3->csum = NULL;
 
@@ -5329,10 +5337,13 @@ exit:
 }
 
 // write_file, plus the two cases where the trees have to be written at once.
-NTSTATUS write_file_safe(device_extension* Vcb, PIRP Irp, bool wait, bool deferred_write) {
+// Sets later if the Irp is completed once the write is on the disk. It can be gone by then.
+NTSTATUS write_file_safe(device_extension* Vcb, PIRP Irp, bool wait, bool deferred_write, bool* later) {
     PIO_STACK_LOCATION IrpSp = IoGetCurrentIrpStackLocation(Irp);
     PFILE_OBJECT FileObject = IrpSp->FileObject;
-    NTSTATUS Status = write_file(Vcb, Irp, wait, deferred_write);
+    NTSTATUS Status;
+
+    Status = write_file(Vcb, Irp, wait, deferred_write);
 
     if (Irp->Flags & IRP_PAGING_IO) {
         // We can't write the trees here, but Windows tries again later. So have them written by then.
@@ -5353,9 +5364,25 @@ NTSTATUS write_file_safe(device_extension* Vcb, PIRP Irp, bool wait, bool deferr
     if (NT_SUCCESS(Status) && Status != STATUS_PENDING && (FileObject->Flags & FO_WRITE_THROUGH || IrpSp->Flags & SL_WRITE_THROUGH)) {
         IO_STATUS_BLOCK iosb;
 
-        CcFlushCache(FileObject->SectionObjectPointer, NULL, 0, &iosb);
+        LARGE_INTEGER offset = IrpSp->Parameters.Write.ByteOffset;
 
-        Status = NT_SUCCESS(iosb.Status) ? do_flush(Vcb) : iosb.Status;
+        // A negative offset means the end of the file, or wherever the handle was.
+        if (offset.QuadPart >= 0)
+            CcFlushCache(FileObject->SectionObjectPointer, &offset, IrpSp->Parameters.Write.Length, &iosb);
+        else
+            CcFlushCache(FileObject->SectionObjectPointer, NULL, 0, &iosb);
+
+        if (!NT_SUCCESS(iosb.Status))
+            return iosb.Status;
+
+        Irp->IoStatus.Status = Status;
+
+        if (!wait && flush_file_later(Vcb, FileObject, Irp)) {
+            *later = true;
+            return STATUS_PENDING;
+        }
+
+        Status = flush_file(Vcb, FileObject, Irp);
     }
 
     return Status;
@@ -5372,7 +5399,7 @@ NTSTATUS __stdcall drv_write(IN PDEVICE_OBJECT DeviceObject, IN PIRP Irp) {
     PFILE_OBJECT FileObject = IrpSp->FileObject;
     fcb* fcb = FileObject ? FileObject->FsContext : NULL;
     ccb* ccb = FileObject ? FileObject->FsContext2 : NULL;
-    bool wait = FileObject ? IoIsOperationSynchronous(Irp) : true;
+    bool wait = FileObject ? IoIsOperationSynchronous(Irp) : true, later = false;
 
     FsRtlEnterFileSystem();
 
@@ -5444,7 +5471,10 @@ NTSTATUS __stdcall drv_write(IN PDEVICE_OBJECT DeviceObject, IN PIRP Irp) {
             if (Irp->Flags & IRP_PAGING_IO)
                 wait = true;
 
-            Status = write_file_safe(Vcb, Irp, wait, false);
+            Status = write_file_safe(Vcb, Irp, wait, false, &later);
+
+            if (later)
+                goto exit;
 
         }
     } except (EXCEPTION_EXECUTE_HANDLER) {
