@@ -62,7 +62,7 @@ still change it, through a handle from before the delete or through a second nam
 first puts the content back, in the undo folder, and then the file.
 
 Opening a file by its number is upstream code. For a folder that had moved, it gave the deleted old
-name until the next save. Patch 40 fixes that too: the rollback of a moved folder needs it.
+name until the next save. Former patch 40 fixes that too: the rollback of a moved folder needs it.
 
 Everything that can fail for a note happens before its change: the undo folder is made and the note
 gets its memory. After the change, putting the note in place can't fail. The note of a new file is
@@ -155,7 +155,7 @@ stays closed.
 - **A delete with POSIX rules** takes the name away at the first close when no transaction is there.
   Inside a transaction it follows the rule above, like any other delete.
 
-The log for safe small writes (patch 21) saves one file without the index. It would save a change
+The log for safe small writes (former patch 21) saves one file without the index. It would save a change
 without its note. So a file touched by a transaction gets a full save instead.
 
 ## How the files stay closed to others

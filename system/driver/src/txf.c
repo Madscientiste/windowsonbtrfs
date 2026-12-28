@@ -2935,3 +2935,5 @@ bool txf_reserved(file_ref* parent, PUNICODE_STRING name) {
 bool txf_hidden(file_ref* dir, dir_child* dc) {
     return dir->fcb->inode == SUBVOL_ROOT_INODE && is_undo_name(&dc->name, false);
 }
+
+// SPDX-License-Identifier: LGPL-3.0-or-later
