@@ -34,6 +34,9 @@ The tests below ran on Windows 11, with our build of the btrfs driver.
   new space at once. This ran on a disk made by our installer, with Linux in front of Windows. A power
   cut during the data move, or right after the partition change, left the disk clean. The page file and
   memory dumps must be off for a shrink. It needs patches 45 and 46.
+- **The boot volume is a device:** Windows now has C: in its list of devices, like its own volumes.
+  SysMain, the service that preloads programs, finds C: there and runs. Before, it stopped with
+  "Element not found". The original WinBtrfs has that gap.
 - **File features:** most work as on NTFS. The failures are listed below.
 - **Installing Windows parts:** Telnet and WSL install and stay on after a reboot.
 - **File transactions:** Windows installs its parts inside them. A transaction is a group of file
@@ -56,10 +59,6 @@ The tests below ran on Windows 11, with our build of the btrfs driver.
 - **Names of more than 255 bytes:** btrfs can't store a name of 200 Japanese characters. NTFS can.
 - **NTFS-only features:** the change journal, shadow copies, NTFS compression, file encryption
   (EFS) and `chkdsk`. Windows' own tools still can't resize `C:`: `wob-resize` does it instead.
-- **SysMain stops with "Element not found":** SysMain is the service that preloads programs. It lists
-  volumes through Windows' device list, and the btrfs boot volume is not in it. The driver makes that
-  volume itself during boot, so Windows refuses it a device interface. Not fixed yet: see
-  `docs/ntfs-checks.md`. `tests/sysmain` fails until it is. The original WinBtrfs has the same gap.
 - **Hiding a transaction:** other programs see the changes of a file transaction before it is
   confirmed. NTFS hides them until then.
 
@@ -164,6 +163,12 @@ Each fix is one patch in `driver/patches/`. Our own driver will need the same ru
   writes it. Windows' own trace logs do. The checksum was made from the first version, and the disk got
   the second. The driver now copies the data first, then uses the copy for both. The page file and files
   without checksums are not copied. The original WinBtrfs has the same bug.
+- **Windows sometimes waited for its own disk at start-up** (41): this only happened with a second btrfs
+  disk in the computer, such as a Linux. Windows asked for our list of disks while the driver was still
+  preparing the boot disk. Windows then marked that disk as "not started" and refused to open it. After
+  30 seconds or more it restarted by itself. That was 6 of 37 starts in a VM. With patch 41, the driver
+  hides the boot disk until it is ready, and 40 of 40 starts were normal. The original WinBtrfs has the
+  same race.
 - **Too many marks on one file** (42): a program can put small named values on a file. Windows calls them
   extended attributes. Above 64 KB in total the driver counted wrong, and wrote past the end of its
   memory. It now refuses, as NTFS does. The original WinBtrfs has the same bug.

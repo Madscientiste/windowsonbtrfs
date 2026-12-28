@@ -112,8 +112,9 @@ with `KEEP=1` to look at the disks. A test makes small disks on top of a base VM
   written in `driver/ntfs-checks.toml`. Run it on the NTFS VM too, to know that the checks are right.
 - **`ntfs-scan/test.sh`:** tests `driver/ntfs-scan.py` on small made-up programs. It must find the text and
   the functions that use it, and compare them with an inventory. A new file must never get "NTFS".
-- **`sysmain/job`:** lists volumes the way SysMain does, and C: must be in the list. SysMain must then
-  run after boot and after 5 restarts. It fails on btrfs today: the boot volume has no volume interface.
+- **`sysmain/job`:** lists volumes the way SysMain does, and C: must be in the list. Windows must show C:
+  once, as a started device. SysMain must run after two boots and after 5 restarts. It fails without
+  patch 41, which makes the boot volume a device that Windows knows.
 - **`kernel-marks/job`:** a program writes named marks on files. Its own must stay, those of Windows' kernel
   must be dropped, and more than 64 KB must be refused. Run it on the NTFS VM too: both must pass.
 - **`transactions/test.sh VM`:** changes files inside a transaction, a group of changes that all

@@ -793,7 +793,7 @@ index 0000000..0903630
 +}
 +
 +// Puts a small device on top of the partition's, to hear when its disk goes to sleep. Our own devices are
-+// no use for that: the boot volume is hidden from the PnP manager, so it never gets any power IRPs. The
++// no use for that: they are not in the stack of the disk, so Windows gives them no fixed order with it. The
 +// system-wide callback for sleep comes too early, as Windows still waits for writes after it.
 +void watch_sleep(PDEVICE_OBJECT devobj) {
 +    NTSTATUS Status;
