@@ -34,12 +34,12 @@ The smallest size is the data plus 1 GiB of room. Above it, a shrink can still f
 spread out. The driver then stops, and the sizes stay as they were.
 
 The driver can't move a file that Windows writes as memory. These are the page file, the hibernation
-file and the crash dump log, `C:\DumpStack.log.tmp`. When one of them lies past the new end, the shrink
-is refused. Turn them off first, restart, and try again:
+file, and the files Windows keeps ready for a memory dump, such as `C:\DumpStack.log.tmp`. When one of
+them lies past the new end, the shrink is refused. Turn them off first, restart, and try again:
 
 - **Page file:** System properties, Advanced, Performance settings, Virtual memory: no paging file.
 - **Hibernation:** `powercfg /h off`.
-- **Crash dump log:** set `EnableLogFile` to 0 in `HKLM\SYSTEM\CurrentControlSet\Control\CrashControl`.
+- **Memory dumps:** System properties, Advanced, Startup and Recovery, Write debugging information: none.
 
 Turn them on again after the shrink.
 

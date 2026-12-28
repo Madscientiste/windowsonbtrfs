@@ -67,6 +67,8 @@ if ($phase -eq 0) {
     & "$job\paging-files.ps1" -On $false
     $next = 1
 } elseif ($phase -eq 1) {
+    # A log of an older start can stay behind. It is not in use when it can be deleted.
+    Remove-Item -Force -ErrorAction SilentlyContinue C:\DumpStack.log.tmp
     Check 'Windows runs without paging files' {
         Same (Get-ChildItem C:\ -Force -Filter *.sys).Name ''
         Same (Test-Path C:\DumpStack.log.tmp) False

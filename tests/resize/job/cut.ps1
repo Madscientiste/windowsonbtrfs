@@ -22,6 +22,7 @@ function Say($text) { $port.WriteLine($text) }
 function Show { & $resize show C: --json | ConvertFrom-Json }
 
 if (-not (Test-Path "$job\target.txt")) {
+    Remove-Item -Force -ErrorAction SilentlyContinue C:\DumpStack.log.tmp
     New-Item -ItemType Directory -Force $dir | Out-Null
     for ($n = 0; $n -lt 300; $n++) {
         $b = Content $n
