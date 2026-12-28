@@ -2076,6 +2076,9 @@ NTSTATUS write_data(_In_ device_extension* Vcb, _In_ uint64_t address, _In_reads
                     Status = STATUS_INSUFFICIENT_RESOURCES;
                     goto end;
                 }
+
+                // Windows holds back a background program's requests, and this one waits with our locks held.
+                IoSetIoPriorityHint(stripe->Irp, max(IoGetIoPriorityHint(Irp), IoPriorityNormal));
             }
 
             IrpSp = IoGetNextIrpStackLocation(stripe->Irp);
