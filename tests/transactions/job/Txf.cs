@@ -82,7 +82,7 @@ public static class Txf
 
     const uint Backup = 0x02000000, DeleteOnClose = 0x04000000, OpenLink = 0x00200000;
     const uint SetLink = 0x900a4, GetLink = 0x900a8, DeleteLink = 0x900ac, LinkTag = 0xa000000c; // symbolic links
-    const uint SetXattr = 0x22210d, CreateSubvol = 0x2220a9; // requests of the btrfs driver
+    const uint SetXattr = 0x22210d, SetInodeInfo = 0x2220b5, CreateSubvol = 0x2220a9; // requests of the btrfs driver
 
     // Each change, inside the transaction t, or without one when t is zero.
     static SafeFileHandle Open(string name, uint how, IntPtr t) { return Open(name, how, t, Read | Write, 0); }
@@ -464,6 +464,10 @@ public static class Txf
             new KeyValuePair<string, Func<string, string>>("two transactions, one file", TwoTransactions),
             new KeyValuePair<string, Func<string, string>>("symbolic links", Links),
             new KeyValuePair<string, Func<string, string>>("a delete on close that is dropped", DroppedDelete),
+            new KeyValuePair<string, Func<string, string>>("other programs wait as long as the transaction runs", LongTransaction),
+            new KeyValuePair<string, Func<string, string>>("a delete that is taken back", DeleteTakenBack),
+            new KeyValuePair<string, Func<string, string>>("requests that can't be undone", NoUndo),
+            new KeyValuePair<string, Func<string, string>>("a rollback that tries a step again", d => Retried(d)),
             new KeyValuePair<string, Func<string, string>>("a rollback that stops", d => Stopped(d, "txf-test-undo-fail")),
             new KeyValuePair<string, Func<string, string>>("a rollback that stops for low memory", d => Stopped(d, "txf-test-undo-nomem")) })
         {
@@ -718,23 +722,25 @@ public static class Txf
         return Same(before, d);
     }
 
-    static bool Control(string name, uint code, byte[] input)
+    static bool Control(string name, uint code, byte[] input) { return Control(name, code, input, IntPtr.Zero); }
+    static bool Control(string name, uint code, byte[] input, IntPtr t)
     {
-        using (SafeFileHandle h = CreateFile(name, Read | Write, ShareAll, IntPtr.Zero, OpenExisting, Backup, IntPtr.Zero))
+        using (SafeFileHandle h = Open(name, OpenExisting, t, Read | Write, Backup))
         {
             IoStatus io;
             return !h.IsInvalid && NtFsControlFile(h, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, out io, code, input, input.Length, IntPtr.Zero, 0) == 0;
         }
     }
 
-    static bool Xattr(string file, string name)
+    static bool Xattr(string file, string name) { return Xattr(file, name, IntPtr.Zero); }
+    static bool Xattr(string file, string name, IntPtr t)
     {
         var b = new byte[4 + name.Length + 1];
         b[0] = (byte)name.Length;
         b[2] = 1;
         Encoding.ASCII.GetBytes(name).CopyTo(b, 4);
         b[4 + name.Length] = (byte)'x';
-        return Control(file, SetXattr, b);
+        return Control(file, SetXattr, b, t);
     }
 
     /// The btrfs driver runs the notes in \$Txf at the next start. So no program may put any there.
@@ -965,6 +971,102 @@ public static class Txf
         return Directory.Exists(folder) ? "a later delete on close, without a transaction, was dropped too" : null;
     }
 
+    /// The btrfs driver forgets the files that nobody has open at each save, every 30 seconds.
+    /// The files of a transaction stay closed to other programs and to other transactions all the same.
+    static string LongTransaction(string d)
+    {
+        string before = State(d, true), problem = null;
+        string changed = Path.Combine(d, "overwrite.txt"), made = Path.Combine(d, "made.txt"), moved = Path.Combine(d, "moved.txt");
+        IntPtr t = Begin();
+        WriteAt(changed, t, OpenExisting, 0, Bytes(140, 5000), -1);
+        WriteAt(made, t, CreateNew, 0, Bytes(141, 100), -1);
+        Need(Move(Path.Combine(d, "from.txt"), moved, 0, t), "rename");
+        FlushDrive(d.Substring(0, 1));
+        System.Threading.Thread.Sleep(36000);
+        FlushDrive(d.Substring(0, 1));
+        foreach (string name in new[] { changed, made, moved })
+        {
+            using (SafeFileHandle h = CreateFile(name, Read | Write, ShareAll, IntPtr.Zero, OpenExisting, 0, IntPtr.Zero))
+            {
+                if (name == changed) Notes.Add("NOTE  a second writer, 36 seconds later: error " + (h.IsInvalid ? Marshal.GetLastWin32Error() : 0));
+                if (!h.IsInvalid) problem = problem ?? "36 seconds later, another program opened " + Path.GetFileName(name) + " for writing";
+            }
+        }
+        if (DeleteFile(changed)) problem = problem ?? "36 seconds later, another program deleted a file that the transaction has changed";
+        IntPtr t2 = Begin();
+        using (SafeFileHandle h = Open(changed, OpenExisting, t2))
+            if (!h.IsInvalid) problem = problem ?? "36 seconds later, a second transaction opened the file for writing";
+        Need(CommitTransaction(t2), "commit of the second transaction");
+        CloseHandle(t2);
+        Need(RollbackTransaction(t), "rollback");
+        CloseHandle(t);
+        return problem ?? Same(before, d);
+    }
+
+    /// A delete asked through one handle can be taken back while the transaction has the file open.
+    /// It happens when the last handle of the transaction closes.
+    static string DeleteTakenBack(string d)
+    {
+        string before = State(d, true), keep = Path.Combine(d, "delete.txt"), gone = Path.Combine(d, "gone.txt");
+        int yes = 1, no = 0;
+        IntPtr t = Begin();
+        SafeFileHandle asks = Open(keep, OpenExisting, t, 0x10080, 0), other = Open(keep, OpenExisting, t, 0x80, 0);
+        Need(!asks.IsInvalid && !other.IsInvalid, "open the file twice");
+        Need(SetFileInformationByHandle(asks, 4, ref yes, 4), "ask for the delete");
+        other.Dispose();
+        Need(SetFileInformationByHandle(asks, 4, ref no, 4), "take the delete back");
+        asks.Dispose();
+        Need(CommitTransaction(t), "commit");
+        CloseHandle(t);
+        if (!File.Exists(keep)) return "the file is gone, though its delete was taken back";
+        string problem = Same(before, d);
+        if (problem != null) return problem;
+        // The handle that asked closes first. The delete still happens, when the other one closes.
+        t = Begin();
+        asks = Open(gone, OpenExisting, t, 0x10080, 0);
+        other = Open(gone, OpenExisting, t, 0x80, 0);
+        Need(!asks.IsInvalid && !other.IsInvalid, "open the second file twice");
+        Need(SetFileInformationByHandle(asks, 4, ref yes, 4), "ask for the second delete");
+        asks.Dispose();
+        other.Dispose();
+        Need(CommitTransaction(t), "second commit");
+        CloseHandle(t);
+        return File.Exists(gone) ? "a delete was lost: the handle that asked for it closed first" : null;
+    }
+
+    /// Two requests of the btrfs driver change a file in a way that a rollback can't put back.
+    /// They are refused inside a transaction, and for other programs on a file that a transaction changed.
+    static string NoUndo(string d)
+    {
+        string name = Path.Combine(d, "flags.txt"), problem = null;
+        if (!Xattr(name, "trusted.lab0")) return "SKIP not the btrfs driver";
+        string before = State(d, true);
+        IntPtr t = Begin();
+        if (Xattr(name, "trusted.lab1", t)) problem = "an attribute of btrfs was set inside a transaction";
+        if (Control(name, SetInodeInfo, new byte[128], t)) problem = problem ?? "the btrfs properties of a file were set inside a transaction";
+        Need(Flags(name, 0x21, t), "flags");
+        if (Xattr(name, "trusted.lab2")) problem = problem ?? "another program set an attribute of btrfs on a file that a transaction has changed";
+        if (Control(name, SetInodeInfo, new byte[128])) problem = problem ?? "another program set the btrfs properties of a file that a transaction has changed";
+        Need(RollbackTransaction(t), "rollback");
+        CloseHandle(t);
+        if (!Control(name, SetInodeInfo, new byte[128])) problem = problem ?? "the btrfs properties can't be set after the transaction";
+        return problem ?? Same(before, d);
+    }
+
+    /// A test build of the btrfs driver fails the undo of a new file of this name twice, like low
+    /// memory does, and then lets it work. The rollback has to try again, and to end.
+    static string Retried(string d)
+    {
+        string before = State(d, true);
+        IntPtr t = Begin();
+        WriteAt(Path.Combine(d, "append.txt"), t, OpenExisting, -1, Bytes(142, 500), -1);
+        WriteAt(Path.Combine(d, "txf-test-undo-retry"), t, CreateNew, 0, Bytes(143, 100), -1);
+        WriteAt(Path.Combine(d, "overwrite.txt"), t, CreateAlways, 0, Bytes(144, 100), -1);
+        Need(RollbackTransaction(t), "rollback");
+        CloseHandle(t);
+        return Same(before, d);
+    }
+
     /// What the check after a restart needs: one line per stopped rollback.
     public static readonly List<string> Restart = new List<string>();
 
@@ -1031,57 +1133,56 @@ public static class Txf
         EventLogEntry e = Event(left.Substring(2), start);
         if (e == null) return "Windows' event log has nothing about " + left;
         if (e.Source != "btrfs" || e.EntryType != EventLogEntryType.Error) return "the event is " + e.EntryType + " from " + e.Source;
-        File.WriteAllText(d + ".state", name.EndsWith("nomem") ? before : after);
+        // The transaction is over, so programs work on its files again. The next start must not
+        // undo that work: it would, if it tried the rollback once more.
+        foreach (string file in new[] { early, name })
+        {
+            try { WriteAt(Path.Combine(d, file), IntPtr.Zero, OpenExisting, 0, Bytes(145, file == early ? 30000 : 2000), -1); }
+            catch (IOException x) { return "a program can't write " + file + " after the rollback stopped: " + x.Message.Trim(); }
+        }
+        File.WriteAllText(d + ".state", State(d, true));
         Restart.Add(name + "|" + left + "|" + d);
         return null;
     }
 
-    /// After a restart. A rollback that stopped is not tried again, and an administrator can remove
-    /// its undo folder. One that stopped for low memory is tried again, and ends.
+    /// After a restart. A rollback that stopped is not tried again, whatever stopped it: the files
+    /// have newer content by now. An administrator can remove its undo folder.
     public static string AfterRestart(string root)
     {
         var results = new List<string>();
-        foreach (string line in File.ReadAllLines(Path.Combine(root, "restart.txt")))
+        string[] lines = File.ReadAllLines(Path.Combine(root, "restart.txt"));
+        var stopped = new List<string>();
+        foreach (string line in lines) stopped.Add(line.Split('|')[1]);
+        foreach (string line in lines)
         {
             string[] part = line.Split('|');
-            string undo = part[1], d = part[2], name, problem = null;
-            bool again = part[0].EndsWith("nomem");
+            string undo = part[1], d = part[2], problem = null;
+            string name = "after a restart: a rollback that stopped" + (part[0].EndsWith("nomem") ? " for low memory" : "") + " is left alone, and an administrator clears it";
             try
             {
                 string state = State(d, true), want = File.ReadAllText(d + ".state");
-                if (again)
-                {
-                    name = "after a restart: a rollback that stopped for low memory is finished";
-                    if (state != want) problem = "not every file is as before the transaction" + Compare("", want, state).Substring(6);
-                    else if (Directory.Exists(undo)) problem = "the undo folder is still there";
-                }
+                if (state != want) problem = "the work done after the rollback stopped is lost" + Compare("", want, state).Substring(6);
+                else if (!Directory.Exists(undo)) problem = "the undo folder is gone";
                 else
                 {
-                    name = "after a restart: a stopped rollback is left alone, and an administrator clears it";
-                    if (!Directory.Exists(undo)) problem = "the undo folder is gone";
-                    else if (state != want) problem = "the files changed" + Compare("", want, state).Substring(6);
-                    else
+                    // The undo folder of a transaction that still runs stays closed, to administrators too.
+                    IntPtr t = Begin();
+                    WriteAt(Path.Combine(d, "tiny.txt"), t, OpenExisting, 0, Bytes(138, 10), -1);
+                    foreach (string live in UndoList(d))
                     {
-                        // The undo folder of a transaction that still runs stays closed, to administrators too.
-                        IntPtr t = Begin();
-                        WriteAt(Path.Combine(d, "tiny.txt"), t, OpenExisting, 0, Bytes(138, 10), -1);
-                        foreach (string live in UndoList(d))
-                        {
-                            if (live == undo) continue;
-                            Process.Start(new ProcessStartInfo("cmd.exe", "/c rd /s /q \"" + live + "\"") { UseShellExecute = false }).WaitForExit();
-                            if (Directory.GetFiles(live).Length == 0) problem = "an administrator emptied the undo folder of a running transaction";
-                        }
-                        Need(RollbackTransaction(t), "rollback");
-                        CloseHandle(t);
-                        Process.Start(new ProcessStartInfo("cmd.exe", "/c rd /s /q \"" + undo + "\"") { UseShellExecute = false }).WaitForExit();
-                        if (problem == null && Directory.Exists(undo)) problem = "rd /s /q did not remove " + undo;
-                        if (problem == null && State(d, true) != want) problem = "the files changed when the undo folder was removed";
+                        if (stopped.Contains(live)) continue;
+                        Process.Start(new ProcessStartInfo("cmd.exe", "/c rd /s /q \"" + live + "\"") { UseShellExecute = false }).WaitForExit();
+                        if (Directory.GetFiles(live).Length == 0) problem = "an administrator emptied the undo folder of a running transaction";
                     }
+                    Need(RollbackTransaction(t), "rollback");
+                    CloseHandle(t);
+                    Process.Start(new ProcessStartInfo("cmd.exe", "/c rd /s /q \"" + undo + "\"") { UseShellExecute = false }).WaitForExit();
+                    if (problem == null && Directory.Exists(undo)) problem = "rd /s /q did not remove " + undo;
+                    if (problem == null && State(d, true) != want) problem = "the files changed when the undo folder was removed";
                 }
             }
             catch (Exception e)
             {
-                name = "after a restart";
                 problem = e.Message;
                 CancelAll();
             }

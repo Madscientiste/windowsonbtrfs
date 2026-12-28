@@ -25,7 +25,7 @@ failed=0
 inside=0
 half=0
 btrfs=
-[ ! -f "$LAB/vms/$VM/freeldr.ini" ] || btrfs=1
+! on_btrfs "$VM" || btrfs=1
 
 for ((round = 0; round <= CUTS; round++)); do
     if [ "$round" = 0 ]; then

@@ -19,11 +19,9 @@ tr -d '\r' <"$RUN/vm/out/results.txt" >"$RUN/results.txt" || die "FAIL: see $RUN
 [ ! -f "$RUN/vm/out/results2.txt" ] || tr -d '\r' <"$RUN/vm/out/results2.txt" >>"$RUN/results.txt"
 cat "$RUN/results.txt"
 ! grep -q '^FAIL\|^undo folders left: .' "$RUN/results.txt" || die "FAIL: see above"
-btrfs=
-[ ! -f "$LAB/vms/$VM/freeldr.ini" ] || btrfs=1
 # A case may be skipped where it can't run. On btrfs those are only the ones that need a test build of the driver.
-[ "$(grep -c '^PASS\|^SKIP' "$RUN/results.txt")" -ge 22 ] || die "FAIL: some cases did not run"
-if [ -n "$btrfs" ]; then
+[ "$(grep -c '^PASS\|^SKIP' "$RUN/results.txt")" -ge 26 ] || die "FAIL: some cases did not run"
+if on_btrfs "$VM"; then
     ! grep '^SKIP' "$RUN/results.txt" | grep -qv 'a failed transaction\|a rollback that stops' || die "FAIL: a case was skipped on btrfs"
 fi
 if [ -n "${TEST_BUILD:-}" ]; then
@@ -31,12 +29,15 @@ if [ -n "${TEST_BUILD:-}" ]; then
     [ "$(grep -c '^PASS  after a restart' "$RUN/results.txt")" = 2 ] || die "FAIL: the stopped rollbacks were not checked after a restart"
     # The case "read, write, rollback" is about the short way of a write through the cache.
     grep -aq 'TXF fast write sent the normal way' "$RUN/vm/serial.log" || die "FAIL: no write came by the cache's short way"
-    # Two rollbacks stop on purpose. At the second start, one is left alone and the other ends.
+    # The case "other programs wait as long as the transaction runs" is about files that the driver forgot.
+    grep -aq 'TXF mark put back' "$RUN/vm/serial.log" || die "FAIL: the driver did not forget a file of the long transaction"
+    # Two rollbacks stop on purpose, one of them for low memory after 5 tries. A third one works at its third try.
     [ "$(grep -ac 'TXF undo failed' "$RUN/vm/serial.log")" = 2 ] || die "FAIL: not exactly two undo steps failed, see $RUN/vm/serial.log"
-    grep -aq 'TXF failed folder left alone' "$RUN/vm/serial.log" || die "FAIL: the second start did not leave the failed undo folder alone"
-    grep -aq 'TXF ended at the start' "$RUN/vm/serial.log" || die "FAIL: the second start did not end the rollback that stopped for low memory"
+    [ "$(grep -ac 'TXF undo tried again' "$RUN/vm/serial.log")" = 6 ] || die "FAIL: not exactly six undo steps were tried again, see $RUN/vm/serial.log"
+    # The second start leaves both stopped rollbacks alone.
+    [ "$(grep -ac 'TXF failed folder left alone' "$RUN/vm/serial.log")" = 2 ] || die "FAIL: the second start did not leave both failed undo folders alone"
 fi
-if [ -n "$btrfs" ]; then
+if on_btrfs "$VM"; then
     "$ROOT/lab/check-disk.sh" "$RUN/vm/disk.qcow2" >"$RUN/check.txt" 2>&1 || die "FAIL: btrfs check, see $RUN/check.txt"
 fi
 echo "PASS: transactions"
