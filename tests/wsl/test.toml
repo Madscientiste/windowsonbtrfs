@@ -1,0 +1,2 @@
+summary = "Install WSL 2 and Docker Desktop, run Linux and a container, and keep their files over restarts"
+layer = "story"
