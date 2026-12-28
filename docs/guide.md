@@ -1,0 +1,251 @@
+# Usage guide
+
+How to install Windows on btrfs, update it, go back to a snapshot, change the size of `C:`, and use Secure
+Boot. The last part says what to do [when Windows doesn't start](#when-windows-doesnt-start).
+
+> [!WARNING]
+> **Virtual machines only.** Nothing was tried on a real computer yet. This guide uses the project's test
+> lab, which runs Windows in a virtual machine (VM) on your Linux computer.
+
+## Install
+
+Follow the [quick start](../README.md#quick-start) first. Its last command installs Windows from our USB
+stick, in a VM named `win11-btrfs`:
+
+```sh
+mkdir -p .lab/vms
+tests/install/test.sh win11-btrfs
+```
+
+The script answers Windows' questions for you. The account is `lab`, its password is `lab`, and the keyboard
+is French. The VM shuts down when the installation is finished.
+
+To install by hand, read [the installer's page](../apps/installer/README.md). It lists the commands on the
+stick. A new stick opens a command window. Its screens are a separate program, and
+[their page](../apps/installer/screens/README.md) says how to add them.
+
+## Open your Windows
+
+The lab was made for tests: a VM does one job, then shuts down. To use Windows yourself, give it a job that
+only waits.
+
+1. Make a folder with that job. Put our two tools in it.
+
+   ```sh
+   mkdir -p .lab/session
+   echo 'Start-Sleep 86400' > .lab/session/run.ps1
+   apps/recovery/build.sh .lab/session/snapshot.exe
+   apps/resize/build.sh
+   cp target/x86_64-pc-windows-gnu/release/wob-resize.exe .lab/session/
+   ```
+
+2. Start Windows. `RUN_DIR` is the folder where the VM keeps its changes. Use this command only once per
+   folder: a second time, it erases your changes and starts over.
+
+   ```sh
+   RUN_TIMEOUT=8h RUN_DIR="$PWD/.lab/runs/my-windows" tools/lab/vm.sh run win11-btrfs .lab/session
+   ```
+
+3. Open a VNC viewer on `127.0.0.1:5901`. It shows the screen of the VM.
+
+4. In Windows, open the disk named `LABJOB`. Its `job` folder holds `snapshot.exe` and `wob-resize.exe`.
+   Copy both to `C:\`.
+
+To stop, shut Windows down from its Start menu. The script then says that "the job never finished". That is
+normal here, because the job only waits.
+
+To continue later with the same Windows:
+
+```sh
+RUN_TIMEOUT=8h tools/lab/vm.sh again .lab/runs/my-windows
+```
+
+After 8 hours, the script stops the VM as if the power was cut. Shut Windows down before that.
+
+**One VM at a time:** shut this Windows down before you run another command of this guide that starts a VM. Both
+would use the same screen address, and the second one would stop with an error.
+
+**For Hyper-V or WSL 2:** put `NESTED=1` in front of the command that starts Windows. The VM can then run
+virtual machines itself.
+
+## Take a snapshot
+
+A snapshot is a saved state of `C:`. Take one before a risky change, such as an update or a new driver.
+
+Open a terminal as administrator in Windows, and give the snapshot a label:
+
+```bat
+C:\snapshot.exe "Before the update"
+```
+
+It prints the new folder, such as `C:\Snapshots\2026-12-28 20.45 Before the update`. Nothing takes snapshots
+by itself yet.
+
+## Go back to a snapshot
+
+1. Restart Windows. The boot menu waits 3 seconds, so press an arrow key.
+2. Choose **Snapshots**, and press Enter. This line only shows when you have a snapshot.
+3. Choose a snapshot, and press Enter.
+
+Windows starts as it was at that moment. The snapshot itself never changes: you run a copy of it. The copy
+is in the menu too, with "Copy of" in its name.
+
+**To keep it:** the next start still uses the old Windows. To make the one you are in the normal one, run
+this as administrator:
+
+```bat
+C:\snapshot.exe --keep
+```
+
+**To undo that:** the Windows you replaced stays in the menu. The first one is called "Previous Windows".
+Start it, and run `--keep` there. No test covers this step yet.
+
+Good to know:
+
+- **Your files go back too.** A document made after the snapshot is only in the Windows you replaced.
+- **Copies stay on the disk.** Nothing deletes them, and they grow as you use them.
+- **The tool must be in the snapshot.** Copy `snapshot.exe` to `C:\` before you take the first one.
+
+## Update
+
+### Windows
+
+The December 2026 update (KB5143899) installs, and Windows works after it. A yearly version upgrade is not
+tested yet.
+
+The VM has no internet, so Windows Update can't run in `my-windows`. This test downloads the update, about
+5 GB, and installs it in a throwaway copy:
+
+```sh
+tests/windows-update/test.sh win11-btrfs
+```
+
+### Our driver and boot loader
+
+A new driver goes into a new VM, `win11-btrfs-patched`. It needs the old VM, so keep both. The new VM also
+gets the boot loader you built last.
+
+```sh
+cargo wob build driver
+cargo wob build bootloader
+tools/lab/update-driver.sh win11-btrfs
+```
+
+It starts from the Windows you installed. What you changed in `my-windows` is not in it. The script
+stops if `win11-btrfs-patched` already exists.
+
+## Resize C:
+
+Windows' own tools can't resize a btrfs `C:`. `wob-resize` does it instead. Open a terminal as administrator,
+and look at the sizes first. This changes nothing:
+
+```bat
+C:\wob-resize.exe show C:
+```
+
+**To grow,** there must be free space right behind the partition of `C:`. This takes all of it:
+
+```bat
+C:\wob-resize.exe grow C:
+```
+
+**To shrink,** Windows must stop using some files first:
+
+1. Turn off the page file, hibernation and memory dumps. [The page of `wob-resize`](../apps/resize/README.md)
+   says where each one is.
+2. Restart Windows.
+3. Delete `C:\DumpStack.log.tmp` if it is still there, and restart once more.
+4. Give the new size in bytes. This example is 60 GiB:
+
+   ```bat
+   C:\wob-resize.exe shrink C: --size 64424509440
+   ```
+
+5. Turn the page file, hibernation and memory dumps on again.
+
+A shrink can take minutes, because it moves files first.
+
+## Use Secure Boot
+
+Secure Boot is a setting of the computer. It only lets signed programs start. Our driver is not signed by
+Microsoft, so two things are needed:
+
+- **Your own keys,** which sign our boot loader. The computer must trust them. The first one is called the
+  platform key.
+- **A policy file,** signed with the platform key. It tells Microsoft's loader to trust our driver.
+
+The order matters:
+
+1. Put the signed boot loader and the policy file on the stick.
+2. Install with Secure Boot **off**.
+3. Turn it **on** before Windows starts for the first time. Windows decides at that start whether it accepts
+   the policy.
+
+In the lab, one command does all of this. First install [uv](https://docs.astral.sh/uv/), a tool that runs
+Python programs, and `xxd`, which often comes with the editor Vim. Without them, the command stops, and the error
+does not say why.
+
+```sh
+SECURE_BOOT=1 tests/install/test.sh win11-btrfs-sb
+```
+
+These keys are for test VMs only. [The installer's page](../apps/installer/README.md#make-a-stick) says which
+files go on a stick.
+
+## When Windows doesn't start
+
+Try these in order.
+
+### 1. Use the backup start
+
+Restart, and choose **Windows on btrfs (backup start)** in the boot menu. It is the same Windows, with the same
+files. Only the way it starts is different: it uses our loader alone, without Microsoft's.
+
+This helps when the normal start stops on an error screen. Memory integrity and Hyper-V don't run in this mode,
+so use it to repair, not every day.
+
+### 2. Go back to a snapshot
+
+If the backup start fails too, Windows itself is probably broken. [Start a snapshot](#go-back-to-a-snapshot). If
+it works, run `snapshot.exe --keep` in it.
+
+### 3. No boot menu at all
+
+Open the computer's own boot list, and choose **Windows on btrfs**. The installer adds that line. In the
+lab, press Esc as soon as the VM starts to open that list.
+
+### It stopped after you turned on Secure Boot
+
+Windows may have refused the policy file. That happens when the file was missing, or Secure Boot was still off,
+at its first start. The
+backup start doesn't need the policy. For the normal start, install again in the order above.
+
+### Get your files out
+
+Linux can read the disk, even when Windows doesn't start. In the lab, a small Linux copies the files for you.
+This example takes the documents of the account `lab`.
+
+1. Shut the VM down.
+2. Make a second disk file. It keeps every change, so the real disk stays as it is.
+
+   ```sh
+   qemu-img create -f qcow2 -F qcow2 -b "$PWD/.lab/runs/my-windows/disk.qcow2" .lab/rescue.qcow2
+   ```
+
+3. Write the small script that Linux runs.
+
+   ```sh
+   cat > .lab/rescue.sh <<'END'
+   mount -t btrfs $WINDOWS /mnt || exit 1
+   tar -cf /dev/vdb -C /mnt/Users/lab Documents
+   END
+   ```
+
+4. Run it. The files end up in `rescue.tar`, which can hold 1 GB.
+
+   ```sh
+   tools/lab/linux-vm.sh .lab/rescue.qcow2 .lab/rescue.sh .lab/rescue.tar
+   tar -xf .lab/rescue.tar
+   ```
+
+5. Delete `rescue.qcow2` before you start that Windows again.
