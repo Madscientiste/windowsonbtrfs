@@ -2,7 +2,44 @@ Start Windows with Microsoft's own loader when its menu entry has the option /MS
 
 --- a/src/boot.cpp
 +++ b/src/boot.cpp
-@@ -5285,6 +5285,138 @@
+@@ -5251,7 +5251,7 @@
+     return Status;
+ }
+ 
+-// Starts Microsoft's boot manager, which sits beside Quibble. It finds the saved session in its own
++// Starts Microsoft's boot manager. It finds the saved session in its own
+ // settings, and its resume loader reads the hibernation file through our btrfs driver. Only returns
+ // if that fails.
+ static EFI_STATUS chain_to_bootmgr(EFI_BOOT_SERVICES* bs, EFI_HANDLE image_handle) {
+@@ -5271,12 +5271,22 @@
+     if (EFI_ERROR(Status))
+         return Status;
+ 
+-    Status = create_file_device_path(bs, device_path, L"\\EFI\\Microsoft\\Boot\\bootmgfw-microsoft.efi", &dp);
+-    if (EFI_ERROR(Status))
+-        return Status;
++    // The first name is for a disk where Quibble sits in the place of Microsoft's file. Our installer leaves that
++    // file alone, because Windows replaces it when it updates its boot manager.
++    static const wchar_t* const names[] = { L"\\EFI\\Microsoft\\Boot\\bootmgfw-microsoft.efi",
++                                            L"\\EFI\\Microsoft\\Boot\\bootmgfw.efi" };
++
++    for (const wchar_t* name : names) {
++        Status = create_file_device_path(bs, device_path, name, &dp);
++        if (EFI_ERROR(Status))
++            return Status;
++
++        Status = bs->LoadImage(false, image_handle, dp, NULL, 0, &h);
++        bs->FreePool(dp);
++        if (Status != EFI_NOT_FOUND)
++            break;
++    }
+ 
+-    Status = bs->LoadImage(false, image_handle, dp, NULL, 0, &h);
+-    bs->FreePool(dp);
+     if (EFI_ERROR(Status)) {
+         print_error("LoadImage", Status);
+         return Status;
+@@ -5285,6 +5295,138 @@
      return bs->StartImage(h, NULL, NULL);
  }
  
@@ -141,7 +178,7 @@ Start Windows with Microsoft's own loader when its menu entry has the option /MS
  // Reads the start of Windows' hibernation file. It begins with HIBR while a session waits in the file,
  // and with RSTR after a resume that did not finish.
  static uint8_t hiberfil_header[512];
-@@ -5875,6 +6007,17 @@
+@@ -5875,6 +6017,17 @@
          return;
      }
  

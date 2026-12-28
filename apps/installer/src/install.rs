@@ -22,6 +22,8 @@ const BOOT: &str = "S:";
 const WINDOWS: &str = "W:";
 const LOG: &str = r"X:\wob-install.log";
 const NAME: &str = "Windows on btrfs";
+/// Our loader on the new boot partition. Not in the place of Microsoft's, which Windows replaces when it updates it.
+const LOADER: &str = r"\EFI\WindowsOnBtrfs\loader.efi";
 
 const STEPS: usize = 7;
 
@@ -188,7 +190,7 @@ impl Job<'_> {
                 sector: boot.sector,
                 id: boot.id,
             },
-            r"\EFI\Microsoft\Boot\bootmgfw.efi",
+            LOADER,
         )
     }
 
@@ -298,15 +300,17 @@ impl Job<'_> {
     /// Lets Microsoft's loader accept our driver, and keeps it from starting a repair that knows no btrfs.
     fn set_boot_options(&mut self) -> Result<()> {
         let store = format!(r"{BOOT}\EFI\Microsoft\Boot\BCD");
-        for (name, value) in [
+        for (entry, name, value) in [
+            // Windows keeps its own entry in the firmware's list, and puts it first. This makes it start our loader.
+            ("{bootmgr}", "path", LOADER),
             // The driver has a test signature. With Secure Boot on, the policy below replaces this.
-            ("testsigning", "on"),
-            ("recoveryenabled", "no"),
-            ("bootstatuspolicy", "IgnoreAllFailures"),
+            ("{default}", "testsigning", "on"),
+            ("{default}", "recoveryenabled", "no"),
+            ("{default}", "bootstatuspolicy", "IgnoreAllFailures"),
         ] {
             self.run_tool(
                 "bcdedit.exe",
-                &["/store", &store, "/set", "{default}", name, value],
+                &["/store", &store, "/set", entry, name, value],
             )?;
         }
         // Windows decides at its very first start whether it accepts such a policy, so it has to be there by then.
@@ -320,14 +324,10 @@ impl Job<'_> {
         Ok(())
     }
 
-    /// Puts our loader where the firmware and Windows look for Microsoft's, and keeps Microsoft's beside it.
+    /// Puts our loader in its own folder, and where the firmware looks when its list is lost. Microsoft's file stays
+    /// in its place: Windows replaces it when it updates its boot manager.
     fn put_loader(&self, btrfs: &str) -> Result<()> {
         let efi = PathBuf::from(format!(r"{BOOT}\EFI"));
-        let microsoft = efi.join(r"Microsoft\Boot");
-        fs::rename(
-            microsoft.join("bootmgfw.efi"),
-            microsoft.join("bootmgfw-microsoft.efi"),
-        )?;
         let settings = format!(
             "[FREELOADER]\r\nDefaultOS=Windows\r\nTimeOut=3\r\n\r\n[Operating Systems]\r\nWindows=\"{NAME}\"\r\n\
              Backup=\"{NAME} (backup start)\"\r\n\r\n\
@@ -336,7 +336,7 @@ impl Job<'_> {
         );
         for (folder, name) in [
             (efi.join("Boot"), "bootx64.efi"),
-            (microsoft, "bootmgfw.efi"),
+            (efi.join("WindowsOnBtrfs"), "loader.efi"),
         ] {
             fs::create_dir_all(folder.join("drivers"))?;
             fs::copy(self.files.join(r"loader\quibble.efi"), folder.join(name))?;
