@@ -239,12 +239,12 @@ name = "mssrch.dll"
 functions = ["FileNameIndexingUtils::IsLocalNtfsVolume", "FileNameIndexingPolicy::GetBulkFilenameIndexingTraversalStrategy", "FileNameIndexingUtils::QueryMftRecordCount", "CFRNCache::_FRNToPath (log text)"]
 category = "needs-feature"
 answer = "Btrfs"
-why = "On a local NTFS volume, Search asks FSCTL_GET_NTFS_VOLUME_DATA for the number of NTFS file records. When that fails it counts 0, which is under its limit, so it picks the 'Mft' way. That way reads the change journal and the record list (FSCTL_QUERY_USN_JOURNAL, FSCTL_ENUM_USN_DATA). Our driver refuses both. On any other name it walks folders instead. The change journal itself is chosen from the volume's USN flag (IsUsnJournalSupportedForPath), not from the name."
+why = "Feature: the change journal, chosen by a volume flag and not by the name. IsUsnJournalSupportedForPath (RVA 0x25245c) calls GetVolumeInformationW and tests bit 25, FILE_SUPPORTS_USN_JOURNAL. Our driver does not set that flag (btrfs.c lines 902 to 906), so Search watches folders instead. With the flag, CUsnMonitorNotifier::lokDetectUsnJournals (RVA near 0x25ab5f) sends FSCTL_QUERY_USN_JOURNAL and FSCTL_CREATE_USN_JOURNAL. Its thread then reads with FSCTL_READ_USN_JOURNAL. Our driver refuses all three (fsctl.c lines 5932, 5912, 5850). The name NTFS opens a second path: FSCTL_GET_NTFS_VOLUME_DATA for the record count, then FSCTL_ENUM_USN_DATA (fsctl.c lines 5771, 5840). Keep Btrfs here: with NTFS, a failed count is read as 0 and Search picks the record list path."
 evidence = "code"
 seen_on = "10.0.26300"
-breaks = "WSearch does not run on btrfs. Cause not known: the name check is not it. Answering NTFS would make file name indexing worse."
-test_command = "Get-Service WSearch; Get-WinEvent -LogName Application -MaxEvents 50 | Where-Object ProviderName -like '*Search*'"
-test_expect = "WSearch is Running. Today: stopped, cause unproven."
+breaks = "Nothing from this check: Search falls back to watching folders. The WSearch failure on a new Windows had another cause (patch 38)."
+test_command = "fsutil fsinfo volumeinfo C: | findstr /i usn; Get-Service WSearch"
+test_expect = "No 'Supports USN Journal' line today, and WSearch is Running."
 check = '''
 Start-Service WSearch
 Start-Sleep 20
@@ -256,7 +256,7 @@ name = "sysmain.dll"
 functions = ["PfsVolumeGetInfo (from LtDbVolumeGetInfo and HbDrvGetVolumeDiskInfo)", "DvcInfoGetFileSystemInfo (ReadyBoost)"]
 category = "needs-feature"
 answer = "any"
-why = "On NTFS it asks FSCTL_GET_NTFS_VOLUME_DATA for cluster and record sizes. Otherwise, or if that fails, it asks the plain size query. Both ways work. DvcInfoGetFileSystemInfo only turns the name into a number for ReadyBoost cache devices."
+why = "Feature: none needed. PfsVolumeGetInfo sends FSCTL_GET_NTFS_VOLUME_DATA only when the name is NTFS. Otherwise, or when it fails, it uses the plain size query, which our driver answers. Other functions use FSCTL_GET_RETRIEVAL_POINTERS, which our driver supports (fsctl.c line 5786). PfXpUpdateOptimalLayout holds FSCTL_SET_OBJECT_ID, which our driver refuses (fsctl.c line 5812, constant only). FSCTL_FILE_PREFETCH is also refused (fsctl.c line 5967)."
 evidence = "code"
 seen_on = "10.0.26300"
 breaks = "SysMain stops with 'Element not found' (1168). The name check is not the cause: about 30 places in sysmain.dll return 1168."
@@ -273,7 +273,7 @@ name = "rdbui.dll"
 functions = ["PfsVolumeGetInfo", "DvcInfoGetFileSystemInfo"]
 category = "needs-feature"
 answer = "any"
-why = "ReadyBoost settings page. Same code as in sysmain.dll, with the same safe fallback."
+why = "Feature: none needed. PfsVolumeGetInfo sends FSCTL_GET_NTFS_VOLUME_DATA only when the name is NTFS. Otherwise, or when it fails, it uses the plain size query, which our driver answers. Other functions use FSCTL_GET_RETRIEVAL_POINTERS, which our driver supports (fsctl.c line 5786). Same code as sysmain.dll (constants only, not read again)."
 evidence = "code"
 seen_on = "10.0.26300"
 breaks = "Nothing known."
@@ -285,19 +285,19 @@ name = "defragsvc.dll"
 functions = ["CDefragEngine::_GetVolumeDefragmentableStatus", "SxQueryVolume", "CDefragOperation::_CreateVolumeForFileSystem", "??1?$CComObjectNoLock@VCNtfsFileCompare@@@ATL@@QEAA@XZ", "CCsvfsNtfsVolume::CreateInstance", "CCsvfsNtfsVolume::GetVolumeInformationW", "CCsvfsNtfsVolume::IsCsvInRedirectedMode", "CCsvfsNtfsVolume::_Initialize", "CNtfsFileCompare::CreateInstance", "CNtfsFileCompare::Initialize", "CNtfsVolume::AddBootOptimizationFile", "CNtfsVolume::AddDefragListFile", "CNtfsVolume::AttachFileList", "CNtfsVolume::ClearBootOptimizationFiles", "CNtfsVolume::CreateInstance", "CNtfsVolume::DuplicateFile", "CNtfsVolume::FinalConstruct", "CNtfsVolume::FinalRelease", "CNtfsVolume::GetFileOperation", "CNtfsVolume::GetFirstFile", "CNtfsVolume::GetNextRegionOnFlash", "CNtfsVolume::GetSupportedOperations", "CNtfsVolume::GetTierClass", "CNtfsVolume::GetTierFlags", "CNtfsVolume::GetTierRegionFlags", "CNtfsVolume::GetVolumeInformationW", "CNtfsVolume::RemoveFile", "CNtfsVolume::ScanFile", "CNtfsVolume::SetPerFileOperation", "CNtfsVolume::ShrinkVolume", "CNtfsVolume::_DoesPathContainWildCards", "CNtfsVolume::_FindClose", "CNtfsVolume::_FindFirstFile", "CNtfsVolume::_FindNextFile", "CNtfsVolume::_GetFRNFromHandle", "CNtfsVolume::_GetFile", "CNtfsVolume::_GetFileIdFromFilePath", "CNtfsVolume::_GetHandleToFile", "CNtfsVolume::_GetNextFileId", "CNtfsVolume::_GetNextStreamEntry", "CNtfsVolume::_Initialize", "CNtfsVolume::_IsFileOnVolume", "CNtfsVolume::_ReadMaxFRN"]
 category = "needs-feature"
 answer = "Btrfs"
-why = "Optimize Drives works on NTFS, REFS and CSVFS only, each with its own engine. The NTFS engine reads the volume bitmap and moves files (FSCTL_GET_VOLUME_BITMAP, FSCTL_MOVE_FILE). Our driver refuses both."
+why = "Feature: the name first, then the volume bitmap and moving file blocks. CDefragEngine::_GetVolumeDefragmentableStatus (RVA 0x1797c) accepts only the names NTFS, REFS, CSVFS, FAT32 and FAT. The NTFS engine then uses FSCTL_GET_NTFS_VOLUME_DATA, FSCTL_GET_VOLUME_BITMAP, FSCTL_MOVE_FILE and FSCTL_QUERY_FILE_LAYOUT (constants only). Our driver refuses them (fsctl.c lines 5771, 5781, 5794, and 6298 for the last). FSCTL_GET_RETRIEVAL_POINTERS works (line 5786). The weekly retrim, CRunRetrim::RunOperation (RVA 0x322a0), makes a temporary file and moves it over free space with FSCTL_MOVE_FILE. Shrink is here too: CNtfsVolume::ShrinkVolume holds FSCTL_SHRINK_VOLUME and IOCTL_VOLUME_PREPARE_FOR_SHRINK (constants only). Our driver trims freed space on its own (flushthread.c line 164)."
 evidence = "code"
 seen_on = "10.0.26300"
 breaks = "Optimize Drives says the drive can't be optimized. The weekly SSD retrim does not run on C:."
 test_command = "Optimize-Volume -DriveLetter C -Analyze -Verbose"
-test_expect = "A clear 'not supported' error, no crash."
+test_expect = "A clear error that the volume can't be optimized. Never a move of file blocks."
 
 [[file]]
 name = "srrstr.dll"
 functions = ["CSettings::IsNTFS"]
 category = "needs-feature"
 answer = "Btrfs"
-why = "System Restore protects NTFS volumes only. Its restore points are shadow copies."
+why = "Feature: shadow copies, made by Windows' volume snapshot driver below the file system. CSettings::IsNTFS compares the name (earlier reading, not read again). No file system control code of ours is in its path (constant scan)."
 evidence = "code"
 seen_on = "10.0.26300"
 breaks = "System Restore can't protect C:. Our btrfs snapshots do that job instead."
@@ -309,7 +309,7 @@ name = "sdrsvc.dll"
 functions = ["IsNTFS"]
 category = "needs-feature"
 answer = "Btrfs"
-why = "The backup service checks NTFS before it uses shadow copies."
+why = "Feature: shadow copies, made by Windows' volume snapshot driver below the file system. IsNTFS compares the name before the backup service uses shadow copies (earlier reading, not read again)."
 evidence = "code"
 seen_on = "10.0.26300"
 breaks = "Windows Backup (the older 'Backup and Restore') refuses C:."
@@ -321,7 +321,7 @@ name = "swprv.dll"
 functions = ["CVsSoftwareProvider::GetVolumeInformationFlags", "CVssQueuedSnapshot::PreAutoRecoverSnapshot", "FveCheckVolumeTypeEx"]
 category = "needs-feature"
 answer = "Btrfs"
-why = "Windows' own shadow copy provider supports only NTFS and ReFS. Shadow copies copy disk blocks into a hidden file whose disk position must never move. Btrfs moves data on every write."
+why = "Feature: shadow copies, made by Windows' volume snapshot driver below the file system. CVsSoftwareProvider::GetVolumeInformationFlags accepts only NTFS and ReFS (earlier reading). The provider then talks to the snapshot driver with IOCTL_VOLSNAP requests (constants only). GetCowFreeSpace holds FSCTL_GET_VOLUME_BITMAP, refused by our driver (fsctl.c line 5781). CollectVolumeData_General holds FSCTL_GET_NTFS_VOLUME_DATA, for usage data only (guess). Why: the old blocks go to a file whose place on the disk must not move (guess). Btrfs moves data on each write."
 evidence = "code"
 seen_on = "10.0.26300"
 breaks = "No shadow copies of C:. Guess: answering NTFS could let Windows write snapshot blocks over btrfs data."
@@ -333,7 +333,7 @@ name = "vssapi.dll"
 functions = ["GetFileSytemName", "GetFileSytemType"]
 category = "needs-feature"
 answer = "Btrfs"
-why = "Turns the name into a type number for backup programs and back."
+why = "Feature: shadow copies, made by Windows' volume snapshot driver below the file system. GetFileSytemType only turns the name into a number for backup programs (earlier reading). No feature of its own."
 evidence = "code"
 seen_on = "10.0.26300"
 breaks = "Backup programs that use shadow copies refuse C:."
@@ -345,7 +345,7 @@ name = "VSSVC.exe"
 functions = ["GetFileSytemType", "CVssHardwareProviderWrapper::PerformTxfRecoveryOnVolumes"]
 category = "needs-feature"
 answer = "Btrfs"
-why = "The shadow copy service. Same type mapping, and a repair step for hardware snapshots of NTFS volumes."
+why = "Feature: shadow copies, made by Windows' volume snapshot driver below the file system. Same name mapping as vssapi.dll. CheckForActiveTxfTransactionOnVolume holds FSCTL_TXFS_TRANSACTION_ACTIVE (constant only), refused by our driver (fsctl.c line 6066)."
 evidence = "code"
 seen_on = "10.0.26300"
 breaks = "Same as swprv.dll."
@@ -357,7 +357,7 @@ name = "sdengin2.dll"
 functions = ["CSdBackupConfigImpl::_WriteConfig", "CZipRestoreFile::_VerifyDestinationVolume", "CSdRestoreImpl::_RestoreDirectory", "FveCheckVolumeTypeEx", "a function after wil::details::IsFeatureConfigured"]
 category = "needs-feature"
 answer = "Btrfs"
-why = "Backup and Restore (Windows 7) needs an NTFS backup target and restores NTFS details only to NTFS."
+why = "Feature: shadow copies, and NTFS records for a size estimate. CSdFileSizeEstimate::_GetMftRecordsForRoot holds FSCTL_GET_NTFS_VOLUME_DATA and FSCTL_GET_NTFS_FILE_RECORD (constants only). That reads raw NTFS records, so it can't be offered on btrfs. Our driver refuses both (fsctl.c lines 5771 and 5776). The name checks guard the backup target and the restore of NTFS details (earlier reading)."
 evidence = "code"
 seen_on = "10.0.26300"
 breaks = "Btrfs can't be a backup target for this old tool."
@@ -369,7 +369,7 @@ name = "wbadmin.exe"
 functions = ["BlbutilIsFilesystemSupported", "CreateTarget", "RecoverApplication", "RecoverFiles", "RecoverSystemState"]
 category = "needs-feature"
 answer = "Btrfs"
-why = "Block-level system image backup supports NTFS, ReFS and CSVFS only."
+why = "Feature: shadow copies, made by Windows' volume snapshot driver below the file system. BlbutilIsFilesystemSupported accepts NTFS, ReFS and CSVFS (earlier reading). The image backup copies used disk blocks, so it also needs the volume bitmap (guess)."
 evidence = "code"
 seen_on = "10.0.26300"
 breaks = "wbadmin refuses to back up C:."
@@ -381,7 +381,7 @@ name = "fveapi.dll"
 functions = ["CheckSystemVolume", "FveCheckVolumeTypeEx"]
 category = "needs-feature"
 answer = "Btrfs"
-why = "BitLocker refuses with 0x8031002B when the system volume is not NTFS (exact compare)."
+why = "Feature: BitLocker, which encrypts the disk below the file system. CheckSystemVolume compares the name with NTFS and returns 0x8031002B (earlier reading). No control code of ours decides it (constant scan: only lock, unlock and dismount). Why: guess: the boot files must read the encrypted volume, and ours (Quibble) can't. Not a feature our driver can add."
 evidence = "code"
 seen_on = "10.0.26300"
 breaks = "BitLocker can't be turned on. Guess: answering NTFS would start an encryption that our boot loader can't read."
@@ -393,7 +393,7 @@ name = "fveapibase.dll"
 functions = ["CheckSystemVolume", "FveCheckVolumeTypeEx"]
 category = "needs-feature"
 answer = "Btrfs"
-why = "Same check as fveapi.dll."
+why = "Feature: BitLocker, which encrypts the disk below the file system. CheckSystemVolume compares the name with NTFS and returns 0x8031002B (earlier reading). No control code of ours decides it (constant scan: only lock, unlock and dismount). Why: guess: the boot files must read the encrypted volume, and ours (Quibble) can't. Not a feature our driver can add."
 evidence = "code"
 seen_on = "10.0.26300"
 breaks = "Same as fveapi.dll."
@@ -417,7 +417,7 @@ name = "SystemSettings.DeviceEncryptionHandlers.dll"
 functions = ["DeviceEncryptionUIState::GetIsSupportedFsVolume"]
 category = "needs-feature"
 answer = "Btrfs"
-why = "The Device encryption page accepts NTFS, exFAT, FAT32, FAT and ReFS. It then starts BitLocker."
+why = "Feature: BitLocker. GetIsSupportedFsVolume accepts NTFS, exFAT, FAT32, FAT and ReFS, then starts BitLocker (earlier reading). No control code found in the file (constant scan)."
 evidence = "code"
 seen_on = "10.0.26300"
 breaks = "Device encryption is not offered. Good: see fveapi.dll."
@@ -429,7 +429,7 @@ name = "cipher.exe"
 functions = ["CipherTouchEncryptedFiles"]
 category = "needs-feature"
 answer = "Btrfs"
-why = "File encryption (EFS) needs NTFS. Our driver refuses the EFS control codes."
+why = "Feature: file encryption (EFS), and for cipher /w the volume bitmap. CipherTouchEncryptedFiles checks the name (earlier reading). SecureProcessFreeClusters holds FSCTL_GET_NTFS_VOLUME_DATA, FSCTL_GET_VOLUME_BITMAP and FSCTL_MOVE_FILE (constants only). Our driver refuses them and FSCTL_SET_ENCRYPTION (fsctl.c lines 5771, 5781, 5794, 5892). Windows Home has no EFS."
 evidence = "code"
 seen_on = "10.0.26300"
 breaks = "No EFS. Already listed as NTFS-only in docs/status.md."
@@ -441,7 +441,7 @@ name = "rekeywiz.exe"
 functions = ["EfsWizp_RekeyPage_HandleInitDialog"]
 category = "needs-feature"
 answer = "Btrfs"
-why = "The EFS key wizard checks NTFS."
+why = "Feature: file encryption (EFS). The wizard only compares the name (earlier reading). No control code in the file (constant scan)."
 evidence = "code"
 seen_on = "10.0.26300"
 breaks = "No EFS."
@@ -453,19 +453,19 @@ name = "vds.exe"
 functions = ["CVdsVolume::GetProperties", "CVdsVolume::Extend", "CVdsVolume::Shrink", "CVdsVolume::QueryMaxReclaimableBytes", "CVdsVolume::GetFileSystemPropertiesInternal", "CVdsVolume::Format", "CVdsVolume::FormatInternal", "CVdsVolume::SetupFormatThreadParam", "CVdsDiskLun::FormatPartition", "CVdsService::QueryFileSystemTypes", "FveCheckVolumeTypeEx"]
 category = "needs-feature"
 answer = "Btrfs"
-why = "The disk service grows and shrinks NTFS with FSCTL_EXTEND_VOLUME and FSCTL_SHRINK_VOLUME. Our driver refuses both. The format functions only pass the name of a new file system."
+why = "Feature: the name first, then FSCTL_EXTEND_VOLUME. CVdsVolume::Extend (RVA 0x3c5c0) reads the name with NtQueryVolumeInformationFile. It goes on only for NTFS, RAW, CSVFS and REFS, else it returns 0x8004240E at 0x3c91d. Its own log text says so. PostExtendVolumeHandler then sends FSCTL_EXTEND_VOLUME (constant only). Our driver refuses it (fsctl.c line 5927). CVdsVolume::Shrink (0x42aab) has the same name check, and returns 0x8004292A for an unknown name. Microsoft's page lists NTFS, RAW and ReFS for this code (documented: https://learn.microsoft.com/windows/win32/api/winioctl/ni-winioctl-fsctl_extend_volume). Our driver can already resize with its own code FSCTL_BTRFS_RESIZE (fsctl.c lines 6287 and 4875). So the feature alone changes nothing here: the name check stops Disk Management first."
 evidence = "code"
 seen_on = "10.0.26300"
 breaks = "Disk Management can't grow or shrink C:. Already listed in docs/status.md."
-test_command = "Get-PartitionSupportedSize -DriveLetter C"
-test_expect = "A clear error or the current size as both limits; never a resize."
+test_command = "diskpart, then: select volume C, then: extend"
+test_expect = "A clear refusal, and the size of C: does not change."
 
 [[file]]
 name = "dmvdsitf.dll"
 functions = ["CDataCacheZ::BuildFileSystemTypeList", "CServerConnectZ::ParseLHFileSystemName", "CServerConnectZ::UpdateShrinkData"]
 category = "needs-feature"
 answer = "Btrfs"
-why = "Disk Management screen: lists file systems, and offers Shrink only for NTFS, CSVFS and ReFS."
+why = "Feature: none of its own. It draws Disk Management from what vds.exe reports, and offers Shrink only for NTFS, CSVFS and ReFS (earlier reading). No control code in the file (constant scan)."
 evidence = "code"
 seen_on = "10.0.26300"
 breaks = "Shrink Volume is greyed out."
@@ -477,19 +477,19 @@ name = "mispace.dll"
 functions = ["CSmVolume::Format", "CSmVolume::_CheckSupportedOperation", "CSmVolume::_Fix", "PuGetCSVDownlevelFileSystemType", "SxQueryVolume", "FveCheckVolumeTypeEx", "PuGetFileSystemType", "PuGetVolumeFileSystemType", "QueryFileSystemPolicy", "SC_DISK::IsVbr", "a function after SmFileSystemTypeToString"]
 category = "needs-feature"
 answer = "Btrfs"
-why = "The Storage Management API behind Get-Volume, Repair-Volume and Optimize-Volume. Repair and optimize run NTFS tools when the name is NTFS."
+why = "Feature: the name first, then FSCTL_EXTEND_VOLUME or FSCTL_SHRINK_VOLUME. PuGetFileSystemType (RVA 0x1994f4) gives Ntfs 2, CSVFS 3, ReFS 4, RAW 1 and any other name 5. PuResizePartition (RVA 0x19d8ac) refuses type 5 with 0x80040236 when growing, and with 0x80040228 when shrinking. Only after that, PuExtendFileSystem (RVA 0x195f90) sends FSCTL_EXTEND_VOLUME, which our driver refuses (fsctl.c line 5927). Repair-Volume and Optimize-Volume run the NTFS tools by name (earlier reading). So answering NTFS here to allow growing would also let Repair-Volume run the NTFS checker. Keep Btrfs."
 evidence = "code"
 seen_on = "10.0.26300"
 breaks = "Repair-Volume and Optimize-Volume refuse C:."
-test_command = "Get-Volume -DriveLetter C | Format-List FileSystem,FileSystemType; Repair-Volume -DriveLetter C -Scan"
-test_expect = "FileSystem shows Btrfs, and Repair-Volume fails cleanly."
+test_command = "Get-PartitionSupportedSize -DriveLetter C; Resize-Partition -DriveLetter C -Size (Get-Partition -DriveLetter C).Size"
+test_expect = "A clear error or no change. Never a resize."
 
 [[file]]
 name = "SettingsHandlers_Storage.dll"
 functions = ["DM_PART::GetVolumeFileSystemType", "?Invoke@?$CNewVolumeBrowseFolderButton@VCAddPathHandler@implementation@StorageHandlers@winrt@@@implementation@StorageHandlers@winrt@@MEAAXPEAUHWND__@@@Z", "?Invoke@?$CNewVolumeBrowseFolderButton@VCNewVolumeHandlerBase@implementation@StorageHandlers@winrt@@@implementation@StorageHandlers@winrt@@MEAAXPEAUHWND__@@@Z", "FveCheckVolumeTypeEx", "SC_DISK::IsVbr", "winrt::StorageHandlers::implementation::CNewVolumeHandlerBase::VerifySelectedPath"]
 category = "needs-feature"
 answer = "Btrfs"
-why = "Settings, Disks and volumes: a folder used as a mount point must be on NTFS or ReFS. GetVolumeFileSystemType asks FSCTL_QUERY_FILE_SYSTEM_RECOGNITION first, then compares the name."
+why = "Feature: the name, then FSCTL_EXTEND_VOLUME. DM_PART::ExtendFileSystem holds FSCTL_EXTEND_VOLUME, and ResizePartitionControl holds IOCTL_DISK_GROW_PARTITION (constants only). GetVolumeFileSystemType asks FSCTL_QUERY_FILE_SYSTEM_RECOGNITION, then compares the name (earlier reading). A folder used as a mount point must be on NTFS or ReFS (earlier reading). Our driver refuses the extend code (fsctl.c line 5927)."
 evidence = "code"
 seen_on = "10.0.26300"
 breaks = "Settings won't mount another volume into a folder on C:."
@@ -501,19 +501,19 @@ name = "setupcl.dll"
 functions = ["SclFsProcessVolume", "a function after SclGrowPartition"]
 category = "needs-feature"
 answer = "Btrfs"
-why = "Sysprep cloning grows the NTFS file system after the partition grows."
+why = "Feature: FSCTL_SD_GLOBAL_CHANGE, the request that swaps the computer's security ID in every file permission. SclFsProcessVolume (RVA 0x1310c) logs 'File system type is', then compares the name with NTFS and ReFS. For NTFS it reads the version with FSCTL_GET_NTFS_VOLUME_DATA, then sends FSCTL_SD_GLOBAL_CHANGE (sub_13638). Any other name logs 'does not have a supported file system' and returns STATUS_NOT_SUPPORTED (0xC00000BB) at 0x134fa. Its caller, SclpExecuteRequestInternal, then logs 'Failed to process OS volume' and stops the request (0x69d6). Our driver knows neither code (fsctl.c lines 5771 and 6298). A second function grows the file system with IOCTL_DISK_GROW_PARTITION and FSCTL_EXTEND_VOLUME, also only for the name NTFS. Not known: whether a new install runs this step, and what breaks when it fails. A new Windows on btrfs does start today."
 evidence = "code"
 seen_on = "10.0.26300"
-breaks = "A cloned image won't grow its file system. Not a daily laptop task."
-test_command = "missing"
-test_expect = "missing"
+breaks = "Not proven. Guess: on the first start of a new Windows, or after sysprep, file permissions keep the old computer ID."
+test_command = "Select-String -Path C:\\Windows\\Panther\\setupact.log,C:\\Windows\\setupact.log -Pattern 'File system type is','supported file system','process OS volume'"
+test_expect = "Guess for the log path. If the lines show, the step ran and refused btrfs."
 
 [[file]]
 name = "discan.dll"
 functions = ["CDiskScanner::ScrubVolume", "CScrub::ScrubNtfsSystemFileInternal", "CScrub::ScrubNtfsSystemFiles", "CScrub::_ScrubNtfsSystemAttributes"]
 category = "needs-feature"
 answer = "Btrfs"
-why = "The integrity scrub task compares the name with NTFS before a scrub."
+why = "Feature: the integrity scrub of NTFS and ReFS. ScrubVolume compares the name (earlier reading). CScrub::ScrubData holds FSCTL_SCRUB_DATA, and IsVolumeEnabledForScrub holds FSCTL_QUERY_PERSISTENT_VOLUME_STATE (constants only). Our driver refuses both (fsctl.c line 6298). Btrfs has its own scrub (scrub.c)."
 evidence = "code"
 seen_on = "10.0.26300"
 breaks = "Nothing known. Btrfs has its own scrub."
@@ -525,7 +525,7 @@ name = "fsavailux.exe"
 functions = ["FindAndScan", "ScheduleFull", "ScheduleSpotFix"]
 category = "needs-feature"
 answer = "any"
-why = "Cluster Shared Volume corruption scan. Server only."
+why = "Feature: cluster shared volumes. The functions hold FSCTL_CORRUPTION_HANDLING (constant only). Server only."
 evidence = "code"
 seen_on = "10.0.26300"
 breaks = "Nothing on a laptop."
@@ -537,7 +537,7 @@ name = "pstask.dll"
 functions = ["CsvtaskHandler::FindAndScan"]
 category = "needs-feature"
 answer = "any"
-why = "Same cluster scan as fsavailux.exe."
+why = "Feature: cluster shared volumes. The functions hold FSCTL_CORRUPTION_HANDLING (constant only). Server only."
 evidence = "code"
 seen_on = "10.0.26300"
 breaks = "Nothing on a laptop."
@@ -549,7 +549,7 @@ name = "srmclient.dll"
 functions = ["CScanInformation::ValidateRemoteNamespaceVolumePath", "SrmIsVolumeValid"]
 category = "needs-feature"
 answer = "Btrfs"
-why = "File Server Resource Manager (quotas, file screens) needs NTFS. Server role."
+why = "Feature: File Server Resource Manager, a server role. SrmIsVolumeValid compares the name (earlier reading). The file also holds FSCTL_WRITE_USN_CLOSE_RECORD and FSCTL_FILE_PREFETCH (constants only), both refused by our driver (fsctl.c lines 5922 and 5967)."
 evidence = "code"
 seen_on = "10.0.26300"
 breaks = "Nothing on a laptop."
@@ -561,7 +561,7 @@ name = "srmscan.dll"
 functions = ["SrmIsVolumeValid"]
 category = "needs-feature"
 answer = "Btrfs"
-why = "Same as srmclient.dll."
+why = "Feature: File Server Resource Manager, a server role. SrmIsVolumeValid compares the name (earlier reading). The file also holds FSCTL_WRITE_USN_CLOSE_RECORD and FSCTL_FILE_PREFETCH (constants only), both refused by our driver (fsctl.c lines 5922 and 5967)."
 evidence = "code"
 seen_on = "10.0.26300"
 breaks = "Nothing on a laptop."
@@ -573,7 +573,7 @@ name = "workfolderssvc.dll"
 functions = ["CSyncStateManager::ValidateSyncFolder", "CNtfsBaseFileConcurrencyBlob::Compare", "CNtfsBaseFileConcurrencyBlob::CreateInstance", "CNtfsBaseFileConcurrencyBlob::FinalConstruct", "CNtfsBaseFileConcurrencyBlob::GetConcurrencyString", "CNtfsBaseItemMetadata::GetChangeTime", "CNtfsBaseItemMetadata::GetConcurrencyBlob", "CNtfsBaseItemMetadata::GetFileIdColumn", "CNtfsBaseItemMetadata::GetUsn", "CNtfsBaseItemMetadata::MarkCustomFieldsAsDeleted", "CNtfsBaseItemMetadata::QueryInterface", "CNtfsBaseItemMetadata::SetFileIdColumn", "CNtfsBaseItemMetadata::Update", "CNtfsBaseReplicaMetadata::CreateFileMetadata", "CNtfsBaseReplicaMetadata::CreateInstance", "CNtfsBaseReplicaMetadata::DoExtensionPostRestoreFixup", "CNtfsBaseReplicaMetadata::GetCustomFieldsSchema", "CNtfsBaseReplicaMetadata::GetFileIdFromFileSystem", "CNtfsFileSystemApplier::ArchiveCurrentAndUpdate", "CNtfsFileSystemApplier::ArchiveStaged", "CNtfsFileSystemApplier::BuildSimpleSwapPlan", "CNtfsFileSystemApplier::CheckAccess", "CNtfsFileSystemApplier::CleanupSwapPlan", "CNtfsFileSystemApplier::CloseActionHandleAndGetConcurrencyBlob", "CNtfsFileSystemApplier::CompareFileContent", "CNtfsFileSystemApplier::Create", "CNtfsFileSystemApplier::CreateFromStaged", "CNtfsFileSystemApplier::CreateInPlace", "CNtfsFileSystemApplier::CreateInstance", "CNtfsFileSystemApplier::Delete", "CNtfsFileSystemApplier::DeleteExcludeListedChildren", "CNtfsFileSystemApplier::DeleteSingle", "CNtfsFileSystemApplier::FinalConstruct", "CNtfsFileSystemApplier::GetParentFileId", "CNtfsFileSystemApplier::GetTempSwapFilePath", "CNtfsFileSystemApplier::IsFileGhosted", "CNtfsFileSystemApplier::IsFileGhostedAndPresent", "CNtfsFileSystemApplier::OpenFileForCompare", "CNtfsFileSystemApplier::PerformSwapPlan", "CNtfsFileSystemApplier::ReconcileUpdate", "CNtfsFileSystemApplier::SwapUpdate", "CNtfsFileSystemApplier::Update", "CNtfsFileSystemApplier::UpdateFromStaged", "CNtfsFileSystemApplier::UpdateInPlace", "CNtfsFileSystemApplier::ValidateFileUnchanged", "CNtfsFileSystemApplier::ValidateReconcilable", "CNtfsFileSystemApplier::ValidateStagedFile", "CNtfsFileSystemInterface::CheckFileAgainstReparsePoint", "CNtfsFileSystemInterface::CreateConcurrencyBlob", "CNtfsFileSystemInterface::CreateFilePathUtilities", "CNtfsFileSystemInterface::CreateFileSystemApplier", "CNtfsFileSystemInterface::CreateInstance", "CNtfsFileSystemInterface::CreateLocalTransferInterface", "CNtfsFileSystemInterface::CreateRootItemInDb", "CNtfsFileSystemInterface::FinalConstruct", "CNtfsPathUtilities::CombinePaths", "CNtfsPathUtilities::FinalConstruct", "CNtfsPathUtilities::GetAbsolutePath", "NtfsBaseFileConcurrencyBlobCreateInstance"]
 category = "needs-feature"
 answer = "Btrfs"
-why = "Work Folders (a company file sync) accepts an NTFS sync folder only. What it needs from NTFS was not traced."
+why = "Feature: the change journal number of each file. CNtfsBaseFileConcurrencyBlob::FinalConstruct and CNtfsFileInfoFromDisk::FinalConstruct hold FSCTL_READ_FILE_USN_DATA (constants only). Work Folders uses that number to see that a file changed. Our driver refuses it (fsctl.c line 5917). ValidateSyncFolder compares the name first (earlier reading). It also uses FSCTL_MARK_HANDLE and oplocks (constants only)."
 evidence = "code"
 seen_on = "10.0.26300"
 breaks = "Work Folders refuses a folder on C:. Rare at home."
@@ -585,7 +585,7 @@ name = "PeerDistSvc.dll"
 functions = ["IsPathOnNTFS"]
 category = "needs-feature"
 answer = "Btrfs"
-why = "BranchCache (company network cache) keeps its cache on NTFS only. What it needs from NTFS was not traced."
+why = "Feature: not traced. IsPathOnNTFS compares the name (earlier reading). No clear control code in the file (constant scan). BranchCache is a company feature."
 evidence = "code"
 seen_on = "10.0.26300"
 breaks = "Nothing on a home laptop."
@@ -597,7 +597,7 @@ name = "PeerDistCacheProvider.dll"
 functions = ["IsPathOnNTFS"]
 category = "needs-feature"
 answer = "Btrfs"
-why = "Same as PeerDistSvc.dll."
+why = "Feature: not traced. IsPathOnNTFS compares the name (earlier reading). No clear control code in the file (constant scan). BranchCache is a company feature."
 evidence = "code"
 seen_on = "10.0.26300"
 breaks = "Nothing on a home laptop."
@@ -609,7 +609,7 @@ name = "PeerDistCleaner.dll"
 functions = ["IsPathOnNTFS"]
 category = "needs-feature"
 answer = "Btrfs"
-why = "Same as PeerDistSvc.dll."
+why = "Feature: not traced. IsPathOnNTFS compares the name (earlier reading). No clear control code in the file (constant scan). BranchCache is a company feature."
 evidence = "code"
 seen_on = "10.0.26300"
 breaks = "Nothing on a home laptop."
@@ -621,7 +621,7 @@ name = "PeerDistSh.dll"
 functions = ["IsPathOnNTFS"]
 category = "needs-feature"
 answer = "Btrfs"
-why = "Same as PeerDistSvc.dll (netsh commands)."
+why = "Feature: not traced. IsPathOnNTFS compares the name (earlier reading). No clear control code in the file (constant scan). BranchCache is a company feature."
 evidence = "code"
 seen_on = "10.0.26300"
 breaks = "Nothing on a home laptop."
@@ -928,137 +928,189 @@ breaks = "Nothing known."
 test_command = "missing"
 test_expect = "missing"
 
-# Found by driver/ntfs-scan.py and not read yet. Each one gets the answer Btrfs until it is.
+# Found by driver/ntfs-scan.py after the first search, and read on 2026-12-27. The last four are not read yet.
 
 [[file]]
 name = "msedge.dll"
 folder = "Program Files (x86)\\Microsoft\\EdgeCore\\VERSION"
-functions = ["unnamed (no public symbols)"]
-texts = [".ntfs", "NTFS", "SYSTEM\\CurrentControlSet\\Services\\Ntfs\\EFS\\Parameters\\"]
-kind = "x64"
-category = "unreviewed"
+functions = ["same three places as the WebView2 copy (no public symbols for this build)"]
+category = "name-only"
 answer = "Btrfs"
+why = "Code: same strings and the same reference pattern as the WebView2 msedge.dll ('NTFS' in a download helper, '.ntfs' in an extension list, the EFS registry key). Read through the WebView2 copy, which has symbols."
+evidence = "code"
 seen_on = "10.0.26300"
+breaks = "Guess: big downloads in Edge may use one connection on btrfs."
+test_command = "missing"
+test_expect = "missing"
+untested = "direction of the branch not traced"
 
 [[file]]
 name = "msedge_renderer.dll"
 folder = "Program Files (x86)\\Microsoft\\EdgeCore\\VERSION"
-functions = ["unnamed (no public symbols)"]
-texts = [".ntfs", "NTFS", "SYSTEM\\CurrentControlSet\\Services\\Ntfs\\EFS\\Parameters\\"]
-kind = "x64"
-category = "unreviewed"
-answer = "Btrfs"
+functions = ["same shared code as msedge.dll (not read separately)"]
+category = "text-only"
+answer = "any"
+why = "Guess: it links the same download and DLP code as msedge.dll, but a renderer process does not save downloads. Not traced."
+evidence = "guess"
 seen_on = "10.0.26300"
+breaks = "Nothing seen."
+test_command = "missing"
+test_expect = "missing"
+untested = "not traced"
 
 [[file]]
 name = "Microsoft.PackageManagement.ArchiverProviders.dll"
 folder = "Program Files (x86)\\WindowsPowerShell\\Modules\\PackageManagement\\VERSION"
-functions = []
-texts = ["NTFS_ACLS", "NTFS_TIMES"]
-kind = ".NET"
-category = "unreviewed"
-answer = "Btrfs"
+functions = [".NET enum or option names"]
+category = "text-only"
+answer = "any"
+why = "Code: 32-bit copy of the same file; texts NTFS_TIMES and NTFS_ACLS only."
+evidence = "code"
 seen_on = "10.0.26300"
+breaks = "Nothing."
+test_command = "missing"
+test_expect = "missing"
+untested = "text only"
 
 [[file]]
 name = "7z.dll"
 folder = "Program Files\\Windows Defender Advanced Threat Protection\\Classification\\Dprt\\x64"
-functions = ["unnamed (no public symbols)"]
-texts = ["7z:0 zip:1 rar:3 001:9 cab:7 iso:8 xz:23 txz:23 lzma:16 tar:13 cpio:12 bz2:2 bzi", "NTFS", "NTFS    ", "NTFS-WinRE", "ntfs", "ntfs img"]
-kind = "x64"
-category = "unreviewed"
-answer = "Btrfs"
+functions = ["7-Zip NTFS image handler (unnamed)"]
+category = "text-only"
+answer = "any"
+why = "Code: 7-Zip's archive handler for NTFS disk images ('NTFS    ' boot sector magic, 'NTFS-WinRE'). It reads image files given to it, not our volume. It never asks a volume for its name."
+evidence = "code"
 seen_on = "10.0.26300"
+breaks = "Nothing."
+test_command = "missing"
+test_expect = "missing"
+untested = "text only"
 
 [[file]]
 name = "MsSense.dll"
 folder = "Program Files\\Windows Defender Advanced Threat Protection"
-functions = ["unnamed (no public symbols)"]
-texts = [".?AUFileNameInfo@NtfsVolume@@", ".?AUNtfsFileRecord@NtfsVolume@@", ".?AV?$CRefObjectFor@VINtfsData@@@CommonUtil@@", ".?AV?$CRefObjectFor@VINtfsIndexEntryIterator@@@CommonUtil@@", ".?AV?$CRefObjectFor@VIParseRecordCallback@NtfsVolume@@@CommonUtil@@", ".?AVDataCallback@?1??GetNtfsDataFromRecord@NtfsVolume@@QEBAJPEAPEBVINtfsData@@QE", ".?AVFileInfoCallback@?1??GetFileDataListByFileIdHelper@NtfsVolume@@AEBAXAEAV?$CS", ".?AVFileInfoCallback@?1??GetMftFileData@NtfsVolume@@AEAAJPEAPEAVNtfsFileData@@@Z", ".?AVINtfsData@@", ".?AVINtfsIndexEntryIterator@@"]
-kind = "x64"
-category = "unreviewed"
+functions = ["unnamed (no public symbols): volume check at RVA 0x15e20c", "its callers at RVA 0x154d9c, 0x5bd348 (FileStagingHandler.cpp) and 0xa3c374 ('RawDriveAccess')", "NtfsVolume classes (RTTI names only)"]
+category = "raw-disk"
 answer = "Btrfs"
+why = "Microsoft Defender for Endpoint, the company EDR sensor. It has its own NTFS reader (NtfsVolume, $MFT, file records) to copy files that are locked, by reading the raw volume. Before that, a helper calls GetVolumeInformationW and compares the name with 'NTFS'. If it is not NTFS, all three callers stop with 0x80070032 (not supported); one logs 'Unable to access the file with RawDriveAccess because drive type validation has failed'. Answering NTFS here would make it parse btrfs blocks as NTFS."
+evidence = "code"
 seen_on = "10.0.26300"
+breaks = "Only on a computer joined to Defender for Endpoint: collecting a locked file from C: for an investigation fails with 'not supported'. Ordinary file copies still work. Home Windows does not run this service."
+test_command = "missing"
+test_expect = "missing"
+untested = "needs a Defender for Endpoint tenant"
 
 [[file]]
 name = "SenseDlpProcessor.exe"
 folder = "Program Files\\Windows Defender Advanced Threat Protection"
-functions = ["sense::Common::IsDriveNtfs"]
-texts = [".?AUFileNameInfo@NtfsVolume@@", ".?AUNtfsFileRecord@NtfsVolume@@", ".?AV?$CRefObjectFor@VINtfsData@@@CommonUtil@@", ".?AV?$CRefObjectFor@VINtfsIndexEntryIterator@@@CommonUtil@@", ".?AV?$CRefObjectFor@VIParseRecordCallback@NtfsVolume@@@CommonUtil@@", ".?AVDataCallback@?1??GetNtfsDataFromRecord@NtfsVolume@@QEBAJPEAPEBVINtfsData@@QE", ".?AVFileInfoCallback@?1??GetFileDataListByFileIdHelper@NtfsVolume@@AEBAXAEAV?$CS", ".?AVFileInfoCallback@?1??GetMftFileData@NtfsVolume@@AEAAJPEAPEAVNtfsFileData@@@Z", ".?AVINtfsData@@", ".?AVINtfsIndexEntryIterator@@"]
-kind = "x64"
-category = "unreviewed"
+functions = ["sense::Common::IsDriveNtfs", "NtfsVolume (MFT parser classes)"]
+category = "raw-disk"
 answer = "Btrfs"
+why = "Code: same IsDriveNtfs and raw MFT parser as SenseIR.exe, linked into the data loss prevention processor."
+evidence = "code"
 seen_on = "10.0.26300"
+breaks = "Guess: nothing on a home PC (enterprise DLP only)."
+test_command = "missing"
+test_expect = "missing"
+untested = "needs a Defender for Endpoint tenant"
 
 [[file]]
 name = "SenseDlpService.dll"
 folder = "Program Files\\Windows Defender Advanced Threat Protection"
-functions = ["unnamed (no public symbols)"]
-texts = [".?AUFileNameInfo@NtfsVolume@@", ".?AUNtfsFileRecord@NtfsVolume@@", ".?AV?$CRefObjectFor@VINtfsData@@@CommonUtil@@", ".?AV?$CRefObjectFor@VINtfsIndexEntryIterator@@@CommonUtil@@", ".?AV?$CRefObjectFor@VIParseRecordCallback@NtfsVolume@@@CommonUtil@@", ".?AVDataCallback@?1??GetNtfsDataFromRecord@NtfsVolume@@QEBAJPEAPEBVINtfsData@@QE", ".?AVFileInfoCallback@?1??GetFileDataListByFileIdHelper@NtfsVolume@@AEBAXAEAV?$CS", ".?AVFileInfoCallback@?1??GetMftFileData@NtfsVolume@@AEAAJPEAPEAVNtfsFileData@@@Z", ".?AVINtfsData@@", ".?AVINtfsIndexEntryIterator@@"]
-kind = "x64"
-category = "unreviewed"
-answer = "Btrfs"
+functions = ["unnamed, after GetVolumeInformation (RVA 0x1039a8)", "NetShareInfoCollector (ntfsSecurityInfo)"]
+category = "text-only"
+answer = "any"
+why = "Code: after GetVolumeInformation it builds a value with the text NTFS for a report; 'ntfsSecurityInfo' is a JSON field name for share permissions. No branch on the result was found. Guess: telemetry only."
+evidence = "code"
 seen_on = "10.0.26300"
+breaks = "Nothing seen."
+test_command = "missing"
+test_expect = "missing"
+untested = "enterprise only"
 
 [[file]]
 name = "SenseFx.exe"
 folder = "Program Files\\Windows Defender Advanced Threat Protection"
 functions = ["sense::Common::IsDriveNtfs", "sense::Streamer::FileStreamer::ConstructUsingRawDriveAccess"]
-texts = [".?AUFileNameInfo@NtfsVolume@@", ".?AUNtfsFileRecord@NtfsVolume@@", ".?AV?$CRefObjectFor@VINtfsData@@@CommonUtil@@", ".?AV?$CRefObjectFor@VINtfsIndexEntryIterator@@@CommonUtil@@", ".?AV?$CRefObjectFor@VIParseRecordCallback@NtfsVolume@@@CommonUtil@@", ".?AVDataCallback@?1??GetNtfsDataFromRecord@NtfsVolume@@QEBAJPEAPEBVINtfsData@@QE", ".?AVFileInfoCallback@?1??GetFileDataListByFileIdHelper@NtfsVolume@@AEBAXAEAV?$CS", ".?AVFileInfoCallback@?1??GetMftFileData@NtfsVolume@@AEAAJPEAPEAVNtfsFileData@@@Z", ".?AVINtfsData@@", ".?AVINtfsIndexEntryIterator@@"]
-kind = "x64"
-category = "unreviewed"
+category = "raw-disk"
 answer = "Btrfs"
+why = "Code: same shared code as SenseIR.exe. Raw MFT reading only after the name says NTFS; otherwise 'Unable to access the file with RawDriveAccess because drive type is not NTFS'."
+evidence = "code"
 seen_on = "10.0.26300"
+breaks = "Guess: nothing on a home PC (enterprise only)."
+test_command = "missing"
+test_expect = "missing"
+untested = "needs a Defender for Endpoint tenant"
 
 [[file]]
 name = "SenseIR.exe"
 folder = "Program Files\\Windows Defender Advanced Threat Protection"
-functions = ["a function after ??$Write@U?$_tlgWrapperByVal@$03@@U?$_tlgWrapSz@_W@@U?$_tlgWrapSz@D@@U3@@?$_tlgWriteTemplate@$$A6AJPEBU_tlgProvider_t@@PEBXPEBU_GUID@@2IPEAU_EV", "sense::Common::IsDriveNtfs", "sense::IncidentResponse::SenseIrUtils::EnumerateFilesOnAllDrives", "sense::Streamer::FileStreamer::ConstructUsingRawDriveAccess"]
-texts = [".?AUFileNameInfo@NtfsVolume@@", ".?AUNtfsFileRecord@NtfsVolume@@", ".?AV?$CRefObjectFor@VINtfsData@@@CommonUtil@@", ".?AV?$CRefObjectFor@VINtfsIndexEntryIterator@@@CommonUtil@@", ".?AV?$CRefObjectFor@VIParseRecordCallback@NtfsVolume@@@CommonUtil@@", ".?AVDataCallback@?1??GetNtfsDataFromRecord@NtfsVolume@@QEBAJPEAPEBVINtfsData@@QE", ".?AVFileInfoCallback@?1??GetFileDataListByFileIdHelper@NtfsVolume@@AEBAXAEAV?$CS", ".?AVFileInfoCallback@?1??GetMftFileData@NtfsVolume@@AEAAJPEAPEAVNtfsFileData@@@Z", ".?AVINtfsData@@", ".?AVINtfsIndexEntryIterator@@"]
-kind = "x64"
-category = "unreviewed"
+functions = ["sense::Common::IsDriveNtfs", "sense::Streamer::FileStreamer::ConstructUsingRawDriveAccess", "sense::IncidentResponse::SenseIrUtils::EnumerateFilesOnAllDrives", "NtfsVolume (MFT parser classes)"]
+category = "raw-disk"
 answer = "Btrfs"
+why = "Code: IsDriveNtfs compares the name with NTFS. When it is NTFS, Defender for Endpoint may read a locked file, or list all files, by parsing the MFT from the raw disk (classes NtfsVolume, NtfsFileRecord, GetMftFileData). Otherwise it logs 'drive type is not NTFS' or 'Falling back on WinAPI' and uses normal file calls. Answering NTFS would make it parse btrfs blocks as MFT records."
+evidence = "code"
 seen_on = "10.0.26300"
+breaks = "Guess: nothing on a home PC. Only a device enrolled in Defender for Endpoint runs it; live response then uses the normal file API."
+test_command = "missing"
+test_expect = "missing"
+untested = "needs a Defender for Endpoint tenant"
 
 [[file]]
 name = "SenseSampleUploader.exe"
 folder = "Program Files\\Windows Defender Advanced Threat Protection"
 functions = ["sense::Common::IsDriveNtfs", "sense::Streamer::FileStreamer::ConstructUsingRawDriveAccess"]
-texts = [".?AUFileNameInfo@NtfsVolume@@", ".?AUNtfsFileRecord@NtfsVolume@@", ".?AV?$CRefObjectFor@VINtfsData@@@CommonUtil@@", ".?AV?$CRefObjectFor@VINtfsIndexEntryIterator@@@CommonUtil@@", ".?AV?$CRefObjectFor@VIParseRecordCallback@NtfsVolume@@@CommonUtil@@", ".?AVDataCallback@?1??GetNtfsDataFromRecord@NtfsVolume@@QEBAJPEAPEBVINtfsData@@QE", ".?AVFileInfoCallback@?1??GetFileDataListByFileIdHelper@NtfsVolume@@AEBAXAEAV?$CS", ".?AVFileInfoCallback@?1??GetMftFileData@NtfsVolume@@AEAAJPEAPEAVNtfsFileData@@@Z", ".?AVINtfsData@@", ".?AVINtfsIndexEntryIterator@@"]
-kind = "x64"
-category = "unreviewed"
+category = "raw-disk"
 answer = "Btrfs"
+why = "Code: same shared code as SenseIR.exe. It reads a locked sample through the raw MFT only on NTFS."
+evidence = "code"
 seen_on = "10.0.26300"
+breaks = "Guess: nothing on a home PC (enterprise only). A locked file may fail to upload as a sample."
+test_command = "missing"
+test_expect = "missing"
+untested = "needs a Defender for Endpoint tenant"
 
 [[file]]
 name = "SenseTracer.exe"
 folder = "Program Files\\Windows Defender Advanced Threat Protection"
 functions = ["sense::Common::IsDriveNtfs", "sense::Streamer::FileStreamer::ConstructUsingRawDriveAccess"]
-texts = [".?AUFileNameInfo@NtfsVolume@@", ".?AUNtfsFileRecord@NtfsVolume@@", ".?AV?$CRefObjectFor@VINtfsData@@@CommonUtil@@", ".?AV?$CRefObjectFor@VINtfsIndexEntryIterator@@@CommonUtil@@", ".?AV?$CRefObjectFor@VIParseRecordCallback@NtfsVolume@@@CommonUtil@@", ".?AVDataCallback@?1??GetNtfsDataFromRecord@NtfsVolume@@QEBAJPEAPEBVINtfsData@@QE", ".?AVFileInfoCallback@?1??GetFileDataListByFileIdHelper@NtfsVolume@@AEBAXAEAV?$CS", ".?AVFileInfoCallback@?1??GetMftFileData@NtfsVolume@@AEAAJPEAPEAVNtfsFileData@@@Z", ".?AVINtfsData@@", ".?AVINtfsIndexEntryIterator@@"]
-kind = "x64"
-category = "unreviewed"
+category = "raw-disk"
 answer = "Btrfs"
+why = "Code: same shared code as SenseIR.exe."
+evidence = "code"
 seen_on = "10.0.26300"
+breaks = "Guess: nothing on a home PC (enterprise only)."
+test_command = "missing"
+test_expect = "missing"
+untested = "needs a Defender for Endpoint tenant"
 
 [[file]]
 name = "SenseTVM.exe"
 folder = "Program Files\\Windows Defender Advanced Threat Protection"
-functions = ["a function after _should_initialize_environment"]
-texts = ["Failed to mount volumesrc\\collection\\file_indexer\\ntfs_drive_processor.rs", "File IndexerNTFS", "sense_tvm::collection::file_indexer::ntfs_drive_processorsrc\\collection\\file_ind"]
-kind = "x64"
-category = "unreviewed"
+functions = ["file_indexer::ntfs_drive_processor (Rust, unnamed)"]
+category = "raw-disk"
 answer = "Btrfs"
+why = "Code: a Rust 'File IndexerNTFS' (src\\collection\\file_indexer\\ntfs_drive_processor.rs) mounts the volume raw ('Failed to mount volume') to index files for vulnerability management. The selection logic was not traced. Guess: it picks drives by the name NTFS, so btrfs is skipped."
+evidence = "code"
 seen_on = "10.0.26300"
+breaks = "Guess: vulnerability inventory misses files on C: (enterprise only)."
+test_command = "missing"
+test_expect = "missing"
+untested = "needs a Defender for Endpoint tenant"
 
 [[file]]
 name = "MpRtp.dll"
 folder = "Program Files\\Windows Defender"
-functions = []
-texts = ["  NTFS Cache Statistics (Instance Cache Type:%s):"]
-kind = "x64"
-category = "unreviewed"
-answer = "Btrfs"
+functions = ["format text only"]
+category = "text-only"
+answer = "any"
+why = "Code: the only text is the diagnostic line '  NTFS Cache Statistics (Instance Cache Type:%s):'. Nothing compares a name. The cache it prints is WdFilter.sys's per-volume clean-scan cache."
+evidence = "code"
 seen_on = "10.0.26300"
+breaks = "Nothing."
+test_command = "missing"
+test_expect = "missing"
+untested = "text only"
 
 [[file]]
 name = "WindowsPackageManager.dll"
@@ -1083,482 +1135,621 @@ seen_on = "10.0.26300"
 [[file]]
 name = "Microsoft.PackageManagement.ArchiverProviders.dll"
 folder = "Program Files\\WindowsPowerShell\\Modules\\PackageManagement\\VERSION"
-functions = []
-texts = ["NTFS_ACLS", "NTFS_TIMES"]
-kind = ".NET"
-category = "unreviewed"
-answer = "Btrfs"
+functions = [".NET enum or option names"]
+category = "text-only"
+answer = "any"
+why = "Code: the texts are NTFS_TIMES and NTFS_ACLS, names of zip or archive options. No call asks a volume for its name."
+evidence = "code"
 seen_on = "10.0.26300"
+breaks = "Nothing."
+test_command = "missing"
+test_expect = "missing"
+untested = "text only"
 
 [[file]]
 name = "ActionCenter.dll"
-folder = "Windows\\System32"
 functions = []
-texts = ["Microsoft-Windows-Ntfs/WHC"]
-kind = "x64"
-category = "unreviewed"
-answer = "Btrfs"
+category = "text-only"
+answer = "any"
+why = "The event channel name Microsoft-Windows-Ntfs/WHC sits in a table. Guess: Security and Maintenance listens there for NTFS 'scan this drive' events. Our driver never writes to it."
+evidence = "code"
 seen_on = "10.0.26300"
+breaks = "Guess: no 'Scan drive for errors' alert for C:. Expected for btrfs."
+test_command = "missing"
+test_expect = "missing"
 
 [[file]]
 name = "aitstatic.exe"
-folder = "Windows\\System32"
 functions = []
-texts = ["Win32_PerfFormattedData_Counters_NtfsBucketizedPerformance", "Win32_PerfRawData_Counters_NtfsBucketizedPerformance"]
-kind = "x64"
-category = "unreviewed"
-answer = "Btrfs"
+category = "text-only"
+answer = "any"
+why = "WMI performance class names (Win32_PerfRawData_Counters_NtfsBucketizedPerformance) in a telemetry table."
+evidence = "code"
 seen_on = "10.0.26300"
+breaks = "Nothing."
+test_command = "missing"
+test_expect = "missing"
 
 [[file]]
 name = "appidsvc.dll"
-folder = "Windows\\System32"
 functions = ["OnCreateProcessCallback"]
-texts = ["ntfsId"]
-kind = "x64"
-category = "unreviewed"
-answer = "Btrfs"
+category = "text-only"
+answer = "any"
+why = "'ntfsId' is a field name in a SmartScreen JSON event about a new process."
+evidence = "code"
 seen_on = "10.0.26300"
+breaks = "Nothing."
+test_command = "missing"
+test_expect = "missing"
 
 [[file]]
 name = "appraiser.dll"
-folder = "Windows\\System32"
-functions = ["Windows::Compat::Appraiser::AppraiserTestHooks::GetSettingsInternal", "Windows::Compat::Appraiser::AssetUtils::GetNtfsFileIds", "Windows::Compat::Appraiser::DataMigrationOutputter::GetConsumes", "Windows::Compat::Appraiser::DataMigrationOutputter::PullAssetInfoOrDefaults", "Windows::Compat::Appraiser::DataMigrationOutputter::WriteRegistryEntry", "Windows::Compat::Appraiser::FileInfo::AppendFileProperties", "Windows::Compat::Appraiser::FileInfo::GetProduces", "Windows::Compat::Appraiser::SetupDeserializer::RemoveUnnecessaryProperties"]
-texts = ["Failed to get NTFS file id, swallowing error: [0x%x].", "Failed to get NTFS file ids from file asset: [0x%x].", "NTFSFileIdHigh", "NTFSFileIdLow", "NtfsIdHigh", "NtfsIdLow", "RunAllErrorPrintfs", "RunAllPrintfs", "Windows::Compat::Appraiser::AssetUtils::GetNtfsFileIds", "Windows::Compat::Appraiser::FileInfo::GetNtfsFileId"]
-kind = "x64"
-category = "unreviewed"
-answer = "Btrfs"
+functions = ["Windows::Compat::Appraiser::FileInfo::GetNtfsFileId (inside AppendFileProperties)", "Windows::Compat::Appraiser::AssetUtils::GetNtfsFileIds", "DataMigrationOutputter and SetupDeserializer (property names)"]
+category = "text-only"
+answer = "any"
+why = "The upgrade compatibility checker. 'NTFS file id' is only its name for the 64-bit file index. It calls GetFileInformationByHandle and stores nFileIndexHigh and nFileIndexLow as NtfsIdHigh and NtfsIdLow. A failure is logged and swallowed. No name check. Our driver answers the file index from FileInternalInformation (fileinfo.c:5490, filled at fileinfo.c:4520 to 4523 from subvolume and inode)."
+evidence = "code"
 seen_on = "10.0.26300"
+breaks = "Nothing. The file IDs come from btrfs inode numbers, which are stable."
+test_command = "fsutil file queryfileid C:\\Windows\\notepad.exe"
+test_expect = "A non-zero file ID."
 
 [[file]]
 name = "AppVStreamingUX.exe"
 folder = "Windows\\System32\\AppV"
 functions = []
-texts = ["Write_APPV_CLIENT_Evt_ConfigurePackageFailedNonNTFSPackageStore"]
-kind = ".NET"
-category = "unreviewed"
-answer = "Btrfs"
+category = "text-only"
+answer = "any"
+why = "App-V block: see AppVClient.exe."
+evidence = "code"
 seen_on = "10.0.26300"
+breaks = "None from this file."
+test_command = "missing"
+test_expect = "missing"
+untested = "company feature, off by default"
 
 [[file]]
 name = "AppVCatalog.dll"
-folder = "Windows\\System32"
 functions = []
-texts = ["ntfstofsmetadataconverter.hpp"]
-kind = "x64"
-category = "unreviewed"
-answer = "Btrfs"
+category = "text-only"
+answer = "any"
+why = "App-V block: see AppVClient.exe."
+evidence = "code"
 seen_on = "10.0.26300"
+breaks = "None from this file."
+test_command = "missing"
+test_expect = "missing"
+untested = "company feature, off by default"
 
 [[file]]
 name = "AppVClient.exe"
-folder = "Windows\\System32"
-functions = ["a function after softgrid::shared::get_effective_impersonation_token"]
-texts = ["NtfsDisable8dot3NameCreation", "ntfstofsmetadataconverter.hpp"]
-kind = "x64"
-category = "unreviewed"
-answer = "Btrfs"
+functions = []
+category = "text-only"
+answer = "any"
+why = "App-V block (company feature), read as one: AppVClient.exe, AppVStreamingUX.exe, AppVCatalog.dll, AppVDllSurrogate.exe, AppVEnt*.dll, AppVFileSystemMetadata.dll, AppVIntegration.dll, AppVManifest.dll, AppVNice.exe, AppVOrchestration.dll, AppVPolicy.dll, AppVPublishing.dll, AppVReporting.dll, AppVScripting.dll, AppVShNotify.exe, AppVStreamingUX.dll, AppVStreamMap.dll, Microsoft.AppV.AppvClientComConsumer.dll. Texts: the assert file name ntfstofsmetadataconverter.hpp, the registry value NtfsDisable8dot3NameCreation, and the event name ConfigurePackageFailedNonNTFSPackageStore. None of these files imports GetVolumeInformation or NtQueryVolumeInformationFile. Guess: the 'package store must be NTFS' check is in App-V's kernel drivers (AppvVfs.sys, AppvStrm.sys), not read."
+evidence = "code"
 seen_on = "10.0.26300"
+breaks = "Guess: App-V packages fail to configure when the package store is on btrfs. App-V is off by default."
+test_command = "missing"
+test_expect = "missing"
+untested = "company feature, off by default"
 
 [[file]]
 name = "AppVDllSurrogate.exe"
-folder = "Windows\\System32"
 functions = []
-texts = ["ntfstofsmetadataconverter.hpp"]
-kind = "x64"
-category = "unreviewed"
-answer = "Btrfs"
+category = "text-only"
+answer = "any"
+why = "App-V block: see AppVClient.exe."
+evidence = "code"
 seen_on = "10.0.26300"
+breaks = "None from this file."
+test_command = "missing"
+test_expect = "missing"
+untested = "company feature, off by default"
 
 [[file]]
 name = "AppVEntStreamingManager.dll"
-folder = "Windows\\System32"
 functions = []
-texts = ["ntfstofsmetadataconverter.hpp"]
-kind = "x64"
-category = "unreviewed"
-answer = "Btrfs"
+category = "text-only"
+answer = "any"
+why = "App-V block: see AppVClient.exe."
+evidence = "code"
 seen_on = "10.0.26300"
+breaks = "None from this file."
+test_command = "missing"
+test_expect = "missing"
+untested = "company feature, off by default"
 
 [[file]]
 name = "AppVEntSubsystemController.dll"
-folder = "Windows\\System32"
 functions = []
-texts = ["ntfstofsmetadataconverter.hpp"]
-kind = "x64"
-category = "unreviewed"
-answer = "Btrfs"
+category = "text-only"
+answer = "any"
+why = "App-V block: see AppVClient.exe."
+evidence = "code"
 seen_on = "10.0.26300"
+breaks = "None from this file."
+test_command = "missing"
+test_expect = "missing"
+untested = "company feature, off by default"
 
 [[file]]
 name = "AppVEntSubsystems64.dll"
-folder = "Windows\\System32"
 functions = []
-texts = ["ntfstofsmetadataconverter.hpp"]
-kind = "x64"
-category = "unreviewed"
-answer = "Btrfs"
+category = "text-only"
+answer = "any"
+why = "App-V block: see AppVClient.exe."
+evidence = "code"
 seen_on = "10.0.26300"
+breaks = "None from this file."
+test_command = "missing"
+test_expect = "missing"
+untested = "company feature, off by default"
 
 [[file]]
 name = "AppVEntVirtualization.dll"
-folder = "Windows\\System32"
 functions = []
-texts = ["ntfstofsmetadataconverter.hpp"]
-kind = "x64"
-category = "unreviewed"
-answer = "Btrfs"
+category = "text-only"
+answer = "any"
+why = "App-V block: see AppVClient.exe."
+evidence = "code"
 seen_on = "10.0.26300"
+breaks = "None from this file."
+test_command = "missing"
+test_expect = "missing"
+untested = "company feature, off by default"
 
 [[file]]
 name = "AppVFileSystemMetadata.dll"
-folder = "Windows\\System32"
 functions = []
-texts = ["ntfstofsmetadataconverter.hpp"]
-kind = "x64"
-category = "unreviewed"
-answer = "Btrfs"
+category = "text-only"
+answer = "any"
+why = "App-V block: see AppVClient.exe."
+evidence = "code"
 seen_on = "10.0.26300"
+breaks = "None from this file."
+test_command = "missing"
+test_expect = "missing"
+untested = "company feature, off by default"
 
 [[file]]
 name = "AppVIntegration.dll"
-folder = "Windows\\System32"
 functions = []
-texts = ["ntfstofsmetadataconverter.hpp"]
-kind = "x64"
-category = "unreviewed"
-answer = "Btrfs"
+category = "text-only"
+answer = "any"
+why = "App-V block: see AppVClient.exe."
+evidence = "code"
 seen_on = "10.0.26300"
+breaks = "None from this file."
+test_command = "missing"
+test_expect = "missing"
+untested = "company feature, off by default"
 
 [[file]]
 name = "AppVManifest.dll"
-folder = "Windows\\System32"
 functions = []
-texts = ["ntfstofsmetadataconverter.hpp"]
-kind = "x64"
-category = "unreviewed"
-answer = "Btrfs"
+category = "text-only"
+answer = "any"
+why = "App-V block: see AppVClient.exe."
+evidence = "code"
 seen_on = "10.0.26300"
+breaks = "None from this file."
+test_command = "missing"
+test_expect = "missing"
+untested = "company feature, off by default"
 
 [[file]]
 name = "AppVNice.exe"
-folder = "Windows\\System32"
 functions = []
-texts = ["ntfstofsmetadataconverter.hpp"]
-kind = "x64"
-category = "unreviewed"
-answer = "Btrfs"
+category = "text-only"
+answer = "any"
+why = "App-V block: see AppVClient.exe."
+evidence = "code"
 seen_on = "10.0.26300"
+breaks = "None from this file."
+test_command = "missing"
+test_expect = "missing"
+untested = "company feature, off by default"
 
 [[file]]
 name = "AppVOrchestration.dll"
-folder = "Windows\\System32"
 functions = []
-texts = ["ntfstofsmetadataconverter.hpp"]
-kind = "x64"
-category = "unreviewed"
-answer = "Btrfs"
+category = "text-only"
+answer = "any"
+why = "App-V block: see AppVClient.exe."
+evidence = "code"
 seen_on = "10.0.26300"
+breaks = "None from this file."
+test_command = "missing"
+test_expect = "missing"
+untested = "company feature, off by default"
 
 [[file]]
 name = "AppVPolicy.dll"
-folder = "Windows\\System32"
 functions = []
-texts = ["ntfstofsmetadataconverter.hpp"]
-kind = "x64"
-category = "unreviewed"
-answer = "Btrfs"
+category = "text-only"
+answer = "any"
+why = "App-V block: see AppVClient.exe."
+evidence = "code"
 seen_on = "10.0.26300"
+breaks = "None from this file."
+test_command = "missing"
+test_expect = "missing"
+untested = "company feature, off by default"
 
 [[file]]
 name = "AppVPublishing.dll"
-folder = "Windows\\System32"
-functions = ["a function after ?find@?$_Tree@V?$_Tmap_traits@U_GUID@@VCPublishServerPackage@Policy@AppV@@U?$less@U_GUID@@@std@@V?$allocator@U?$pair@$$CBU_GUID@@VCPublishServe"]
-texts = ["NtfsDisable8dot3NameCreation", "ntfstofsmetadataconverter.hpp"]
-kind = "x64"
-category = "unreviewed"
-answer = "Btrfs"
+functions = []
+category = "text-only"
+answer = "any"
+why = "App-V block: see AppVClient.exe."
+evidence = "code"
 seen_on = "10.0.26300"
+breaks = "None from this file."
+test_command = "missing"
+test_expect = "missing"
+untested = "company feature, off by default"
 
 [[file]]
 name = "AppVReporting.dll"
-folder = "Windows\\System32"
 functions = []
-texts = ["ntfstofsmetadataconverter.hpp"]
-kind = "x64"
-category = "unreviewed"
-answer = "Btrfs"
+category = "text-only"
+answer = "any"
+why = "App-V block: see AppVClient.exe."
+evidence = "code"
 seen_on = "10.0.26300"
+breaks = "None from this file."
+test_command = "missing"
+test_expect = "missing"
+untested = "company feature, off by default"
 
 [[file]]
 name = "AppVScripting.dll"
-folder = "Windows\\System32"
 functions = []
-texts = ["ntfstofsmetadataconverter.hpp"]
-kind = "x64"
-category = "unreviewed"
-answer = "Btrfs"
+category = "text-only"
+answer = "any"
+why = "App-V block: see AppVClient.exe."
+evidence = "code"
 seen_on = "10.0.26300"
+breaks = "None from this file."
+test_command = "missing"
+test_expect = "missing"
+untested = "company feature, off by default"
 
 [[file]]
 name = "AppVShNotify.exe"
-folder = "Windows\\System32"
 functions = []
-texts = ["ntfstofsmetadataconverter.hpp"]
-kind = "x64"
-category = "unreviewed"
-answer = "Btrfs"
+category = "text-only"
+answer = "any"
+why = "App-V block: see AppVClient.exe."
+evidence = "code"
 seen_on = "10.0.26300"
+breaks = "None from this file."
+test_command = "missing"
+test_expect = "missing"
+untested = "company feature, off by default"
 
 [[file]]
 name = "AppVStreamingUX.dll"
-folder = "Windows\\System32"
 functions = []
-texts = ["ntfstofsmetadataconverter.hpp"]
-kind = "x64"
-category = "unreviewed"
-answer = "Btrfs"
+category = "text-only"
+answer = "any"
+why = "App-V block: see AppVClient.exe."
+evidence = "code"
 seen_on = "10.0.26300"
+breaks = "None from this file."
+test_command = "missing"
+test_expect = "missing"
+untested = "company feature, off by default"
 
 [[file]]
 name = "AppVStreamMap.dll"
-folder = "Windows\\System32"
 functions = []
-texts = ["ntfstofsmetadataconverter.hpp"]
-kind = "x64"
-category = "unreviewed"
-answer = "Btrfs"
+category = "text-only"
+answer = "any"
+why = "App-V block: see AppVClient.exe."
+evidence = "code"
 seen_on = "10.0.26300"
+breaks = "None from this file."
+test_command = "missing"
+test_expect = "missing"
+untested = "company feature, off by default"
 
 [[file]]
 name = "AppxSysprep.dll"
-folder = "Windows\\System32"
-functions = ["AppxSysprep::EnableUsnJournal", "AppxSysprepSpecializeOffline", "AppxSysprepSpecializeOnline"]
-texts = ["Failed to enable NTFS Journaling: hr=0x%x", "NTFS Journaling already enabled.", "Successfully enabled NTFS Journaling."]
-kind = "x64"
-category = "unreviewed"
-answer = "Btrfs"
+functions = ["AppxSysprep::EnableUsnJournal", "AppxSysprepSpecializeOnline", "AppxSysprepSpecializeOffline"]
+category = "needs-feature"
+answer = "any"
+why = "No name check. During sysprep's specialize step it opens the Windows volume and sends FSCTL_QUERY_USN_JOURNAL (0x900f4), then FSCTL_CREATE_USN_JOURNAL (0x900e7). The texts only log the result. Both callers log a failure and go on. Our driver refuses both (fsctl.c:5932 and fsctl.c:5913)."
+evidence = "code"
 seen_on = "10.0.26300"
+breaks = "Guess: only a log line 'Failed to enable NTFS Journaling' in setupact.log after sysprep or first boot. What later needs the journal was not traced."
+test_command = "Select-String -Path C:\\Windows\\Panther\\setupact.log -Pattern 'NTFS Journaling'"
+test_expect = "A 'Failed to enable' line today; 'Successfully enabled' once the driver has a change journal."
+untested = "only after a sysprep or a new install"
 
 [[file]]
 name = "autofstx.exe"
-folder = "Windows\\System32"
-functions = ["VolumeContext::QueryFilesystemType"]
-texts = ["ntfs"]
-kind = "x64"
-category = "unreviewed"
-answer = "Btrfs"
+functions = ["VolumeContext::QueryFilesystemType (called by VolumeContext::FindFsTxVolume)"]
+category = "name-only"
+answer = "any"
+why = "'FsTx Auto Recovery Utility'. In WinRE it looks for 'System Volume Information\\FsTx' logs on volumes named NTFS or ReFS, and rolls back unfinished FsTx sessions with FsTx.dll. FsTx.dll is not in our copy of the files, so what FsTx is was not read. It logs 'Execution in non-WinRE context disabled by default'."
+evidence = "code"
 seen_on = "10.0.26300"
+breaks = "Nothing on a running Windows. In WinRE our driver is not loaded, so the btrfs volume is not seen at all."
+test_command = "missing"
+test_expect = "missing"
 
 [[file]]
 name = "BdeHdCfgLib.dll"
-folder = "Windows\\System32"
 functions = []
-texts = ["BdeCfgGetNtfsVolumeSize"]
-kind = "x64"
-category = "unreviewed"
-answer = "Btrfs"
+category = "text-only"
+answer = "any"
+why = "'BdeCfgGetNtfsVolumeSize' is only an exported or imported function name (code: no function uses the text). The BitLocker drive preparation tool uses it to size a new NTFS partition."
+evidence = "code"
 seen_on = "10.0.26300"
+breaks = "Nothing."
+test_command = "missing"
+test_expect = "missing"
 
 [[file]]
 name = "bderepair.dll"
-folder = "Windows\\System32"
 functions = ["FveFilteredRead"]
-texts = ["NTFS    H"]
-kind = "x64"
-category = "unreviewed"
-answer = "Btrfs"
+category = "raw-disk"
+answer = "any"
+why = "BitLocker repair code. FveFilteredRead puts 'NTFS    ' back into a decrypted boot sector, as in dumpfve.sys (code, same function). It works on BitLocker volumes only and never asks our driver for a name."
+evidence = "code"
 seen_on = "10.0.26300"
+breaks = "Nothing."
+test_command = "missing"
+test_expect = "missing"
 
 [[file]]
 name = "chkdsk.exe"
-folder = "Windows\\System32"
 functions = ["main"]
-texts = ["NTFS"]
-kind = "x64"
-category = "unreviewed"
+category = "name-only"
 answer = "Btrfs"
+why = "main asks the name through IFS_SYSTEM::QueryFileSystemName (ifsutil.dll), then loads 'U' + name + '.dll' and calls its ChkdskEx (code). With 'Btrfs' it loads ubtrfs.dll, our own checker. With 'NTFS' it would load untfs.dll, which reads and writes NTFS structures on the raw disk. The NTFS compare only picks one message (0x454) for NTFS-only options. ReFS gets message 0x7c9c instead (code). Never answer NTFS here. Note: ubtrfs.dll ChkdskEx is a stub. It prints 'stub, not implemented' and returns STATUS_SUCCESS (ubtrfs/ubtrfs.c:233)."
+evidence = "code"
 seen_on = "10.0.26300"
+breaks = "chkdsk C: on btrfs checks nothing and reports success. If ubtrfs.dll is missing from System32, chkdsk fails to load a checker."
+test_command = "chkdsk C:"
+test_expect = "Today: 'stub, not implemented'. Never the NTFS stages ('Stage 1: Examining basic file system structure')."
+check = '''
+$out = chkdsk.exe C: 2>&1 | Out-String
+Need ($out -notmatch 'Stage 1') "chkdsk ran the NTFS checker on btrfs"
+'''
 
 [[file]]
 name = "chkntfs.exe"
-folder = "Windows\\System32"
 functions = ["CHKNTFS::CheckNtfs"]
-texts = ["    name=\"Microsoft.Windows.Filesystem.ChkNTFS\"", "<description>NTFS Volume Maitenance Utility</description>", "CHKNTFS.EXE", "NTFS", "NTFS Volume Maintenance Utility", "chkntfs", "chkntfs.pdb"]
-kind = "x64"
-category = "unreviewed"
+category = "name-only"
 answer = "Btrfs"
+why = "CheckNtfs asks the name through IFS_SYSTEM::QueryFileSystemName. It accepts NTFS, FAT and one more FAT name, and shows message 0x7749 for any other (code). For accepted volumes it reads the dirty flag (IFS_SYSTEM::IsVolumeDirty) and edits the autochk list in BootExecute (AUTOREG) (code). Answering 'NTFS' would let chkntfs /C schedule the NTFS boot checker on btrfs. Our driver does answer FSCTL_IS_VOLUME_DIRTY (fsctl.c:5799)."
+evidence = "code"
 seen_on = "10.0.26300"
+breaks = "chkntfs C: says it can't work on this file system. That is the safe result."
+test_command = "chkntfs C:"
+test_expect = "A refusal message, and no change to BootExecute."
 
 [[file]]
 name = "clusapi.dll"
-folder = "Windows\\System32"
 functions = []
-texts = ["<QueryList><Query Id=\"0\"><Select Path=\"Microsoft-Windows-Ntfs/Operational\">*[Sys", "<QueryList><Query Id=\"0\"><Select Path=\"Microsoft-Windows-Ntfs/WHC\">*[System[Time"]
-kind = "x64"
-category = "unreviewed"
-answer = "Btrfs"
+category = "text-only"
+answer = "any"
+why = "Event log queries for the Microsoft-Windows-Ntfs channels, for cluster diagnostics."
+evidence = "code"
 seen_on = "10.0.26300"
+breaks = "None."
+test_command = "missing"
+test_expect = "missing"
+untested = "text only"
 
 [[file]]
 name = "cmcfg32.dll"
-folder = "Windows\\System32"
-functions = ["IsNTFSFileSystem"]
-texts = ["NTFS"]
-kind = "x64"
-category = "unreviewed"
+functions = ["IsNTFSFileSystem (called by CmstpExtensionProc2)"]
+category = "name-only"
 answer = "Btrfs"
+why = "Connection Manager, which installs VPN profiles made with CMAK. On NTFS it puts strict rights on the profile folder (SetRecursiceAclsOnDirectory, owner SYSTEM and Administrators) and on rasphone.pbk. On other names it skips the rights. Our driver keeps security descriptors (btrfs.c:903). Proposal: 'NTFS' is the safer answer, like comsvcs.dll, if a test shows the rights are applied."
+evidence = "code"
 seen_on = "10.0.26300"
+breaks = "Guess: a CMAK VPN profile installed for all users gets looser folder rights. Rare at home."
+test_command = "missing"
+test_expect = "missing"
 
 [[file]]
 name = "dbghelp.dll"
-folder = "Windows\\System32"
 functions = ["seProcessOmapSymbol"]
-texts = ["NtfsFastIo"]
-kind = "x64"
-category = "unreviewed"
-answer = "Btrfs"
+category = "text-only"
+answer = "any"
+why = "'NtfsFastIo' is a plain string in the data of the debugger helper. The scan places its use in seProcessOmapSymbol, symbol handling (code: scan). Guess: a known symbol name, not a volume check. The function was not read."
+evidence = "guess"
 seen_on = "10.0.26300"
+breaks = "Nothing."
+test_command = "missing"
+test_expect = "missing"
 
 [[file]]
 name = "dcntel.dll"
-folder = "Windows\\System32"
 functions = ["FveCheckVolumeTypeEx"]
-texts = ["NTFS    "]
-kind = "x64"
-category = "unreviewed"
-answer = "Btrfs"
+category = "raw-disk"
+answer = "any"
+why = "Only the shared BitLocker boot sector probe (OEM text at byte 3), as in fhcfg.dll. No name check."
+evidence = "code"
 seen_on = "10.0.26300"
+breaks = "None."
+test_command = "missing"
+test_expect = "missing"
+untested = "read-only boot sector probe"
 
 [[file]]
 name = "DDACLSys.dll"
-folder = "Windows\\System32"
 functions = ["CResDDACL::HandleEachVolume"]
-texts = ["Volume is not ntfs", "Volume is ntfs", "ntfs"]
-kind = "x64"
-category = "unreviewed"
+category = "name-only"
 answer = "Btrfs"
+why = "A Sysprep and upgrade module, 'Resetting Data Drive ACL'. For each fixed or removable volume that is NTFS and writable, it reads the root's security. If the root still has the old Windows XP default, it writes the new default with SetNamedSecurityInfoW. Other names are skipped with 'Volume is not ntfs'. Our driver keeps security descriptors (FILE_PERSISTENT_ACLS, btrfs.c:903). Proposal: 'NTFS' would be safe here, but the btrfs root never has the XP default, so it would change nothing."
+evidence = "code"
 seen_on = "10.0.26300"
+breaks = "Nothing. Its log (DDACLSys.log in Panther) says 'Volume is not ntfs'."
+test_command = "missing"
+test_expect = "missing"
 
 [[file]]
 name = "ddpchunk.dll"
-folder = "Windows\\System32"
 functions = ["CSrmResource::TranslateEventIdToString"]
-texts = ["DEDUP_WC_EVENT_SET_NTFS_ALLOCATION_SIZE"]
-kind = "x64"
-category = "unreviewed"
-answer = "Btrfs"
+category = "text-only"
+answer = "any"
+why = "Data Deduplication: an event name in a table of event names. Server feature."
+evidence = "code"
 seen_on = "10.0.26300"
+breaks = "None."
+test_command = "missing"
+test_expect = "missing"
+untested = "text only"
 
 [[file]]
 name = "ddptrace.dll"
-folder = "Windows\\System32"
 functions = ["CSrmResource::TranslateEventIdToString"]
-texts = ["DEDUP_WC_EVENT_SET_NTFS_ALLOCATION_SIZE"]
-kind = "x64"
-category = "unreviewed"
-answer = "Btrfs"
+category = "text-only"
+answer = "any"
+why = "Data Deduplication trace: the same event name table as ddpchunk.dll."
+evidence = "code"
 seen_on = "10.0.26300"
+breaks = "None."
+test_command = "missing"
+test_expect = "missing"
+untested = "text only"
 
 [[file]]
 name = "DeveloperOptionsSettingsHandlers.dll"
-folder = "Windows\\System32"
 functions = ["SC_DISK::IsVbr"]
-texts = ["NTFS    H9O"]
-kind = "x64"
-category = "unreviewed"
-answer = "Btrfs"
+category = "raw-disk"
+answer = "any"
+why = "Same SC_DISK::IsVbr as generaltel.dll: compares 8 bytes of a disk's first sector with 'NTFS    '. Read only, no name answer used. Guess: the Dev Drive part of Settings lists disks with it."
+evidence = "code"
 seen_on = "10.0.26300"
+breaks = "Nothing."
+test_command = "missing"
+test_expect = "missing"
 
 [[file]]
 name = "FfuProvider.dll"
 folder = "Windows\\System32\\Dism"
-functions = ["CDiskOptimizer::PurgeVolume", "CDiskReader::GetBlockAllocationBitmap", "CDiskReader::GetBlockAllocationBitmapNtfs", "CDiskReader::GetNtfsVolumeBitmap"]
-texts = ["$ntfs.log", "CDiskReader::GetBlockAllocationBitmapNtfs", "CDiskReader::GetNtfsVolumeBitmap", "Failed to get NTFS allocation bitmap. Fall back to do a raw copy", "NTFS"]
-kind = "x64"
-category = "unreviewed"
+functions = ["CDiskReader::GetBlockAllocationBitmap", "CDiskReader::GetBlockAllocationBitmapNtfs", "CDiskReader::GetNtfsVolumeBitmap", "CDiskOptimizer::PurgeVolume"]
+category = "needs-feature"
 answer = "Btrfs"
+why = "DISM's FFU image capture (dism /Capture-Ffu). For each partition it asks GetVolumeInformationByHandleW for the name. Only when the name is NTFS and no shadow copy exists, it asks FSCTL_GET_NTFS_VOLUME_DATA (0x90064) for the cluster size and FSCTL_GET_VOLUME_BITMAP (0x9006f) for used clusters, to copy only used blocks. Any other name, or a failure, falls back to GetBlockAllocationBitmapVolumeRawCopy: every block is copied. PurgeVolume only deletes a fixed list of files ($ntfs.log, pagefile.sys, hiberfil.sys) before CompactAndShrink. The driver refuses both control codes (fsctl.c:5771 and fsctl.c:5781). An answer NTFS would only add a logged failure, then the same raw copy. A btrfs volume bitmap would be wrong anyway: free btrfs space inside chunks is not free disk space."
+evidence = "code"
 seen_on = "10.0.26300"
+breaks = "Guess: an FFU capture of a btrfs disk works but copies every block, so the image is as big as the partition."
+test_command = "dism /Capture-Ffu /ImageFile:D:\\c.ffu /CaptureDrive:\\\\.\\PhysicalDrive0 /Name:c (from WinPE, needs a second disk)"
+test_expect = "Capture succeeds; the log shows the raw copy path, never 'Failed to get NTFS allocation bitmap'."
+untested = "needs WinPE and a second disk"
 
 [[file]]
 name = "VhdProvider.dll"
 folder = "Windows\\System32\\Dism"
-functions = ["FveCheckVolumeTypeEx", "LegacyGatherVolumeInfo", "a function after TranslateVolumeReference"]
-texts = ["Failed to get NTFS version on volume [%s]. DOS path is [%s] Error code is [%u]", "NTFS", "NTFS    "]
-kind = "x64"
-category = "unreviewed"
+functions = ["LegacyGatherVolumeInfo", "GatherVolumeInfo (no public name, RVA 0x5ec44)", "GetNTFSVolumeVersion", "FveCheckVolumeTypeEx"]
+category = "needs-feature"
 answer = "Btrfs"
+why = "DISM's VHD provider describes each volume. It turns the name into a number with the table c_fsTypeStringTranslations (UNKNOWN, RAW, NTFS, FAT32, FAT, CDFS, UDF, exFAT, ReFS). Btrfs becomes 1, UNKNOWN. Only for NTFS it calls GetNTFSVolumeVersion, which sends FSCTL_GET_NTFS_VOLUME_DATA (0x90064) for the NTFS version; a failure is only logged. FveCheckVolumeTypeEx is the shared BitLocker probe: it compares the OEM text at byte 3 of the boot sector ('-FVE-FS-', 'NTFS    ', 'ReFS', 'EXFAT   '). That is a raw read, not our answer. The driver refuses 0x90064 (fsctl.c:5771)."
+evidence = "code"
 seen_on = "10.0.26300"
+breaks = "Guess: DISM lists the btrfs volume with file system UNKNOWN and no version. Nothing fails."
+test_command = "missing"
+test_expect = "missing"
+untested = "volume listing inside DISM's VHD and image code, no plain command shows the field"
 
 [[file]]
 name = "dmdlgs.dll"
-folder = "Windows\\System32"
-functions = []
-texts = ["?EnumNTFSwithDriveLetter@CTaskData@@QEAAXPEAHPEAPEAG@Z", "?HasNTFSwithDriveLetter@CTaskData@@QEAAHXZ"]
-kind = "x64"
-category = "unreviewed"
-answer = "Btrfs"
+functions = ["CAssignDriveLetter::OnInitDialog", "CCreateVolumePage4::OnInitDialog", "CCreatePartitionPage4::OnInitDialog", "CBrowseDlg::OnInitDialog"]
+category = "name-only"
+answer = "any"
+why = "Disk Management dialogs. They import HasNTFSwithDriveLetter and EnumNTFSwithDriveLetter from dmdskmgr.dll. The NTFS texts are only those import names. See dmdskmgr.dll."
+evidence = "code"
 seen_on = "10.0.26300"
+breaks = "Guess: the 'mount in an empty NTFS folder' choice is greyed out when C: is the only fixed drive."
+test_command = "missing"
+test_expect = "missing"
+untested = "a dialog in Disk Management"
 
 [[file]]
 name = "dmdskmgr.dll"
-folder = "Windows\\System32"
-functions = []
-texts = ["?EnumNTFSwithDriveLetter@CDataCache@@QEAAXPEAHPEAPEAG@Z", "?EnumNTFSwithDriveLetter@CTaskData@@QEAAXPEAHPEAPEAG@Z", "?HasNTFSwithDriveLetter@CDataCache@@QEAAHXZ", "?HasNTFSwithDriveLetter@CTaskData@@QEAAHXZ"]
-kind = "x64"
-category = "unreviewed"
-answer = "Btrfs"
+functions = ["CDataCache::HasNTFSwithDriveLetter", "CTaskData::HasNTFSwithDriveLetter", "CDataCache::EnumNTFSwithDriveLetter", "CTaskData::EnumNTFSwithDriveLetter"]
+category = "name-only"
+answer = "any"
+why = "Disk Management's data cache. HasNTFSwithDriveLetter looks for a cached volume whose file system type number is 1 (field +0x38). The number comes from VDS, not from a name question in this file (guess, see vds.exe). dmdlgs.dll uses it to offer 'Mount in the following empty NTFS folder' and to list drives in the folder browser. The real feature is a volume mount point: a directory reparse point with IO_REPARSE_TAG_MOUNT_POINT. Our driver stores such reparse points on directories (reparse.c:338)."
+evidence = "code"
 seen_on = "10.0.26300"
+breaks = "Guess: Disk Management does not offer a folder on C: as a mount place for another volume. mountvol may still work."
+test_command = "md C:\\wobt\\mnt; mountvol C:\\wobt\\mnt (mountvol D: /L); dir C:\\wobt\\mnt; mountvol C:\\wobt\\mnt /D"
+test_expect = "The folder shows D:'s files, and /D removes the mount point."
+untested = "needs a second volume"
 
 [[file]]
 name = "applockerfltr.sys"
 folder = "Windows\\System32\\drivers"
-functions = []
-texts = ["NTFS ID"]
-kind = "x64"
-category = "unreviewed"
-answer = "Btrfs"
+functions = ["TraceLogging event SmartlockerFilterNoOriginData", "TraceLogging event SmartlockerFilterOriginData", "SmInstanceSetup", "a function after SmpRegistryCallback (RVA 0x9730, writes the origin claim)"]
+category = "text-only"
+answer = "any"
+why = "'NTFS ID' is only a field name in two Smart App Control log events, beside 'USN' (code). The filter itself attaches to every local volume: SmInstanceSetup refuses only network volumes, type 0x14 (code). It writes the kernel extended attribute '$Kernel.Smartlocker.OriginClaim' with IRP_MJ_SET_EA and minor IRP_MN_KERNEL_CALL (code). Our driver stores it like any extended attribute (fileinfo.c:6017 drv_set_ea). But it has no rule for '$Kernel.' names: user mode may write them, and '$Kernel.Purge.' ones are not removed when the file changes. NTFS does both (documented: https://learn.microsoft.com/windows-hardware/drivers/ddi/ntifs/nf-ntifs-fsrtlsetkerneleafile). Guess: on btrfs a program could forge a Smart App Control origin claim."
+evidence = "code"
 seen_on = "10.0.26300"
+breaks = "Nothing from the text. Guess: Smart App Control origin data works, but can be forged from user mode."
+test_command = "missing"
+test_expect = "missing"
 
 [[file]]
 name = "AppVStrm.sys"
 folder = "Windows\\System32\\drivers"
-functions = ["Streaming::PackageWriter::WriteToStreamableFile", "Streaming::StrmInstanceSetup"]
-texts = ["PackageWriter::WriteToStreamableFile() - NTFS Error while trying to write to the", "Streaming::StrmInstanceSetup() - Could not attach to volume. The volume is not a"]
-kind = "x64"
-category = "unreviewed"
-answer = "Btrfs"
+functions = ["Streaming::StrmInstanceSetup", "Streaming::PackageWriter::WriteToStreamableFile"]
+category = "name-only"
+answer = "any"
+why = "App-V streaming filter. StrmInstanceSetup attaches only when Filter Manager gives VolumeDeviceType 8 (disk file system) and file system type 2, FLT_FSTYPE_NTFS (code). That number comes from Filter Manager, not from our name answer (see fltMgr.sys). The text in WriteToStreamableFile is only a log line (code). App-V is for Enterprise and Education (documented: https://learn.microsoft.com/windows/application-management/app-v/appv-getting-started)."
+evidence = "code"
 seen_on = "10.0.26300"
+breaks = "App-V packages can't stream onto a btrfs drive. A home user never meets it."
+test_command = "fltmc instances -f AppvStrm"
+test_expect = "No instance on C: (only when the App-V client is enabled)."
 
 [[file]]
 name = "dumpfve.sys"
 folder = "Windows\\System32\\drivers"
 functions = ["FveCheckVolumeTypeEx", "FveFilteredRead"]
-texts = ["NTFS    ", "NTFS    H"]
-kind = "x64"
-category = "unreviewed"
-answer = "Btrfs"
+category = "raw-disk"
+answer = "any"
+why = "BitLocker's filter for crash dump and hibernation writes. FveCheckVolumeTypeEx reads the boot sector and compares its OEM ID with '-FVE-FS-', 'NTFS    ', 'ReFS' and 'EXFAT   ', then tests for FAT (code). FveFilteredRead writes 'NTFS    ' back into a decrypted boot sector (code). It never asks our driver for a name, so the answer changes nothing. It only works on a volume BitLocker has encrypted."
+evidence = "code"
 seen_on = "10.0.26300"
+breaks = "Nothing: no BitLocker on btrfs."
+test_command = "missing"
+test_expect = "missing"
 
 [[file]]
 name = "exfat.sys"
 folder = "Windows\\System32\\drivers"
 functions = ["EfsInitialization", "EfspFileRequiresEncryption"]
-texts = ["\\Registry\\Machine\\System\\CurrentControlSet\\Services\\NTFS\\EFS\\Parameters"]
-kind = "x64"
-category = "unreviewed"
-answer = "Btrfs"
+category = "text-only"
+answer = "any"
+why = "Microsoft's exFAT driver reads EFS settings from the registry key Services\\NTFS\\EFS\\Parameters (code). It never asks another volume for its name."
+evidence = "code"
 seen_on = "10.0.26300"
+breaks = "Nothing."
+test_command = "missing"
+test_expect = "missing"
 
 [[file]]
 name = "fastfat.sys"
 folder = "Windows\\System32\\drivers"
 functions = ["EfsInitialization", "EfspFileRequiresEncryption"]
-texts = ["\\Registry\\Machine\\System\\CurrentControlSet\\Services\\NTFS\\EFS\\Parameters"]
-kind = "x64"
-category = "unreviewed"
-answer = "Btrfs"
+category = "text-only"
+answer = "any"
+why = "Microsoft's FAT driver reads EFS settings from the registry key Services\\NTFS\\EFS\\Parameters (code). It never asks another volume for its name."
+evidence = "code"
 seen_on = "10.0.26300"
+breaks = "Nothing."
+test_command = "missing"
+test_expect = "missing"
 
 [[file]]
 name = "fltMgr.sys"
@@ -1568,42 +1759,51 @@ texts = ["NTFS", "\\Driver\\Ntfs", "\\FileSystem\\Ntfs"]
 kind = "x64"
 category = "name-only"
 answer = "any"
-why = "Filter Manager gives each filter a file system type number when it attaches to a volume. 2 is NTFS, 28 is ReFS. FltpInitVolume reaches a table that holds the names \\FileSystem\\Ntfs and NTFS. Guess: the table maps the file system driver's name to the number, as ReactOS does. Then btrfs gets 0, unknown, whatever our driver answers."
+why = "Feature: none, only a name, and not the name our driver answers. FltpInitVolume (RVA 0x66a20) sets the volume's type to 0. It then compares the name of the file system's driver object with the 43 rows of the table FsTypes (RVA 0x3aac0). A match copies the row's number: \\FileSystem\\Ntfs and \\Driver\\Ntfs give 2. Nothing else writes the type. FltpAttachToFileSystemDevice (RVA 0x49232) reads the name with ObQueryNameString on the control device's DriverObject. Our driver is the service btrfs with ServiceType 1 (btrfs.inf line 68), so its object is \\Driver\\btrfs. It is in no row. So btrfs is type 0, FLT_FSTYPE_UNKNOWN, whatever name-policy.c answers. There is no call to register a type."
 evidence = "code"
-breaks = "Filters that want NTFS or ReFS skip btrfs: cldflt.sys, wof.sys, wcifs.sys, bindflt.sys."
-test_command = "fltmc volumes"
-test_expect = "Guess: C: shows an unknown type."
 seen_on = "10.0.26300"
+breaks = "Filters that ask for a type skip btrfs: cldflt.sys, wof.sys, wcifs.sys, bindflt.sys. A person sees their features missing, not an error."
+test_command = "fltmc volumes; fltmc instances -v C:"
+test_expect = "C: is listed with an empty or unknown file system, and no instance of CldFlt, Wof, wcifs or bindflt (guess for the exact text)."
 
 [[file]]
 name = "fs_rec.sys"
 folder = "Windows\\System32\\drivers"
-functions = ["DriverEntry", "NtfsRecFsControl"]
-texts = ["\\FileSystem\\NtfsRecognizer", "\\Ntfs", "\\Registry\\Machine\\System\\CurrentControlSet\\Services\\Ntfs"]
-kind = "x64"
-category = "unreviewed"
-answer = "Btrfs"
+functions = ["NtfsRecFsControl", "IsNtfsVolume", "DriverEntry"]
+category = "raw-disk"
+answer = "any"
+why = "The NTFS recognizer. On a mount request it reads sector 0, then the middle sector, then the last sector of the volume. IsNtfsVolume tests the OEM ID 'NTFS    ' and the boot sector fields. On a match it returns STATUS_FS_DRIVER_REQUIRED so Windows loads ntfs.sys (code). It never asks our driver anything. Guess: if a converted volume keeps the old NTFS backup boot sector in its last sector, fs_rec would call it NTFS. Our driver normally mounts first, so this only matters if btrfs.sys is not loaded."
+evidence = "code"
 seen_on = "10.0.26300"
+breaks = "Nothing seen."
+test_command = "missing"
+test_expect = "missing"
 
 [[file]]
 name = "fsdepends.sys"
 folder = "Windows\\System32\\drivers"
-functions = ["DepFSCheckHostFileObject"]
-texts = ["\\FileSystem\\Ntfs"]
-kind = "x64"
-category = "unreviewed"
-answer = "Btrfs"
+functions = ["DepFSCheckHostFileObject", "DependentFSRegister", "DependentFSCheckFileHandle"]
+category = "name-only"
+answer = "any"
+why = "Tracks a volume that lives in a file, like a mounted VHD, and its host volume. DepFSCheckHostFileObject compares the host's driver object name with \\FileSystem\\Ntfs, \\FileSystem\\exfat, \\FileSystem\\Fastfat, \\FileSystem\\Udfs and \\FileSystem\\RAW (code). For some VHD types it refuses RAW, FAT, exFAT and UDF hosts with STATUS_FILE_SYSTEM_LIMITATION. Any other host, so btrfs, is accepted with a status of 1 instead of 0 (code). It reads the driver object name, not our name answer."
+evidence = "code"
 seen_on = "10.0.26300"
+breaks = "Nothing seen. Guess: VHD files on btrfs can be attached."
+test_command = "Mount-DiskImage -ImagePath C:\\wobt\\test.vhdx (create it first with New-VHD or diskpart)"
+test_expect = "The disk attaches."
 
 [[file]]
 name = "fvevol.sys"
 folder = "Windows\\System32\\drivers"
-functions = ["FveCheckVolumeTypeEx", "FveFilteredRead", "FveVolumeResolveFsType", "FvepParseBlockAndFilter", "FvepWriteBootSectorsLegacy"]
-texts = ["NTFS", "NTFS    ", "NTFS    H", "NTFS    I"]
-kind = "x64"
-category = "unreviewed"
-answer = "Btrfs"
+functions = ["FveVolumeResolveFsType", "FveVolumeInitInfo", "FveShouldDeviceEncryptionBeInitialized", "FveCheckVolumeTypeEx", "FveFilteredRead", "FvepParseBlockAndFilter", "FvepWriteBootSectorsLegacy"]
+category = "needs-feature"
+answer = "any"
+why = "BitLocker's volume filter. FveVolumeInitInfo asks FileFsAttributeInformation from kernel mode, so our driver always says 'Btrfs' (btrfs.c, RequestorMode check). FveVolumeResolveFsType maps NTFS=1, exFAT=2, FAT32=3, FAT=4, ReFS=5, other=0 (code). FveVolumeInitInfo then sends FSCTL_GET_RETRIEVAL_POINTER_BASE (0x90234). Our driver has no case for it and returns STATUS_INVALID_DEVICE_REQUEST (fsctl.c:6298). FveShouldDeviceEncryptionBeInitialized calls FveVolumeInitInfo before it starts automatic device encryption (code). The other functions compare boot sector OEM IDs on the raw disk (code). Guess: the refused control code is what keeps automatic device encryption off C:, which is good."
+evidence = "code"
 seen_on = "10.0.26300"
+breaks = "BitLocker and device encryption are not offered. That is safe: Quibble can't read an encrypted volume."
+test_command = "manage-bde -status C:"
+test_expect = "Fully Decrypted, Protection Off. Never 'Encryption in Progress'."
 
 [[file]]
 name = "ntfs.sys"
@@ -1618,12 +1818,15 @@ seen_on = "10.0.26300"
 [[file]]
 name = "partmgr.sys"
 folder = "Windows\\System32\\drivers"
-functions = ["SC_DISK::IsVbr"]
-texts = ["NTFS    H9N"]
-kind = "x64"
-category = "unreviewed"
-answer = "Btrfs"
+functions = ["SC_DISK::IsVbr", "SC_DISK::ResetPartitionCache"]
+category = "raw-disk"
+answer = "any"
+why = "The partition manager reads sector 0 of a whole disk. IsVbr decides whether it holds a volume boot record (a disk with no partition table) or an MBR. An OEM ID of 'NTFS    ' counts as a boot record (code). It never asks a file system for its name. Our disks have a GPT, so the test does not fire."
+evidence = "code"
 seen_on = "10.0.26300"
+breaks = "Nothing."
+test_command = "missing"
+test_expect = "missing"
 
 [[file]]
 name = "refs.sys"
@@ -1638,52 +1841,67 @@ seen_on = "10.0.26300"
 [[file]]
 name = "refsv1.sys"
 folder = "Windows\\System32\\drivers"
-functions = ["DriverEntry", "InitializeDefaultClientRootSecurityDescriptor", "InitializeDefaultSecurityDescriptor", "InitializeDefaultServerRootSecurityDescriptor", "RefsBuildPathNameForEventLog", "RefsBuildPathNameForEventLogByFileReference", "RefsEtwWriteEvent", "RefsEtwWriteVolumeFailureEvent", "RefsExceptionFilter", "RefsExtendedCompleteRequestInternal", "RefsFsdDispatchSwitch", "RefsGeneratePathNameForEventLog", "RefsProcessException", "RefsQueryValueKey", "RefsRaiseStatusInternal", "RefsUpdateDynamicRegistrySettings"]
-texts = ["NtfsData.c", "NtfsInit.c"]
-kind = "x64"
-category = "unreviewed"
-answer = "Btrfs"
+functions = ["DriverEntry", "RefsExceptionFilter", "RefsRaiseStatusInternal", "and other error paths"]
+category = "text-only"
+answer = "any"
+why = "The texts are source file names, NtfsData.c and NtfsInit.c, passed to error and assert reports (code). The ReFS v1 driver shares old NTFS source files. It never asks another volume for its name."
+evidence = "code"
 seen_on = "10.0.26300"
+breaks = "Nothing."
+test_command = "missing"
+test_expect = "missing"
 
 [[file]]
 name = "srv2.sys"
 folder = "Windows\\System32\\drivers"
 functions = []
-texts = ["The share denied access to the client.%n%nClient Name: %10%nClient Address: %6%n"]
-kind = "x64"
-category = "unreviewed"
-answer = "Btrfs"
+category = "text-only"
+answer = "any"
+why = "The SMB server. The text is an event message that tells an administrator to check 'NTFS/REFS permissions' on a share (code: no function uses the text, it is a message resource)."
+evidence = "code"
 seen_on = "10.0.26300"
+breaks = "Nothing from the text."
+test_command = "missing"
+test_expect = "missing"
 
 [[file]]
 name = "UnionFS.sys"
 folder = "Windows\\System32\\drivers"
-functions = ["UnionFs::Utils::IsValidNtfsPathName"]
-texts = ["UnionFs::Utils::IsValidNtfsPathName"]
-kind = "x64"
-category = "unreviewed"
-answer = "Btrfs"
+functions = ["UnionFs::Utils::IsValidNtfsPathName", "UnionFs::UnionFsFilter::InstanceSetupInternal"]
+category = "name-only"
+answer = "any"
+why = "The text is a function name in a log line. IsValidNtfsPathName only tests the characters of a path (code). InstanceSetupInternal attaches only when Filter Manager gives type 2 (NTFS) or 30 (guess: CimFS), and returns STATUS_FLT_DO_NOT_ATTACH otherwise (code). It mounts 'boot layers' through CompositefsMountBootLayers (code). That number comes from Filter Manager, not from our name answer."
+evidence = "code"
 seen_on = "10.0.26300"
+breaks = "Guess: nothing on a home PC. The union file system does not attach to btrfs volumes."
+test_command = "fltmc instances -f UnionFS"
+test_expect = "No instance on C:."
 
 [[file]]
 name = "VerifierExt.sys"
 folder = "Windows\\System32\\drivers"
-functions = ["AutoFailDriverEntry_entry"]
-texts = ["ntfs.sys"]
-kind = "x64"
-category = "unreviewed"
-answer = "Btrfs"
+functions = ["AutoFailDriverEntry_entry", "Driver Verifier rule tables"]
+category = "text-only"
+answer = "any"
+why = "'ntfs.sys' is a driver image name in Driver Verifier rule tables, beside fltmgr.sys, filecrypt.sys, mountmgr.sys and appid.sys (code). It only matters when Driver Verifier is on. It never asks a volume for its name."
+evidence = "code"
 seen_on = "10.0.26300"
+breaks = "Nothing."
+test_command = "missing"
+test_expect = "missing"
 
 [[file]]
 name = "vhdmp.sys"
 folder = "Windows\\System32\\drivers"
-functions = ["VhdmpiEnumerateVolumes"]
-texts = ["NTFS"]
-kind = "x64"
-category = "unreviewed"
-answer = "Btrfs"
+functions = ["VhdmpiEnumerateVolumes (called by VhdmpiCompactThread)"]
+category = "needs-feature"
+answer = "any"
+why = "When a virtual disk is compacted, VhdmpiCompactThread lists the volumes inside it. For each one it sends FSCTL 0x90260 (function 152), asks FileFsSizeInformation and FileFsAttributeInformation from kernel mode, and keeps only volumes named 'NTFS' (code). Guess: it then uses NTFS free space data to drop unused blocks. Kernel callers always get 'Btrfs' from our driver, so a btrfs volume inside a VHD is not compacted that way."
+evidence = "code"
 seen_on = "10.0.26300"
+breaks = "Guess: Optimize-VHD shrinks less for a VHD that holds a btrfs volume. A VHD file stored on btrfs is not affected by this check."
+test_command = "missing"
+test_expect = "missing"
 
 [[file]]
 name = "volsnap.sys"
@@ -1703,822 +1921,1032 @@ seen_on = "10.0.26300"
 [[file]]
 name = "WdFilter.sys"
 folder = "Windows\\System32\\drivers"
-functions = ["McGenEventRegister_EtwRegister", "McGenEventUnregister_EtwUnregister", "McGenEventWrite_EtwWriteTransfer", "MpScanFile", "MpSuppressFileAccessTimeUpdateIfNeeded"]
-texts = ["DirectionalScanningNonNTFS", "NTFS", "NtfsFileStateCacheType"]
-kind = "x64"
-category = "unreviewed"
+functions = ["MpSuppressFileAccessTimeUpdateIfNeeded", "MpInstanceSetup", "MpCreateInstanceContext", "MpInitFileStateGenericTable", "MpGetUsn", "MpGetFileIdAndUsnFromFileObject", "MpAmPostCreate", "MpDoScanFile", "registry table MpConfig (DirectionalScanningNonNTFS, NtfsFileStateCacheType)"]
+category = "needs-feature"
 answer = "Btrfs"
+why = "Code: MpInstanceSetup attaches Defender to every volume type; it only skips NTFS or ReFS on a cluster (CSV) disk. Then it branches on Filter Manager's type number (2 NTFS, 0x1b CSVFS, 0x1c ReFS, 0xd network), never on our name. On NTFS, ReFS and CSVFS it keeps a per-volume cache of clean scans (MpInitFileStateGenericTable), keyed by file ID and checked with the file's USN from FSCTL_READ_FILE_USN_DATA (0x900eb, MpGetUsn). Only NTFS volumes get the 'known bad' hash table (KnownBadHashSize). On other types the registry value DirectionalScanningNonNTFS (default 1) decides one branch of MpAmPostCreate. The only text 'NTFS' is in MpSuppressFileAccessTimeUpdateIfNeeded: for a network share it asks FileFsAttributeInformation and, if the remote name is NTFS or ReFS, sets LastAccessTime to -1 (FileBasicInformation) so a scan does not change it. The words in DirectionalScanningNonNTFS and NtfsFileStateCacheType are registry value names, not checks."
+evidence = "code"
 seen_on = "10.0.26300"
+breaks = "Guess: nothing visible. Real-time protection attaches to btrfs. Without the clean-scan cache a file may be scanned again after it leaves the cache, so opening many files can be slower than on NTFS. Last-access time does not change on btrfs reads anyway: our driver never updates atime on read (fileinfo.c:209-215 only on an explicit set)."
+test_command = "fltmc instances -v C: ; Get-MpComputerStatus | Select RealTimeProtectionEnabled,OnAccessProtectionEnabled ; then copy the EICAR test text into a file on C:"
+test_expect = "WdFilter is listed on C:, both values are True, and the EICAR file is blocked."
+untested = "kernel filter: it compares a type number, so no answer of our driver changes it"
 
 [[file]]
 name = "drvstore.dll"
-folder = "Windows\\System32"
 functions = ["ManifestProcessor::InstallImportedChannel"]
-texts = ["SINGLECOMPONENTFSTATESVC", "ntfs"]
-kind = "x64"
-category = "unreviewed"
-answer = "Btrfs"
+category = "text-only"
+answer = "any"
+why = "Same code as setupapi.dll: an event channel import name, not a volume name. SINGLECOMPONENTFSTATESVC only holds the letters."
+evidence = "code"
 seen_on = "10.0.26300"
+breaks = "Nothing."
+test_command = "missing"
+test_expect = "missing"
 
 [[file]]
 name = "edpcsp.dll"
-folder = "Windows\\System32"
-functions = ["??$EdpPrecheckInfo@AEAY0BH@$$CBGAEAJ@EdpPrecheck@EdpPrecheckTelemetry@@QEAAXAEAY0BH@$$CBGAEAJ@Z", "Microsoft::Windows::Internal::Security::EnterpriseData::EdpCspStore::PreCheck_IsEDPEnforcementAllowed"]
-texts = ["NTFSEncryptionDisabled", "NtfsDisableEncryption"]
-kind = "x64"
-category = "unreviewed"
+functions = ["EdpCspStore::PreCheck_IsEDPEnforcementAllowed", "EdpPrecheckTelemetry"]
+category = "needs-feature"
 answer = "Btrfs"
+why = "Windows Information Protection (company policy, retired). It reads the registry value NtfsDisableEncryption and refuses to enforce the policy when EFS is turned off. No volume name check. The real need is EFS, which our driver lacks."
+evidence = "code"
 seen_on = "10.0.26300"
+breaks = "Only for company devices with this policy. Guess: protected files can't be encrypted on C:."
+test_command = "missing"
+test_expect = "missing"
 
 [[file]]
 name = "efscore.dll"
-folder = "Windows\\System32"
-functions = ["CDplServiceImpl::LockUnlockFileKeys", "EfsReadFileRaw", "EfspCheckSignature"]
-texts = ["NTFS", "\\\\.\\Ntfs"]
-kind = "x64"
-category = "unreviewed"
+functions = ["EfsReadFileRaw", "EfspCheckSignature", "CDplServiceImpl::LockUnlockFileKeys"]
+category = "needs-feature"
 answer = "Btrfs"
+why = "File encryption (EFS). 'NTFS' in EfsReadFileRaw and EfspCheckSignature is a signature inside EFS's raw backup format, next to 'GURE'. LockUnlockFileKeys opens the NTFS driver itself (\\\\.\\Ntfs) and sends it control code 0x90404 to lock or unlock file keys for Personal Data Encryption. Our driver never sees that request. EFS control codes are refused by our driver (FSCTL_SET_ENCRYPTION fsctl.c:5892, FSCTL_ENCRYPTION_FSCTL_IO fsctl.c:5897)."
+evidence = "code"
 seen_on = "10.0.26300"
+breaks = "EFS and Personal Data Encryption do not work on C:. Already known, see status.md."
+test_command = "cipher /e C:\\wobt\\d"
+test_expect = "A clean error."
 
 [[file]]
 name = "efslsaext.dll"
-folder = "Windows\\System32"
 functions = ["EfsReadFileRaw", "EfspCheckSignature"]
-texts = ["NTFS"]
-kind = "x64"
-category = "unreviewed"
+category = "needs-feature"
 answer = "Btrfs"
+why = "Same as efscore.dll: 'NTFS' is a signature in EFS's raw backup stream format. EFS needs control codes our driver refuses."
+evidence = "code"
 seen_on = "10.0.26300"
+breaks = "EFS does not work on C:. Already known."
+test_command = "missing"
+test_expect = "missing"
 
 [[file]]
 name = "fhuxpresentation.Resources.dll"
 folder = "Windows\\System32\\en"
 functions = []
-texts = ["File History can't save copies of files that are encrypted with Encrypting File ", "Files that are encrypted with Encrypting File System, on a network location, or ", "Folders that are encrypted with Encrypting File System, on a network location, o", "Libraries that are encrypted with Encrypting File System, on a network location,"]
-kind = ".NET"
-category = "unreviewed"
-answer = "Btrfs"
+category = "text-only"
+answer = "any"
+why = "English texts of fhuxpresentation.dll."
+evidence = "code"
 seen_on = "10.0.26300"
+breaks = "None."
+test_command = "missing"
+test_expect = "missing"
+untested = "text only"
 
 [[file]]
 name = "energy.dll"
-folder = "Windows\\System32"
-functions = ["ScreenOnTroubleshooter::ProcessSearchIndexerFileSysChangeEvent", "SleepStudyXmlReporter::WriteSearchIndexerData", "SleepstudyJsonReporter::WriteActiveSessionData"]
-texts = ["\" TotalNTFSItemsProcessed=\"", "TotalNTFSItemsProcessed"]
-kind = "x64"
-category = "unreviewed"
-answer = "Btrfs"
+functions = ["ScreenOnTroubleshooter::ProcessSearchIndexerFileSysChangeEvent", "SleepstudyJsonReporter::WriteActiveSessionData", "SleepStudyXmlReporter::WriteSearchIndexerData"]
+category = "text-only"
+answer = "any"
+why = "powercfg reports: a field name 'TotalNTFSItemsProcessed' from Search indexer events."
+evidence = "code"
 seen_on = "10.0.26300"
+breaks = "None."
+test_command = "missing"
+test_expect = "missing"
+untested = "text only"
 
 [[file]]
 name = "esent.dll"
-folder = "Windows\\System32"
 functions = ["COSFile::ErrNTFSAttributeListSize"]
-texts = ["COSFile::ErrNTFSAttributeListSize"]
-kind = "x64"
-category = "unreviewed"
+category = "needs-feature"
 answer = "Btrfs"
+why = "ESE, the database engine of Windows Update (DataStore.edb), Search and others. It opens '<database file>::$ATTRIBUTE_LIST' and asks GetFileSizeEx. That stream is NTFS's own list of a file's attributes, which grows with fragmentation. No name check. Reached through the COSFile vtable; the caller was not traced. Guess: ESE watches it because a very fragmented NTFS file can hit the attribute list limit. Our driver splits the name at the first colon and looks for a stream named ':$ATTRIBUTE_LIST' (create.c:384 to 430). Guess: it is not found and the open fails."
+evidence = "code"
 seen_on = "10.0.26300"
+breaks = "Guess: nothing visible. A failed size question should only skip a statistic."
+test_command = "Test-Path -LiteralPath 'C:\\Windows\\SoftwareDistribution\\DataStore\\DataStore.edb::$ATTRIBUTE_LIST'"
+test_expect = "False on btrfs. Windows Update keeps working."
 
 [[file]]
 name = "esevss.dll"
-folder = "Windows\\System32"
 functions = ["COSFile::ErrNTFSAttributeListSize"]
-texts = ["COSFile::ErrNTFSAttributeListSize"]
-kind = "x64"
-category = "unreviewed"
-answer = "Btrfs"
+category = "text-only"
+answer = "any"
+why = "The ESE database engine's own function name, used in its log. No name check."
+evidence = "code"
 seen_on = "10.0.26300"
+breaks = "None."
+test_command = "missing"
+test_expect = "missing"
+untested = "text only"
 
 [[file]]
 name = "perf_nt.dll"
 folder = "Windows\\System32\\F12"
 functions = ["XPerfAddIn::CFileIOStringService::CFileIOStringService"]
-texts = ["GET_NTFS_FILE_RECORD", "GET_NTFS_VOLUME_DATA"]
-kind = "x64"
-category = "unreviewed"
-answer = "Btrfs"
+category = "text-only"
+answer = "any"
+why = "A table of control code names (GET_NTFS_VOLUME_DATA, GET_NTFS_FILE_RECORD) for showing file traces in the browser's developer tools."
+evidence = "code"
 seen_on = "10.0.26300"
+breaks = "Nothing."
+test_command = "missing"
+test_expect = "missing"
 
 [[file]]
 name = "featurestaging-ext-102.dll"
-folder = "Windows\\System32"
 functions = []
-texts = ["{\"1002499\":\"Feature_SPARTAN_MUIREMOVALHIDEMESSAGEBOX\",\"10036267\":\"Feature_Disabl"]
-kind = "x64"
-category = "unreviewed"
-answer = "Btrfs"
+category = "text-only"
+answer = "any"
+why = "A JSON table of feature flag names; some names contain 'Ntfs'."
+evidence = "code"
 seen_on = "10.0.26300"
+breaks = "Nothing."
+test_command = "missing"
+test_expect = "missing"
 
 [[file]]
 name = "fhcfg.dll"
-folder = "Windows\\System32"
-functions = ["FveCheckVolumeTypeEx"]
-texts = ["NTFS    "]
-kind = "x64"
-category = "unreviewed"
-answer = "Btrfs"
+functions = ["FveCheckVolumeTypeEx (called by FvepIsVolumeEncryptedNoDriverTest)"]
+category = "raw-disk"
+answer = "any"
+why = "File History settings. The only NTFS text is in the shared BitLocker probe FveCheckVolumeTypeEx. It reads the volume's boot sector and compares the OEM text at byte 3 with '-FVE-FS-', 'NTFS    ', 'ReFS' and 'EXFAT   '. It never asks the driver for the name. On btrfs the probe finds no BitLocker header, so the volume counts as not encrypted. File History's own NTFS rule is in other files (fhsvc and friends, not in this group)."
+evidence = "code"
 seen_on = "10.0.26300"
+breaks = "None from this file."
+test_command = "missing"
+test_expect = "missing"
+untested = "nothing to test in this file: a read-only boot sector probe"
 
 [[file]]
 name = "fhuxpresentation.dll"
-folder = "Windows\\System32"
 functions = []
-texts = ["File History can't save copies of files that are encrypted with Encrypting File ", "Files that are encrypted with Encrypting File System, on a network location, or ", "Folders that are encrypted with Encrypting File System, on a network location, o", "Libraries that are encrypted with Encrypting File System, on a network location,"]
-kind = ".NET"
-category = "unreviewed"
-answer = "Btrfs"
+category = "text-only"
+answer = "any"
+why = "File History interface: messages that files on a drive not using NTFS can't be backed up. The check is elsewhere (File History service, not in this group)."
+evidence = "code"
 seen_on = "10.0.26300"
+breaks = "Guess: File History may refuse to back up user files on btrfs, and show this text. Not traced."
+test_command = "missing"
+test_expect = "missing"
+untested = "text only here; the check lives in another file"
 
 [[file]]
 name = "fmapi.dll"
-folder = "Windows\\System32"
 functions = ["ntfs::Volume::ValidateBootSector"]
-texts = ["NTFS    H"]
-kind = "x64"
-category = "unreviewed"
-answer = "Btrfs"
+category = "raw-disk"
+answer = "any"
+why = "File Management API, used for file recovery from a raw volume. ValidateBootSector compares the boot sector OEM ID with 'NTFS    ' (code: function name and text). It reads NTFS structures from the disk itself."
+evidence = "code"
 seen_on = "10.0.26300"
+breaks = "Guess: file recovery tools built on fmapi.dll don't work on btrfs. That is safe."
+test_command = "missing"
+test_expect = "missing"
 
 [[file]]
 name = "format.com"
-folder = "Windows\\System32"
 functions = ["main"]
-texts = ["NTFS"]
-kind = "x64"
-category = "unreviewed"
-answer = "Btrfs"
+category = "text-only"
+answer = "any"
+why = "main builds the list of known names (RAW, FAT, FAT32, NTFS, UDF, exFAT, ReFS) and compares the target of /FS: with them. Some options are then allowed only for NTFS or ReFS (code). Guess: like chkdsk, the format itself goes to 'U' + name + '.dll', so /FS:BTRFS reaches ubtrfs.dll FormatEx (ubtrfs/ubtrfs.c:1491). It formats a new volume. It does not trust an existing name."
+evidence = "code"
 seen_on = "10.0.26300"
+breaks = "Nothing on C:. Formatting C: is refused anyway because it is the system volume."
+test_command = "missing"
+test_expect = "missing"
 
 [[file]]
 name = "framedyn.dll"
-folder = "Windows\\System32"
 functions = []
-texts = ["?GetDMTFNonNtfs@WBEMTime@@QEBAPEAGXZ"]
-kind = "x64"
-category = "unreviewed"
-answer = "Btrfs"
+category = "text-only"
+answer = "any"
+why = "The exported function name WBEMTime::GetDMTFNonNtfs, a time format helper."
+evidence = "code"
 seen_on = "10.0.26300"
+breaks = "Nothing."
+test_command = "missing"
+test_expect = "missing"
 
 [[file]]
 name = "framedynos.dll"
-folder = "Windows\\System32"
 functions = []
-texts = ["?GetDMTFNonNtfs@WBEMTime@@QEBAPEAGXZ"]
-kind = "x64"
-category = "unreviewed"
-answer = "Btrfs"
+category = "text-only"
+answer = "any"
+why = "Same exported name as framedyn.dll."
+evidence = "code"
 seen_on = "10.0.26300"
+breaks = "Nothing."
+test_command = "missing"
+test_expect = "missing"
 
 [[file]]
 name = "fsutilext.dll"
-folder = "Windows\\System32"
 functions = ["FveCheckVolumeTypeEx"]
-texts = ["NTFS    "]
-kind = "x64"
-category = "unreviewed"
-answer = "Btrfs"
+category = "raw-disk"
+answer = "any"
+why = "fsutil's helper library carries BitLocker's FveCheckVolumeTypeEx, which tests boot sector OEM IDs on the raw disk (code, same function as dumpfve.sys)."
+evidence = "code"
 seen_on = "10.0.26300"
+breaks = "Nothing seen."
+test_command = "missing"
+test_expect = "missing"
 
 [[file]]
 name = "fvewiz.dll"
-folder = "Windows\\System32"
 functions = []
-texts = ["BdeCfgGetNtfsVolumeSize"]
-kind = "x64"
-category = "unreviewed"
-answer = "Btrfs"
+category = "text-only"
+answer = "any"
+why = "'BdeCfgGetNtfsVolumeSize' is only an imported function name (code: no function uses the text)."
+evidence = "code"
 seen_on = "10.0.26300"
+breaks = "Nothing."
+test_command = "missing"
+test_expect = "missing"
 
 [[file]]
 name = "generaltel.dll"
-folder = "Windows\\System32"
 functions = ["FveCheckVolumeTypeEx", "SC_DISK::IsVbr"]
-texts = ["NTFS    ", "NTFS    H9O"]
-kind = "x64"
-category = "unreviewed"
-answer = "Btrfs"
+category = "raw-disk"
+answer = "any"
+why = "Telemetry. FveCheckVolumeTypeEx reads a volume's first sector and compares the OEM ID with '-FVE-FS-', 'NTFS    ', 'ReFS' and 'EXFAT   ' to spot BitLocker. SC_DISK::IsVbr reads a disk's first sector and checks for 'NTFS    ' to tell a partition boot sector from a partition table. Both read only, and never use our name answer."
+evidence = "code"
 seen_on = "10.0.26300"
+breaks = "Nothing. The btrfs volume is reported as not BitLocker, which is true."
+test_command = "missing"
+test_expect = "missing"
 
 [[file]]
 name = "html.iec"
-folder = "Windows\\System32"
 functions = []
-texts = ["fvalidntfs"]
-kind = "x64"
-category = "unreviewed"
-answer = "Btrfs"
+category = "text-only"
+answer = "any"
+why = "'fvalidntfs' is an internal name in a pointer table. No code loads it as a volume name."
+evidence = "code"
 seen_on = "10.0.26300"
+breaks = "Nothing."
+test_command = "missing"
+test_expect = "missing"
 
 [[file]]
 name = "ifsutil.dll"
-folder = "Windows\\System32"
-functions = ["GetDefaultFileSystemIfs", "IFS_SYSTEM::FindNtfsVersion", "IFS_SYSTEM::QueryFileSystemTypePrimary", "IFS_SYSTEM::QueryFileSystemTypeSecondary"]
-texts = ["?IsThisNtfs@IFS_SYSTEM@@SAEVBIG_INT@@KPEAX@Z", "?QueryNtfsSupportInfo@DP_DRIVE@@SAJPEAXPEAE@Z", "?QueryNtfsTime@IFS_SYSTEM@@SAXPEAT_LARGE_INTEGER@@@Z", "?QueryNtfsVersion@IFS_SYSTEM@@SAEPEAE0PEAVLOG_IO_DP_DRIVE@@PEAX@Z", "IfsUtilIncrementNtfsHardeningDetections", "IfsUtilQueryNtfsHardeningDetections", "NTFS", "NTFS 4.0", "NTFS 5.0"]
-kind = "x64"
-category = "unreviewed"
+functions = ["IFS_SYSTEM::QueryFileSystemNameInternal", "IFS_SYSTEM::QueryFileSystemTypePrimary", "IFS_SYSTEM::QueryFileSystemTypeSecondary", "IFS_SYSTEM::IsThisNtfsEx", "IFS_SYSTEM::FindNtfsVersion", "GetDefaultFileSystemIfs", "DP_DRIVE::QueryNtfsSupportInfo"]
+category = "raw-disk"
 answer = "Btrfs"
+why = "The shared library of chkdsk, chkntfs, format and label. QueryFileSystemNameInternal can call QueryFileSystemTypePrimary and Secondary, which read sectors of the volume and test them with IsThisNtfsEx, FindNtfsVersion ('NTFS 4.0', 'NTFS 5.0') and IsThisUdf. Without a match the name is 'RAW' (code). When it asks the mounted file system instead was not fully traced. Guess: if sector 0 of a converted volume still holds an NTFS boot sector, these tools could call a btrfs volume 'NTFS' whatever our driver answers."
+evidence = "code"
 seen_on = "10.0.26300"
+breaks = "Nothing seen. Risk to check: an old NTFS boot sector left on a converted C:."
+test_command = "On Linux: dd if=/dev/PARTITION bs=512 count=1 2>/dev/null | xxd | head -1"
+test_expect = "Bytes 3 to 10 are not 'NTFS    '."
 
 [[file]]
 name = "imapi2.dll"
-folder = "Windows\\System32"
 functions = []
-texts = ["Drive letters and NTFS mount points to access the recorder.WWW/"]
-kind = "x64"
-category = "unreviewed"
-answer = "Btrfs"
+category = "text-only"
+answer = "any"
+why = "A help text about drive letters and NTFS mount points of a disc burner."
+evidence = "code"
 seen_on = "10.0.26300"
+breaks = "None."
+test_command = "missing"
+test_expect = "missing"
+untested = "text only"
 
 [[file]]
 name = "imapi2fs.dll"
-folder = "Windows\\System32"
 functions = []
-texts = ["Drive letters and NTFS mount points to access the recorder.WWW/"]
-kind = "x64"
-category = "unreviewed"
-answer = "Btrfs"
+category = "text-only"
+answer = "any"
+why = "The same help text as imapi2.dll."
+evidence = "code"
 seen_on = "10.0.26300"
+breaks = "None."
+test_command = "missing"
+test_expect = "missing"
+untested = "text only"
 
 [[file]]
 name = "kernel32.dll"
-folder = "Windows\\System32"
-functions = ["BasepRegGetValue"]
-texts = ["NtfsDisable8dot3NameCreation"]
-kind = "x64"
-category = "unreviewed"
-answer = "Btrfs"
+functions = ["AreShortNamesEnabled (exported)", "BasepRegGetValue"]
+category = "needs-feature"
+answer = "any"
+why = "kernel32.dll keeps its own copy of AreShortNamesEnabled. It reads NtfsDisable8dot3NameCreation and sends FSCTL_QUERY_PERSISTENT_VOLUME_STATE (0x9023c) through DeviceIoControl, like KernelBase.dll (code). Our driver refuses that control code (fsctl.c:6298)."
+evidence = "code"
 seen_on = "10.0.26300"
+breaks = "Same as KernelBase.dll."
+test_command = "See KernelBase.dll"
+test_expect = "See KernelBase.dll"
 
 [[file]]
 name = "KernelBase.dll"
-folder = "Windows\\System32"
-functions = ["BasepRegGetValue"]
-texts = ["NtfsDisable8dot3NameCreation"]
-kind = "x64"
-category = "unreviewed"
-answer = "Btrfs"
+functions = ["AreShortNamesEnabled (exported)", "BasepRegGetValue"]
+category = "needs-feature"
+answer = "any"
+why = "The text is the registry value NtfsDisable8dot3NameCreation under HKLM\\System\\CurrentControlSet\\Policies. It never asks for the file system name. AreShortNamesEnabled(handle, &enabled) reads it: 0 means on, 1 means off. 2 and 3 mean 'ask the volume' (code; meaning documented: https://learn.microsoft.com/windows-server/administration/windows-commands/fsutil-8dot3name). Then it sends FSCTL_QUERY_PERSISTENT_VOLUME_STATE (0x9023c) with FlagMask 1. Short names are on unless the answer has PERSISTENT_VOLUME_STATE_SHORT_NAME_CREATION_DISABLED (code). Our driver has no case for 0x9023c and returns STATUS_INVALID_DEVICE_REQUEST (fsctl.c:6298). So the API fails with 'Incorrect function'. Our driver never makes short names (dirctrl.c:349 sets ShortNameLength = 0). Real fix: answer 0x9023c with that flag set."
+evidence = "code"
 seen_on = "10.0.26300"
+breaks = "AreShortNamesEnabled fails on btrfs when the setting is 2 or 3. Callers outside this file were not traced."
+test_command = "Add-Type -Namespace Lab -Name K -MemberDefinition '[DllImport(\"kernel32.dll\", SetLastError=true)] public static extern bool AreShortNamesEnabled(IntPtr h, out bool e);'; $f = [IO.File]::OpenRead('C:\\Windows\\win.ini'); $e = $false; [Lab.K]::AreShortNamesEnabled($f.SafeFileHandle.DangerousGetHandle(), [ref]$e); [Runtime.InteropServices.Marshal]::GetLastWin32Error(); $e"
+test_expect = "Today: False and error 1. After the fix: True, then False (short names off)."
 
 [[file]]
 name = "label.exe"
-folder = "Windows\\System32"
 functions = ["GetLabelInput"]
-texts = ["NTFS"]
-kind = "x64"
-category = "unreviewed"
-answer = "Btrfs"
+category = "name-only"
+answer = "any"
+why = "GetLabelInput asks GetVolumeInformationW for the name. On NTFS or ReFS it shows prompt 0xbd9 instead of the default prompt (code). Guess: the two prompts differ only in the allowed label length (32 against 11 characters). The label is then set through the normal volume request."
+evidence = "code"
 seen_on = "10.0.26300"
+breaks = "Guess: the prompt shows a shorter limit on btrfs. Nothing else."
+test_command = "label C: wobtest; (Get-Volume C).FileSystemLabel"
+test_expect = "wobtest"
 
 [[file]]
 name = "mavinject.exe"
-folder = "Windows\\System32"
 functions = []
-texts = ["ntfstofsmetadataconverter.hpp"]
-kind = "x64"
-category = "unreviewed"
-answer = "Btrfs"
+category = "text-only"
+answer = "any"
+why = "App-V's injector. Only a source file name, ntfstofsmetadataconverter.hpp, in an assert."
+evidence = "code"
 seen_on = "10.0.26300"
+breaks = "None."
+test_command = "missing"
+test_expect = "missing"
+untested = "text only"
 
 [[file]]
 name = "msedge.dll"
 folder = "Windows\\System32\\Microsoft-Edge-WebView"
-functions = ["a function after dlp::InternalsManagerWin::IsIrmEnabledInternal", "a function after download::MapFileExtensionToHistogramValue", "a function after download::ParallelDownloadJob::OnDownloadFileInitialized"]
-texts = [".ntfs", "NTFS", "SYSTEM\\CurrentControlSet\\Services\\Ntfs\\EFS\\Parameters\\"]
-kind = "x64"
-category = "unreviewed"
+functions = ["helper after download::ParallelDownloadJob::OnDownloadFileInitialized (RVA 0x67e4a52)", "download::MapFileExtensionToHistogramValue ('.ntfs')", "dlp::InternalsManagerWin::IsIrmEnabledInternal (Ntfs\\EFS\\Parameters)"]
+category = "name-only"
 answer = "Btrfs"
+why = "Code: one helper takes the download folder's volume, gets its name and compares it with NTFS. Its caller, in the parallel download job, then either goes on to download::FindSlicesToDownload (parallel, several connections) or skips it. Which way NTFS goes was not traced. '.ntfs' is a file extension in a histogram list. The EFS key is read to see if EFS is turned off, for rights management. Guess: Microsoft limits parallel downloads, which write slices out of order, to file systems where that is fast."
+evidence = "code"
 seen_on = "10.0.26300"
+breaks = "Guess: large downloads in WebView2 apps may use one connection on btrfs. No error."
+test_command = "missing"
+test_expect = "missing"
+untested = "direction of the branch not traced"
 
 [[file]]
 name = "migcore.dll"
 folder = "Windows\\System32\\migwiz"
 functions = ["Mig::CFileSystemRoot::CFileSystemRoot"]
-texts = ["NTFS"]
-kind = "x64"
-category = "unreviewed"
+category = "name-only"
 answer = "Btrfs"
+why = "The migration engine (used to carry settings and files across an upgrade, and by USMT). For each drive root it calls GetVolumeInformationW and turns the name into a bit: NTFS 1, FAT32 2, FAT 4, CDFS 0x10, UDF 0x20, exFAT 0x40, ReFS 0x80. Btrfs gets 0. The bit is stored in the object (offset 0x1C) and saved with it. The reader of that bit was not traced: the getter is shared by many classes after compiler folding. No control code follows in this function."
+evidence = "code"
 seen_on = "10.0.26300"
+breaks = "Not known. Guess: an upgrade or USMT may treat the btrfs drive as an unknown file system when it maps drives. Note: a yearly upgrade runs the migcore.dll from the new media, not this copy."
+test_command = "missing"
+test_expect = "missing"
 
 [[file]]
 name = "mssph.dll"
-folder = "Windows\\System32"
-functions = ["CRegistry::GetValue"]
-texts = ["NtfsDisableLastAccessUpdate"]
-kind = "x64"
-category = "unreviewed"
-answer = "Btrfs"
+functions = ["CRegistry::GetValue (used by CFileHandler::Init and CFileAccessor::Init)"]
+category = "text-only"
+answer = "any"
+why = "Search's file protocol handler reads the registry value NtfsDisableLastAccessUpdate under HKLM\\SYSTEM\\CurrentControlSet\\Control\\FileSystem. Guess: it decides whether reading files for the index changes their last access time. No volume name check."
+evidence = "code"
 seen_on = "10.0.26300"
+breaks = "Nothing."
+test_command = "missing"
+test_expect = "missing"
 
 [[file]]
 name = "NarratorMCAT.dll"
 folder = "Windows\\System32\\NarratorMCAT"
 functions = ["unnamed (no public symbols)"]
-texts = ["ZIP64 extra field truncatedZIP64 extra-data field is the wrong lengthNTFS extra "]
-kind = "x64"
-category = "unreviewed"
-answer = "Btrfs"
+category = "text-only"
+answer = "any"
+why = "A ZIP library's error text ('NTFS extra field'): the ZIP format's NTFS timestamp field."
+evidence = "code"
 seen_on = "10.0.26300"
+breaks = "Nothing."
+test_command = "missing"
+test_expect = "missing"
 
 [[file]]
 name = "OneDriveSetup.exe"
-folder = "Windows\\System32"
 functions = []
-texts = ["FileSyncFSNtfs.dll", "FileSyncFSNtfsWB.dll"]
-kind = "x64"
-category = "unreviewed"
-answer = "Btrfs"
+category = "text-only"
+answer = "any"
+why = "Code: the installer only carries the names FileSyncFSNtfs.dll and FileSyncFSNtfsWB.dll inside its cabinet. The checks live in the unpacked files below."
+evidence = "code"
 seen_on = "10.0.26300"
+breaks = "See SyncEngine.dll and FileSyncFSNtfs.dll."
+test_command = "missing"
+test_expect = "missing"
+untested = "text only"
 
 [[file]]
 name = "Setup.exe"
 folder = "Windows\\System32\\oobe"
-functions = ["FveCheckVolumeTypeEx", "a function after SpUpdateSplashScreenText"]
-texts = ["LogVolumeSummary:   - NTFS = %s", "NTFS    ", "ntfs"]
-kind = "x64"
-category = "unreviewed"
+functions = ["SelectTempVolume volume list (a function after SpUpdateSplashScreenText, RVA 0x257a4), called by CreateWindowsBTFolder", "LogVolumeSummary (RVA 0x25dc4)", "FveCheckVolumeTypeEx"]
+category = "name-only"
 answer = "Btrfs"
+why = "Windows Setup (its help text shows 'Setup.exe /auto upgrade'; guess: the same program as on an install ISO) picks a volume for its $WINDOWS.~BT work folder. For each volume it calls GetVolumeInformationW and compares the name with 'ntfs' (CompareStringW, ignore case). CreateWindowsBTFolder keeps only volumes that are NTFS, not wiped, not BitLocker-locked and big enough. With no such volume it shows error 0x80070490 and stops. No NTFS feature follows in Setup.exe itself. Guess why: the folder later holds boot.wim and the SafeOS (WinPE) phase boots from it, so the boot manager and WinPE must read that volume. FveCheckVolumeTypeEx only reads the volume's first sector to spot BitLocker; it does not care about btrfs. Proposal: do not answer NTFS until an upgrade from an ISO is tested end to end. NTFS would let Setup pick C:, and the reboot into SafeOS would then need Quibble to load boot.wim from btrfs and WinPE to hold our driver."
+evidence = "code"
 seen_on = "10.0.26300"
+breaks = "An upgrade started from an ISO (setup.exe) on a btrfs-only disk stops before copying: 'Unable to pick volume to hold $WINDOWS.~BT temp folder', 0x80070490 'Element not found'. Seen in the code, not measured. A small NTFS data volume with enough space would be picked instead."
+test_command = "Mount an ISO of the same or newer build, run 'setup.exe /auto upgrade /quiet', then read C:\\$WINDOWS.~BT\\Sources\\Panther\\setupact.log or %TEMP%\\SetupLog for 'SelectTempVolume'"
+test_expect = "Today: 'SelectTempVolume: Unable to find a volume that meets our requirements'. Run only on a VM snapshot."
 
 [[file]]
 name = "winsetup.dll"
 folder = "Windows\\System32\\oobe"
-functions = ["FveCheckVolumeTypeEx", "LegacyGatherVolumeInfo", "McGenEventRegister_EventRegister", "McGenEventUnregister_EventUnregister", "McGenEventWrite_EventWriteTransfer", "PerformInstallDiskPreparationOps", "PrepareVolumeAsSystemVolume", "ReadBootCode", "SclFsProcessVolume", "SetupGetRegionCapabilities", "a function after ?__private_IsEnabled@?$FeatureImpl@U__WilFeatureTraits_Feature_Setup_DataSanitization@@@details@wil@@QEAA_NXZ", "a function after Callback_ImageInstallSetOsImageInstallDestination", "a function after SP_RESILIENCY_INFO::Validate", "a function after SclGrowPartition", "a function after SetupIscsiResolveNics"]
-texts = ["<Disk> <DiskID>%d</DiskID> <WillWipeDisk>true</WillWipeDisk> <WillSanitizeDisk> ", "Destination partition (%u,%u) (%s) has been formated to NTFS file system", "Failed to get NTFS version on volume [%s]. DOS path is [%s] Error code is [%u]", "NTFS", "NTFS    ", "NTFSu", "ReadBootCode: Error reading NTFS boot sectors!", "The NTFS version of volume [%ws] is not supported!", "The version of volume [%ws] is NTFS [%u.%u]"]
-kind = "x64"
-category = "unreviewed"
+functions = ["ReadBootCode", "SclFsProcessVolume", "a function after SclGrowPartition (SclpGrowPartitionInternal)", "a function after SP_RESILIENCY_INFO::Validate (GatherVolumeInfo)", "LegacyGatherVolumeInfo", "a function after SetupIscsiResolveNics (unattend DiskConfiguration and the default EFI/MSR/OS/Recovery layout)", "a function after Callback_ImageInstallSetOsImageInstallDestination", "PerformInstallDiskPreparationOps", "PrepareVolumeAsSystemVolume", "FveCheckVolumeTypeEx"]
+category = "raw-disk"
 answer = "Btrfs"
+why = "The setup engine of a clean install from WinPE. Most uses format new partitions as NTFS or log it (text-only). ReadBootCode compares the name with NTFS, FAT and FAT32, then reads the volume's boot sectors from the raw disk to rewrite boot code (raw-disk). GatherVolumeInfo asks FSCTL_GET_NTFS_VOLUME_DATA (0x90064) when VDS says the type is NTFS; it uses VDS's number, not our name. SclFsProcessVolume accepts NTFS and ReFS, asks FSCTL_GET_NTFS_VOLUME_DATA for the version, then sends FSCTL_SD_GLOBAL_CHANGE (0x901F4) to swap a SID in every security descriptor. SclpGrowPartitionInternal accepts NTFS, FAT and FAT32, then sends IOCTL_DISK_GROW_PARTITION (0x7C0D0) and FSCTL_EXTEND_VOLUME (0x900F0). Our driver refuses FSCTL_GET_NTFS_VOLUME_DATA (fsctl.c:5771) and FSCTL_EXTEND_VOLUME (fsctl.c:5927), and has no case for FSCTL_SD_GLOBAL_CHANGE (default, fsctl.c:6298)."
+evidence = "code"
 seen_on = "10.0.26300"
+breaks = "Nothing on a running Windows: this file works inside WinPE, where our driver is not loaded. A clean install from a Microsoft ISO formats C: as NTFS."
+test_command = "missing"
+test_expect = "missing"
 
 [[file]]
 name = "pcasvc.dll"
-folder = "Windows\\System32"
 functions = ["WicaPostInstallp_GetNTFSFileID", "WicaPostInstallp_PopulateExeInfo", "WicaPostInstallp_SetupNotifications"]
-texts = [".NTFSFileIdLow", "Error: The NTFS file IDs don't match. Skipping this EXE.", "NTFSFileIdHigh", "WicaPostInstallp_GetNTFSFileID"]
-kind = "x64"
-category = "unreviewed"
-answer = "Btrfs"
+category = "text-only"
+answer = "any"
+why = "Program Compatibility Assistant. Same as appraiser.dll: 'NTFS file ID' is GetFileInformationByHandle's file index, saved as NTFSFileIdLow and NTFSFileIdHigh. It compares the saved ID with the current one to see if an exe was replaced. No name check. Our driver supplies the index (fileinfo.c:4520)."
+evidence = "code"
 seen_on = "10.0.26300"
+breaks = "Nothing."
+test_command = "missing"
+test_expect = "missing"
 
 [[file]]
 name = "PkgMgr.exe"
-folder = "Windows\\System32"
-functions = ["CreateCompressedFile"]
-texts = ["Failed NTFS compressing file %S"]
-kind = "x64"
-category = "unreviewed"
+functions = ["CreateCompressedFile (called by WdsLoad)"]
+category = "needs-feature"
 answer = "Btrfs"
+why = "Same code as ServicingCommon.dll: FSCTL_SET_COMPRESSION with LZNT1 on its new log file. A failure is only logged. PkgMgr.exe is the old package tool that DISM replaced."
+evidence = "code"
 seen_on = "10.0.26300"
+breaks = "Nothing visible."
+test_command = "missing"
+test_expect = "missing"
 
 [[file]]
 name = "RecoveryDrive.exe"
-folder = "Windows\\System32"
 functions = []
-texts = ["format quick fs=ntfs ", "format quick fs=ntfs label=\"Recovery image\"", "format quick fs=ntfs label=\"System\"", "format quick fs=ntfs label=\"Windows Images\"", "format quick fs=ntfs label=\"Windows RE tools\"", "format quick fs=ntfs label=\"Windows\""]
-kind = "x64"
-category = "unreviewed"
-answer = "Btrfs"
+category = "text-only"
+answer = "any"
+why = "Diskpart scripts 'format quick fs=ntfs' for the partitions of a new recovery drive."
+evidence = "code"
 seen_on = "10.0.26300"
+breaks = "None."
+test_command = "missing"
+test_expect = "missing"
+untested = "text only"
 
 [[file]]
 name = "repair-bde.exe"
-folder = "Windows\\System32"
 functions = ["FveCheckVolumeTypeEx"]
-texts = ["NTFS    "]
-kind = "x64"
-category = "unreviewed"
-answer = "Btrfs"
+category = "raw-disk"
+answer = "any"
+why = "BitLocker repair tool. FveCheckVolumeTypeEx tests boot sector OEM IDs on the raw disk, as in dumpfve.sys (code, same function)."
+evidence = "code"
 seen_on = "10.0.26300"
+breaks = "Nothing."
+test_command = "missing"
+test_expect = "missing"
 
 [[file]]
 name = "rshx32.dll"
-folder = "Windows\\System32"
 functions = ["CreateNtfsSecurityInformation"]
-texts = ["CLSID_ELEVATED_NTFS={1f2e5c40-9550-11ce-99d2-00aa006e086c}", "CLSID_RSHX_NTFS={1f2e5c40-9550-11ce-99d2-00aa006e086c}", "CreateNtfsSecurityInformation", "HKCR,*\\%SHEXPS%\\%CLSID_RSHX_NTFS%", "HKCR,*\\%SHEXPS%\\%CLSID_RSHX_NTFS%,,,", "HKCR,AppId\\%CLSID_ELEVATED_NTFS%", "HKCR,AppId\\%CLSID_RSHX_NTFS%,\"AccessPermission\",%REG_BINARY%,01,00,04,80,60,00,0", "HKCR,AppId\\%CLSID_RSHX_NTFS%,\"DllSurrogate\",,", "HKCR,AppId\\%CLSID_RSHX_NTFS%,\"LaunchPermission\",%REG_BINARY%,01,00,04,80,78,00,0", "HKCR,AppId\\%CLSID_RSHX_NTFS%,,,%DESCRIPTION%"]
-kind = "x64"
-category = "unreviewed"
-answer = "Btrfs"
+category = "text-only"
+answer = "any"
+why = "The Security tab of file properties. 'Ntfs' is in a class name, a COM CLSID label and a source file name. The tab shows on any volume with FILE_PERSISTENT_ACLS, which our driver sets (btrfs.c:903)."
+evidence = "code"
 seen_on = "10.0.26300"
+breaks = "Nothing."
+test_command = "missing"
+test_expect = "missing"
 
 [[file]]
 name = "scecli.dll"
-folder = "Windows\\System32"
 functions = ["ScepAppendCreateMultiSzRegValue"]
-texts = ["FatNtfsConvertedDrives"]
-kind = "x64"
-category = "unreviewed"
-answer = "Btrfs"
+category = "text-only"
+answer = "any"
+why = "Writes the registry value FatNtfsConvertedDrives (see scesrv.dll)."
+evidence = "code"
 seen_on = "10.0.26300"
+breaks = "Nothing."
+test_command = "missing"
+test_expect = "missing"
 
 [[file]]
 name = "scesrv.dll"
-folder = "Windows\\System32"
 functions = ["ScepConfigureConvertedFileSecurityReboot", "ScesrvInitializeServer"]
-texts = ["FatNtfsConvertedDrives"]
-kind = "x64"
-category = "unreviewed"
-answer = "Btrfs"
+category = "text-only"
+answer = "any"
+why = "Registry value FatNtfsConvertedDrives: drives that convert.exe changed from FAT to NTFS, which get default rights after reboot. Not a volume name check."
+evidence = "code"
 seen_on = "10.0.26300"
+breaks = "Nothing."
+test_command = "missing"
+test_expect = "missing"
 
 [[file]]
 name = "sdclt.exe"
-folder = "Windows\\System32"
-functions = ["IsNTFS"]
-texts = ["IsNTFS", "sNTFS"]
-kind = "x64"
-category = "unreviewed"
+functions = ["IsNTFS", "CBlbBackupWizard::_IsValidTargetVolume", "CfgState::GetBackupTargetFlgs"]
+category = "needs-feature"
 answer = "Btrfs"
+why = "The 'Backup and Restore (Windows 7)' control panel. IsNTFS opens the volume, asks NtQueryVolumeInformationFile (FileFsAttributeInformation) for the name, and compares it with NTFS, case ignored. _IsValidTargetVolume rejects a non-NTFS backup target (message 0x51d). GetBackupTargetFlgs clears the 'can hold a system image' flags (value 9) for a non-NTFS target. The target holds VHDX images and wbengine's shadow copies, so the real need is VSS and the volume bitmap (see wbengine.exe). Only the target is checked here, not the source."
+evidence = "code"
 seen_on = "10.0.26300"
+breaks = "Guess: a btrfs drive is not offered as a backup target in the wizard. Rare: targets are usually external NTFS drives."
+test_command = "missing"
+test_expect = "missing"
+untested = "a wizard in the control panel, no command shows the target list"
 
 [[file]]
 name = "SecConfig.efi"
-folder = "Windows\\System32"
 functions = ["FveCheckVolumeTypeEx", "FveFilteredRead", "NtfsMount", "NtfspInitializeFileContext", "NtfspLookupAttributeVcnEx", "SC_DISK::IsVbr"]
-texts = ["NTFS    ", "NTFS    H", "NTFS    H9D$3", "NTFS    H9N", "NTFS: Attribute header not contained within file record segment, Header=0x%08p, ", "NTFS: Attribute type not contained in file record segment (0x%08p)!", "NTFS: Resident attribute value not contained within file record segment, Header=", "NTFS: Unaligned file attribute header, Header=0x%08p, FRS=0x%08p", "ntfs"]
-kind = "x64"
-category = "unreviewed"
-answer = "Btrfs"
+category = "raw-disk"
+answer = "any"
+why = "A boot application (security configuration) built on the Windows boot library. That library has its own NTFS reader (NtfsMount) and BitLocker boot sector code (code: function names). It reads disks before Windows runs, so our driver is never asked."
+evidence = "code"
 seen_on = "10.0.26300"
+breaks = "Guess: it can't read a btrfs volume unless the boot library falls back to btrfs.efi."
+test_command = "missing"
+test_expect = "missing"
 
 [[file]]
 name = "ServicingCommon.dll"
-folder = "Windows\\System32"
-functions = ["CreateCompressedFile"]
-texts = ["Failed NTFS compressing file %S"]
-kind = "x64"
-category = "unreviewed"
+functions = ["CreateCompressedFile (called by WdsLoad)"]
+category = "needs-feature"
 answer = "Btrfs"
+why = "No name check. When the CBS log starts and CBSLogCompress is set, WdsLoad creates CBS.log and sends FSCTL_SET_COMPRESSION (0x9C040) with COMPRESSION_FORMAT_LZNT1 (2). Errors 1 (invalid function) and 50 (not supported) are ignored. Any other error only writes 'Failed NTFS compressing file' to the log. The function always returns success. Our driver answers STATUS_INVALID_PARAMETER to any format but NONE (fsctl.c:2615 to 2630), which Windows turns into error 87, so the line is written. Fix idea: return STATUS_INVALID_DEVICE_REQUEST for formats we can't do, or map LZNT1 to btrfs compression."
+evidence = "code"
 seen_on = "10.0.26300"
+breaks = "Nothing visible. C:\\Windows\\Logs\\CBS\\CBS.log is not compressed, and holds one 'Failed NTFS compressing file' line with 0x80070057 each time the log is started."
+test_command = "Select-String -Path C:\\Windows\\Logs\\CBS\\CBS.log -Pattern 'Failed NTFS compressing'"
+test_expect = "Today: one line per log start. After a driver fix: no line."
 
 [[file]]
 name = "ServicingUAPI.dll"
-folder = "Windows\\System32"
-functions = ["CreateCompressedFile"]
-texts = ["Failed NTFS compressing file %S"]
-kind = "x64"
-category = "unreviewed"
+functions = ["CreateCompressedFile (called by WdsLoad)"]
+category = "needs-feature"
 answer = "Btrfs"
+why = "Same code as ServicingCommon.dll: FSCTL_SET_COMPRESSION with LZNT1 on a new CBS log file. A failure is only logged."
+evidence = "code"
 seen_on = "10.0.26300"
+breaks = "Nothing visible. One 'Failed NTFS compressing file' log line."
+test_command = "Select-String -Path C:\\Windows\\Logs\\CBS\\*.log -Pattern 'Failed NTFS compressing'"
+test_expect = "Same as ServicingCommon.dll."
 
 [[file]]
 name = "setupapi.dll"
-folder = "Windows\\System32"
 functions = ["ManifestProcessor::InstallImportedChannel"]
-texts = ["ntfs"]
-kind = "x64"
-category = "unreviewed"
-answer = "Btrfs"
+category = "text-only"
+answer = "any"
+why = "Installs event log channels from a driver manifest. It compares a channel's import name with 'ntfs' (_wcsicmp) to decide whether to write a ProviderGuid value. This is an event provider name, not a volume name."
+evidence = "code"
 seen_on = "10.0.26300"
+breaks = "Nothing."
+test_command = "missing"
+test_expect = "missing"
 
 [[file]]
 name = "shsetup.dll"
-folder = "Windows\\System32"
-functions = ["a function after wil::FileSystemBindData::SetJunctionCLSID"]
-texts = ["[Shell Unattend] FolderLocations: '%ls' value not set. The destination is not NT"]
-kind = "x64"
-category = "unreviewed"
-answer = "Btrfs"
+functions = ["_ProcessFolderLocation (a function after wil::FileSystemBindData::SetJunctionCLSID)"]
+category = "name-only"
+answer = "any"
+why = "Unattend setting FolderLocations (move ProgramData or the user profiles). The log says 'The destination is not NTFS', but the code checks the FILE_PERSISTENT_ACLS flag (0x8) from GetVolumeInformationW, not the name. Our driver sets that flag (btrfs.c:903)."
+evidence = "code"
 seen_on = "10.0.26300"
+breaks = "Nothing."
+test_command = "missing"
+test_expect = "missing"
 
 [[file]]
 name = "shsvcs.dll"
-folder = "Windows\\System32"
-functions = ["FveCheckVolumeTypeEx"]
-texts = ["NTFS    "]
-kind = "x64"
-category = "unreviewed"
-answer = "Btrfs"
+functions = ["FveCheckVolumeTypeEx (called by FvepIsVolumeEncryptedNoDriverTest)"]
+category = "raw-disk"
+answer = "any"
+why = "Same BitLocker detection code as generaltel.dll: reads the first sector, read only. No name answer used."
+evidence = "code"
 seen_on = "10.0.26300"
+breaks = "Nothing."
+test_command = "missing"
+test_expect = "missing"
 
 [[file]]
 name = "SpaceAgent.exe"
-folder = "Windows\\System32"
 functions = ["SuNormalizeDrive"]
-texts = ["NTFS"]
-kind = "x64"
-category = "unreviewed"
-answer = "Btrfs"
+category = "text-only"
+answer = "any"
+why = "Storage Spaces agent: passes NTFS to FormatDisk when a drive is cleaned before it leaves a pool."
+evidence = "code"
 seen_on = "10.0.26300"
+breaks = "None."
+test_command = "missing"
+test_expect = "missing"
+untested = "text only"
 
 [[file]]
 name = "spaceutil.exe"
-folder = "Windows\\System32"
-functions = ["SC_DISK::IsVbr"]
-texts = ["NTFS    H9N"]
-kind = "x64"
-category = "unreviewed"
-answer = "Btrfs"
+functions = ["unnamed boot sector check (around file offset 0x24200)"]
+category = "raw-disk"
+answer = "any"
+why = "Compares the OEM text 'NTFS    ' at byte 3 of a boot sector it read from the disk. No name question to the driver."
+evidence = "code"
 seen_on = "10.0.26300"
+breaks = "None seen."
+test_command = "missing"
+test_expect = "missing"
+untested = "Storage Spaces tool, not on a usual laptop"
 
 [[file]]
 name = "srcore.dll"
-folder = "Windows\\System32"
-functions = ["unnamed (no public symbols)"]
-texts = ["CMft::AddNTFSLogFileExtentsToExclusionBitmap", "DeviceIoControl(m_shVolume, FSCTL_GET_NTFS_VOLUME_DATA, NULL, 0, &m_Vdb, sizeof("]
-kind = "x64"
-category = "unreviewed"
-answer = "Btrfs"
+functions = ["CMft::AddNTFSLogFileExtentsToExclusionBitmap (no public symbols)", "CMft::Init (no public symbols, RVA near 0x2a55a and 0x2cbe0)"]
+category = "raw-disk"
+answer = "any"
+why = "System Restore's restore engine. It has no name check: the text is only an assert message. Its CMft and CMftEntry classes walk the NTFS file record table (MFT) of a restore point. It sends FSCTL_GET_NTFS_VOLUME_DATA (0x90064), FSCTL_QUERY_FILE_LAYOUT (0x90277), FSCTL_GET_REPARSE_POINT, FSCTL_GET_COMPRESSION, FSCTL_SET_COMPRESSION and TxF log requests. The driver refuses 0x90064 (fsctl.c:5771) and QUERY_FILE_LAYOUT (default case, fsctl.c:6298). It is only reached after srrstr.dll, sdrsvc.dll and swprv.dll accept the volume, and they refuse btrfs."
+evidence = "code"
 seen_on = "10.0.26300"
+breaks = "None on its own: System Restore is already off for btrfs. Our boot menu snapshots do this job."
+test_command = "Enable-ComputerRestore -Drive C:\\"
+test_expect = "A clear error. srcore.dll never runs against C:."
+untested = "a restore needs a restore point, which btrfs can't get"
 
 [[file]]
 name = "srpapi.dll"
-folder = "Windows\\System32"
 functions = []
-texts = ["NtfsFileId", "NtfsFileIdSize"]
-kind = "x64"
-category = "unreviewed"
-answer = "Btrfs"
+category = "text-only"
+answer = "any"
+why = "'NtfsFileId' and 'NtfsFileIdSize' are property names in AppLocker and Smart App Control data. No code loads them as a volume name."
+evidence = "code"
 seen_on = "10.0.26300"
+breaks = "Nothing."
+test_command = "missing"
+test_expect = "missing"
 
 [[file]]
 name = "StorageUsage.dll"
-folder = "Windows\\System32"
 functions = ["CheckLastAccessTimesEnabled"]
-texts = ["NtfsDisableLastAccessUpdate"]
-kind = "x64"
-category = "unreviewed"
-answer = "Btrfs"
+category = "text-only"
+answer = "any"
+why = "Storage Sense reads the registry value NtfsDisableLastAccessUpdate. No name check."
+evidence = "code"
 seen_on = "10.0.26300"
+breaks = "None."
+test_command = "missing"
+test_expect = "missing"
+untested = "text only"
 
 [[file]]
 name = "stordiag.exe"
-folder = "Windows\\System32"
-functions = ["CollectWindowsEventLogs", "WriteStorageDeviceInfo"]
-texts = ["Microsoft-Windows-Ntfs.evtx", "Microsoft-Windows-Ntfs/Operational", "STORAGE_FILESYSTEM_NTFS"]
-kind = "x64"
-category = "unreviewed"
-answer = "Btrfs"
+functions = ["WriteStorageDeviceInfo", "CollectWindowsEventLogs"]
+category = "text-only"
+answer = "any"
+why = "Storage diagnostics: prints STORAGE_FILESYSTEM_NTFS and collects the NTFS event logs."
+evidence = "code"
 seen_on = "10.0.26300"
+breaks = "None."
+test_command = "missing"
+test_expect = "missing"
+untested = "text only"
 
 [[file]]
 name = "tcbloader.dll"
-folder = "Windows\\System32"
 functions = ["OslpIsPagefileEncryptionEnabled"]
-texts = ["NtfsDisableEncryption", "NtfsEncryptPagingFile", "NtfsEncryptPagingFileForGuardedHosts"]
-kind = "x64"
-category = "unreviewed"
-answer = "Btrfs"
+category = "text-only"
+answer = "any"
+why = "The texts are registry values NtfsDisableEncryption, NtfsEncryptPagingFile and NtfsEncryptPagingFileForGuardedHosts, read to decide page file encryption at boot (code: function name and texts). It never asks a volume for its name."
+evidence = "code"
 seen_on = "10.0.26300"
+breaks = "Nothing."
+test_command = "missing"
+test_expect = "missing"
 
 [[file]]
 name = "tquery.dll"
-folder = "Windows\\System32"
 functions = []
-texts = ["TotalNTFSItemsProcessed"]
-kind = "x64"
-category = "unreviewed"
-answer = "Btrfs"
+category = "text-only"
+answer = "any"
+why = "Windows Search query and indexer code. 'TotalNTFSItemsProcessed' is a field name in a telemetry event schema, next to 'TotalFATItemsProcessed'. No code loads it as a volume name."
+evidence = "code"
 seen_on = "10.0.26300"
+breaks = "Nothing from this text. The Search problem is described under mssrch.dll."
+test_command = "missing"
+test_expect = "missing"
 
 [[file]]
 name = "TransportDSA.dll"
-folder = "Windows\\System32"
 functions = []
-texts = ["ntfstofsmetadataconverter.hpp"]
-kind = "x64"
-category = "unreviewed"
-answer = "Btrfs"
+category = "text-only"
+answer = "any"
+why = "A source file name, ntfstofsmetadataconverter.hpp, in an error table."
+evidence = "code"
 seen_on = "10.0.26300"
+breaks = "Nothing."
+test_command = "missing"
+test_expect = "missing"
 
 [[file]]
 name = "txflog.dll"
-folder = "Windows\\System32"
-functions = ["CFile::SetIsNtfs"]
-texts = ["NTFS"]
-kind = "x64"
-category = "unreviewed"
-answer = "Btrfs"
+functions = ["CFile::SetIsNtfs (called by CFile::CreateFileW and CFile::OpenFile)"]
+category = "name-only"
+answer = "any"
+why = "SetIsNtfs asks FileFsAttributeInformation and stores 1 in a field (offset 0xac) when the name is 'NTFS' (code). No code in txflog.dll reads that field: every access is a write (code, whole-file search). So the answer changes nothing."
+evidence = "code"
 seen_on = "10.0.26300"
+breaks = "Nothing."
+test_command = "missing"
+test_expect = "missing"
 
 [[file]]
 name = "uexfat.dll"
-folder = "Windows\\System32"
 functions = []
-texts = ["?QueryNtfsTime@IFS_SYSTEM@@SAXPEAT_LARGE_INTEGER@@@Z"]
-kind = "x64"
-category = "unreviewed"
-answer = "Btrfs"
+category = "text-only"
+answer = "any"
+why = "Only the imported name IFS_SYSTEM::QueryNtfsTime, a time helper from ifsutil.dll (code: an import, no own use)."
+evidence = "code"
 seen_on = "10.0.26300"
+breaks = "Nothing."
+test_command = "missing"
+test_expect = "missing"
 
 [[file]]
 name = "ufat.dll"
-folder = "Windows\\System32"
 functions = []
-texts = ["?QueryNtfsTime@IFS_SYSTEM@@SAXPEAT_LARGE_INTEGER@@@Z"]
-kind = "x64"
-category = "unreviewed"
-answer = "Btrfs"
+category = "text-only"
+answer = "any"
+why = "Only the imported name IFS_SYSTEM::QueryNtfsTime, a time helper from ifsutil.dll (code: an import, no own use)."
+evidence = "code"
 seen_on = "10.0.26300"
+breaks = "Nothing."
+test_command = "missing"
+test_expect = "missing"
 
 [[file]]
 name = "WindowsPackageManager.dll"
 folder = "Windows\\System32\\UOPProviders\\Microsoft.Windows.Update.AutomaticAppUpdater\\WindowsPackageManager"
-functions = ["unnamed (no public symbols)"]
-texts = ["NTFS"]
-kind = "x64"
-category = "unreviewed"
+functions = ["AppInstaller::Filesystem IsNTFS (RVA 0x1e5120)", "apply Mark of the Web (RVA 0x90b00)", "remove Mark of the Web (RVA 0x91060)", "apply Mark of the Web with IAttachmentExecute (RVA 0x91740)", "PortableFlow (RVA 0x19f0d0)", "RenameFile (RVA 0x1e53f0)"]
+category = "name-only"
 answer = "Btrfs"
+why = "Code: IsNTFS opens the path, calls GetVolumeInformationByHandleW and compares with NTFS. Its main use is a stand-in for 'supports alternate data streams': otherwise it logs 'File system does not support ADS. Skipped applying motw' and does not write the Zone.Identifier stream on a downloaded installer. RenameFile uses a hard link then delete on NTFS, else std rename or copy. PortableFlow also branches on it (guess: links versus PATH). Our driver supports named streams and sets FILE_NAMED_STREAMS (btrfs.c:903). Proposal: answer NTFS here once a test shows the stream is written; better, winget should test FILE_NAMED_STREAMS. The public winget-cli source holds this code (https://github.com/microsoft/winget-cli, AppInstallerSharedLib/Filesystem.cpp)."
+evidence = "code"
 seen_on = "10.0.26300"
+breaks = "Downloaded installers have no Mark of the Web, so SmartScreen and Office protected view do not see them as from the internet. Guess for PortableFlow."
+test_command = "winget install --id Microsoft.Sysinternals.ProcessMonitor --download-directory C:\\wobt\\dl ; Get-Item C:\\wobt\\dl\\* -Stream Zone.Identifier"
+test_expect = "Today: no Zone.Identifier stream. With the answer NTFS: the stream exists."
 
 [[file]]
 name = "uReFS.dll"
-folder = "Windows\\System32"
 functions = []
-texts = ["?QueryNtfsTime@IFS_SYSTEM@@SAXPEAT_LARGE_INTEGER@@@Z", "NTFS    ", "NTFSu"]
-kind = "x64"
-category = "unreviewed"
-answer = "Btrfs"
+category = "text-only"
+answer = "any"
+why = "The ReFS checker and formatter. It imports IFS_SYSTEM::QueryNtfsTime (code: import table). It also holds 'NTFS    ' and 'NTFSu' as data that no function loads directly (code: scan). Guess: leftovers of the NTFS utility source. chkdsk and format only load it when the name is 'ReFS'."
+evidence = "code"
 seen_on = "10.0.26300"
+breaks = "Nothing."
+test_command = "missing"
+test_expect = "missing"
 
 [[file]]
 name = "uReFSv1.dll"
-folder = "Windows\\System32"
 functions = []
-texts = ["?QueryNtfsTime@IFS_SYSTEM@@SAXPEAT_LARGE_INTEGER@@@Z", "NTFS    ", "NTFS Utility DLL", "NTFSu", "UNTFS", "UNTFS.DLL"]
-kind = "x64"
-category = "unreviewed"
-answer = "Btrfs"
+category = "text-only"
+answer = "any"
+why = "The ReFS v1 checker. Its version resource still says 'NTFS Utility DLL' and 'UNTFS.DLL', and it imports IFS_SYSTEM::QueryNtfsTime (code: no function compares a name)."
+evidence = "code"
 seen_on = "10.0.26300"
+breaks = "Nothing."
+test_command = "missing"
+test_expect = "missing"
 
 [[file]]
 name = "vdsbas.dll"
-folder = "Windows\\System32"
 functions = ["CBasicDisk::IsNtfsNotRecommendedDevice"]
-texts = ["CBasicDisk::IsNtfsNotRecommendedDevice()"]
-kind = "x64"
-category = "unreviewed"
-answer = "Btrfs"
+category = "text-only"
+answer = "any"
+why = "VDS basic disk provider: its own function name in a trace. The function decides if a new disk should not get NTFS; it does not look at an existing volume (guess)."
+evidence = "code"
 seen_on = "10.0.26300"
+breaks = "None."
+test_command = "missing"
+test_expect = "missing"
+untested = "text only"
 
 [[file]]
 name = "vdsutil.dll"
-folder = "Windows\\System32"
-functions = ["_InitializeFMIFSDLL"]
-texts = ["\\UNTFS.dll"]
-kind = "x64"
-category = "unreviewed"
-answer = "Btrfs"
+functions = []
+category = "text-only"
+answer = "any"
+why = "The file name \\UNTFS.dll, the NTFS checker library it can load."
+evidence = "code"
 seen_on = "10.0.26300"
+breaks = "None."
+test_command = "missing"
+test_expect = "missing"
+untested = "text only"
 
 [[file]]
 name = "verifier.dll"
-folder = "Windows\\System32"
 functions = []
-texts = ["UNTFS.dll"]
-kind = "x64"
-category = "unreviewed"
-answer = "Btrfs"
+category = "text-only"
+answer = "any"
+why = "'UNTFS.dll' is a plain string in verifier.dll's data, not an import (code: import table). The scan found no function that uses it. Guess: a module name in a verifier list."
+evidence = "guess"
 seen_on = "10.0.26300"
+breaks = "Nothing."
+test_command = "missing"
+test_expect = "missing"
 
 [[file]]
 name = "cimwin32.dll"
 folder = "Windows\\System32\\wbem"
-functions = ["CCIMLogicalFile::DoOperationOnFileOrDir", "CImplement_LogicalFile::LoadPropertyValuesNT", "CProtocol::SetDateFromFileName", "GetDateTimeViaFilenameFiletime", "LogicalDisk::ExecChkDsk", "LogicalDisk::GetChkNtfsCommand"]
-texts = ["?GetDMTFNonNtfs@WBEMTime@@QEBAPEAGXZ", "ChkNtfs", "NTFS"]
-kind = "x64"
-category = "unreviewed"
+functions = ["CImplement_LogicalFile::LoadPropertyValuesNT", "GetDateTimeViaFilenameFiletime", "CProtocol::SetDateFromFileName", "CCIMLogicalFile::DoOperationOnFileOrDir", "LogicalDisk::ExecChkDsk", "LogicalDisk::GetChkNtfsCommand"]
+category = "name-only"
 answer = "Btrfs"
+why = "WMI's file and disk classes. LoadPropertyValuesNT: on NTFS it writes CreationDate and the other dates with a time zone; on any other name it uses WBEMTime::GetDMTFNonNtfs, the FAT style with an unknown zone. Btrfs keeps UTC times like NTFS, so here NTFS would be the correct answer (proposal, low value). But ExecChkDsk (Win32_LogicalDisk.Chkdsk) accepts FAT, FAT32 and NTFS only and then runs fmifs ChkdskEx, which would run the NTFS checker. So the file as a whole must keep Btrfs."
+evidence = "code"
 seen_on = "10.0.26300"
+breaks = "Guess: Get-CimInstance CIM_DataFile shows dates with '+***' instead of a zone offset. Win32_LogicalDisk.Chkdsk on C: returns 'unknown file system'."
+test_command = "Get-CimInstance CIM_DataFile -Filter \"Name='C:\\\\Windows\\\\notepad.exe'\" | Select CreationDate"
+test_expect = "A date close to (Get-Item C:\\Windows\\notepad.exe).CreationTime."
+untested = "needs a run on btrfs to see the date form"
 
 [[file]]
 name = "NetPeerDistCim.dll"
 folder = "Windows\\System32\\wbem"
-functions = ["IsPathOnNTFS"]
-texts = ["NTFS"]
-kind = "x64"
-category = "unreviewed"
+functions = ["IsPathOnNTFS (called by ValidateCacheDirectoryPath, GetCacheFolderPath, CPubCacheBackingStore::ConfigureCache, CRepubCacheBackingStore)"]
+category = "needs-feature"
 answer = "Btrfs"
+why = "BranchCache's WMI provider refuses a cache folder that is not on NTFS (CompareStringW). Same group as PeerDistSvc.dll, which needs NTFS features for its cache."
+evidence = "code"
 seen_on = "10.0.26300"
+breaks = "BranchCache can't keep its cache on C:. Company feature."
+test_command = "missing"
+test_expect = "missing"
 
 [[file]]
 name = "vdswmi.dll"
 folder = "Windows\\System32\\wbem"
-functions = ["CCmdProcessor::InitializeAsClient", "CVolume::Chkdsk", "CVolume::ExecExcludeAutoChk", "CVolume::ExecScheduleAutoChk", "CVolume::LoadInstance"]
-texts = ["CHKNTFS /C", "CHKNTFS /X", "NTFS", "chkntfs.exe"]
-kind = "x64"
-category = "unreviewed"
+functions = ["CVolume::LoadInstance", "CVolume::Chkdsk", "CVolume::ExecScheduleAutoChk", "CVolume::ExecExcludeAutoChk", "CCmdProcessor::InitializeAsClient"]
+category = "name-only"
 answer = "Btrfs"
+why = "WMI's Win32_Volume. LoadInstance: only on NTFS it reads the root folder's attributes and fills IndexingEnabled (FILE_ATTRIBUTE_NOT_CONTENT_INDEXED). That works on btrfs too. Chkdsk accepts FAT, FAT32, NTFS and EXFAT, then loads fmifs.dll: that must keep Btrfs. ScheduleAutoChk and ExcludeAutoChk run chkntfs /C and /X."
+evidence = "code"
 seen_on = "10.0.26300"
+breaks = "Win32_Volume.IndexingEnabled is empty for C:. Win32_Volume.Chkdsk refuses C:."
+test_command = "Get-CimInstance Win32_Volume -Filter \"DriveLetter='C:'\" | Select FileSystem, IndexingEnabled"
+test_expect = "FileSystem Btrfs; IndexingEnabled empty."
+untested = "not run yet"
 
 [[file]]
 name = "wbengine.exe"
-folder = "Windows\\System32"
-functions = []
-texts = ["tNTFS"]
-kind = "x64"
-category = "unreviewed"
+functions = ["BlbutilIsFilesystemSupported", "CBlbBackupItemsHelper::GetVolumesToBackup", "BlbIsVolumeNtfsOrMntfs", "BlbIsVolumeValid", "BlbIsTargetValid", "BlbimgFindFileSystemType", "BlbimgQueryFileSystem", "BlbimgQueryFreeSpaceBitmap", "CBlbBackupAsync::FormatMedia", "CBlbVolumeRestoreContext::ResetBadClusterInfo"]
+category = "needs-feature"
 answer = "Btrfs"
+why = "The block-level backup engine behind wbadmin and 'Backup and Restore (Windows 7)'. GetVolumesToBackup calls BlbutilIsFilesystemSupported (NTFS, ReFS, CSVFS, case ignored) and stops with 0x80780138 for any other source volume. BlbIsVolumeValid and BlbIsTargetValid do the same for targets. The reason is real: the engine reads a shadow copy (VSS) and copies only used blocks. BlbimgFindFileSystemType maps NTFS, ReFS, FAT, FAT32 to 1..4, else fails with 0x17. BlbimgQueryFreeSpaceBitmap then sends FSCTL_GET_VOLUME_BITMAP (0x9006f). Our driver refuses it (fsctl.c:5781), and Windows' shadow copy provider refuses btrfs (see swprv.dll). FormatMedia only passes NTFS to fmifs FormatEx2 for a new backup disk. ResetBadClusterInfo passes NTFS to fmifs ChkdskEx after a restore."
+evidence = "code"
 seen_on = "10.0.26300"
+breaks = "Guess: a system image backup that includes C: fails with 0x80780138 (volume file system not supported). Backups of other NTFS drives still work."
+test_command = "wbadmin start backup -backupTarget:D: -include:C: -quiet"
+test_expect = "A clear error that C: is not supported. Never a partial image."
+untested = "needs a second NTFS disk as the target"
 
 [[file]]
 name = "wevtutil.exe"
-folder = "Windows\\System32"
 functions = ["ManifestProcessor::InstallImportedChannel"]
-texts = ["ntfs"]
-kind = "x64"
-category = "unreviewed"
-answer = "Btrfs"
+category = "text-only"
+answer = "any"
+why = "Same code as setupapi.dll: an event channel import name, not a volume name."
+evidence = "code"
 seen_on = "10.0.26300"
+breaks = "Nothing."
+test_command = "missing"
+test_expect = "missing"
 
 [[file]]
 name = "Microsoft.AppV.AppvClientComConsumer.dll"
 folder = "Windows\\System32\\WindowsPowerShell\\v1.0\\Modules\\AppvClient"
 functions = []
-texts = ["??_C@_0BO@HBIIHFGH@ntfstofsmetadataconverter?4hpp@", "ntfstofsmetadataconverter.hpp"]
-kind = ".NET"
-category = "unreviewed"
-answer = "Btrfs"
+category = "text-only"
+answer = "any"
+why = "App-V block: see AppVClient.exe."
+evidence = "code"
 seen_on = "10.0.26300"
+breaks = "None from this file."
+test_command = "missing"
+test_expect = "missing"
+untested = "company feature, off by default"
 
 [[file]]
 name = "Microsoft.PowerShell.Archive.psm1"
 folder = "Windows\\System32\\WindowsPowerShell\\v1.0\\Modules\\Microsoft.PowerShell.Archive"
-functions = ["#     (NTFS forbids ':' in filenames; covers device-name suffixes like NUL:, NUL:stream and", "#     NTFS alternate data stream specifiers like file:evil).", "# (NUL:, NUL:stream) or an NTFS alternate data stream specifier (file:evil). Since '/' and", "# path. Colons are illegal in NTFS filenames; ':' indicates either a device-name suffix"]
-texts = ["    # (NUL:, NUL:stream) or an NTFS alternate data stream specifier (file:evil).", "    # path. Colons are illegal in NTFS filenames; ':' indicates either a device-", "#     (NTFS forbids ':' in filenames; covers device-name suffixes like NUL:, NUL", "#     NTFS alternate data stream specifiers like file:evil)."]
-kind = "script"
-category = "unreviewed"
-answer = "Btrfs"
+functions = []
+category = "text-only"
+answer = "any"
+why = "Comments only: they explain why a ':' in a ZIP entry name is refused (NTFS streams and device names)."
+evidence = "code"
 seen_on = "10.0.26300"
+breaks = "Nothing."
+test_command = "missing"
+test_expect = "missing"
 
 [[file]]
 name = "StorageScripts.psm1"
 folder = "Windows\\System32\\WindowsPowerShell\\v1.0\\Modules\\Storage"
-functions = ["CSVFS_NTFS = 32768", "NTFS       = 14"]
-texts = ["            CSVFS_NTFS = 32768", "            NTFS       = 14"]
-kind = "script"
-category = "unreviewed"
-answer = "Btrfs"
+functions = ["New-Volume (enum FileSystemType)"]
+category = "text-only"
+answer = "any"
+why = "New-Volume lists the file systems it can format a new volume with: NTFS 14, ReFS 15, CSVFS_NTFS, CSVFS_ReFS. No check of an existing volume."
+evidence = "code"
 seen_on = "10.0.26300"
+breaks = "None."
+test_command = "missing"
+test_expect = "missing"
+untested = "text only"
 
 [[file]]
 name = "Volume.cdxml"
 folder = "Windows\\System32\\WindowsPowerShell\\v1.0\\Modules\\Storage"
-functions = ["<AllowedValue>NTFS</AllowedValue>"]
-texts = ["                  <AllowedValue>NTFS</AllowedValue>"]
-kind = "script"
-category = "unreviewed"
-answer = "Btrfs"
+functions = ["Format-Volume -FileSystem ValidateSet"]
+category = "text-only"
+answer = "any"
+why = "Format-Volume accepts FAT, FAT32, exFAT, NTFS and ReFS as the new file system. No check of an existing volume."
+evidence = "code"
 seen_on = "10.0.26300"
+breaks = "None."
+test_command = "missing"
+test_expect = "missing"
+untested = "text only"
 
 [[file]]
 name = "winload.efi"
-folder = "Windows\\System32"
-functions = ["FveCheckVolumeTypeEx", "FveFilteredRead", "NtfsMount", "NtfspInitializeFileContext", "NtfspLookupAttributeVcnEx", "OslpAddParentBootFileSystemName", "OslpInitializeBootFileSystemName", "OslpIsPagefileEncryptionEnabled", "SC_DISK::IsVbr"]
-texts = ["NTFS", "NTFS    ", "NTFS    H", "NTFS    H9D$3", "NTFS    H9N", "NTFS: Attribute header not contained within file record segment, Header=0x%08p, ", "NTFS: Attribute type not contained in file record segment (0x%08p)!", "NTFS: Resident attribute value not contained within file record segment, Header=", "NTFS: Unaligned file attribute header, Header=0x%08p, FRS=0x%08p", "NtfsDisableEncryption"]
-kind = "x64"
-category = "unreviewed"
-answer = "Btrfs"
+functions = ["NtfsMount", "OslpInitializeBootFileSystemName", "OslpAddParentBootFileSystemName", "OslpIsPagefileEncryptionEnabled", "FveCheckVolumeTypeEx", "FveFilteredRead", "SC_DISK::IsVbr"]
+category = "raw-disk"
+answer = "any"
+why = "Microsoft's OS loader, with the boot library's own NTFS reader. OslpInitializeBootFileSystemName records the boot file system name for the kernel (code: function names). Quibble replaces winload.efi on btrfs, so this code does not run. Our driver is never asked."
+evidence = "code"
 seen_on = "10.0.26300"
+breaks = "Nothing: Quibble loads Windows."
+test_command = "missing"
+test_expect = "missing"
 
 [[file]]
 name = "winresume.efi"
-folder = "Windows\\System32"
-functions = ["FveCheckVolumeTypeEx", "FveFilteredRead", "NtfsMount", "NtfspInitializeFileContext", "NtfspLookupAttributeVcnEx", "SC_DISK::IsVbr"]
-texts = ["NTFS    ", "NTFS    H", "NTFS    H9D$3", "NTFS    H9N", "NTFS: Attribute header not contained within file record segment, Header=0x%08p, ", "NTFS: Attribute type not contained in file record segment (0x%08p)!", "NTFS: Resident attribute value not contained within file record segment, Header=", "NTFS: Unaligned file attribute header, Header=0x%08p, FRS=0x%08p", "ntfs"]
-kind = "x64"
-category = "unreviewed"
-answer = "Btrfs"
+functions = ["NtfsMount", "NtfspInitializeFileContext", "NtfspLookupAttributeVcnEx", "FveCheckVolumeTypeEx", "FveFilteredRead", "SC_DISK::IsVbr"]
+category = "raw-disk"
+answer = "any"
+why = "The resume loader, with the boot library's own NTFS reader (code: function names). On btrfs it runs: Quibble starts Microsoft's boot manager, which reads hiberfil.sys through btrfs.efi (bootloader/patches/hibernation.patch). The NTFS reader simply does not match a btrfs volume. Our driver is never asked."
+evidence = "code"
 seen_on = "10.0.26300"
+breaks = "Nothing from the text. Resume from hibernation works through btrfs.efi."
+test_command = "shutdown /h, then start the machine"
+test_expect = "The session comes back."
 
 [[file]]
 name = "winresume.exe"
-folder = "Windows\\System32"
-functions = ["FveCheckVolumeTypeEx", "FveFilteredRead", "NtfsMount", "NtfspInitializeFileContext", "NtfspLookupAttributeVcnEx", "SC_DISK::IsVbr"]
-texts = ["NTFS    ", "NTFS    H", "NTFS    H9D$3", "NTFS    H9N", "NTFS: Attribute header not contained within file record segment, Header=0x%08p, ", "NTFS: Attribute type not contained in file record segment (0x%08p)!", "NTFS: Resident attribute value not contained within file record segment, Header=", "NTFS: Unaligned file attribute header, Header=0x%08p, FRS=0x%08p", "ntfs"]
-kind = "x64"
-category = "unreviewed"
-answer = "Btrfs"
+functions = ["NtfsMount", "NtfspInitializeFileContext", "NtfspLookupAttributeVcnEx", "FveCheckVolumeTypeEx", "FveFilteredRead", "SC_DISK::IsVbr"]
+category = "raw-disk"
+answer = "any"
+why = "The BIOS version of winresume.efi, with the same boot library NTFS reader (code: function names). It does not run on UEFI machines."
+evidence = "code"
 seen_on = "10.0.26300"
+breaks = "Nothing."
+test_command = "missing"
+test_expect = "missing"
 
 [[file]]
 name = "WorkFolders.exe"
-folder = "Windows\\System32"
-functions = ["CNtfsBaseFileConcurrencyBlob::Compare", "CNtfsBaseFileConcurrencyBlob::CreateInstance", "CNtfsBaseFileConcurrencyBlob::FinalConstruct", "CNtfsBaseFileConcurrencyBlob::GetConcurrencyString", "CNtfsBaseItemMetadata::GetChangeTime", "CNtfsBaseItemMetadata::GetConcurrencyBlob", "CNtfsBaseItemMetadata::GetFileIdColumn", "CNtfsBaseItemMetadata::GetUsn", "CNtfsBaseItemMetadata::MarkCustomFieldsAsDeleted", "CNtfsBaseItemMetadata::QueryInterface", "CNtfsBaseItemMetadata::SetFileIdColumn", "CNtfsBaseItemMetadata::Update", "CNtfsBaseReplicaMetadata::CreateFileMetadata", "CNtfsBaseReplicaMetadata::CreateInstance", "CNtfsBaseReplicaMetadata::DoExtensionPostRestoreFixup", "CNtfsBaseReplicaMetadata::GetCustomFieldsSchema", "CNtfsBaseReplicaMetadata::GetFileIdFromFileSystem", "CNtfsFileSystemApplier::ArchiveCurrentAndUpdate", "CNtfsFileSystemApplier::ArchiveStaged", "CNtfsFileSystemApplier::BuildSimpleSwapPlan", "CNtfsFileSystemApplier::CheckAccess", "CNtfsFileSystemApplier::CleanupSwapPlan", "CNtfsFileSystemApplier::CloseActionHandleAndGetConcurrencyBlob", "CNtfsFileSystemApplier::CompareFileContent", "CNtfsFileSystemApplier::Create", "CNtfsFileSystemApplier::CreateFromStaged", "CNtfsFileSystemApplier::CreateInPlace", "CNtfsFileSystemApplier::CreateInstance", "CNtfsFileSystemApplier::Delete", "CNtfsFileSystemApplier::DeleteExcludeListedChildren", "CNtfsFileSystemApplier::DeleteSingle", "CNtfsFileSystemApplier::FinalConstruct", "CNtfsFileSystemApplier::GetParentFileId", "CNtfsFileSystemApplier::GetTempSwapFilePath", "CNtfsFileSystemApplier::IsFileGhosted", "CNtfsFileSystemApplier::IsFileGhostedAndPresent", "CNtfsFileSystemApplier::OpenFileForCompare", "CNtfsFileSystemApplier::PerformSwapPlan", "CNtfsFileSystemApplier::ReconcileUpdate", "CNtfsFileSystemApplier::SwapUpdate", "CNtfsFileSystemApplier::Update", "CNtfsFileSystemApplier::UpdateFromStaged", "CNtfsFileSystemApplier::UpdateInPlace", "CNtfsFileSystemApplier::ValidateFileUnchanged", "CNtfsFileSystemApplier::ValidateReconcilable", "CNtfsFileSystemApplier::ValidateStagedFile", "CNtfsFileSystemInterface::CheckFileAgainstReparsePoint", "CNtfsFileSystemInterface::CreateConcurrencyBlob", "CNtfsFileSystemInterface::CreateFilePathUtilities", "CNtfsFileSystemInterface::CreateFileSystemApplier", "CNtfsFileSystemInterface::CreateLocalTransferInterface", "CNtfsFileSystemInterface::CreateRootItemInDb", "CNtfsFileSystemInterface::FinalConstruct", "CNtfsPathUtilities::CombinePaths", "CNtfsPathUtilities::CreateInstance", "CNtfsPathUtilities::GetAbsolutePath", "CreateNtfsFileSystemInterface", "NtfsBaseFileConcurrencyBlobCreateInstance"]
-texts = [".?AUINtfsBaseFileConcurrencyBlob@@", ".?AUINtfsBaseFileID128@@", ".?AUINtfsBaseItemMetadata@@", ".?AV?$CEcsUnkImpl@V?$CFileIDType@U_FILE_ID_128@@UINtfsBaseFileID128@@@@UINtfsBas", ".?AV?$CEcsUnkImpl@VCNtfsBaseFileConcurrencyBlob@@UIFileConcurrencyBlob@@UINtfsBa", ".?AV?$CEcsUnkImpl@VCNtfsFileInfoFromDisk@@UIFileInfoFromDisk@@UCNull@?A0x4a7e787", ".?AV?$CEcsUnkImpl@VCNtfsFileSystemApplier@@UISyncFileSystemApplier@@UCNull@?A0x3", ".?AV?$CEcsUnkImpl@VCNtfsFileSystemInterface@@UISyncFileSystemInterface@@UIFileSy", ".?AV?$CEcsUnkImpl@VCNtfsPathUtilities@@UIFspPathUtilities@@UCNull@?A0xd2e3b995@@", ".?AV?$CFileIDType@U_FILE_ID_128@@UINtfsBaseFileID128@@@@"]
-kind = "x64"
-category = "unreviewed"
+functions = ["CNtfsFileSystemApplier, CNtfsBaseItemMetadata, CNtfsFileSystemInterface (class names)"]
+category = "needs-feature"
 answer = "Btrfs"
+why = "Work Folders sync client. 'Ntfs' is in its class names: it tracks files by 128-bit file ID and USN (GetUsn). Not read further. Guess: it needs the change journal, which our driver refuses (FSCTL_QUERY_USN_JOURNAL fsctl.c:5932). Company feature; workfolderssvc.dll already refuses btrfs."
+evidence = "code"
 seen_on = "10.0.26300"
+breaks = "Work Folders can't sync to C:. Company feature."
+test_command = "missing"
+test_expect = "missing"
 
 [[file]]
 name = "FileCoAuth.exe"
 folder = "OneDriveSetup.exe payload"
-functions = ["unnamed (no public symbols)"]
-texts = ["OdfsNtfs"]
-kind = "x64"
-category = "unreviewed"
-answer = "Btrfs"
+functions = ["error domain name table (unnamed)"]
+category = "text-only"
+answer = "any"
+why = "Code: 'OdfsNtfs' is one entry of an error domain to text table (next to 'OdfsApfs', 'Odfs', 'SQLite', 'NSError', 'Cocoa'). It names where an error came from, for logs."
+evidence = "code"
 seen_on = "10.0.26300"
+breaks = "Nothing."
+test_command = "missing"
+test_expect = "missing"
+untested = "text only"
 
 [[file]]
 name = "FileSyncClient.dll"
 folder = "OneDriveSetup.exe payload"
-functions = ["unnamed (no public symbols)"]
-texts = ["OdfsNtfs"]
-kind = "x64"
-category = "unreviewed"
-answer = "Btrfs"
+functions = ["error domain name table (unnamed)"]
+category = "text-only"
+answer = "any"
+why = "Code: 'OdfsNtfs' is one entry of an error domain to text table (next to 'OdfsApfs', 'Odfs', 'SQLite', 'NSError', 'Cocoa'). It names where an error came from, for logs."
+evidence = "code"
 seen_on = "10.0.26300"
+breaks = "Nothing."
+test_command = "missing"
+test_expect = "missing"
+untested = "text only"
 
 [[file]]
 name = "FileSyncConfig.exe"
@@ -2528,102 +2956,138 @@ texts = ["NTFS", "OdfsNtfs"]
 kind = "x64"
 category = "needs-feature"
 answer = "Btrfs"
-why = "Guess: the same FileSystemUtil code as SyncEngine.dll. It holds the same log texts, and the same list of names: NTFS, ReFS, FAT32, FAT."
+why = "Not read: OneDrive's files were not unpacked for this group, and SyncEngine.dll has no public symbols. What is known from cldflt.sys: files on demand can't work on btrfs, because the kernel filter needs Filter Manager type 2. So an NTFS answer to OneDrive would only move the failure to a later step (guess)."
 evidence = "guess"
+seen_on = "10.0.26300"
 breaks = "See SyncEngine.dll."
 test_command = "missing"
 test_expect = "missing"
-seen_on = "10.0.26300"
 
 [[file]]
 name = "FileSyncCxP.dll"
 folder = "OneDriveSetup.exe payload"
-functions = ["unnamed (no public symbols)"]
-texts = ["OdfsNtfs"]
-kind = "x64"
-category = "unreviewed"
-answer = "Btrfs"
+functions = ["error domain name table (unnamed)"]
+category = "text-only"
+answer = "any"
+why = "Code: 'OdfsNtfs' is one entry of an error domain to text table (next to 'OdfsApfs', 'Odfs', 'SQLite', 'NSError', 'Cocoa'). It names where an error came from, for logs."
+evidence = "code"
 seen_on = "10.0.26300"
+breaks = "Nothing."
+test_command = "missing"
+test_expect = "missing"
+untested = "text only"
 
 [[file]]
 name = "FileSyncCxPImpl.dll"
 folder = "OneDriveSetup.exe payload"
-functions = ["unnamed (no public symbols)"]
-texts = ["OdfsNtfs"]
-kind = "x64"
-category = "unreviewed"
-answer = "Btrfs"
+functions = ["error domain name table (unnamed)"]
+category = "text-only"
+answer = "any"
+why = "Code: 'OdfsNtfs' is one entry of an error domain to text table (next to 'OdfsApfs', 'Odfs', 'SQLite', 'NSError', 'Cocoa'). It names where an error came from, for logs."
+evidence = "code"
 seen_on = "10.0.26300"
+breaks = "Nothing."
+test_command = "missing"
+test_expect = "missing"
+untested = "text only"
 
 [[file]]
 name = "FileSyncFS.dll"
 folder = "OneDriveSetup.exe payload"
-functions = ["unnamed (no public symbols)"]
-texts = ["FileSyncFSNtfsWB.dll", "OdfsNtfs", "bFileSyncFSNtfs", "ntfs"]
-kind = "x64"
-category = "unreviewed"
-answer = "Btrfs"
+functions = ["backend loader (RVA 0x37599, 0x3769f, 0x379e1)"]
+category = "text-only"
+answer = "any"
+why = "Code: maps the backend name 'ntfs' to the DLL FileSyncFSNtfs.dll or FileSyncFSNtfsWB.dll to load. It is a plug-in name, not a volume check. 'OdfsNtfs' is an error domain name."
+evidence = "code"
 seen_on = "10.0.26300"
+breaks = "Nothing."
+test_command = "missing"
+test_expect = "missing"
+untested = "text only"
 
 [[file]]
 name = "FileSyncFSDbfs.dll"
 folder = "OneDriveSetup.exe payload"
-functions = ["unnamed (no public symbols)"]
-texts = ["OdfsNtfs"]
-kind = "x64"
-category = "unreviewed"
-answer = "Btrfs"
+functions = ["error domain name table (unnamed)"]
+category = "text-only"
+answer = "any"
+why = "Code: 'OdfsNtfs' is one entry of an error domain to text table (next to 'OdfsApfs', 'Odfs', 'SQLite', 'NSError', 'Cocoa'). It names where an error came from, for logs."
+evidence = "code"
 seen_on = "10.0.26300"
+breaks = "Nothing."
+test_command = "missing"
+test_expect = "missing"
+untested = "text only"
 
 [[file]]
 name = "FileSyncFSNtfs.dll"
 folder = "OneDriveSetup.exe payload"
-functions = ["unnamed (no public symbols)"]
-texts = [".?AU?$_InitialTaskHandle@XV<lambda_1>@?1???$?0V?$_Fake_no_copy_callable_adapter@", ".?AU?$_PPLTaskHandle@EU?$_InitialTaskHandle@XV<lambda_1>@?1???$?0V?$_Fake_no_cop", ".?AUVnode@Ntfs@Fs@Odfs@@", ".?AV<lambda_1>@?1???$?0V?$_Fake_no_copy_callable_adapter@V<lambda_1>@?N@??RaiseE", ".?AV<lambda_1>@?1???$InsertWithContext@AEAP6A?AVODResult@@AEAV?$shared_ptr@UNtfs", ".?AV<lambda_1>@?1???$InsertWithContext@AEAP6A?AVODResult@@AEBV?$shared_ptr@UNtfs", ".?AV<lambda_1>@?7??ConfigureOplockHandle@OplockManager@Ntfs@Fs@Odfs@@QEAA?AVODRe", ".?AV?$LambdaWorkItem@V<lambda_1>@?7??ConfigureOplockHandle@OplockManager@Ntfs@Fs", ".?AV?$_Fake_no_copy_callable_adapter@V<lambda_1>@?N@??RaiseEvent@RdcwVmonitor@Nt", ".?AV?$_Func_impl_no_alloc@V<lambda_1>@?1???$?0V?$_Fake_no_copy_callable_adapter@"]
-kind = "x64"
-category = "unreviewed"
+functions = ["mount properties reader (RVA 0x16e98)", "monitor chooser (RVA 0x1d030)", "RDCW monitor chooser (RVA 0x9f34)", "UsnVmonitor::QueryJournal (RVA 0x121ac)", "UsnVmonitor::MonitorThread (RVA 0x11240)", "per-file USN reader (RVA 0x15220)", "OplockManager::ConfigureOplockHandle (RVA 0x30738)", "WOF compress helper (RVA 0x68f74)"]
+category = "needs-feature"
 answer = "Btrfs"
+why = "Code: this is OneDrive's backend for every local Windows disk ('NtfsVfs' is a class name, not a gate). It reads GetVolumeInformationW and turns the name into Odfs.Mount.FileSystemType: ReFS 1, NTFS 2, FAT32 3, FAT 4, exFAT 5, anything else 0. It then uses: ReadDirectoryChangesExW with extended information (file IDs) when the engine asks for PermanentID or InodeNumber, else plain ReadDirectoryChangesW; the USN journal (FSCTL_QUERY_USN_JOURNAL 0x900f4, FSCTL_READ_UNPRIVILEGED_USN_JOURNAL 0x903ab) only when the engine asks for Odfs.Metadata.SequenceIdentifier and feature flag 0x47393d1 is on; FSCTL_READ_FILE_USN_DATA 0x900eb for a file's USN; FSCTL_REQUEST_OPLOCK 0x90240; FSCTL_GET/SET_REPARSE_POINT; FSCTL_SET_SPARSE; OpenFileById; hard links; the Zone.Identifier stream; and FSCTL 0x9030c with a WOF file-provider buffer (guess: FSCTL_SET_EXTERNAL_BACKING, to compress files). Why Microsoft did it: guess, the USN journal lets OneDrive catch up on changes made while it was not running."
+evidence = "code"
 seen_on = "10.0.26300"
+breaks = "Guess: never reached on btrfs, because SyncEngine.dll refuses the folder first. If it ran: the extended change monitor fails (our driver answers IRP_MN_NOTIFY_CHANGE_DIRECTORY_EX with STATUS_NOT_IMPLEMENTED, dirctrl.c:1410-1414) and it falls back to the basic one; the USN calls fail (fsctl.c:5917-5935)."
+test_command = "missing"
+test_expect = "missing"
+untested = "OneDrive refuses the folder before this code runs"
 
 [[file]]
 name = "FileSyncFSNtfsWB.dll"
 folder = "OneDriveSetup.exe payload"
-functions = ["unnamed (no public symbols)"]
-texts = [".?AV<lambda_1>@?1???$InsertWithContext@AEAP6A?AVODResult@@AEAV?$shared_ptr@UNtfs", ".?AV<lambda_1>@?L@??LoadObjects@NtfsWinboxLayer@Ntfs@Fs@Odfs@@AEAA?AVODResult@@P", ".?AV<lambda_2>@?L@??LoadObjects@NtfsWinboxLayer@Ntfs@Fs@Odfs@@AEAA?AVODResult@@P", ".?AV<lambda_3>@?L@??LoadObjects@NtfsWinboxLayer@Ntfs@Fs@Odfs@@AEAA?AVODResult@@P", ".?AV?$_Func_impl_no_alloc@V<lambda_1>@?1???$InsertWithContext@AEAP6A?AVODResult@", ".?AV?$_Ref_count_obj2@UHandle@Ntfs@Fs@Odfs@@@std@@", ".?AV?$_Ref_count_obj2@UNtfsFalObjects@Ntfs@Fs@Odfs@@@std@@", ".?AV?$_Ref_count_obj2@VNtfsWinboxLayer@Ntfs@Fs@Odfs@@@std@@", ".?AV?$_Ref_count_resource@PEAVIFilterCommunicationsPort@@V<lambda_1>@?L@??LoadOb", ".?AV?$_Ref_count_resource@PEAVIOneDriveSyncRootManager@@V<lambda_3>@?L@??LoadObj"]
-kind = "x64"
-category = "unreviewed"
-answer = "Btrfs"
+functions = ["NtfsWinboxLayer::LoadObjects (RVA 0x2ae0)"]
+category = "text-only"
+answer = "any"
+why = "Code: the 'NtfsWinbox' layer registers itself under the backend name 'ntfs'. It shares NtfsHandle and the oplock code with FileSyncFSNtfs.dll. No volume name check."
+evidence = "code"
 seen_on = "10.0.26300"
+breaks = "Nothing of its own. See FileSyncFSNtfs.dll."
+test_command = "missing"
+test_expect = "missing"
+untested = "text only"
 
 [[file]]
 name = "FileSyncHelper.exe"
 folder = "OneDriveSetup.exe payload"
 functions = []
-texts = ["DNTFS"]
-kind = "x64"
-category = "unreviewed"
-answer = "Btrfs"
+category = "text-only"
+answer = "any"
+why = "Code: the only hit is 'DNTFS', random bytes inside data. No reference."
+evidence = "code"
 seen_on = "10.0.26300"
+breaks = "Nothing."
+test_command = "missing"
+test_expect = "missing"
+untested = "no real text"
 
 [[file]]
 name = "ipcfile.dll"
 folder = "OneDriveSetup.exe payload"
-functions = ["unnamed (no public symbols)"]
-texts = ["NTFS"]
-kind = "x64"
-category = "unreviewed"
+functions = ["volume check (RVA 0x23b78) called by CFileOperation (RVA 0x228d4)"]
+category = "name-only"
 answer = "Btrfs"
+why = "Code: Rights Management file API (msipc). GetVolumeInformationW, then _wcsnicmp with NTFS. CFileOperation checks source and target; only when both are NTFS it calls a robocopy-style helper (robocopyutil.cpp) after protecting a file. Guess: that helper copies security and other NTFS metadata to the new file."
+evidence = "code"
 seen_on = "10.0.26300"
+breaks = "Guess: a protected copy of a file may not keep its ACL. Not reachable while OneDrive refuses btrfs."
+test_command = "missing"
+test_expect = "missing"
+untested = "needs Azure Information Protection labels"
 
 [[file]]
 name = "LogUploader.dll"
 folder = "OneDriveSetup.exe payload"
-functions = ["unnamed (no public symbols)"]
-texts = ["NTFS", "OdfsNtfs"]
-kind = "x64"
-category = "unreviewed"
-answer = "Btrfs"
+functions = ["file system name to number (RVA 0x31f40)"]
+category = "text-only"
+answer = "any"
+why = "Code: maps ReFS, NTFS 2, FAT32 3, FAT 4, exfat 7 to numbers, then strips private data for a log. Telemetry only. 'OdfsNtfs' is an error domain name."
+evidence = "code"
 seen_on = "10.0.26300"
+breaks = "Nothing."
+test_command = "missing"
+test_expect = "missing"
+untested = "text only"
 
 [[file]]
 name = "Microsoft.SharePoint.dll"
@@ -2633,22 +3097,26 @@ texts = ["NTFS", "OdfsNtfs"]
 kind = "x64"
 category = "needs-feature"
 answer = "Btrfs"
-why = "Guess: the same FileSystemUtil code as SyncEngine.dll. It holds the same log texts, and the same list of names: NTFS, ReFS, FAT32, FAT."
+why = "Not read: OneDrive's files were not unpacked for this group, and SyncEngine.dll has no public symbols. What is known from cldflt.sys: files on demand can't work on btrfs, because the kernel filter needs Filter Manager type 2. So an NTFS answer to OneDrive would only move the failure to a later step (guess)."
 evidence = "guess"
+seen_on = "10.0.26300"
 breaks = "See SyncEngine.dll."
 test_command = "missing"
 test_expect = "missing"
-seen_on = "10.0.26300"
 
 [[file]]
 name = "Qt5Core.dll"
 folder = "OneDriveSetup.exe payload"
-functions = []
-texts = ["?qt_ntfs_permission_lookup@@3HA"]
-kind = "x64"
-category = "unreviewed"
-answer = "Btrfs"
+functions = ["export qt_ntfs_permission_lookup"]
+category = "text-only"
+answer = "any"
+why = "Documented: qt_ntfs_permission_lookup is a Qt global switch that turns on ACL checks in QFileInfo (https://doc.qt.io/qt-5/qfileinfo.html#ntfs-permissions). It is a variable name, not a volume check."
+evidence = "documented"
 seen_on = "10.0.26300"
+breaks = "Nothing."
+test_command = "missing"
+test_expect = "missing"
+untested = "text only"
 
 [[file]]
 name = "SyncEngine.dll"
@@ -2658,13 +3126,12 @@ texts = ["NTFS", "OdfsNtfs"]
 kind = "x64"
 category = "needs-feature"
 answer = "Btrfs"
-why = "FileSystemUtil::DetermineMountPointFileSystemInformation (the name is in its own log text) asks the volume for its name. NTFS gives type 2, ReFS 1, FAT32 3, FAT 4. Any other name keeps type 0, NotSupported. The DLL also holds the errors SyncError::Error::UnSupportedFileSystem and InvalidMappingLocationUnsupportedVolume. Which types OneDrive then accepts was not traced. OneDrive also needs cldflt.sys for files on demand, and cldflt.sys only attaches to NTFS."
-evidence = "code"
+why = "Not read: OneDrive's files were not unpacked for this group, and SyncEngine.dll has no public symbols. What is known from cldflt.sys: files on demand can't work on btrfs, because the kernel filter needs Filter Manager type 2. So an NTFS answer to OneDrive would only move the failure to a later step (guess)."
+evidence = "guess"
+seen_on = "10.0.26300"
 breaks = "Guess: OneDrive refuses a folder on btrfs, like it refuses ReFS (news sites quoted Microsoft). Answering NTFS would not help: cldflt.sys would still not attach."
 test_command = "missing"
 test_expect = "missing"
-seen_on = "10.0.26300"
-
 
 [[file]]
 name = "cldflt.sys"
@@ -2673,12 +3140,12 @@ functions = ["HsmFltInstanceSetup"]
 found_by = "reading: it compares Filter Manager's type number, not a text, so the scan can't find it"
 category = "needs-feature"
 answer = "any"
-why = "The cloud files filter, used by OneDrive files on demand. Its instance setup returns STATUS_FLT_DO_NOT_ATTACH (0xC01C000F) when Filter Manager's type is not 2, NTFS. Kernel callers always get Btrfs from our driver, and the number comes from Filter Manager."
+why = "Feature: Filter Manager type 2, FSCTL_GET_NTFS_VOLUME_DATA, the change journal, and the NTFS reparse index. HsmpCtxCreateInstanceContext (RVA 0x77a68) returns STATUS_FLT_DO_NOT_ATTACH (0xC01C000F) at 0x77bdd when the type is not 2. At 0x7895b it sends FSCTL_GET_NTFS_VOLUME_DATA and gives up when that fails. Our driver refuses it (fsctl.c line 5771). At 0x789e1 it sends FSCTL_QUERY_USN_JOURNAL, then FSCTL_CREATE_USN_JOURNAL when no journal is active. A failure there is only logged. Our driver refuses both (fsctl.c lines 5932 and 5912). At 0x78446 it opens \\$Extend\\$Reparse:$R:$INDEX_ALLOCATION and looks for the 16 cloud reparse tags. Our driver has that list (create.c line 4674). Other functions use FSCTL_SET_REPARSE_POINT_EX, FSCTL_MARK_HANDLE, FSCTL_READ_FILE_USN_DATA and FSCTL_WRITE_USN_CLOSE_RECORD (constants only). Why: Microsoft's page says it depends on features unique to NTFS (documented: https://learn.microsoft.com/windows/win32/cfapi/build-a-cloud-file-sync-engine). The type check comes first, so no feature of ours can make it attach."
 evidence = "code"
-breaks = "Guess: OneDrive files on demand and other cloud sync apps can't use a btrfs folder."
-test_command = "fltmc instances"
-test_expect = "Guess: this filter has no instance on C:."
 seen_on = "10.0.26300"
+breaks = "Guess: OneDrive files on demand, and any sync app built on the Cloud Files API, can't use a btrfs folder."
+test_command = "fltmc instances -v C: | findstr /i cldflt"
+test_expect = "No line: the filter is not attached to C:. That is the expected state on btrfs."
 
 [[file]]
 name = "wof.sys"
@@ -2687,12 +3154,12 @@ functions = ["WofInstanceSetup"]
 found_by = "reading: it compares Filter Manager's type number, not a text, so the scan can't find it"
 category = "needs-feature"
 answer = "any"
-why = "Compressed system files (CompactOS, compact /exe). Its instance setup goes on only for type 2 (NTFS) and 28 (ReFS). Kernel callers always get Btrfs from our driver, and the number comes from Filter Manager."
+why = "Feature: Filter Manager type 2 or 28. WofInstanceSetup (RVA 0x3b340) compares the type with 2 at 0x3b373 and with 0x1c at 0x3b379. Any other type gets STATUS_FLT_DO_NOT_ATTACH. Kernel code gets the type from Filter Manager, not from our name. The filter itself serves FSCTL_SET_EXTERNAL_BACKING and the overlay requests (constants in WofPreFileSystemControlCallback). It stores compressed data in a reparse point and a second data stream (guess, from its names). Without the filter, those requests reach our driver, which refuses unknown codes (fsctl.c line 6298)."
 evidence = "code"
-breaks = "Guess: compact /c /exe and CompactOS do not work on btrfs. btrfs has its own compression."
-test_command = "fltmc instances"
-test_expect = "Guess: this filter has no instance on C:."
 seen_on = "10.0.26300"
+breaks = "Guess: compact /compactos and compact /exe report an error on btrfs. Btrfs has its own compression."
+test_command = "compact /compactos:query"
+test_expect = "Windows says the system is not in the compact state, with no crash (guess)."
 
 [[file]]
 name = "wcifs.sys"
@@ -2701,12 +3168,12 @@ functions = ["WcInstanceSetup"]
 found_by = "reading: it compares Filter Manager's type number, not a text, so the scan can't find it"
 category = "needs-feature"
 answer = "any"
-why = "Containers and Windows Sandbox. Its instance setup accepts the types in the mask 0x10002044: NTFS, network (LANMAN, MUP) and ReFS. Kernel callers always get Btrfs from our driver, and the number comes from Filter Manager."
+why = "Feature: Filter Manager type 2, 6, 13 or 28. WcInstanceSetup (RVA 0x35ad0) tests the type against the mask 0x10002044 at 0x35bb8. The bits are NTFS, SMB, the network provider and ReFS. Btrfs is type 0. Its request filter also names FSCTL_QUERY_USN_JOURNAL, FSCTL_READ_FILE_USN_DATA and FSCTL_SET_REPARSE_POINT_EX (constants only)."
 evidence = "code"
-breaks = "Guess: Windows Sandbox and containers can't use btrfs."
-test_command = "fltmc instances"
-test_expect = "Guess: this filter has no instance on C:."
 seen_on = "10.0.26300"
+breaks = "Guess: Windows Sandbox and containers can't keep their layers on btrfs. Both need Windows Pro."
+test_command = "fltmc instances -v C: | findstr /i wcifs"
+test_expect = "No line on btrfs."
 
 [[file]]
 name = "bindflt.sys"
@@ -2715,9 +3182,9 @@ functions = ["BfInstanceSetup"]
 found_by = "reading: it compares Filter Manager's type number, not a text, so the scan can't find it"
 category = "needs-feature"
 answer = "any"
-why = "Folder bindings for containers and Store apps. Its instance setup accepts the types in the mask 0x58002044: NTFS, network, CSVFS, ReFS and CimFS. Kernel callers always get Btrfs from our driver, and the number comes from Filter Manager."
+why = "Feature: Filter Manager type 2, 6, 13, 27, 28 or 30. BfInstanceSetup (RVA 0x24890) tests the type against the mask 0x58002044 at 0x249a7. The bits are NTFS, SMB, the network provider, CSVFS, ReFS and CimFS. Btrfs is type 0. Its request filter names FSCTL_GET_RETRIEVAL_POINTERS, FSCTL_MOVE_FILE and the change journal codes (constants only)."
 evidence = "code"
-breaks = "Guess: features that bind folders, like containers, can't use btrfs."
-test_command = "fltmc instances"
-test_expect = "Guess: this filter has no instance on C:."
 seen_on = "10.0.26300"
+breaks = "Guess: folder bindings for containers, Sandbox and isolated apps do not work for folders on btrfs."
+test_command = "fltmc instances -v C: | findstr /i bindflt"
+test_expect = "No line on btrfs."

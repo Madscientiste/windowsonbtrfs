@@ -17,8 +17,9 @@ change.
   disassembly. All files but one have public symbols. `AppXDeploymentServer.dll` has none,
   and was read by hand.
 - **The scan:** `driver/ntfs-scan.py` now repeats the search on a whole Windows image, in more
-  places and in any usual letter case. It found 171 more files. They are in the data file as
-  "unreviewed" until someone reads them. The section "Scanning a new Windows build" explains it.
+  places and in any usual letter case. It found 171 more files. All but four are read now: `ntfs.sys`
+  and `refs.sys` are the file systems themselves, and two app files were not in the image. The section
+  "Scanning a new Windows build" explains the scan.
 
 Each entry has an evidence label:
 
@@ -48,6 +49,31 @@ Counts over the 72 files:
 | text-only | 16 | none care |
 
 So only 8 files are helped by the answer "NTFS". All eight get it from our driver.
+
+## Why Windows asks, after reading all the files
+
+- **None of the new files needs the answer "NTFS" today.** The driver's list keeps its 8 files. One more may
+  join it: WinGet asks the name to know if a file can carry the "from the internet" mark, which btrfs can.
+- **A real feature rarely changes anything alone.** Almost every feature sits behind a check of the name, or of
+  a type number that Windows takes from the name of the driver itself (`\Driver\btrfs`). Evidence: code.
+- **The one exception is Windows Search.** It asks for the change journal with a flag, the right way.
+- **OneDrive files on demand can't work.** Its filter needs type number 2, and only NTFS' own driver gets it.
+  It then needs the NTFS volume data, a change journal and the list of links. Microsoft also documents
+  that it only supports NTFS.
+
+What this means for our driver, best value first:
+
+| Work | Who gains | Size | Needs a name answer |
+| --- | --- | --- | --- |
+| Grow and shrink C: in our own tool | anyone who moves to a bigger disk. The driver already resizes | small | no |
+| Answer "short names are off" (code 0x9023c) | programs that ask before they use short names | small | no |
+| Protect names that start with `$Kernel.` | Smart App Control: a program may be able to fake where a file came from | small | no |
+| Change journal | Windows Search finds changes without watching folders | large | no |
+| Upgrade from an ISO | the yearly Windows upgrade, when started by hand | not known | probably, for `Setup.exe` |
+| NTFS volume data, bitmap, moving blocks | Optimize Drives, shadow copies: we replace those | large, risky | yes |
+
+If the driver ever reports a file's change number (`FSCTL_READ_FILE_USN_DATA`), it must change on every write.
+Defender uses it to skip files it has already scanned.
 
 ## What a person notices, most important first
 
