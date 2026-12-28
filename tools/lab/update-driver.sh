@@ -4,7 +4,7 @@
 # Output: base VM named VM-patched, or VM-patched-experimental. It only stores its difference with VM, so keep both.
 set -euo pipefail
 . "$(dirname "$0")/env.sh"
-VM="${1:?usage: patch-driver.sh VM [--experimental]}"
+VM="${1:?usage: update-driver.sh VM [--experimental]}"
 set -- "$VM" "${2:-}"
 BASE="$LAB/vms/$VM"
 DST="$BASE-patched${2#-}"

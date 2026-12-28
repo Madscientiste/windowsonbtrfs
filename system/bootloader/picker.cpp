@@ -1,6 +1,6 @@
 /* The graphical boot menu, in Microsoft's Fluent style. The first page lists every Windows. Like Windows'
  * own recovery options, the snapshots are one step away: a second page lists them for each Windows.
- * build-quibble.sh copies this file into Quibble's sources; patches/snapshot-menu.patch calls it. */
+ * build.sh copies this file into Quibble's sources; patches/snapshot-menu.patch calls it. */
 
 #include <string.h>
 #include <xmmintrin.h>

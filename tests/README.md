@@ -86,8 +86,8 @@ with `KEEP=1` to look at the disks. A test makes small disks on top of a base VM
   checks that there is music. It can't measure the delay of the sound, or test real music hardware.
 - **`apps/test.sh VM`:** installs Chrome, VS Code and VLC from the internet and uses each one: web pages, a
   speed test, two downloads, a text file, a video. Windows then restarts, and all three must work again.
-  Each step has a time, and most have a screenshot. Run it on the NTFS VM too, to compare. This test and
-  `fl-studio` are the only ones with internet. Their Windows can't reach this computer or private networks.
+  Each step has a time, and most have a screenshot. Run it on the NTFS VM too, to compare. Only this test
+  and `fl-studio` have internet. Their Windows can't reach this computer or private networks.
 - **`safe-write-cut/test.sh VM [CUTS]`:** three programs overwrite parts of their files, and
   Windows confirms each write as safe. The power is cut, and every confirmed write must still be there.
   When a cut leaves the driver's log on the disk, a real Linux kernel replays that log on a copy. It has

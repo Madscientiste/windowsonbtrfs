@@ -8,7 +8,7 @@
 # DRIVER_CERT=FILE is the certificate that signs our btrfs driver (default: the lab's test certificate).
 set -euo pipefail
 
-VERSION="${1:?usage: build-quibble.sh master|pr144}"
+VERSION="${1:?usage: build.sh master|pr144}"
 case "$VERSION" in
 master) COMMIT=7402412 ;;
 pr144) COMMIT=c830ce7 ;;
