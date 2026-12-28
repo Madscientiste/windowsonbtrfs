@@ -1245,6 +1245,7 @@ static NTSTATUS allocate_cache_chunk(device_extension* Vcb, chunk* c, bool* chan
         }
 
         c->cache->extents_changed = true;
+        c->cache->rewrite_extents = true;
         InsertTailList(&Vcb->all_fcbs, &c->cache->list_entry_all);
 
         add_fcb_to_subvol(c->cache);

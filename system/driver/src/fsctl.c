@@ -2071,6 +2071,7 @@ static NTSTATUS set_zero_data(device_extension* Vcb, PFILE_OBJECT FileObject, vo
         fcb->inode_item.mtime = now;
 
     fcb->extents_changed = true;
+    fcb->rewrite_extents = true;
     fcb->inode_item_changed = true;
     mark_fcb_dirty(fcb);
 
@@ -3570,6 +3571,8 @@ static NTSTATUS duplicate_extents(device_extension* Vcb, PFILE_OBJECT FileObject
                     ext2->unique = false;
                     ext2->ignore = false;
                     ext2->inserted = true;
+                    ext2->ondisk = ext2->indexed = ext2->dead = false;
+                    ext2->changed.Flink = NULL;
 
                     ext2->extent_data.generation = Vcb->superblock.generation;
                     ext2->extent_data.ram_bytes = ext->extent_data.ram_bytes;
@@ -3714,6 +3717,7 @@ static NTSTATUS duplicate_extents(device_extension* Vcb, PFILE_OBJECT FileObject
 
         fcb->inode_item_changed = true;
         fcb->extents_changed = true;
+        fcb->rewrite_extents = true;
     }
 
     mark_fcb_dirty(fcb);
