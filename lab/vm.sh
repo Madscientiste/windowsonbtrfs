@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Lab VMs in QEMU. Nothing here needs root, and no VM can reach the network.
+# Lab VMs in QEMU. Nothing here needs root, and no VM can reach the network. INTERNET=1 opens one way out:
+# the web proxy 10.0.2.100:8080, which refuses this computer and private networks (lab/internet.py).
 #
 #   lab/vm.sh install NAME ISO         install Windows unattended into a new base VM; one
 #                                      that never finished is started over
@@ -57,7 +58,7 @@ base_args() {
         -tpmdev emulator,id=tpm0,chardev=chrtpm -device tpm-tis,tpmdev=tpm0 \
         -drive "if=none,id=sys,file=$disk,format=qcow2,discard=unmap,detect-zeroes=unmap" \
         -device "$sysdev,drive=sys" \
-        -nic user,model=e1000e,restrict=on \
+        -nic "user,model=e1000e,restrict=on${INTERNET:+,guestfwd=tcp:10.0.2.100:8080-cmd:python3 -I $ROOT/lab/internet.py}" \
         -device qemu-xhci -device usb-tablet \
         -action "panic=${CRASH:-shutdown}" -d guest_errors -D "$dir/crash.log" \
         -display none -vnc "127.0.0.1:$VNC" \
@@ -186,5 +187,5 @@ case "${1:-}" in
     run) shift; find_ovmf; cmd_run "$@" ;;
     again) shift; find_ovmf; boot_run "$(realpath "${1:?rundir}")" ;;
     shot) shift; cmd_shot "$@" ;;
-    *) sed -n '2,16p' "$0"; exit 1 ;;
+    *) sed -n '2,17p' "$0"; exit 1 ;;
 esac
