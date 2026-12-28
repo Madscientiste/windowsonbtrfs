@@ -1874,6 +1874,7 @@ void uninit(_In_ device_extension* Vcb) {
     NTSTATUS Status;
     LIST_ENTRY* le;
     LARGE_INTEGER time;
+    bool disk_owns_vpb;
 
     if (!Vcb->removing) {
         ExAcquireResourceExclusiveLite(&Vcb->tree_lock, true);
@@ -1890,6 +1891,7 @@ void uninit(_In_ device_extension* Vcb) {
     Vcb->Vpb->Flags &= ~VPB_MOUNTED;
     Vcb->Vpb->Flags |= VPB_DIRECT_WRITES_ALLOWED;
     Vcb->Vpb->DeviceObject = NULL;
+    disk_owns_vpb = Vcb->Vpb->RealDevice->Vpb == Vcb->Vpb;
     IoReleaseVpbSpinLock(irql);
 
     // FIXME - needs global_loading_lock to be held
@@ -2084,6 +2086,10 @@ void uninit(_In_ device_extension* Vcb) {
 
     if (Vcb->devobj->AttachedDevice)
         IoDetachDevice(Vcb->devobj);
+
+    // Windows frees the VPB of a deleted device, and the disk may still use this one.
+    if (disk_owns_vpb)
+        Vcb->devobj->Vpb = NULL;
 
     IoDeleteDevice(Vcb->devobj);
 }
@@ -5041,8 +5047,10 @@ exit:
             }
         }
 
-        if (NewDeviceObject)
+        if (NewDeviceObject) {
+            NewDeviceObject->Vpb = NULL; // it belongs to the disk
             IoDeleteDevice(NewDeviceObject);
+        }
     } else {
         ExAcquireResourceExclusiveLite(&global_loading_lock, true);
         begin_disk_write();
