@@ -152,8 +152,8 @@ again continues where it stopped.
 only changes one marker on the disk. The replaced Windows stays in the menu: the first one, at the top of
 the disk, is called "Previous Windows". To go back, start it and run `--keep` there.
 
-- **The driver inside the snapshot matters.** A read-only snapshot whose driver is older than
-  `48-start-snapshot-in-a-copy.patch` can't start.
+- **The driver inside the snapshot matters.** A read-only snapshot can't start when its driver is
+  from before 2026-12-28.
 - **Copies are never deleted.** They grow as they are used.
 - **Files go back in time too.** A document made after the snapshot is only in the replaced Windows.
 

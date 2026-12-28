@@ -389,3 +389,5 @@ void init_sleep(PDEVICE_OBJECT DeviceObject) {
         drvobj->MajorFunction[i] = dispatch;
     }
 }
+
+// SPDX-License-Identifier: LGPL-3.0-or-later

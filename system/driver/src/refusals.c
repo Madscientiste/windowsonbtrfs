@@ -61,3 +61,5 @@ void log_refusal(PIRP Irp) {
         __outbyte(0x3f8, *c);
     }
 }
+
+// SPDX-License-Identifier: LGPL-3.0-or-later
