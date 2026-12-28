@@ -159,6 +159,12 @@ Each fix is one patch in `driver/patches/`. Our own driver will need the same ru
   writes it. Windows' own trace logs do. The checksum was made from the first version, and the disk got
   the second. The driver now copies the data first, then uses the copy for both. The page file and files
   without checksums are not copied. The original WinBtrfs has the same bug.
+- **Windows sometimes waited for its own disk at start-up** (41): this only happened with a second btrfs
+  disk in the computer, such as a Linux. Windows asked for our list of disks while the driver was still
+  preparing the boot disk. Windows then marked that disk as "not started" and refused to open it. After
+  30 seconds or more it restarted by itself. That was 5 of 29 starts in a VM. With patch 41, the driver
+  hides the boot disk until it is ready, and 40 of 40 starts were normal. The original WinBtrfs has the
+  same race.
 - **Too many marks on one file** (42): a program can put small named values on a file. Windows calls them
   extended attributes. Above 64 KB in total the driver counted wrong, and wrote past the end of its
   memory. It now refuses, as NTFS does. The original WinBtrfs has the same bug.
