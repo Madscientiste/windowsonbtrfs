@@ -5,7 +5,7 @@
 #
 # It builds in a container: Ubuntu 22.04's CMake is too old for it, and so is GCC 14.
 set -euo pipefail
-. "$(dirname "$0")/../../tools/lab/env.sh"
+. "$(dirname "$0")/../lab/env.sh"
 OUT="$LAB/tools/ntfs2btrfs"
 mkdir -p "$OUT"
 docker run --rm --name lab-ntfs2btrfs --cpus 4 --memory 4g -v "$OUT:/out" \

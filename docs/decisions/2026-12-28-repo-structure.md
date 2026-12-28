@@ -9,7 +9,7 @@ README.md        what it is, how to start, map of the folders
 AGENTS.md        short rules for agents
 apps/            what a person runs
   wob/             the one command, for development
-  installer/       the USB stick
+  installer/       the USB stick, with its screens in screens/
   resize/          grow or shrink the Windows partition
   recovery/        take a snapshot
 system/          what runs under Windows
