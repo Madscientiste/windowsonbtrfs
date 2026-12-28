@@ -64,6 +64,10 @@ The tests below ran on Windows 11, with our build of the btrfs driver.
   The tests for hibernation, power cuts, the registry, safe writes and random writes also pass on a Windows
   that this installer made. Windows Search runs on it.
 
+- **WSL 2 and Docker:** Ubuntu and Docker Desktop install and run, and their files are whole after two restarts.
+  On a network that never answers a name lookup, Docker's service waits about 30 seconds for one, on NTFS too. Windows
+  gives it 45 seconds, so on btrfs it was too late at one start in the lab.
+
 ## What does not work
 
 - **Names of more than 255 bytes:** btrfs can't store a name of 200 Japanese characters. NTFS can.
@@ -76,8 +80,6 @@ The tests below ran on Windows 11, with our build of the btrfs driver.
   Windows itself works without it.
 - **Very old scheduled tasks:** the part that reads the task format from before Windows Vista does not
   start (event 701). Normal scheduled tasks work.
-- **Docker Desktop, once:** at the second start after its installation, its service is not ready within Windows'
-  limit of 45 seconds, and Docker does not start. Later starts work. WSL 2 with a Linux inside works.
 - **Windows' own recovery screen:** our installer does not set up the recovery partition of Windows.
 
 The NTFS tools we replace instead of repairing are in [alternatives.md](alternatives.md).
