@@ -124,6 +124,7 @@ NTSTATUS load_tree(device_extension* Vcb, uint64_t addr, uint8_t* buf, root* r, 
     t->uniqueness_determined = false;
 
     InitializeListHead(&t->itemlist);
+    t->index = NULL;
 
     if (t->header.level == 0) { // leaf node
         struct btrfs_item* ln = (struct btrfs_item*)(buf + sizeof(struct btrfs_header));
@@ -317,6 +318,7 @@ void free_tree(tree* t) {
         r->treeholder.tree = NULL;
 
     unhash_tree(t);
+    drop_index(t);
 
     if (t->buf)
         ExFreePool(t->buf);
@@ -460,13 +462,78 @@ NTSTATUS skip_to_difference(device_extension* Vcb, traverse_ptr* tp, traverse_pt
 }
 
 __attribute__((nonnull(1,2,3,4)))
+struct _tree_index {
+    unsigned int count;
+    tree_data* items[];
+};
+
+void drop_index(tree* t) {
+    if (t->index) {
+        ExFreePool(t->index);
+        t->index = NULL;
+    }
+}
+
+// Where to start looking for a key: the last item before it, or the first item. A search through the list
+// of items reads half of them, so a tree that is not being changed gets a sorted table of them instead.
+static tree_data* find_start(tree* t, const struct btrfs_key* searchkey) {
+    struct _tree_index* index;
+    unsigned int low, high;
+
+    if (t->write || t->header.nritems < 16)
+        return first_item(t);
+
+    index = t->index;
+
+    if (!index) {
+        unsigned int count = 0;
+
+        for (LIST_ENTRY* le = t->itemlist.Flink; le != &t->itemlist; le = le->Flink)
+            count++;
+
+        if (count == 0)
+            return NULL;
+
+        index = ExAllocatePoolWithTag(PagedPool, offsetof(struct _tree_index, items) + (count * sizeof(tree_data*)), ALLOC_TAG);
+        if (!index)
+            return first_item(t);
+
+        index->count = 0;
+
+        for (LIST_ENTRY* le = t->itemlist.Flink; le != &t->itemlist; le = le->Flink)
+            index->items[index->count++] = CONTAINING_RECORD(le, tree_data, list_entry);
+
+        // Several readers can get here at once: the first one wins.
+        struct _tree_index* other = InterlockedCompareExchangePointer((void* volatile*)&t->index, index, NULL);
+
+        if (other) {
+            ExFreePool(index);
+            index = other;
+        }
+    }
+
+    low = 0;
+    high = index->count;
+
+    while (low < high) {
+        unsigned int mid = (low + high) / 2;
+
+        if (keycmp(index->items[mid]->key, (*searchkey)) < 0)
+            low = mid + 1;
+        else
+            high = mid;
+    }
+
+    return index->items[low > 0 ? low - 1 : 0];
+}
+
 static NTSTATUS find_item_in_tree(device_extension* Vcb, tree* t, traverse_ptr* tp, const struct btrfs_key* searchkey, bool ignore, uint8_t level, PIRP Irp) {
     int cmp;
     tree_data *td, *lasttd;
     struct btrfs_key key2;
 
     cmp = 1;
-    td = first_item(t);
+    td = find_start(t, searchkey);
     lasttd = NULL;
 
     if (!td) return STATUS_NOT_FOUND;
