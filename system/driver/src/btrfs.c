@@ -2214,6 +2214,7 @@ void uninit(_In_ device_extension* Vcb) {
 
     ExDeleteResourceLite(&Vcb->fcb_lock);
     ExDeleteResourceLite(&Vcb->fileref_lock);
+    ExDeleteResourceLite(&Vcb->share_lock);
     ExDeleteResourceLite(&Vcb->load_lock);
     ExDeleteResourceLite(&Vcb->tree_lock);
     ExDeleteResourceLite(&Vcb->commit_lock);
@@ -2536,7 +2537,7 @@ static NTSTATUS __stdcall drv_cleanup(_In_ PDEVICE_OBJECT DeviceObject, _In_ PIR
 
         ExAcquireResourceExclusiveLite(fcb->Header.Resource, true);
 
-        IoRemoveShareAccess(FileObject, &fcb->share_access);
+        remove_share_access(FileObject, fcb);
 
         FsRtlFastUnlockAll(&fcb->lock, FileObject, IoGetRequestorProcess(Irp), NULL);
 
@@ -4606,6 +4607,7 @@ static NTSTATUS mount_vol(_In_ PDEVICE_OBJECT DeviceObject, _In_ PIRP Irp) {
 
     ExInitializeResourceLite(&Vcb->fcb_lock);
     ExInitializeResourceLite(&Vcb->fileref_lock);
+    ExInitializeResourceLite(&Vcb->share_lock);
     ExInitializeResourceLite(&Vcb->chunk_lock);
     KeInitializeSpinLock(&Vcb->chunks_list_lock);
     ExInitializeResourceLite(&Vcb->dirty_fcbs_lock);
@@ -5152,6 +5154,7 @@ exit:
             ExDeleteResourceLite(&Vcb->load_lock);
             ExDeleteResourceLite(&Vcb->fcb_lock);
             ExDeleteResourceLite(&Vcb->fileref_lock);
+            ExDeleteResourceLite(&Vcb->share_lock);
             ExDeleteResourceLite(&Vcb->chunk_lock);
             ExDeleteResourceLite(&Vcb->dirty_fcbs_lock);
             ExDeleteResourceLite(&Vcb->dirty_filerefs_lock);
