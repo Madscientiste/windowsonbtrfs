@@ -1372,6 +1372,7 @@ NTSTATUS create_root(_In_ _Requires_exclusive_lock_held_(_Curr_->tree_lock) devi
         t->root = r;
 
         InitializeListHead(&t->itemlist);
+        t->index = NULL;
 
         t->new_address = 0;
         t->has_new_address = false;
