@@ -4344,6 +4344,10 @@ static NTSTATUS mount_vol(_In_ PDEVICE_OBJECT DeviceObject, _In_ PIRP Irp) {
             WARN("check_mount_device returned %08lx\n", Status);
 
         if (!direct_mount) {
+            // Windows stops with UNMOUNTABLE_BOOT_VOLUME when nothing mounts the partition it is marked to start from.
+            // BitLocker's driver opens it early.
+            unmark_boot_partition(IrpSp->Parameters.MountVolume.Vpb->RealDevice);
+
             Status = STATUS_UNRECOGNIZED_VOLUME;
             goto exit;
         }

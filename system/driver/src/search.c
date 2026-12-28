@@ -731,6 +731,18 @@ bool volume_arrival(PUNICODE_STRING devpath, bool fve_callback) {
     if (devobj->DriverObject == drvobj && *(uint32_t*)devobj->DeviceExtension != VCB_TYPE_WATCHER)
         goto end;
 
+    // The mount manager keeps the mark as it was when the partition arrived, and wants a drive letter for it. So the
+    // partition leaves and arrives again, without the mark.
+    if (boot_partition_needs_rearrival(devobj)) {
+        ObDereferenceObject(fileobj);
+        ExReleaseResourceLite(&boot_lock);
+
+        IoSetDeviceInterfaceState(devpath, false);
+        IoSetDeviceInterfaceState(devpath, true);
+
+        return true;
+    }
+
     Status = dev_ioctl(devobj, IOCTL_VOLUME_ONLINE, NULL, 0, NULL, 0, true, NULL);
     if (!NT_SUCCESS(Status))
         TRACE("IOCTL_VOLUME_ONLINE returned %08lx\n", Status);

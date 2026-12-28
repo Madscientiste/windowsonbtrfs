@@ -1778,6 +1778,8 @@ NTSTATUS __stdcall compat_FsRtlValidateReparsePointBuffer(IN ULONG BufferLength,
 // in boot.c
 void check_system_root();
 void boot_add_device(DEVICE_OBJECT* pdo);
+void unmark_boot_partition(PDEVICE_OBJECT device);
+bool boot_partition_needs_rearrival(PDEVICE_OBJECT device);
 extern uint8_t boot_uuid[BTRFS_UUID_SIZE];
 
 // based on function in sys/sysmacros.h
