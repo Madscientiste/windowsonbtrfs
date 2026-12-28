@@ -8092,7 +8092,7 @@ NTSTATUS do_write(device_extension* Vcb, PIRP Irp) {
     return Status;
 }
 
-static void do_flush(device_extension* Vcb) {
+NTSTATUS do_flush(device_extension* Vcb) {
     NTSTATUS Status;
 
     ExAcquireResourceExclusiveLite(&Vcb->tree_lock, true);
@@ -8108,6 +8108,8 @@ static void do_flush(device_extension* Vcb) {
         ERR("do_write returned %08lx\n", Status);
 
     ExReleaseResourceLite(&Vcb->tree_lock);
+
+    return Status;
 }
 
 _Function_class_(KSTART_ROUTINE)

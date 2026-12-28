@@ -582,7 +582,7 @@ static NTSTATUS __stdcall drv_flush_buffers(_In_ PDEVICE_OBJECT DeviceObject, _I
     }
 
     if (fcb == Vcb->volume_fcb) {
-        Status = STATUS_SUCCESS;
+        Status = Vcb->readonly || Vcb->locked ? STATUS_SUCCESS : do_flush(Vcb);
         goto end;
     }
 
@@ -606,7 +606,14 @@ static NTSTATUS __stdcall drv_flush_buffers(_In_ PDEVICE_OBJECT DeviceObject, _I
         Status = Irp->IoStatus.Status;
     }
 
+    // The data is on the disk now, but nothing there points to it until the trees and the
+    // superblock are written. Minor functions 1 (data only) and 2 (no sync) don't ask for that.
+    if (NT_SUCCESS(Status) && IrpSp->MinorFunction != 1 && IrpSp->MinorFunction != 2 && !Vcb->readonly && !Vcb->locked)
+        Status = do_flush(Vcb);
+
 end:
+    Irp->IoStatus.Status = Status;
+
     IoCompleteRequest(Irp, IO_NO_INCREMENT);
 
     TRACE("returning %08lx\n", Status);
