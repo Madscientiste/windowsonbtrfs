@@ -6,7 +6,7 @@
 # It says how many cuts left a log on the disk, so you know that the driver's log was tested too.
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
-. "$HERE/../../lab/env.sh"
+. "$HERE/../../tools/lab/env.sh"
 VM="${1:?usage: test.sh VM [CUTS]}"
 CUTS="${2:-4}"
 RUN="${RUN_DIR:-$LAB/runs/$(date +%Y%m%d-%H%M%S)-$VM-safe-write-cut}"
@@ -19,13 +19,13 @@ logs=0
 for ((round = 0; round <= CUTS; round++)); do
     serial="$RUN/vm/serial.log"
     if [ "$round" = 0 ]; then
-        RUN_DIR="$RUN/vm" "$ROOT/lab/vm.sh" run "$VM" "$RUN/job" >"$RUN/vm.log" 2>&1 &
+        RUN_DIR="$RUN/vm" "$ROOT/tools/lab/vm.sh" run "$VM" "$RUN/job" >"$RUN/vm.log" 2>&1 &
     else
         rm -f "$serial" # or the count below would read the last round's log
         echo "$round" | mcopy -o -i "$RUN/vm/job.img@@1M" - ::/job/round.txt
         mcopy -o -i "$RUN/vm/job.img@@1M" "$RUN/safe.txt" ::/job/safe.txt
         [ "$round" != "$CUTS" ] || echo x | mcopy -o -i "$RUN/vm/job.img@@1M" - ::/job/last.txt
-        "$ROOT/lab/vm.sh" again "$RUN/vm" >>"$RUN/vm.log" 2>&1 &
+        "$ROOT/tools/lab/vm.sh" again "$RUN/vm" >>"$RUN/vm.log" 2>&1 &
     fi
     pid=$!
     if [ "$round" != "$CUTS" ]; then
@@ -34,9 +34,9 @@ for ((round = 0; round <= CUTS; round++)); do
             [ "$(grep -ac '^START' "$serial" 2>/dev/null || true)" != 3 ] || break
             kill -0 "$pid" 2>/dev/null || die "round $round: Windows stopped by itself; see $RUN/vm.log"
         done
-        [ "$t" -lt 1500 ] || { "$ROOT/lab/vm.sh" shot "$RUN/vm" "$RUN/stuck.png"; python3 -I "$ROOT/lab/qmp.py" "$RUN/vm/qmp.sock" quit || true; die "round $round: stuck, see $RUN/stuck.png"; }
+        [ "$t" -lt 1500 ] || { "$ROOT/tools/lab/vm.sh" shot "$RUN/vm" "$RUN/stuck.png"; python3 -I "$ROOT/tools/lab/qmp.py" "$RUN/vm/qmp.sock" quit || true; die "round $round: stuck, see $RUN/stuck.png"; }
         sleep "$((RANDOM % 20 + 3)).$((RANDOM % 10))"
-        python3 -I "$ROOT/lab/qmp.py" "$RUN/vm/qmp.sock" quit || true
+        python3 -I "$ROOT/tools/lab/qmp.py" "$RUN/vm/qmp.sock" quit || true
     fi
     wait "$pid" || true
     tr -d '\r' <"$serial" >"$RUN/serial-$round.log"
@@ -48,17 +48,17 @@ for ((round = 0; round <= CUTS; round++)); do
     awk -v out="$RUN/safe.txt" '$1 == "START" { from[$2] = $3 } $1 == "ACK" { to[$2] = $3 }
         END { for (f in to) { print f, from[f], to[f] >>out; printf "%s: %d safe writes  ", f, to[f] - from[f] + 1 } print "" }' "$RUN/serial-$round.log"
     if on_btrfs "$VM"; then
-        "$ROOT/lab/check-disk.sh" "$RUN/vm/disk.qcow2" >"$RUN/check-$round.txt" 2>&1 || die "FAIL: btrfs check, see $RUN/check-$round.txt"
-        root="$("$ROOT/lab/check-disk.sh" "$RUN/vm/disk.qcow2" btrfs inspect-internal dump-super {} | awk '$1 == "log_root" { print $2 }')"
+        "$ROOT/tools/lab/check-disk.sh" "$RUN/vm/disk.qcow2" >"$RUN/check-$round.txt" 2>&1 || die "FAIL: btrfs check, see $RUN/check-$round.txt"
+        root="$("$ROOT/tools/lab/check-disk.sh" "$RUN/vm/disk.qcow2" btrfs inspect-internal dump-super {} | awk '$1 == "log_root" { print $2 }')"
         [ "$root" != 0 ] || continue
         logs=$((logs + 1))
         # Linux replays the log too, on a copy. It has to find the same safe writes.
         copy="${DISK_DIR:-$RUN}/linux"
         qemu-img create -q -f qcow2 -b "$(realpath "$RUN/vm/disk.qcow2")" -F qcow2 "$copy.qcow2"
-        "$ROOT/lab/linux-vm.sh" "$copy.qcow2" "$HERE/linux.sh" "$copy.out" >"$RUN/linux-$round.log" 2>&1 || die "FAIL: Linux, see $RUN/linux-$round.log"
+        "$ROOT/tools/lab/linux-vm.sh" "$copy.qcow2" "$HERE/linux.sh" "$copy.out" >"$RUN/linux-$round.log" 2>&1 || die "FAIL: Linux, see $RUN/linux-$round.log"
         grep -aq '^LOG-REPLAYED' "$RUN/linux-$round.log" || die "FAIL: Linux did not replay the log, see $RUN/linux-$round.log"
         python3 -I "$HERE/check.py" "$copy.out" "$RUN/safe.txt" || die "FAIL: Linux lost or damaged a safe write"
-        "$ROOT/lab/check-disk.sh" "$copy.qcow2" >"$RUN/check-linux-$round.txt" 2>&1 || die "FAIL: btrfs check after Linux, see $RUN/check-linux-$round.txt"
+        "$ROOT/tools/lab/check-disk.sh" "$copy.qcow2" >"$RUN/check-linux-$round.txt" 2>&1 || die "FAIL: btrfs check after Linux, see $RUN/check-linux-$round.txt"
     fi
 done
 echo "PASS: $CUTS cuts, $logs with a log on the disk"

@@ -2,7 +2,7 @@
 # Checks that each Bash and Python script can be read, without running it.
 # Usage: tests/scripts/test.sh
 set -euo pipefail
-. "$(dirname "$0")/../../lab/env.sh"
+. "$(dirname "$0")/../../tools/lab/env.sh"
 cd "$ROOT"
 count=0 failed=0
 while read -r file; do

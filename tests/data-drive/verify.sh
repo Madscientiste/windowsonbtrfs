@@ -3,7 +3,7 @@
 # Usage: tests/data-drive/verify.sh RUN_DIR
 set -uo pipefail
 
-. "$(dirname "$0")/../../lab/env.sh"
+. "$(dirname "$0")/../../tools/lab/env.sh"
 use_btrfs_progs
 RUN="${1:?run dir}"
 IMG="$RUN/btrfs.img"

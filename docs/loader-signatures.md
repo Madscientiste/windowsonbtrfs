@@ -47,15 +47,15 @@ that was useful in memory, and tries it first for the next file.
 
 - **Microsoft Root Certificate Authority 2010**, for Windows. Its SHA-1 is
   `3B1EFD3A66EA28B16697394703A72CA340A05BD5`. The kernel's certificate leads to it, and so do drivers of
-  other companies that Microsoft signed. The file is `bootloader/keys/microsoft-root-2010.pem`.
-- **The certificate of our btrfs driver.** `bootloader/build.sh` puts it into the loader. The default is
+  other companies that Microsoft signed. The file is `system/bootloader/keys/microsoft-root-2010.pem`.
+- **The certificate of our btrfs driver.** `system/bootloader/build.sh` puts it into the loader. The default is
   the lab's test certificate. `DRIVER_CERT=FILE` gives another one, for the key Shaade makes later.
 
 Both are inside the loader, so the firmware's check of the loader covers them. Only RSA keys of 2048
 bits or more and SHA-256, SHA-384 or SHA-512 are accepted. SHA-1 signatures are refused. The signer's
 certificate must list code signing among its uses. A certificate with no list of uses is refused.
 
-The build runs `bootloader/keys/check-driver-cert.sh` on `DRIVER_CERT`, and fails for a certificate that
+The build runs `system/bootloader/keys/check-driver-cert.sh` on `DRIVER_CERT`, and fails for a certificate that
 these rules refuse. Otherwise the loader would build fine, and then refuse our driver at every start.
 A certificate that the loader can't read is left out, and the others stay trusted.
 
@@ -79,7 +79,7 @@ The loader blanks every other word, and says so on the screen.
   `SAFEBOOT:NETWORK`, `SOS`, and `SUBVOL=` followed by a snapshot's number.
 - **What is lost:** a harmless option that is not on the list is ignored too, such as `NOEXECUTE=OPTIN`.
   Quibble's own `KERNEL=`, `HAL=` and `DEBUGPORT=` are ignored as well. To allow one more option, add it
-  to `safe_options` in `bootloader/sigcheck.cpp`.
+  to `safe_options` in `system/bootloader/sigcheck.cpp`.
 
 ## What the screen says after a refusal
 
@@ -98,7 +98,7 @@ rules above. Hashes, RSA and certificate chains are the library's.
 - **Why this one:** it has a certificate checker with rules we can set, and a parser for the signature
   format's building blocks. It is widely used in small devices, and it builds without an operating
   system. Its licence is Apache 2.0, which can be combined with the LGPL 3 of Quibble.
-- **What is built:** 17 of its files, chosen in `bootloader/mbedtls-config.h`. No network code, no
+- **What is built:** 17 of its files, chosen in `system/bootloader/mbedtls-config.h`. No network code, no
   random numbers, no clock. The loader grows by 155 KB.
 - **BearSSL** is smaller. From memory, not checked again: it does not show a certificate's issuer and
   number, and it wants a date. We would have written more of the checks ourselves.
@@ -157,10 +157,10 @@ the VM test reads it.
 
 ## Where it lives
 
-- **`bootloader/sigcheck.cpp`:** the check itself. It makes no firmware calls, so it also runs on Linux.
-- **`bootloader/sigload.cpp`:** the firmware side: is Secure Boot on, the catalogs folder, the messages.
-- **`bootloader/patches/verify-signatures.patch`:** the few lines that call them from Quibble.
-- **`bootloader/patches/long-names.patch`:** Quibble built each message in 255 bytes, without a length
+- **`system/bootloader/sigcheck.cpp`:** the check itself. It makes no firmware calls, so it also runs on Linux.
+- **`system/bootloader/sigload.cpp`:** the firmware side: is Secure Boot on, the catalogs folder, the messages.
+- **`system/bootloader/patches/verify-signatures.patch`:** the few lines that call them from Quibble.
+- **`system/bootloader/patches/long-names.patch`:** Quibble built each message in 255 bytes, without a length
   check on the names in it. A name from the registry could write past that. A message now keeps the
   first 100 bytes of each name.
 - **`tests/loader-signatures/test.sh DISK`:** runs the check on Linux, on the real files of a VM's disk and

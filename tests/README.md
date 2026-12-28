@@ -70,7 +70,7 @@ with `KEEP=1` to look at the disks. A test makes small disks on top of a base VM
   mode must not pass in any spelling. A signer without the code signing use must be refused. A second
   signature inside the first must count. A 250-letter name must stay inside its message. It takes about
   15 seconds, and needs the boot loader's sources from one build.
-- **`secure-boot/test.sh VM`:** needs a VM from `lab/secure-boot.sh`. A good Windows must start. Then
+- **`secure-boot/test.sh VM`:** needs a VM from `tools/lab/secure-boot.sh`. A good Windows must start. Then
   Windows asks for test mode, and the loader must ignore that. Windows also makes a driver without a
   signature inside a boot driver, and the loader must find it in a catalog. Last, Linux changes one
   byte of a boot driver, and the loader must refuse to start.
@@ -86,8 +86,8 @@ with `KEEP=1` to look at the disks. A test makes small disks on top of a base VM
   checks that there is music. It can't measure the delay of the sound, or test real music hardware.
 - **`apps/test.sh VM`:** installs Chrome, VS Code and VLC from the internet and uses each one: web pages, a
   speed test, two downloads, a text file, a video. Windows then restarts, and all three must work again.
-  Each step has a time, and most have a screenshot. Run it on the NTFS VM too, to compare. This test and
-  `fl-studio` are the only ones with internet. Their Windows can't reach this computer or private networks.
+  Each step has a time, and most have a screenshot. Run it on the NTFS VM too, to compare. Only this test
+  and `fl-studio` have internet. Their Windows can't reach this computer or private networks.
 - **`safe-write-cut/test.sh VM [CUTS]`:** three programs overwrite parts of their files, and
   Windows confirms each write as safe. The power is cut, and every confirmed write must still be there.
   When a cut leaves the driver's log on the disk, a real Linux kernel replays that log on a copy. It has
@@ -123,8 +123,8 @@ with `KEEP=1` to look at the disks. A test makes small disks on top of a base VM
 - **`changing-memory/job`:** writes files while another thread changes the same memory. Windows must
   still be able to read every block.
 - **`ntfs-checks/test.sh VM`:** tries each Windows file that insists on the name "NTFS". The checks are
-  written in `driver/ntfs-checks.toml`. Run it on the NTFS VM too, to know that the checks are right.
-- **`ntfs-scan/test.sh`:** tests `driver/ntfs-scan.py` on small made-up programs. It must find the text and
+  written in `system/driver/ntfs-checks.toml`. Run it on the NTFS VM too, to know that the checks are right.
+- **`ntfs-scan/test.sh`:** tests `system/driver/ntfs-scan.py` on small made-up programs. It must find the text and
   the functions that use it, and compare them with an inventory. A new file must never get "NTFS".
 - **`sysmain/job`:** lists volumes the way SysMain does, and C: must be in the list. Windows must show C:
   once, as a started device. SysMain must run after two boots and after 5 restarts. It fails without
@@ -148,7 +148,7 @@ with `KEEP=1` to look at the disks. A test makes small disks on top of a base VM
   a file open, and a dismounted volume stays in memory as long as a file is open.
   Run it on the NTFS VM too: it skips some cases there, and says why.
   Which case Windows stopped in is in `out/progress.txt`.
-  `TEST_BUILD=1` wants a test build of the driver (`DEFINE=TXF_TEST driver/build.sh`). Then a failed
+  `TEST_BUILD=1` wants a test build of the driver (`DEFINE=TXF_TEST system/driver/build.sh`). Then a failed
   transaction must not be committed. One rollback must try a step again and end. Two rollbacks stop
   on purpose, one of them for low memory, and a program then writes new content into their files.
   Windows starts a second time. Both must be left alone, with the new content, until an administrator

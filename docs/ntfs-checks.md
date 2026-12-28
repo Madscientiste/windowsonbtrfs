@@ -4,7 +4,7 @@ Some parts of Windows ask a volume for the name of its file system. Our driver a
 "Btrfs". Some of these parts then refuse to work, or take another path. This page lists
 every such place we found, what it does with the answer, and what we should answer.
 
-The same list is kept as data in [../driver/ntfs-checks.toml](../driver/ntfs-checks.toml):
+The same list is kept as data in [../system/driver/ntfs-checks.toml](../system/driver/ntfs-checks.toml):
 one entry per Windows file. This page explains the entries. The data file is the one to
 change.
 
@@ -16,7 +16,7 @@ change.
   symbols then gave the name of the function around it. Each function was read in the
   disassembly. All files but one have public symbols. `AppXDeploymentServer.dll` has none,
   and was read by hand.
-- **The scan:** `driver/ntfs-scan.py` now repeats the search on a whole Windows image, in more
+- **The scan:** `system/driver/ntfs-scan.py` now repeats the search on a whole Windows image, in more
   places and in any usual letter case. It found 171 more files. All but four are read now: `ntfs.sys`
   and `refs.sys` are the file systems themselves, and two app files were not in the image. The section
   "Scanning a new Windows build" explains the scan.
@@ -569,10 +569,10 @@ Order of work:
 
 ```mermaid
 flowchart LR
-  data["ntfs-checks.toml"] --> gen["driver/ntfs-checks.py"]
+  data["ntfs-checks.toml"] --> gen["system/driver/ntfs-checks.py"]
   gen --> table["list built into the driver"]
   gen --> tests["checks for the lab"]
-  scan["driver/ntfs-scan.py: scan of a Windows image"] --> data
+  scan["system/driver/ntfs-scan.py: scan of a Windows image"] --> data
   table --> policy["name-policy.c: which name for this program?"]
   query["a program asks for the name"] --> policy
 ```
@@ -582,7 +582,7 @@ in the driver.
 
 ### Which name a program gets
 
-`driver/src/name-policy.c` holds the rules, in this order:
+`system/driver/src/name-policy.c` holds the rules, in this order:
 
 1. **Drivers and Windows' kernel:** "Btrfs".
 2. **32-bit programs:** "NTFS". The driver can't see which file asks in them.
@@ -613,8 +613,8 @@ in `untested` why not. The build stops if it has neither.
 One command repeats the search on a Windows image, and compares it with the data file:
 
 ```sh
-driver/ntfs-scan.py                       # .lab/iso/win11.iso
-driver/ntfs-scan.py ~/Downloads/new.iso   # or an install.wim, .esd, the first .swm, or a folder
+system/driver/ntfs-scan.py                       # .lab/iso/win11.iso
+system/driver/ntfs-scan.py ~/Downloads/new.iso   # or an install.wim, .esd, the first .swm, or a folder
 ```
 
 It needs `wimlib-imagex`, and `7z` or `osirrox` for an ISO. It takes about 3 minutes, and keeps
@@ -636,8 +636,8 @@ files without public symbols, whose functions can't be compared. `SysWOW64` hold
 so it is only counted. Files without code, like translations, are only counted too.
 
 The exit code is 0 when the data file matches, and 1 when a person has to look. After reading
-the report, `driver/ntfs-scan.py --write` adds each new file as "unreviewed" and writes the new
-function names. An unreviewed file always gets "Btrfs": `driver/ntfs-checks.py check` refuses
+the report, `system/driver/ntfs-scan.py --write` adds each new file as "unreviewed" and writes the new
+function names. An unreviewed file always gets "Btrfs": `system/driver/ntfs-checks.py check` refuses
 anything else. It also refuses "NTFS" for a file outside System32, because the driver only
 trusts that folder. `tests/ntfs-scan` tests the scan on small made-up files.
 

@@ -6,7 +6,7 @@
 #   registry file, so the start after the cut needs the boot loader to replay the log.
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
-. "$HERE/../../lab/env.sh"
+. "$HERE/../../tools/lab/env.sh"
 VM="${1:?usage: test.sh VM [CUTS]}"
 CUTS="${2:-3}"
 RUN="${RUN_DIR:-$LAB/runs/$(date +%Y%m%d-%H%M%S)-$VM-registry-cut}"
@@ -20,11 +20,11 @@ for ((round = 0; round <= CUTS; round++)); do
     serial="$RUN/vm/serial.log"
     : >"$serial" # or the count below would read the last round's log
     if [ "$round" = 0 ]; then
-        RUN_DIR="$RUN/vm" "$ROOT/lab/vm.sh" run "$VM" "$RUN/job" >"$RUN/vm.log" 2>&1 &
+        RUN_DIR="$RUN/vm" "$ROOT/tools/lab/vm.sh" run "$VM" "$RUN/job" >"$RUN/vm.log" 2>&1 &
     else
         echo "$round" | mcopy -o -i "$RUN/vm/job.img@@1M" - ::/job/round.txt
         [ "$round" != "$CUTS" ] || echo x | mcopy -o -i "$RUN/vm/job.img@@1M" - ::/job/last.txt
-        "$ROOT/lab/vm.sh" again "$RUN/vm" >>"$RUN/vm.log" 2>&1 &
+        "$ROOT/tools/lab/vm.sh" again "$RUN/vm" >>"$RUN/vm.log" 2>&1 &
     fi
     pid=$!
     want=$((RANDOM % 12 + 2))
@@ -37,8 +37,8 @@ for ((round = 0; round <= CUTS; round++)); do
     done
     [ -z "${WAIT:-}" ] || [ "$round" = "$CUTS" ] || sleep "$WAIT"
     if kill -0 "$pid" 2>/dev/null; then
-        [ "$t" -lt 1500 ] || { echo "round $round: stuck for 5 minutes"; "$ROOT/lab/vm.sh" shot "$RUN/vm" "$RUN/stuck.png"; failed=1; }
-        python3 -I "$ROOT/lab/qmp.py" "$RUN/vm/qmp.sock" quit || true
+        [ "$t" -lt 1500 ] || { echo "round $round: stuck for 5 minutes"; "$ROOT/tools/lab/vm.sh" shot "$RUN/vm" "$RUN/stuck.png"; failed=1; }
+        python3 -I "$ROOT/tools/lab/qmp.py" "$RUN/vm/qmp.sock" quit || true
     fi
     wait "$pid" || true
     tr -d '\r' <"$serial" >"$RUN/serial-$round.log"
@@ -58,7 +58,7 @@ for ((round = 0; round <= CUTS; round++)); do
     fi
     ack="$(sed -n 's/^ACK \([0-9]*\)$/\1/p' "$RUN/serial-$round.log" | tail -1)"
     last="${ack:-$last}"
-    ! on_btrfs "$VM" || "$ROOT/lab/check-disk.sh" "$RUN/vm/disk.qcow2" >"$RUN/check-$round.txt" 2>&1 ||
+    ! on_btrfs "$VM" || "$ROOT/tools/lab/check-disk.sh" "$RUN/vm/disk.qcow2" >"$RUN/check-$round.txt" 2>&1 ||
         { echo "round $round: btrfs check: ERRORS, see $RUN/check-$round.txt"; failed=1; }
 done
 [ "$failed" = 0 ] || { echo "FAIL: see $RUN"; exit 1; }
