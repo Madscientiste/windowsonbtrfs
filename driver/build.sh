@@ -8,6 +8,7 @@
 set -euo pipefail
 . "$(dirname "$0")/../lab/env.sh"
 OUT="$LAB/winbtrfs${BUILD:+-$BUILD}"
+shopt -s nullglob # driver/experimental/ can be empty
 patches=("$ROOT"/driver/patches/*.patch)
 if [ "${1:-}" = --experimental ]; then
     OUT+=-experimental

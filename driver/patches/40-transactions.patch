@@ -11,9 +11,18 @@ index 4fe858c..f56fca4 100644
      src/read.c
      src/registry.c
 diff --git a/src/btrfs.c b/src/btrfs.c
-index 849a42b..c9cdfd3 100755
+index fbd64da..c9cdfd3 100755
 --- a/src/btrfs.c
 +++ b/src/btrfs.c
+@@ -903,7 +903,7 @@ static NTSTATUS __stdcall drv_query_volume_information(_In_ PDEVICE_OBJECT Devic
+                                          FILE_UNICODE_ON_DISK | FILE_NAMED_STREAMS | FILE_SUPPORTS_HARD_LINKS | FILE_PERSISTENT_ACLS |
+                                          FILE_SUPPORTS_REPARSE_POINTS | FILE_SUPPORTS_SPARSE_FILES | FILE_SUPPORTS_OBJECT_IDS |
+                                          FILE_SUPPORTS_OPEN_BY_FILE_ID | FILE_SUPPORTS_EXTENDED_ATTRIBUTES | FILE_SUPPORTS_BLOCK_REFCOUNTING |
+-                                         FILE_SUPPORTS_POSIX_UNLINK_RENAME;
++                                         FILE_SUPPORTS_POSIX_UNLINK_RENAME | FILE_SUPPORTS_TRANSACTIONS;
+             if (Vcb->readonly)
+                 data->FileSystemAttributes |= FILE_READ_ONLY_VOLUME;
+ 
 @@ -1845,6 +1845,8 @@ static NTSTATUS close_file(_In_ PFILE_OBJECT FileObject, _In_ PIRP Irp) {
              }
          }
@@ -73,16 +82,18 @@ index 849a42b..c9cdfd3 100755
                          if (!NT_SUCCESS(Status)) {
                              ERR("delete_fileref returned %08lx\n", Status);
                              do_rollback(fcb->Vcb, &rollback);
-@@ -4433,7 +4462,7 @@ static NTSTATUS mount_vol(_In_ PDEVICE_OBJECT DeviceObject, _In_ PIRP Irp) {
+@@ -4432,6 +4461,10 @@ static NTSTATUS mount_vol(_In_ PDEVICE_OBJECT DeviceObject, _In_ PIRP Irp) {
+ 
      NewDeviceObject->Flags |= DO_DIRECT_IO;
  
-     // Windows servicing opens files inside a transaction, which the kernel refuses without this flag.
--    // We only accept them: the changes are made at once, and rolling back does not undo them.
++    // Windows servicing opens files inside a transaction, which the kernel refuses without this flag.
 +    // The changes are made at once, and txf.c keeps what it needs to undo them.
-     NewDeviceObject->Flags |= DO_SUPPORTS_TRANSACTIONS;
- 
++    NewDeviceObject->Flags |= DO_SUPPORTS_TRANSACTIONS;
++
      // Some programs seem to expect that the sector size will be 512, for
-@@ -4963,6 +4992,9 @@ static NTSTATUS mount_vol(_In_ PDEVICE_OBJECT DeviceObject, _In_ PIRP Irp) {
+     // FILE_NO_INTERMEDIATE_BUFFERING and the like.
+     NewDeviceObject->SectorSize = min(DeviceToMount->SectorSize, 512);
+@@ -4959,6 +4992,9 @@ static NTSTATUS mount_vol(_In_ PDEVICE_OBJECT DeviceObject, _In_ PIRP Irp) {
          reap_fcbs(Vcb);
      }
  
@@ -92,7 +103,7 @@ index 849a42b..c9cdfd3 100755
  exit:
      if (Vcb) {
          ExReleaseResourceLite(&Vcb->tree_lock);
-@@ -6282,6 +6314,7 @@ NTSTATUS __stdcall DriverEntry(_In_ PDRIVER_OBJECT DriverObject, _In_ PUNICODE_S
+@@ -6278,6 +6314,7 @@ NTSTATUS __stdcall DriverEntry(_In_ PDRIVER_OBJECT DriverObject, _In_ PUNICODE_S
      init_cache();
  
      InitializeListHead(&VcbList);
@@ -636,10 +647,38 @@ index 74287cb..13401ef 100755
          IoSetTopLevelIrp(NULL);
  
 diff --git a/src/fsctl.c b/src/fsctl.c
-index ed0b104..402282e 100644
+index 356558a..402282e 100644
 --- a/src/fsctl.c
 +++ b/src/fsctl.c
-@@ -5683,6 +5683,7 @@ NTSTATUS fsctl_request(PDEVICE_OBJECT DeviceObject, PIRP* Pirp, uint32_t type) {
+@@ -5655,10 +5655,35 @@ static NTSTATUS check_for_section(PFILE_OBJECT FileObject) {
+     return Status;
+ }
+ 
++// Windows servicing reads the size of NTFS's transaction log, to make sure that a transaction fits.
++// We have no such log, so describe a big empty one.
++static NTSTATUS query_txf_log(TXFS_QUERY_RM_INFORMATION* info, ULONG length, ULONG_PTR* retlen) {
++    static const ULONG containers = 1024, container_size = 10 * 1024 * 1024;
++
++    if (!info || length < sizeof(TXFS_QUERY_RM_INFORMATION))
++        return STATUS_BUFFER_TOO_SMALL;
++
++    RtlZeroMemory(info, sizeof(TXFS_QUERY_RM_INFORMATION));
++    info->BytesRequired = sizeof(TXFS_QUERY_RM_INFORMATION);
++    info->LogContainerSize = container_size;
++    info->LogContainerCount = info->LogContainerCountMax = containers;
++    info->LogContainerCountMin = 2;
++    info->LogGrowthIncrement = 1;
++    info->Flags = TXFS_RM_FLAG_LOG_GROWTH_INCREMENT_NUM_CONTAINERS;
++    info->LoggingMode = TXFS_LOGGING_MODE_SIMPLE;
++    info->RmState = TXFS_RM_STATE_ACTIVE;
++    info->LogCapacity = info->LogFree = (ULONGLONG)containers * container_size;
++
++    *retlen = sizeof(TXFS_QUERY_RM_INFORMATION);
++
++    return STATUS_SUCCESS;
++}
++
+ NTSTATUS fsctl_request(PDEVICE_OBJECT DeviceObject, PIRP* Pirp, uint32_t type) {
      PIRP Irp = *Pirp;
      PIO_STACK_LOCATION IrpSp = IoGetCurrentIrpStackLocation(Irp);
      NTSTATUS Status;
@@ -647,7 +686,7 @@ index ed0b104..402282e 100644
  
      if (IrpSp->FileObject && IrpSp->FileObject->FsContext) {
          device_extension* Vcb = DeviceObject->DeviceExtension;
-@@ -5691,6 +5692,30 @@ NTSTATUS fsctl_request(PDEVICE_OBJECT DeviceObject, PIRP* Pirp, uint32_t type) {
+@@ -5667,6 +5692,30 @@ NTSTATUS fsctl_request(PDEVICE_OBJECT DeviceObject, PIRP* Pirp, uint32_t type) {
              FsRtlCheckOplock(fcb_oplock(IrpSp->FileObject->FsContext), Irp, NULL, NULL, NULL);
      }
  
@@ -678,7 +717,24 @@ index ed0b104..402282e 100644
      switch (type) {
          case FSCTL_REQUEST_OPLOCK_LEVEL_1:
          case FSCTL_REQUEST_OPLOCK_LEVEL_2:
-@@ -6304,5 +6329,7 @@ NTSTATUS fsctl_request(PDEVICE_OBJECT DeviceObject, PIRP* Pirp, uint32_t type) {
+@@ -5972,13 +6021,12 @@ NTSTATUS fsctl_request(PDEVICE_OBJECT DeviceObject, PIRP* Pirp, uint32_t type) {
+             break;
+ 
+         case FSCTL_TXFS_MODIFY_RM:
+-            WARN("STUB: FSCTL_TXFS_MODIFY_RM\n");
+-            Status = STATUS_INVALID_DEVICE_REQUEST;
++            Status = STATUS_SUCCESS; // Asks for a bigger transaction log, and we have none.
+             break;
+ 
+         case FSCTL_TXFS_QUERY_RM_INFORMATION:
+-            WARN("STUB: FSCTL_TXFS_QUERY_RM_INFORMATION\n");
+-            Status = STATUS_INVALID_DEVICE_REQUEST;
++            Status = query_txf_log(Irp->AssociatedIrp.SystemBuffer, IrpSp->Parameters.FileSystemControl.OutputBufferLength,
++                                   &Irp->IoStatus.Information);
+             break;
+ 
+         case FSCTL_TXFS_ROLLFORWARD_REDO:
+@@ -6281,5 +6329,7 @@ NTSTATUS fsctl_request(PDEVICE_OBJECT DeviceObject, PIRP* Pirp, uint32_t type) {
              break;
      }
  
