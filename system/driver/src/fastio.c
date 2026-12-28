@@ -368,6 +368,11 @@ static BOOLEAN __stdcall fast_io_write(PFILE_OBJECT FileObject, PLARGE_INTEGER F
     fcb* fcb = FileObject->FsContext;
     bool ret;
 
+    // Never wait for the cache with tree_lock held: a flush needs that lock, and only a flush may be able
+    // to free the space that the cached data is waiting for. drv_write waits before it takes the lock.
+    if (!CcCanIWrite(FileObject, Length, false, false))
+        return false;
+
     FsRtlEnterFileSystem();
 
     if (!ExAcquireResourceSharedLite(&fcb->Vcb->tree_lock, Wait)) {
@@ -375,7 +380,7 @@ static BOOLEAN __stdcall fast_io_write(PFILE_OBJECT FileObject, PLARGE_INTEGER F
         return false;
     }
 
-    ret = FsRtlCopyWrite(FileObject, FileOffset, Length, Wait, LockKey, Buffer, IoStatus, DeviceObject);
+    ret = FsRtlCopyWrite(FileObject, FileOffset, Length, false, LockKey, Buffer, IoStatus, DeviceObject);
 
     if (ret)
         fcb->inode_item.size = fcb->Header.FileSize.QuadPart;
