@@ -2230,7 +2230,7 @@ void uninit(_In_ device_extension* Vcb) {
     IoDeleteDevice(Vcb->devobj);
 }
 
-static NTSTATUS delete_fileref_fcb(_In_ file_ref* fileref, _In_opt_ PFILE_OBJECT FileObject, _In_opt_ PIRP Irp, _In_ LIST_ENTRY* rollback) {
+static NTSTATUS delete_fileref_fcb(_In_ file_ref* fileref, _In_opt_ PIRP Irp, _In_ LIST_ENTRY* rollback) {
     NTSTATUS Status;
     LIST_ENTRY* le;
 
@@ -2247,27 +2247,6 @@ static NTSTATUS delete_fileref_fcb(_In_ file_ref* fileref, _In_opt_ PFILE_OBJECT
     fileref->fcb->Header.AllocationSize.QuadPart = 0;
     fileref->fcb->Header.FileSize.QuadPart = 0;
     fileref->fcb->Header.ValidDataLength.QuadPart = 0;
-
-    if (FileObject) {
-        CC_FILE_SIZES ccfs;
-
-        ccfs.AllocationSize = fileref->fcb->Header.AllocationSize;
-        ccfs.FileSize = fileref->fcb->Header.FileSize;
-        ccfs.ValidDataLength = fileref->fcb->Header.ValidDataLength;
-
-        Status = STATUS_SUCCESS;
-
-        try {
-            CcSetFileSizes(FileObject, &ccfs);
-        } except (EXCEPTION_EXECUTE_HANDLER) {
-            Status = GetExceptionCode();
-        }
-
-        if (!NT_SUCCESS(Status)) {
-            ERR("CcSetFileSizes threw exception %08lx\n", Status);
-            return Status;
-        }
-    }
 
     fileref->fcb->deleted = true;
 
@@ -2286,7 +2265,7 @@ static NTSTATUS delete_fileref_fcb(_In_ file_ref* fileref, _In_opt_ PFILE_OBJECT
     return STATUS_SUCCESS;
 }
 
-NTSTATUS delete_fileref(_In_ file_ref* fileref, _In_opt_ PFILE_OBJECT FileObject, _In_ bool make_orphan, _In_opt_ PIRP Irp, _In_ LIST_ENTRY* rollback) {
+NTSTATUS delete_fileref(_In_ file_ref* fileref, _In_ bool make_orphan, _In_opt_ PIRP Irp, _In_ LIST_ENTRY* rollback) {
     LARGE_INTEGER time;
     struct btrfs_timespec now;
     NTSTATUS Status;
@@ -2325,7 +2304,7 @@ NTSTATUS delete_fileref(_In_ file_ref* fileref, _In_opt_ PFILE_OBJECT FileObject
                 fileref->fcb->inode_item.sequence++;
                 fileref->fcb->inode_item.ctime = now;
             } else {
-                Status = delete_fileref_fcb(fileref, FileObject, Irp, rollback);
+                Status = delete_fileref_fcb(fileref, Irp, rollback);
                 if (!NT_SUCCESS(Status)) {
                     ERR("delete_fileref_fcb returned %08lx\n", Status);
                     ExReleaseResourceLite(fileref->fcb->Header.Resource);
@@ -2557,7 +2536,7 @@ static NTSTATUS __stdcall drv_cleanup(_In_ PDEVICE_OBJECT DeviceObject, _In_ PIR
 
                         InitializeListHead(&rollback);
 
-                        Status = delete_fileref_fcb(fileref, FileObject, Irp, &rollback);
+                        Status = delete_fileref_fcb(fileref, Irp, &rollback);
                         if (!NT_SUCCESS(Status)) {
                             ERR("delete_fileref_fcb returned %08lx\n", Status);
                             do_rollback(fcb->Vcb, &rollback);
@@ -2588,7 +2567,7 @@ static NTSTATUS __stdcall drv_cleanup(_In_ PDEVICE_OBJECT DeviceObject, _In_ PIR
                         // fileref_lock needs to be acquired before fcb->Header.Resource
                         ExAcquireResourceExclusiveLite(&fcb->Vcb->fileref_lock, true);
 
-                        Status = delete_fileref(fileref, FileObject, oc > 0 && fileref->posix_delete, Irp, &rollback);
+                        Status = delete_fileref(fileref, oc > 0 && fileref->posix_delete, Irp, &rollback);
                         if (!NT_SUCCESS(Status)) {
                             ERR("delete_fileref returned %08lx\n", Status);
                             do_rollback(fcb->Vcb, &rollback);
@@ -2635,8 +2614,15 @@ static NTSTATUS __stdcall drv_cleanup(_In_ PDEVICE_OBJECT DeviceObject, _In_ PIR
 
         /* In rare instances CcUninitializeCacheMap can block - we need to make
            sure we're not holding tree_lock if it does. */
-        if (uninitialize_cache_map)
-            CcUninitializeCacheMap(FileObject, NULL, NULL);
+        if (uninitialize_cache_map) {
+            LARGE_INTEGER zero;
+
+            zero.QuadPart = 0;
+
+            // Dropping the cached pages of a deleted file can also block, so it is done here, not in
+            // delete_fileref_fcb. Pages written out before that are ignored, see fcb->deleted in write_file2.
+            CcUninitializeCacheMap(FileObject, fcb->deleted ? &zero : NULL, NULL);
+        }
 
         FileObject->Flags |= FO_CLEANUP_COMPLETE;
     }

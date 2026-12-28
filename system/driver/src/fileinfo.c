@@ -1353,7 +1353,7 @@ static NTSTATUS move_across_subvols(file_ref* fileref, ccb* ccb, file_ref* destd
         }
 
         if (!me->dummyfileref->fcb->ads) {
-            Status = delete_fileref(me->dummyfileref, NULL, false, Irp, NULL);
+            Status = delete_fileref(me->dummyfileref, false, Irp, NULL);
             if (!NT_SUCCESS(Status)) {
                 ERR("delete_fileref returned %08lx\n", Status);
                 goto end;
@@ -1409,7 +1409,7 @@ static NTSTATUS move_across_subvols(file_ref* fileref, ccb* ccb, file_ref* destd
         me = CONTAINING_RECORD(le, move_entry, list_entry);
 
         if (me->dummyfileref->fcb->ads && me->parent->dummyfileref->fcb->deleted) {
-            Status = delete_fileref(me->dummyfileref, NULL, false, Irp, NULL);
+            Status = delete_fileref(me->dummyfileref, false, Irp, NULL);
             if (!NT_SUCCESS(Status)) {
                 ERR("delete_fileref returned %08lx\n", Status);
                 goto end;
@@ -1937,7 +1937,7 @@ static NTSTATUS rename_stream(device_extension* Vcb, file_ref* fileref, ccb* ccb
                     goto end;
                 }
 
-                Status = delete_fileref(sf, NULL, false, Irp, rollback);
+                Status = delete_fileref(sf, false, Irp, rollback);
                 if (!NT_SUCCESS(Status)) {
                     ERR("delete_fileref returned %08lx\n", Status);
                     goto end;
@@ -2184,7 +2184,7 @@ static NTSTATUS rename_file_to_stream(device_extension* Vcb, file_ref* fileref, 
                     goto end;
                 }
 
-                Status = delete_fileref(sf, NULL, false, Irp, rollback);
+                Status = delete_fileref(sf, false, Irp, rollback);
                 if (!NT_SUCCESS(Status)) {
                     ERR("delete_fileref returned %08lx\n", Status);
                     goto end;
@@ -3234,7 +3234,7 @@ static NTSTATUS set_rename_information(device_extension* Vcb, PIRP Irp, PFILE_OB
             oldfileref->posix_delete = true;
         }
 
-        Status = delete_fileref(oldfileref, NULL, oldfileref->open_count > 0 && flags & FILE_RENAME_POSIX_SEMANTICS, Irp, &rollback);
+        Status = delete_fileref(oldfileref, oldfileref->open_count > 0 && flags & FILE_RENAME_POSIX_SEMANTICS, Irp, &rollback);
         if (!NT_SUCCESS(Status)) {
             ERR("delete_fileref returned %08lx\n", Status);
             goto end;
@@ -3855,7 +3855,7 @@ static NTSTATUS set_link_information(device_extension* Vcb, PIRP Irp, PFILE_OBJE
             oldfileref->posix_delete = true;
         }
 
-        Status = delete_fileref(oldfileref, NULL, oldfileref->open_count > 0 && flags & FILE_RENAME_POSIX_SEMANTICS, Irp, &rollback);
+        Status = delete_fileref(oldfileref, oldfileref->open_count > 0 && flags & FILE_RENAME_POSIX_SEMANTICS, Irp, &rollback);
         if (!NT_SUCCESS(Status)) {
             ERR("delete_fileref returned %08lx\n", Status);
             goto end;
