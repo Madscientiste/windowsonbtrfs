@@ -15,7 +15,7 @@
 # Watch any running VM with a VNC viewer on 127.0.0.1:5900+VNC (default VNC=1, port 5901).
 # When Windows crashes, the VM stops and DIR/crash.log has the error's code. CRASH=pause freezes it instead.
 # MEM sets the VM memory (default 6G). HYPERV=0 hides the Hyper-V features from Windows:
-# upstream Quibble can hang with them. DISK_BUS=nvme makes the system disk an NVMe one, as in a laptop.
+# upstream Quibble can hang with them. NESTED=1 lets Windows start its own hypervisor. DISK_BUS=nvme makes the system disk an NVMe one, as in a laptop.
 # DISK2=FILE.qcow2 adds a second NVMe disk. The firmware's own boot list then decides what starts, or
 # BOOT_DISK2=1 starts the second disk's default loader. "run" writes to FILE itself, not to a copy.
 # SOUND=FILE.wav adds a sound card, and records what Windows plays.
@@ -47,7 +47,12 @@ base_args() {
     local sysdev=ide-hd,bus=ide.0
     [ "${DISK_BUS:-sata}" = sata ] || sysdev=nvme,serial=lab
     [ -n "${DISK2:-}" ] || sysdev+=,bootindex=1
-    [ "${HYPERV:-1}" = 0 ] || cpu+=,hv_relaxed,hv_vapic,hv_spinlocks=0x1fff,hv_time,hv_crash
+    if [ -n "${NESTED:-}" ]; then
+        # Without level=30 and -waitpkg, Windows' hypervisor hangs at start on a 13th generation Intel processor.
+        cpu+=,hv_passthrough,level=30,-waitpkg
+    elif [ "${HYPERV:-1}" != 0 ]; then
+        cpu+=,hv_relaxed,hv_vapic,hv_spinlocks=0x1fff,hv_time,hv_crash
+    fi
     printf '%s\n' \
         -name "lab-$(basename "$dir")" \
         -machine "$machine" \

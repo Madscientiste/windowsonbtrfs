@@ -1,0 +1,2 @@
+summary = "What Windows gets from its boot loader: hypervisor, processor fixes, random addresses, TPM record"
+layer = "features"
