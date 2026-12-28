@@ -39,6 +39,10 @@ The tests below ran on Windows 11, with our build of the btrfs driver.
   "Element not found". The original WinBtrfs has that gap.
 - **File features:** most work as on NTFS. The failures are listed below.
 - **Installing Windows parts:** Telnet and WSL install and stay on after a reboot.
+- **Real programs:** Chrome, VS Code and VLC install from the internet, work, and still work after a restart.
+  The test opens websites, runs a speed test, edits a file and plays a video.
+- **AVX:** Windows uses these wide registers of the processor, as on any computer. It only does so when the
+  boot loader allows it. Without that, the VS Code installer crashed, and games could too.
 - **File transactions:** Windows installs its parts inside them. A transaction is a group of file
   changes that all happen, or none does. A cancelled one is undone, also when its program dies or
   the power is cut. No program can write into the driver's undo folders. [The design
@@ -111,6 +115,8 @@ Each fix is one patch in `driver/patches/`. Our own driver will need the same ru
   code. Our first fix took that code for "no save needed".
 - **Lost space in a snapshot** (17): when Windows ran from a snapshot, the driver counted some deleted
   blocks as still in use. The original WinBtrfs does this too.
+- **Lost space after a delete** (49): a program can reserve space for a file before it writes. A delete only
+  gave back the space up to the size of the file. The original WinBtrfs does this too.
 - **Full disk** (02, 08, 16): the driver ran out of room for its own index and stopped all
   writes. It also never used small gaps, so the last few GB took forever.
 - **Hangs** (04, 11): two threads waited for each other. One case was a deleted file whose
