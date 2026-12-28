@@ -4788,6 +4788,25 @@ end:
     return Status;
 }
 
+static bool page_file_after(device_extension* Vcb, device* dev, uint64_t size) {
+    bool found = false;
+
+    ExAcquireResourceSharedLite(&Vcb->chunk_lock, true);
+
+    for (LIST_ENTRY* le = Vcb->chunks.Flink; le != &Vcb->chunks && !found; le = le->Flink) {
+        chunk* c = CONTAINING_RECORD(le, chunk, list_entry);
+
+        for (uint16_t i = 0; c->page_file && i < c->chunk_item->num_stripes; i++) {
+            if (c->devices[i] == dev && c->chunk_item->stripe[i].offset + c->chunk_item->length > size)
+                found = true;
+        }
+    }
+
+    ExReleaseResourceLite(&Vcb->chunk_lock);
+
+    return found;
+}
+
 static NTSTATUS resize_device(device_extension* Vcb, void* data, ULONG len, PIRP Irp) {
     btrfs_resize* br = (btrfs_resize*)data;
     NTSTATUS Status;
@@ -4867,6 +4886,12 @@ static NTSTATUS resize_device(device_extension* Vcb, void* data, ULONG len, PIRP
 
             if (Vcb->balance.thread) {
                 WARN("balance already running\n");
+                Status = STATUS_DEVICE_NOT_READY;
+                goto end;
+            }
+
+            if (page_file_after(Vcb, dev, br->size)) {
+                WARN("cannot shrink, a page file or the hibernation file is in the way\n");
                 Status = STATUS_DEVICE_NOT_READY;
                 goto end;
             }
@@ -5074,6 +5099,134 @@ static NTSTATUS fsctl_oplock(device_extension* Vcb, PIRP* Pirp) {
 
     fcb->Header.IsFastIoPossible = fast_io_possible(fcb);
 
+    ExReleaseResourceLite(fcb->Header.Resource);
+    ExReleaseResourceLite(&Vcb->tree_lock);
+
+    return Status;
+}
+
+// Tells the kernel where the hibernation file is on the disk. The kernel then writes the image there
+// itself, without the driver. So the answer is in bytes from the start of the partition, and the file
+// is refused unless every byte of it has one fixed place.
+static NTSTATUS query_retrieval_pointers(device_extension* Vcb, PIRP Irp) {
+    PIO_STACK_LOCATION IrpSp = IoGetCurrentIrpStackLocation(Irp);
+    PFILE_OBJECT FileObject = IrpSp->FileObject;
+    fcb* fcb = FileObject ? FileObject->FsContext : NULL;
+    ccb* ccb = FileObject ? FileObject->FsContext2 : NULL;
+    file_ref* fileref = ccb ? ccb->fileref : NULL;
+    LARGE_INTEGER* pairs;
+    LARGE_INTEGER** out = Irp->UserBuffer;
+    uint64_t size, pos = 0;
+    ULONG num = 0, max_pairs = 1;
+    LIST_ENTRY* le;
+    NTSTATUS Status;
+    UNICODE_STRING name;
+
+    static const WCHAR hiberfil[] = L"hiberfil.sys";
+
+    if (Irp->RequestorMode != KernelMode || !fcb || !fileref || !(fcb->Header.Flags2 & FSRTL_FLAG2_IS_PAGING_FILE))
+        return STATUS_INVALID_PARAMETER;
+
+    if (IrpSp->Parameters.FileSystemControl.InputBufferLength != sizeof(LARGE_INTEGER) ||
+        IrpSp->Parameters.FileSystemControl.OutputBufferLength != sizeof(LARGE_INTEGER*) || !out)
+        return STATUS_INVALID_PARAMETER;
+
+    // The page file asks the same question, for crash dumps. Nobody has tested those on btrfs.
+    name.Buffer = (WCHAR*)hiberfil;
+    name.Length = name.MaximumLength = sizeof(hiberfil) - sizeof(WCHAR);
+
+    if (fileref->parent != Vcb->root_fileref || !fileref->dc || !RtlEqualUnicodeString(&fileref->dc->name, &name, true))
+        return STATUS_NOT_SUPPORTED;
+
+    size = ((LARGE_INTEGER*)IrpSp->Parameters.FileSystemControl.Type3InputBuffer)->QuadPart;
+
+    if (Vcb->readonly)
+        return STATUS_MEDIA_WRITE_PROTECTED;
+
+    ExAcquireResourceSharedLite(&Vcb->tree_lock, true);
+    ExAcquireResourceExclusiveLite(fcb->Header.Resource, true);
+
+    if (size == 0 || size > fcb->inode_item.size) {
+        Status = STATUS_INVALID_PARAMETER;
+        goto end;
+    }
+
+    // A balance moves blocks, and with several devices one offset does not name one place.
+    if (Vcb->balance.thread || Vcb->superblock.num_devices != 1) {
+        Status = STATUS_NOT_SUPPORTED;
+        goto end;
+    }
+
+    if ((fcb->inode_item.flags & (BTRFS_INODE_NODATACOW | BTRFS_INODE_NODATASUM)) != (BTRFS_INODE_NODATACOW | BTRFS_INODE_NODATASUM)) {
+        Status = STATUS_NOT_SUPPORTED;
+        goto end;
+    }
+
+    le = fcb->extents.Flink;
+    while (le != &fcb->extents) {
+        max_pairs++;
+        le = le->Flink;
+    }
+
+    pairs = ExAllocatePoolWithTag(NonPagedPool, max_pairs * 2 * sizeof(LARGE_INTEGER), ALLOC_TAG);
+    if (!pairs) {
+        Status = STATUS_INSUFFICIENT_RESOURCES;
+        goto end;
+    }
+
+    le = fcb->extents.Flink;
+    while (le != &fcb->extents && pos < size) {
+        extent* ext = CONTAINING_RECORD(le, extent, list_entry);
+        struct btrfs_file_extent_item* ed = &ext->extent_data;
+        uint64_t addr, phys;
+        chunk* c;
+
+        le = le->Flink;
+
+        if (ext->ignore)
+            continue;
+
+        // A hole, or data that is inline, compressed or not yet written. A snapshot may share the blocks:
+        // its copy of this file is worth nothing.
+        if (ext->offset != pos || ed->type != BTRFS_FILE_EXTENT_REG || ed->compression != BTRFS_COMPRESS_NONE ||
+            ed->encryption != 0 || ed->other_encoding != 0 || ed->disk_bytenr == 0 || ed->num_bytes == 0)
+            break;
+
+        addr = ed->disk_bytenr + ed->offset;
+        c = get_chunk_from_address(Vcb, addr);
+
+        // Only a plain data chunk keeps one copy, at one place.
+        if (!c || c->chunk_item->type != BTRFS_BLOCK_GROUP_DATA || c->chunk_item->num_stripes != 1 || c->readonly || c->reloc ||
+            addr + ed->num_bytes > c->offset + c->chunk_item->length)
+            break;
+
+        phys = c->chunk_item->stripe[0].offset + addr - c->offset;
+
+        if (num > 0 && (uint64_t)(pairs[(num - 1) * 2 + 1].QuadPart + pairs[(num - 1) * 2].QuadPart) == phys)
+            pairs[(num - 1) * 2].QuadPart += ed->num_bytes;
+        else {
+            pairs[num * 2].QuadPart = ed->num_bytes;
+            pairs[num * 2 + 1].QuadPart = phys;
+            num++;
+        }
+
+        pos += ed->num_bytes;
+    }
+
+    if (pos < size) {
+        ExFreePool(pairs);
+        Status = STATUS_NOT_SUPPORTED;
+        goto end;
+    }
+
+    pairs[(num - 1) * 2].QuadPart -= pos - size;
+    pairs[num * 2].QuadPart = 0;
+    pairs[num * 2 + 1].QuadPart = 0;
+
+    *out = pairs;
+    Status = STATUS_SUCCESS;
+
+end:
     ExReleaseResourceLite(fcb->Header.Resource);
     ExReleaseResourceLite(&Vcb->tree_lock);
 
@@ -5489,9 +5642,21 @@ NTSTATUS fsctl_request(PDEVICE_OBJECT DeviceObject, PIRP* Pirp, uint32_t type) {
             break;
 
         case FSCTL_QUERY_RETRIEVAL_POINTERS:
-            WARN("STUB: FSCTL_QUERY_RETRIEVAL_POINTERS\n");
-            Status = STATUS_INVALID_DEVICE_REQUEST;
+            Status = query_retrieval_pointers(DeviceObject->DeviceExtension, Irp);
             break;
+
+        // The kernel asks this before it uses the hibernation file, and gives up on an error.
+        // btrfs has nothing to prepare. The headers also call it FSCTL_SET_BOOTLOADER_ACCESSED.
+        case FSCTL_MARK_AS_SYSTEM_HIVE: {
+            fcb* fcb = IrpSp->FileObject ? IrpSp->FileObject->FsContext : NULL;
+
+            if (fcb && fcb->Header.Flags2 & FSRTL_FLAG2_IS_PAGING_FILE)
+                Status = STATUS_SUCCESS;
+            else
+                Status = STATUS_INVALID_DEVICE_REQUEST;
+
+            break;
+        }
 
         case FSCTL_GET_COMPRESSION:
             Status = get_compression(Irp);
@@ -5499,11 +5664,6 @@ NTSTATUS fsctl_request(PDEVICE_OBJECT DeviceObject, PIRP* Pirp, uint32_t type) {
 
         case FSCTL_SET_COMPRESSION:
             Status = set_compression(Irp);
-            break;
-
-        case FSCTL_SET_BOOTLOADER_ACCESSED:
-            WARN("STUB: FSCTL_SET_BOOTLOADER_ACCESSED\n");
-            Status = STATUS_INVALID_DEVICE_REQUEST;
             break;
 
         case FSCTL_INVALIDATE_VOLUMES:
