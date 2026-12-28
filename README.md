@@ -1,6 +1,7 @@
 # Windows on btrfs
 
-Windows 11 that starts from a btrfs disk. When it breaks, start it again from a snapshot.
+Windows 11 that starts from btrfs, the file system that many Linux computers use. When Windows breaks, start
+it again from a snapshot, a saved state of the disk.
 
 > [!WARNING]
 > **Virtual machines only.** Nothing was tried on a real computer yet. Don't install it on yours.
@@ -13,8 +14,8 @@ Windows 11 that starts from a btrfs disk. When it breaks, start it again from a 
 
 ## Why I made this
 
-I have used Linux for a while. When I installed Arch, it offered me btrfs, and I never left it. An install
-feels less risky when I can go back if something breaks.
+I have used Linux for a while. When I installed Arch, a Linux system, it offered me btrfs, and I never
+left it. An install feels less risky when I can go back if something breaks.
 
 **A file system** is the way a disk stores files. Windows uses one called NTFS. I also dual boot: Linux and
 Windows share my computer. I kept hearing "gotta reboot" just to get one file. A separate drive for shared
@@ -61,6 +62,9 @@ support it better.
 The stick installs Windows 11 into the free space of a disk, beside a Linux. The Linux files stay the
 same. In a virtual machine, the copy takes about 8 minutes.
 
+The screens are [a separate program](apps/installer/screens/README.md). The quick start below installs without
+them.
+
 ### Go back to a snapshot
 
 <p align="center">
@@ -86,9 +90,10 @@ All of this was tested on Windows 11, in virtual machines.
 
 ## What doesn't work yet
 
-- **The installer:** it only installs into free space. It can't delete an old Windows or load a driver yet.
+- **The installer's screens:** they only install into free space. They can't delete an old Windows or load a
+  driver yet.
 - **Secure Boot:** it must be off while you install. Secure Boot only lets signed programs start, and the
-  driver has a test signature.
+  driver only has a test signature, which Secure Boot refuses.
 - **Speed:** Windows starts in 38 seconds, against 33 on NTFS. A program that waits for each small write
   to reach the disk waits about ten times longer.
 - **NTFS-only features:** file encryption (EFS), shadow copies, NTFS compression and `chkdsk`.
@@ -110,7 +115,7 @@ The full list, with the numbers, is in [docs/status.md](docs/status.md).
 These steps install Windows on btrfs in a virtual machine, on your Linux computer.
 
 **You need:** Linux with KVM, [Docker](https://docs.docker.com/get-docker/), [Rust](https://rustup.rs) and
-about 40 GB of free disk space. KVM is the part of Linux that runs virtual machines.
+free disk space. Plan for about 60 GB. KVM is the part of Linux that runs virtual machines.
 
 1. **Check your computer.** This says what is missing, and how to fix it.
 
@@ -135,6 +140,7 @@ about 40 GB of free disk space. KVM is the part of Linux that runs virtual machi
 4. **Install.** This starts the stick in a virtual machine, and keeps the new Windows as `win11-btrfs`.
 
    ```sh
+   mkdir -p .lab/vms
    tests/install/test.sh win11-btrfs
    ```
 

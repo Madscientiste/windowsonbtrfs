@@ -12,6 +12,7 @@ Follow the [quick start](../README.md#quick-start) first. Its last command insta
 stick, in a VM named `win11-btrfs`:
 
 ```sh
+mkdir -p .lab/vms
 tests/install/test.sh win11-btrfs
 ```
 
@@ -58,8 +59,7 @@ To continue later with the same Windows:
 RUN_TIMEOUT=8h tools/lab/vm.sh again .lab/runs/my-windows
 ```
 
-After 8 hours, the script stops the VM as if the power was cut. Give `RUN_TIMEOUT` a longer time if you
-need it.
+After 8 hours, the script stops the VM as if the power was cut. Shut Windows down before that.
 
 ## Take a snapshot
 
@@ -76,7 +76,7 @@ by itself yet.
 
 ## Go back to a snapshot
 
-1. Restart Windows. The boot menu waits 5 seconds, so press an arrow key.
+1. Restart Windows. The boot menu waits 3 seconds, so press an arrow key.
 2. Choose **Snapshots**, and press Enter.
 3. Choose a snapshot, and press Enter.
 
@@ -91,7 +91,7 @@ C:\snapshot.exe --keep
 ```
 
 **To undo that:** the Windows you replaced stays in the menu. The first one is called "Previous Windows".
-Start it, and run `--keep` there.
+Start it, and run `--keep` there. No test covers this step yet.
 
 Good to know:
 
@@ -103,10 +103,11 @@ Good to know:
 
 ### Windows
 
-Take a snapshot first. The December 2026 update (KB5143899) installs, and Windows works after it. A yearly
-version upgrade is not tested yet.
+The December 2026 update (KB5143899) installs, and Windows works after it. A yearly version upgrade is not
+tested yet.
 
-The VM has no internet. This test downloads the update, about 5 GB, and installs it in a throwaway copy:
+The VM has no internet, so Windows Update can't run in `my-windows`. This test downloads the update, about
+5 GB, and installs it in a throwaway copy:
 
 ```sh
 tests/windows-update/test.sh win11-btrfs
@@ -114,16 +115,17 @@ tests/windows-update/test.sh win11-btrfs
 
 ### Our driver and boot loader
 
-A new driver goes into a new VM, `win11-btrfs-patched`. It needs the old VM, so keep both. The new VM also
-gets the boot loader you built last.
+Build them again, make a new stick, and install a new VM from it:
 
 ```sh
 cargo wob build driver
 cargo wob build bootloader
-tools/lab/update-driver.sh win11-btrfs
+cargo wob build installer
+tests/install/test.sh win11-btrfs-new
 ```
 
-It starts from the Windows you installed. What you changed in `my-windows` is not in it.
+Your old VM stays as it was. Its files are not in the new one. There is no simple way yet to update the driver
+inside a Windows you already use.
 
 ## Resize C:
 
