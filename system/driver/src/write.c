@@ -2404,6 +2404,40 @@ void add_extent(_In_ fcb* fcb, _In_ LIST_ENTRY* prevextle, _In_ __drv_aliasesMem
     InsertTailList(&fcb->extents, &newext->list_entry);
 }
 
+__attribute__((nonnull(1,2,3)))
+static NTSTATUS add_insert_extent_rollback(LIST_ENTRY* rollback, fcb* fcb, extent* ext) {
+    rollback_item* ri;
+
+    ri = ExAllocatePoolWithTag(NonPagedPool, sizeof(rollback_item), ALLOC_TAG);
+    if (!ri) {
+        ERR("out of memory\n");
+        return STATUS_INSUFFICIENT_RESOURCES;
+    }
+
+    ri->type = ROLLBACK_INSERT_EXTENT;
+    ri->extent.fcb = fcb;
+    ri->extent.ext = ext;
+
+    InsertTailList(rollback, &ri->list_entry);
+
+    return STATUS_SUCCESS;
+}
+
+// Excising part of an extent leaves pieces of it. They have to go again if the write fails, or the restored
+// extent and its pieces would both be written to the tree.
+static NTSTATUS add_piece_rollback(LIST_ENTRY* rollback, fcb* fcb, extent* ext) {
+    NTSTATUS Status;
+
+    if (!rollback)
+        return STATUS_SUCCESS;
+
+    Status = add_insert_extent_rollback(rollback, fcb, ext);
+    if (!NT_SUCCESS(Status))
+        ext->ignore = true;
+
+    return Status;
+}
+
 __attribute__((nonnull(1,2)))
 NTSTATUS excise_extents(device_extension* Vcb, fcb* fcb, uint64_t start_data,
                         uint64_t end_data, PIRP Irp, LIST_ENTRY* rollback) {
@@ -2529,6 +2563,10 @@ NTSTATUS excise_extents(device_extension* Vcb, fcb* fcb, uint64_t start_data,
 
                         add_extent(fcb, &ext->list_entry, newext);
 
+                        Status = add_piece_rollback(rollback, fcb, newext);
+                        if (!NT_SUCCESS(Status))
+                            goto end;
+
                         Status = remove_fcb_extent(fcb, ext, rollback);
                         if (!NT_SUCCESS(Status))
                             goto end;
@@ -2590,6 +2628,10 @@ NTSTATUS excise_extents(device_extension* Vcb, fcb* fcb, uint64_t start_data,
                             newext->csum = NULL;
 
                         InsertHeadList(&ext->list_entry, &newext->list_entry);
+
+                        Status = add_piece_rollback(rollback, fcb, newext);
+                        if (!NT_SUCCESS(Status))
+                            goto end;
 
                         Status = remove_fcb_extent(fcb, ext, rollback);
                         if (!NT_SUCCESS(Status))
@@ -2724,6 +2766,14 @@ NTSTATUS excise_extents(device_extension* Vcb, fcb* fcb, uint64_t start_data,
                         InsertHeadList(&ext->list_entry, &newext1->list_entry);
                         add_extent(fcb, &newext1->list_entry, newext2);
 
+                        Status = add_piece_rollback(rollback, fcb, newext1);
+                        if (!NT_SUCCESS(Status))
+                            goto end;
+
+                        Status = add_piece_rollback(rollback, fcb, newext2);
+                        if (!NT_SUCCESS(Status))
+                            goto end;
+
                         Status = remove_fcb_extent(fcb, ext, rollback);
                         if (!NT_SUCCESS(Status))
                             goto end;
@@ -2742,25 +2792,6 @@ end:
     mark_fcb_dirty(fcb);
 
     return Status;
-}
-
-__attribute__((nonnull(1,2,3)))
-static NTSTATUS add_insert_extent_rollback(LIST_ENTRY* rollback, fcb* fcb, extent* ext) {
-    rollback_item* ri;
-
-    ri = ExAllocatePoolWithTag(NonPagedPool, sizeof(rollback_item), ALLOC_TAG);
-    if (!ri) {
-        ERR("out of memory\n");
-        return STATUS_INSUFFICIENT_RESOURCES;
-    }
-
-    ri->type = ROLLBACK_INSERT_EXTENT;
-    ri->extent.fcb = fcb;
-    ri->extent.ext = ext;
-
-    InsertTailList(rollback, &ri->list_entry);
-
-    return STATUS_SUCCESS;
 }
 
 #ifdef _MSC_VER
