@@ -1,0 +1,49 @@
+Let Windows use AVX and the other newer processor registers.
+
+The kernel keeps every processor state off that the loader does not allow, and Quibble left the field empty.
+Programs that only ask the processor then stop with an illegal instruction: the VS Code installer did.
+
+diff --git a/src/boot.cpp b/src/boot.cpp
+--- a/src/boot.cpp
++++ b/src/boot.cpp
+@@ -577,6 +577,28 @@
+     hive->Close(hive);
+ }
+ 
++/* The kernel only turns on the processor states the loader allows. Without AVX, programs that look at the
++ * processor and not at Windows crash. This is what winload allows, without AMX (needs a larger kernel stack)
++ * and without the separate save area for processor traces. */
++static uint64_t allowed_xsave_features() {
++    static const uint64_t wanted = 0xdff;
++    int regs[4];
++    uint64_t user, supervisor = 0;
++
++    __cpuid(regs, 1);
++    if (!(regs[2] & (1 << 26))) // no XSAVE
++        return 0;
++
++    __cpuidex(regs, 0xd, 0);
++    user = ((uint64_t)(uint32_t)regs[3] << 32) | (uint32_t)regs[0];
++
++    __cpuidex(regs, 0xd, 1);
++    if ((regs[0] & 0xa) == 0xa) // compact format, and XSAVES
++        supervisor = ((uint64_t)(uint32_t)regs[3] << 32) | (uint32_t)regs[2];
++
++    return (user & wanted) | (supervisor & wanted);
++}
++
+ template<typename T>
+ static EFI_STATUS initialize_extension_block(loader_store* store, T& extblock, uint16_t version, uint16_t build,
+                                              uint16_t revision) {
+@@ -630,6 +652,11 @@
+             extblock.KernelLargeStackSize = 0x12000;
+     }
+ 
++    if constexpr (requires { T::XsaveAllowedFeatures; }) {
++        extblock.XsaveAllowedFeatures = allowed_xsave_features();
++        extblock.XsaveFlags = 0x58; // may use: XSAVEOPT, the compact format, XFD
++    }
++
+     if (kdnet_loaded) {
+         memcpy(&store->debug_device_descriptor, &debug_device_descriptor, sizeof(debug_device_descriptor));
+ 

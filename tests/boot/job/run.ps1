@@ -12,6 +12,11 @@ if (-not (Test-Path "$job\hash.txt")) {
     # Without a real partition here, Windows can't tell its own boot partition from another system's.
     $boot = (Get-ItemProperty HKLM:\SYSTEM\Setup).SystemPartition
     if ($boot -notlike '\Device\HarddiskVolume*') { throw "the boot partition is $boot" }
+    # Bit 2 is AVX. Windows only turns it on when the boot loader allows it.
+    $cpu = Add-Type -PassThru -Name Cpu -Namespace Lab -MemberDefinition '[DllImport("kernel32.dll")] public static extern ulong GetEnabledXStateFeatures();'
+    $states = $cpu::GetEnabledXStateFeatures()
+    'processor states: 0x{0:x}' -f $states | Out-File "$Out\processor.txt"
+    if (($states -band 4) -eq 0) { throw 'Windows does not use AVX' }
     Get-ComputerInfo -Property OsName, OsBuildNumber | Format-List | Out-File "$Out\os.txt"
     $buf = New-Object byte[] 50000000
     [System.Random]::new(1).NextBytes($buf)
