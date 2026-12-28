@@ -3415,6 +3415,9 @@ NTSTATUS truncate_file(fcb* fcb, uint64_t end, PIRP Irp, LIST_ENTRY* rollback) {
         return STATUS_SUCCESS;
     }
 
+    if (fcb->reserved > end)
+        release_space(fcb, fcb->reserved - end);
+
     Status = excise_extents(fcb->Vcb, fcb, sector_align(end, fcb->Vcb->superblock.sectorsize),
                             sector_align(fcb->inode_item.size, fcb->Vcb->superblock.sectorsize), Irp, rollback);
     if (!NT_SUCCESS(Status)) {
@@ -3437,12 +3440,79 @@ NTSTATUS truncate_file(fcb* fcb, uint64_t end, PIRP Irp, LIST_ENTRY* rollback) {
 }
 
 __attribute__((nonnull(1,6)))
+// Cached data only gets its place on the disk when the cache is written back, and by then it is
+// too late to tell the program that the disk is full. So a file that grows reserves its space first.
+static NTSTATUS reserve_space(fcb* fcb, uint64_t length) {
+    device_extension* Vcb = fcb->Vcb;
+    uint64_t avail = 0, unallocated = 0, spare;
+    LIST_ENTRY* le;
+
+    ExAcquireResourceSharedLite(&Vcb->chunk_lock, true);
+
+    for (le = Vcb->chunks.Flink; le != &Vcb->chunks; le = le->Flink) {
+        chunk* c = CONTAINING_RECORD(le, chunk, list_entry);
+
+        if (c->chunk_item->type & BTRFS_BLOCK_GROUP_DATA && !c->readonly && !c->reloc && c->used < c->chunk_item->length)
+            avail += c->chunk_item->length - c->used;
+    }
+
+    for (le = Vcb->devices.Flink; le != &Vcb->devices; le = le->Flink) {
+        device* dev = CONTAINING_RECORD(le, device, list_entry);
+
+        if (dev->readonly || dev->reloc || !dev->devobj)
+            continue;
+
+        for (LIST_ENTRY* le2 = dev->space.Flink; le2 != &dev->space; le2 = le2->Flink) {
+            unallocated += CONTAINING_RECORD(le2, space, list_entry)->size;
+        }
+    }
+
+    ExReleaseResourceLite(&Vcb->chunk_lock);
+
+    if (Vcb->data_flags & (BTRFS_BLOCK_GROUP_DUP | BTRFS_BLOCK_GROUP_RAID1 | BTRFS_BLOCK_GROUP_RAID10))
+        unallocated /= 2;
+    else if (Vcb->data_flags & BTRFS_BLOCK_GROUP_RAID1C3)
+        unallocated /= 3;
+    else if (Vcb->data_flags & BTRFS_BLOCK_GROUP_RAID1C4)
+        unallocated /= 4;
+
+    avail += unallocated;
+
+    // Keep room for the trees, and for changes to existing data, which are written to a new place.
+    spare = min(0x10000000, Vcb->superblock.total_bytes / 20);
+
+    if ((uint64_t)InterlockedAdd64(&Vcb->reserved, length) + spare > avail) {
+        InterlockedAdd64(&Vcb->reserved, -(LONG64)length);
+        return STATUS_DISK_FULL;
+    }
+
+    fcb->reserved += length;
+
+    return STATUS_SUCCESS;
+}
+
+void release_space(fcb* fcb, uint64_t length) {
+    length = min(length, fcb->reserved);
+
+    fcb->reserved -= length;
+    InterlockedAdd64(&fcb->Vcb->reserved, -(LONG64)length);
+}
+
 NTSTATUS extend_file(fcb* fcb, file_ref* fileref, uint64_t end, bool prealloc, PIRP Irp, LIST_ENTRY* rollback) {
     uint64_t oldalloc, newalloc;
     bool cur_inline;
     NTSTATUS Status;
 
     TRACE("(%p, %p, %I64x, %u)\n", fcb, fileref, end, prealloc);
+
+    if (!fcb->ads && !prealloc && !(fcb->atts & FILE_ATTRIBUTE_SPARSE_FILE) && end > fcb->Vcb->options.max_inline &&
+        end > (uint64_t)fcb->Header.AllocationSize.QuadPart) {
+        Status = reserve_space(fcb, sector_align(end, fcb->Vcb->superblock.sectorsize) - fcb->Header.AllocationSize.QuadPart);
+        if (!NT_SUCCESS(Status)) {
+            TRACE("no space to extend file\n");
+            return Status;
+        }
+    }
 
     if (fcb->ads) {
         if (end > 0xffff)
@@ -4831,6 +4901,9 @@ NTSTATUS write_file2(device_extension* Vcb, PIRP Irp, LARGE_INTEGER offset, void
 
         if (!no_buf)
             ExFreePool(data);
+
+        if (!pagefile)
+            release_space(fcb, end_data - start_data);
     }
 
     KeQuerySystemTime(&time);
@@ -5080,6 +5153,10 @@ NTSTATUS __stdcall drv_write(IN PDEVICE_OBJECT DeviceObject, IN PIRP Irp) {
                 wait = true;
 
             Status = write_file(Vcb, Irp, wait, false);
+
+            // Space from deleted files only comes back once the trees are written.
+            if (Status == STATUS_DISK_FULL && wait && !(Irp->Flags & IRP_PAGING_IO) && Vcb->need_write && NT_SUCCESS(do_flush(Vcb)))
+                Status = write_file(Vcb, Irp, wait, false);
         }
     } except (EXCEPTION_EXECUTE_HANDLER) {
         Status = GetExceptionCode();

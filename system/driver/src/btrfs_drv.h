@@ -317,6 +317,8 @@ typedef struct _fcb {
     LIST_ENTRY list_entry;
     LIST_ENTRY list_entry_all;
     LIST_ENTRY list_entry_dirty;
+
+    uint64_t reserved; // bytes the file has grown by that have no place on the disk yet
 } fcb;
 
 typedef struct _file_ref {
@@ -806,6 +808,7 @@ typedef struct _device_extension {
     LIST_ENTRY dirty_subvols;
     ERESOURCE dirty_subvols_lock;
     ERESOURCE chunk_lock;
+    volatile LONG64 reserved; // sum of every fcb's reserved
     HANDLE flush_thread_handle;
     KTIMER flush_thread_timer;
     KEVENT flush_thread_finished;
@@ -1430,6 +1433,7 @@ void __stdcall flush_thread(void* context);
 
 NTSTATUS do_write(device_extension* Vcb, PIRP Irp);
 NTSTATUS do_flush(device_extension* Vcb);
+void release_space(fcb* fcb, uint64_t length);
 NTSTATUS get_tree_new_address(device_extension* Vcb, tree* t, PIRP Irp);
 NTSTATUS flush_fcb(fcb* fcb, bool cache, LIST_ENTRY* batchlist, PIRP Irp);
 NTSTATUS write_data_phys(_In_ PDEVICE_OBJECT device, _In_ PFILE_OBJECT fileobj, _In_ uint64_t address,
