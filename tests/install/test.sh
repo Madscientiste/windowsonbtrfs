@@ -113,6 +113,10 @@ disk="$RUN/beside/disk.qcow2"
 same "while Windows read it"
 if [ -n "$VM" ]; then
     unlink "$LAB/vms/$VM"
+    disk="$RUN/vm/disk.qcow2"
+    find_windows "$disk"
+    part "$ESP_START" "$ESP_SIZE" "$TMP/new.boot"
+    mcopy -i "$TMP/new.boot" ::/EFI/Microsoft/Boot/freeldr.ini "$RUN/vm/" # for lab/update-driver.sh
     mv "$RUN/vm" "$LAB/vms/$VM"
 fi
 echo "PASS: Windows is installed in $((SECONDS - start)) s, and the Linux beside it did not change"

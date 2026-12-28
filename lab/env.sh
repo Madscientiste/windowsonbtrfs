@@ -77,6 +77,27 @@ pack_winbtrfs() {
     cp -r "$src"/btrfs.inf "$src"/btrfs-vol.inf "$src"/btrfs.cat "$src"/amd64 "$ROOT/tests/install-winbtrfs.ps1" "$dir/"
 }
 
+# find_windows DISK.qcow2: sets WIN_NUMBER, WIN_START and WIN_SIZE to the first partition of the type "basic data",
+# and ESP_START and ESP_SIZE to the last boot partition in front of it. Another system may have its own before those.
+# Without a Windows on the disk, they are empty.
+find_windows() {
+    local head found
+    head="$(mktemp)"
+    qemu-img convert -O raw --image-opts \
+        "driver=raw,offset=0,size=1048576,file.driver=qcow2,file.file.filename=$1" "$head"
+    truncate -s "$(qemu-img info --output=json "$1" | jq '."virtual-size"')" "$head"
+    # The copy lacks the backup partition table at the end of the disk, so sfdisk warns.
+    found="$(sfdisk --json "$head" 2>/dev/null | jq -r --arg head "$head" '
+        .partitiontable.partitions | sort_by(.start)
+        | (map(select(.type == "EBD0A0A2-B9E5-4433-87C0-68B6B72699C7"))[0] // empty) as $win
+        | (map(select(.type == "C12A7328-F81F-11D2-BA4B-00A0C93EC93B" and .start < $win.start))[-1]) as $esp
+        | [($win.node | ltrimstr($head)), $win.start * 512, $win.size * 512]
+          + (if $esp then [$esp.start * 512, $esp.size * 512] else [] end) | map(tostring) | join(" ")')"
+    unlink "$head"
+    # shellcheck disable=SC2034  # for the scripts that source this
+    read -r WIN_NUMBER WIN_START WIN_SIZE ESP_START ESP_SIZE <<<"$found"
+}
+
 # put_quibble ESP DIR INI: installs the Quibble build in DIR on ESP, a FAT partition for mtools.
 # Windows makes its own loader the first boot choice again once it can read this partition, and
 # that loader can't read btrfs. So Quibble takes its place too, and the original stays beside it.
