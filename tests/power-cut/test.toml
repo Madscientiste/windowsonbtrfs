@@ -1,0 +1,2 @@
+summary = "Cut the power while Windows writes, and look for lost files"
+layer = "damage"

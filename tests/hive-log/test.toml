@@ -1,0 +1,4 @@
+summary = "Repair a half-written registry, without a VM"
+layer = "quick"
+args = []
+needs = "DISK.qcow2"

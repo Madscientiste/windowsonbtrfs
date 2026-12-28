@@ -1,0 +1,2 @@
+summary = "Windows starts from btrfs, and its files survive a restart"
+layer = "features"

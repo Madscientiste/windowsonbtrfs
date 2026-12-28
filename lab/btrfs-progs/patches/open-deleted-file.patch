@@ -1,0 +1,18 @@
+--- a/check/main.c	2026-12-27 02:44:23.651994618 +0000
++++ b/check/main.c	2026-12-27 02:44:23.659994636 +0000
+@@ -3328,10 +3328,11 @@
+ 			ret = check_orphan_item(root, rec->ino);
+ 			if (ret == 0)
+ 				rec->errors &= ~I_ERR_NO_ORPHAN_ITEM;
+-			if (can_free_inode_rec(rec)) {
+-				free_inode_rec(rec);
+-				continue;
+-			}
++		}
++		/* A file deleted while open ends up here with nothing wrong. */
++		if (can_free_inode_rec(rec)) {
++			free_inode_rec(rec);
++			continue;
+ 		}
+ 
+ 		if (rec->ino == BTRFS_FREE_INO_OBJECTID) {

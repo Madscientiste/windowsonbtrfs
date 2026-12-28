@@ -1,29 +1,34 @@
 #!/usr/bin/env bash
-# Lab VMs in QEMU. Nothing here needs root, and no VM can reach the network.
+# Lab VMs in QEMU. Nothing here needs root, and no VM can reach the network. INTERNET=1 opens one way out:
+# the web proxy 10.0.2.100:8080, which refuses this computer and private networks (lab/internet.py).
 #
-#   lab/vm.sh install NAME ISO         install Windows unattended into a new base VM
+#   lab/vm.sh install NAME ISO         install Windows unattended into a new base VM; one
+#                                      that never finished is started over
 #   lab/vm.sh resume NAME              finish an install that stopped before its last step
 #   lab/vm.sh run NAME JOBDIR [DISK]...
 #                                      boot a throwaway copy of the base VM, run
 #                                      JOBDIR/run.ps1 inside it, copy its out/ back.
 #                                      Each DISK (a raw image) is attached as an extra drive.
+#   lab/vm.sh again RUNDIR             boot a VM that "run" made once more, with its disk as it is
 #   lab/vm.sh shot DIR OUT.png         screenshot of the VM running from DIR
 #
 # Watch any running VM with a VNC viewer on 127.0.0.1:5900+VNC (default VNC=1, port 5901).
-# MEM sets the VM memory (default 6G).
+# When Windows crashes, the VM stops and DIR/crash.log has the error's code. CRASH=pause freezes it instead.
+# MEM sets the VM memory (default 6G). HYPERV=0 hides the Hyper-V features from Windows:
+# upstream Quibble can hang with them. DISK_BUS=nvme makes the system disk an NVMe one, as in a laptop.
+# DISK2=FILE.qcow2 adds a second NVMe disk. The firmware's own boot list then decides what starts, or
+# BOOT_DISK2=1 starts the second disk's default loader. "run" writes to FILE itself, not to a copy.
+# SOUND=FILE.wav adds a sound card, and records what Windows plays.
 set -euo pipefail
 
-ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-LAB="$ROOT/.lab"
-OVMF_CODE=/usr/share/edk2/x64/OVMF_CODE.4m.fd
-OVMF_VARS=/usr/share/edk2/x64/OVMF_VARS.4m.fd
+. "$(dirname "$0")/env.sh"
 VNC="${VNC:-1}"
 JOB_MB=256
 
-die() { echo "error: $*" >&2; exit 1; }
-
 start_tpm() {
     local dir="$1"
+    [ "$(printf %s "$dir/tpm.sock" | wc -c)" -le 107 ] ||
+        die "Linux refuses a socket path over 107 characters: set RUN_DIR or LAB to a shorter folder than $dir"
     mkdir -p "$dir/tpm"
     swtpm socket --tpm2 --tpmstate dir="$dir/tpm" \
         --ctrl type=unixio,path="$dir/tpm.sock" --daemon --terminate
@@ -31,29 +36,46 @@ start_tpm() {
 
 # Prints the QEMU arguments shared by every lab VM, one per line.
 base_args() {
-    local dir="$1" disk="$2"
+    local dir="$1" disk="$2" cpu=host
+    local machine=q35,accel=kvm
+    # The marker comes from lab/secure-boot.sh.
+    if [ -e "$dir/secure-boot" ]; then
+        machine+=,smm=on
+        printf '%s\n' -global driver=cfi.pflash01,property=secure,value=on -global ICH9-LPC.disable_s3=1
+        OVMF_CODE="$OVMF_CODE_SECURE"
+    fi
+    local sysdev=ide-hd,bus=ide.0
+    [ "${DISK_BUS:-sata}" = sata ] || sysdev=nvme,serial=lab
+    [ -n "${DISK2:-}" ] || sysdev+=,bootindex=1
+    [ "${HYPERV:-1}" = 0 ] || cpu+=,hv_relaxed,hv_vapic,hv_spinlocks=0x1fff,hv_time,hv_crash
     printf '%s\n' \
         -name "lab-$(basename "$dir")" \
-        -machine q35,accel=kvm \
-        -cpu host,hv_relaxed,hv_vapic,hv_spinlocks=0x1fff,hv_time \
+        -machine "$machine" \
+        -cpu "$cpu" \
         -smp 4 -m "${MEM:-6G}" \
         -drive "if=pflash,format=raw,readonly=on,file=$OVMF_CODE" \
         -drive "if=pflash,format=raw,file=$dir/vars.fd" \
         -chardev "socket,id=chrtpm,path=$dir/tpm.sock" \
         -tpmdev emulator,id=tpm0,chardev=chrtpm -device tpm-tis,tpmdev=tpm0 \
-        -drive "if=none,id=sys,file=$disk,format=qcow2,discard=unmap" \
-        -device ide-hd,drive=sys,bus=ide.0,bootindex=1 \
-        -nic user,model=e1000e,restrict=on \
+        -drive "if=none,id=sys,file=$disk,format=qcow2,discard=unmap,detect-zeroes=unmap" \
+        -device "$sysdev,drive=sys" \
+        -nic "user,model=e1000e,restrict=on${INTERNET:+,guestfwd=tcp:10.0.2.100:8080-cmd:python3 -I $ROOT/lab/internet.py}" \
         -device qemu-xhci -device usb-tablet \
+        -action "panic=${CRASH:-shutdown}" -d guest_errors -D "$dir/crash.log" \
         -display none -vnc "127.0.0.1:$VNC" \
         -qmp "unix:$dir/qmp.sock,server=on,wait=off" \
         -serial "file:$dir/serial.log"
+    [ -z "${SOUND:-}" ] || printf '%s\n' -audiodev "wav,id=sound,path=$SOUND" -device ich9-intel-hda -device hda-output,audiodev=sound
+    [ -z "${DISK2:-}" ] || printf '%s\n' \
+        -drive "if=none,id=sys2,file=$DISK2,format=qcow2,discard=unmap,detect-zeroes=unmap" \
+        -device "nvme,serial=lab2,drive=sys2${BOOT_DISK2:+,bootindex=1}"
 }
 
 cmd_install() {
     local name="${1:?name}" iso="${2:?iso}"
     local dir="$LAB/vms/$name"
-    [ -e "$dir" ] && die "$dir already exists"
+    [ ! -e "$dir/os.txt" ] || die "$name is already installed"
+    [ ! -S "$dir/qmp.sock" ] || ! python3 -I "$ROOT/lab/qmp.py" "$dir/qmp.sock" ping 2>/dev/null || die "$name is running"
     [ -f "$iso" ] || die "no ISO at $iso"
     mkdir -p "$dir"
     qemu-img create -q -f qcow2 "$dir/disk.qcow2" 80G
@@ -74,7 +96,7 @@ cmd_resume() {
     boot_base "$dir"
 }
 
-# Boots a base VM until it shuts down, checks that the first-logon script ran, then locks it.
+# Boots a base VM until it shuts down, checks that finish.ps1 ran, then locks it.
 boot_base() {
     local dir="$1"
     shift
@@ -85,8 +107,10 @@ boot_base() {
         -device ide-cd,drive=ans,bus=ide.2 \
         || die "the VM did not finish (QEMU exit $?)"
 
-    # The first-logon script writes this file just before it shuts the VM down.
-    virt-cat -a "$dir/disk.qcow2" /lab/os.txt >"$dir/os.txt.part" || die "the first-logon step did not run"
+    # finish.ps1 sends these lines over the serial port just before it shuts the VM down.
+    if grep -a '^LAB-ERROR' "$dir/serial.log"; then die "finish.ps1 failed in the VM"; fi
+    tr -d '\r' <"$dir/serial.log" | sed -n 's/^LAB-OS //p' >"$dir/os.txt.part"
+    [ -s "$dir/os.txt.part" ] || die "finish.ps1 did not run in the VM"
     mv "$dir/os.txt.part" "$dir/os.txt"
     chmod a-w "$dir/disk.qcow2" "$dir/vars.fd"
     echo "Base VM ready: $dir"
@@ -111,28 +135,48 @@ cmd_run() {
     # RUN_DIR lets a test keep the VM's files next to its own.
     local run="${RUN_DIR:-$LAB/runs/$(date +%Y%m%d-%H%M%S)-$name-$(basename "$jobdir")}"
     mkdir -p "$run"
+    # DISK_DIR puts what the VM writes somewhere else, such as in memory.
+    [ -z "${DISK_DIR:-}" ] || ln -s "$DISK_DIR/disk.qcow2" "$run/disk.qcow2"
     qemu-img create -q -f qcow2 -b "$base/disk.qcow2" -F qcow2 "$run/disk.qcow2"
     cp "$base/vars.fd" "$run/vars.fd" && chmod u+w "$run/vars.fd"
     cp -r "$base/tpm" "$run/tpm"
-    start_tpm "$run"
+    [ ! -e "$base/secure-boot" ] || cp "$base/secure-boot" "$run/"
     make_job_disk "$run/job.img" "$jobdir"
+    echo "Running $(basename "$jobdir") on $name in $run. Watch: VNC 127.0.0.1:$((5900 + VNC))"
+    boot_run "$run" "$@"
+}
 
+# boot_run RUNDIR [DISK]...: boots a run's VM until it shuts down, then copies its out/ back.
+boot_run() {
+    local run="$1"
+    shift
+    start_tpm "$run"
     mapfile -t args < <(base_args "$run" "$run/disk.qcow2")
+    # shellcheck disable=SC2054  # the commas belong to QEMU
     args+=(-drive "if=none,id=job,format=raw,file=$run/job.img" -device ide-hd,drive=job,bus=ide.1)
     local bus=2 disk
     for disk in "$@"; do
         [ "$bus" -le 5 ] || die "at most 4 extra disks"
-        args+=(-drive "if=none,id=x$bus,format=raw,file=$disk" -device "ide-hd,drive=x$bus,bus=ide.$bus")
+        case "$disk" in
+            *.iso) args+=(-drive "if=none,id=x$bus,media=cdrom,readonly=on,file=$disk" -device "ide-cd,drive=x$bus,bus=ide.$bus") ;;
+            *) args+=(-drive "if=none,id=x$bus,format=raw,file=$disk" -device "ide-hd,drive=x$bus,bus=ide.$bus") ;;
+        esac
         bus=$((bus + 1))
     done
 
-    echo "Running $(basename "$jobdir") on $name in $run. Watch: VNC 127.0.0.1:$((5900 + VNC))"
     local rc=0
     timeout "${RUN_TIMEOUT:-60m}" qemu-system-x86_64 "${args[@]}" || rc=$?
     mcopy -s -n -i "$run/job.img@@1M" ::/out "$run/" 2>/dev/null || true
+    ! grep -a "HV crash" "$run/crash.log" >&2 || die "Windows crashed; what the job wrote is in $run/out"
     [ "$rc" -eq 0 ] || die "QEMU exit $rc (124 means the run timed out); partial output in $run/out"
     echo "Run finished: $run"
-    cat "$run/out/status.txt" 2>/dev/null || echo "(no status.txt)"
+    if [ ! -f "$run/out/status.txt" ]; then
+        # ASLEEP=1: the job hibernates Windows, so it has not finished yet.
+        [ -n "${ASLEEP:-}" ] || die "the VM stopped, but the job never finished; see $run"
+        return 0
+    fi
+    # Windows PowerShell writes UTF-16.
+    ! tr -d '\0\r' <"$run/out/status.txt" | grep -a 'exit-error' >&2 || die "the job failed; see $run/out"
 }
 
 cmd_shot() {
@@ -140,9 +184,10 @@ cmd_shot() {
 }
 
 case "${1:-}" in
-    install) shift; cmd_install "$@" ;;
-    resume) shift; cmd_resume "$@" ;;
-    run) shift; cmd_run "$@" ;;
+    install) shift; find_ovmf; cmd_install "$@" ;;
+    resume) shift; find_ovmf; cmd_resume "$@" ;;
+    run) shift; find_ovmf; cmd_run "$@" ;;
+    again) shift; find_ovmf; boot_run "$(realpath "${1:?rundir}")" ;;
     shot) shift; cmd_shot "$@" ;;
-    *) sed -n '2,15p' "$0"; exit 1 ;;
+    *) sed -n '2,17p' "$0"; exit 1 ;;
 esac

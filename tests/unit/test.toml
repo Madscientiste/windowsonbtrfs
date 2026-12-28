@@ -1,0 +1,3 @@
+summary = "Unit tests of our Rust code"
+layer = "quick"
+args = []

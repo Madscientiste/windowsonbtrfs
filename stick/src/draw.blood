@@ -1,0 +1,279 @@
+/// Drawing in the boot menu's Fluent look. Sizes are the mock-up's pixels: `Gfx.unit` turns them
+/// into screen pixels.
+namespace stick
+
+const WHITE: u32 = 0xffffffu32
+const SOFT: u32 = 0xc8c8c8u32
+/// Text on something the mouse is pressing.
+const PRESSED: u32 = 0xc5c7cau32
+const DIM: u32 = 0x9a9a9au32
+const ACCENT: u32 = 0x60cdffu32
+const LOGO: u32 = 0x0078d4u32
+const RED: u32 = 0xff99a4u32
+const GREEN: u32 = 0x8fdc84u32
+
+struct Gfx {
+    width: u64
+    height: u64
+    unit: f32
+    left: f32
+    top: f32
+    fade: f32
+    shift: f32
+    canvas: Vec<u32>
+    background: Vec<u32>
+    g: u64
+    brush: u64
+    format: u64
+    regular: u64
+    semibold: u64
+    fonts: Vec<FontSlot>
+}
+
+@derive(Copy)
+struct FontSlot { size: f32, bold: bool, font: u64 }
+
+@derive(Copy)
+enum Align { Left, Center, Right }
+
+fn mix(a: f32, b: f32, t: f32) -> f32 { a + (b - a) * t }
+
+/// The mock-up's glow: an ellipse whose centre is just under the bottom of the screen. Four by four
+/// dithering hides the bands such a slow gradient would show.
+fn paint_background(mut g: Gfx) {
+    let w = g.width.to_f32()
+    let h = g.height.to_f32()
+    let dither: [f32; 16] = [0.0, 8.0, 2.0, 10.0, 12.0, 4.0, 14.0, 6.0, 3.0, 11.0, 1.0, 9.0, 15.0, 7.0, 13.0, 5.0]
+    for y in 0..g.height {
+        let dy: f32 = (y.to_f32() - h * 1.12) / (h * 0.95)
+        for x in 0..g.width {
+            let dx: f32 = (x.to_f32() - w * 0.5) / (w * 0.9)
+            let d: f32 = std.f32.min(std.f32.sqrt(dx * dx + dy * dy), 1.0)
+            let n: f32 = (dither[(y & 3u64) * 4u64 + (x & 3u64)] + 0.5) / 16.0
+            let near = d < 0.48
+            let t: f32 = if near { d / 0.48 } else { (d - 0.48) / 0.52 }
+            let r: f32 = if near { mix(27.0, 27.0, t) } else { mix(27.0, 28.0, t) }
+            let v: f32 = if near { mix(49.0, 38.0, t) } else { mix(38.0, 30.0, t) }
+            let b: f32 = if near { mix(72.0, 49.0, t) } else { mix(49.0, 34.0, t) }
+            g.background[y * g.width + x] = 0xff000000u32 | ((r + n).to_u32() << 16u32) | ((v + n).to_u32() << 8u32) | (b + n).to_u32()
+        }
+    }
+}
+
+fn Gfx.open(w: u64, h: u64) -> Gfx needs { Gdip } {
+    let token: u64 = 0
+    let _ = Gdip.startup(mut token, GdipInput { version: 1, callback: 0, no_thread: 0, no_codecs: 0 }, 0)
+    let unit: f32 = std.f32.max(h.to_f32() / 1080.0, 0.7) * 1.75
+    let g = Gfx {
+        width: w, height: h, unit
+        left: (w.to_f32() / unit - 712.0) / 2.0
+        top: std.f32.max((h.to_f32() / unit - 460.0) / 2.0, 0.0)
+        fade: 1.0, shift: 0.0
+        canvas: Vec.filled<u32>(w * h, 0u32)
+        background: Vec.filled<u32>(w * h, 0u32)
+        g: 0, brush: 0, format: 0, regular: 0, semibold: 0
+        fonts: []
+    }
+    paint_background(mut g)
+    let image: u64 = 0
+    let _ = Gdip.bitmap(w.to_i32(), h.to_i32(), (w * 4u64).to_i32(), 0xE200Bi32, mut g.canvas, mut image)
+    let _ = Gdip.graphics(image, mut g.g)
+    let _ = Gdip.smoothing(g.g, 4)
+    let _ = Gdip.pixel_offset(g.g, 4)
+    let _ = Gdip.text_hint(g.g, 4)
+    let _ = Gdip.text_contrast(g.g, 0)
+    let _ = Gdip.brush(0xffffffffu32, mut g.brush)
+    let _ = Gdip.typographic(mut g.format)
+    // no wrapping, no clipping, and spaces at the end count
+    let _ = Gdip.format_flags(g.format, 0x7804)
+    let fonts: u64 = 0
+    let _ = Gdip.fonts(mut fonts)
+    let _ = Gdip.add_font(fonts, wide("selawk.ttf"))
+    let _ = Gdip.add_font(fonts, wide("selawksb.ttf"))
+    let _ = Gdip.family(wide("Selawik"), fonts, mut g.regular)
+    let _ = Gdip.family(wide("Selawik Semibold"), fonts, mut g.semibold)
+    g
+}
+
+fn Gfx.argb(g: Gfx, color: u32, alpha: f32) -> u32 {
+    (std.f32.round(alpha * g.fade * 255.0).to_u32() << 24u32) | color
+}
+
+fn Gfx.px(g: Gfx, x: f32) -> f32 { (g.left + x) * g.unit }
+fn Gfx.py(g: Gfx, y: f32) -> f32 { (g.top + g.shift + y) * g.unit }
+
+fn Gfx.font(mut g: Gfx, size: f32, bold: bool) -> u64 needs { Gdip } {
+    for f in g.fonts {
+        if f.size == size && f.bold == bold { return f.font }
+    }
+    let font: u64 = 0
+    let _ = Gdip.font(if bold { g.semibold } else { g.regular }, size * g.unit, 0, 2, mut font)
+    g.fonts.push(FontSlot { size, bold, font })
+    font
+}
+
+/// Width of a text, in the mock-up's pixels.
+fn Gfx.measure(mut g: Gfx, s: str, size: f32, bold: bool) -> f32 needs { Gdip } {
+    let font = g.font(size, bold)
+    let text = wide(s)
+    let out = RectF { x: 0.0, y: 0.0, w: 0.0, h: 0.0 }
+    let fitted: i32 = 0
+    let lines: i32 = 0
+    let _ = Gdip.measure(g.g, text, -1, font, RectF { x: 0.0, y: 0.0, w: 0.0, h: 0.0 }, g.format, mut out, mut fitted, mut lines)
+    out.w / g.unit
+}
+
+/// Draws one line of text in a line box, the way a browser places it. `x` is the left side, the
+/// middle or the right side.
+fn Gfx.text(mut g: Gfx, s: str, x: f32, y: f32, line: f32, size: f32, bold: bool, color: u32, align: Align) needs { Gdip } {
+    let font = g.font(size, bold)
+    let start: f32 = match align {
+        .Left => x
+        .Center => x - g.measure(s, size, bold) / 2.0
+        .Right => x - g.measure(s, size, bold)
+    }
+    // Selawik's own measurements: 2027 up and 431 down for browsers, 2210 up for GDI+, out of 2048
+    let baseline: f32 = y + (line - size * 1.2002) / 2.0 + size * 0.98975
+    let py: f32 = std.f32.round(g.py(baseline)) - size * 1.0791 * g.unit
+    let _ = Gdip.brush_color(g.brush, g.argb(color, 1.0))
+    let _ = Gdip.draw_string(g.g, wide(s), -1, font, RectF { x: g.px(start), y: py, w: 0.0, h: 0.0 }, g.format, g.brush)
+}
+
+/// A path with round corners, in screen pixels.
+fn round_path(x: f32, y: f32, w: f32, h: f32, r: f32) -> u64 needs { Gdip } {
+    let p: u64 = 0
+    let _ = Gdip.path(0, mut p)
+    if r <= 0.1 {
+        let _ = Gdip.path_line(p, x, y, x + w, y)
+        let _ = Gdip.path_line(p, x + w, y + h, x, y + h)
+    } else {
+        let d: f32 = r * 2.0
+        let _ = Gdip.path_arc(p, x, y, d, d, 180.0, 90.0)
+        let _ = Gdip.path_arc(p, x + w - d, y, d, d, 270.0, 90.0)
+        let _ = Gdip.path_arc(p, x + w - d, y + h - d, d, d, 0.0, 90.0)
+        let _ = Gdip.path_arc(p, x, y + h - d, d, d, 90.0, 90.0)
+    }
+    let _ = Gdip.path_close(p)
+    p
+}
+
+/// Edges land on whole pixels, so that a row and its border stay sharp.
+fn Gfx.box(g: Gfx, x: f32, y: f32, w: f32, h: f32, r: f32, color: u32, alpha: f32) needs { Gdip } {
+    let x0 = std.f32.round(g.px(x))
+    let y0 = std.f32.round(g.py(y))
+    let p = round_path(x0, y0, std.f32.max(std.f32.round(w * g.unit), 1.0), std.f32.max(std.f32.round(h * g.unit), 1.0), r * g.unit)
+    let _ = Gdip.brush_color(g.brush, g.argb(color, alpha))
+    let _ = Gdip.fill(g.g, g.brush, p)
+    let _ = Gdip.path_delete(p)
+}
+
+/// The border lies inside the box, as in a browser.
+fn Gfx.border(g: Gfx, x: f32, y: f32, w: f32, h: f32, r: f32, width: f32, color: u32, alpha: f32, dashed: bool) needs { Gdip } {
+    let line: f32 = std.f32.max(std.f32.floor(width * g.unit), 1.0)
+    let x0: f32 = std.f32.round(g.px(x)) + line / 2.0
+    let y0: f32 = std.f32.round(g.py(y)) + line / 2.0
+    let p = round_path(x0, y0, std.f32.round(w * g.unit) - line, std.f32.round(h * g.unit) - line, r * g.unit - line / 2.0)
+    let pen: u64 = 0
+    let _ = Gdip.pen(g.argb(color, alpha), line, 2, mut pen)
+    if dashed { let _ = Gdip.pen_dash(pen, [3.0f32, 2.0f32], 2) }
+    let _ = Gdip.stroke(g.g, pen, p)
+    let _ = Gdip.pen_delete(pen)
+    let _ = Gdip.path_delete(p)
+}
+
+/// Fills a shape from icons.blood: 0 x y starts a line, 1 x y goes on, 2 and three points is a curve, 3 closes.
+fn Gfx.icon(g: Gfx, ops: [f32], x: f32, y: f32, size: f32, color: u32) needs { Gdip } {
+    let k: f32 = size / ops[0]
+    let p: u64 = 0
+    let _ = Gdip.path(1, mut p)
+    let i: u64 = 1
+    let px: f32 = 0.0
+    let py: f32 = 0.0
+    while i < ops.len() {
+        let op = ops[i]
+        if op == 3.0 {
+            let _ = Gdip.path_close(p)
+            i += 1
+            continue
+        }
+        let last: u64 = if op == 2.0 { i + 5 } else { i + 1 }
+        let nx = g.px(x + ops[last] * k)
+        let ny = g.py(y + ops[last + 1] * k)
+        if op == 0.0 {
+            let _ = Gdip.path_start(p)
+        } else if op == 1.0 {
+            let _ = Gdip.path_line(p, px, py, nx, ny)
+        } else {
+            let _ = Gdip.path_curve(p, px, py, g.px(x + ops[i + 1] * k), g.py(y + ops[i + 2] * k), g.px(x + ops[i + 3] * k), g.py(y + ops[i + 4] * k), nx, ny)
+        }
+        px = nx
+        py = ny
+        i = last + 2
+    }
+    let _ = Gdip.brush_color(g.brush, g.argb(color, 1.0))
+    let _ = Gdip.fill(g.g, g.brush, p)
+    let _ = Gdip.path_delete(p)
+}
+
+/// Crossed lines at 45 degrees inside a box.
+fn Gfx.crossed(g: Gfx, x: f32, y: f32, w: f32, h: f32, step: f32, color: u32, alpha: f32) needs { Gdip } {
+    let pen: u64 = 0
+    let _ = Gdip.pen(g.argb(color, alpha), 1.0 * g.unit, 2, mut pen)
+    let t: f32 = step / 2.0 - h
+    while t < w {
+        let from: f32 = std.f32.max(t, 0.0)
+        let to: f32 = std.f32.min(t + h, w)
+        let p: u64 = 0
+        let _ = Gdip.path(0, mut p)
+        let _ = Gdip.path_line(p, g.px(x + from), g.py(y + h - from + t), g.px(x + to), g.py(y + h - to + t))
+        let _ = Gdip.path_start(p)
+        let _ = Gdip.path_line(p, g.px(x + from), g.py(y + from - t), g.px(x + to), g.py(y + to - t))
+        let _ = Gdip.stroke(g.g, pen, p)
+        let _ = Gdip.path_delete(p)
+        t += step
+    }
+    let _ = Gdip.pen_delete(pen)
+}
+
+/// The turning part of Fluent's progress ring.
+fn Gfx.ring(g: Gfx, x: f32, y: f32, size: f32, turn: f32, color: u32) needs { Gdip } {
+    let r: f32 = size * 0.42 * g.unit
+    let p: u64 = 0
+    let _ = Gdip.path(0, mut p)
+    let _ = Gdip.path_arc(p, g.px(x + size / 2.0) - r, g.py(y + size / 2.0) - r, r * 2.0, r * 2.0, turn, 110.0)
+    let pen: u64 = 0
+    let _ = Gdip.pen(g.argb(color, 1.0), 1.5 * g.unit, 2, mut pen)
+    let _ = Gdip.pen_caps(pen, 2, 2, 2)
+    let _ = Gdip.stroke(g.g, pen, p)
+    let _ = Gdip.pen_delete(pen)
+    let _ = Gdip.path_delete(p)
+}
+
+fn Gfx.quad(g: Gfx, x: f32, y: f32, k: f32, color: u32, q: [f32]) needs { Gdip } {
+    let p: u64 = 0
+    let _ = Gdip.path(0, mut p)
+    for i in 0..3u64 {
+        let _ = Gdip.path_line(p, g.px(x + q[i * 2] * k), g.py(y + q[i * 2 + 1] * k), g.px(x + q[i * 2 + 2] * k), g.py(y + q[i * 2 + 3] * k))
+    }
+    let _ = Gdip.path_close(p)
+    let _ = Gdip.brush_color(g.brush, g.argb(color, 1.0))
+    let _ = Gdip.fill(g.g, g.brush, p)
+    let _ = Gdip.path_delete(p)
+}
+
+fn Gfx.windows_logo(g: Gfx, x: f32, y: f32, size: f32, ten: bool, color: u32) needs { Gdip } {
+    if ten {
+        let k: f32 = size / 88.0
+        g.quad(x, y, k, color, [0.0, 12.4, 35.7, 7.5, 35.7, 42.0, 0.0, 42.2])
+        g.quad(x, y, k, color, [40.0, 6.9, 87.3, 0.0, 87.3, 41.5, 40.0, 41.9])
+        g.quad(x, y, k, color, [0.0, 45.7, 35.7, 45.9, 35.7, 80.4, 0.0, 75.5])
+        g.quad(x, y, k, color, [40.0, 46.2, 87.3, 46.3, 87.3, 87.6, 40.0, 80.9])
+    } else {
+        let a: f32 = size * 0.474
+        let b: f32 = size * 0.526
+        g.box(x, y, a, a, 0.0, color, 1.0)
+        g.box(x + b, y, a, a, 0.0, color, 1.0)
+        g.box(x, y + b, a, a, 0.0, color, 1.0)
+        g.box(x + b, y + b, a, a, 0.0, color, 1.0)
+    }
+}

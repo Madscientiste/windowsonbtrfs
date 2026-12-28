@@ -1,0 +1,20 @@
+Tell Windows not to start its boot animation.
+
+Quibble gives Windows nothing to animate, so the animation thread ends at once. Its end needs
+Windows' background workers, which may not exist yet. Then Windows stops with error 0xA, about
+once in 40 starts, in ExpEnumerateNextActiveWorkSubQueue.
+
+diff --git a/src/boot.cpp b/src/boot.cpp
+--- a/src/boot.cpp
++++ b/src/boot.cpp
+@@ -405,8 +405,10 @@
+     if (options)
+         strcpy(str, options);
+     else
+         *str = 0;
+ 
++    strcpy(&str[strlen(str)], " NOGUIBOOT");
++
+     loader_block.LoadOptions = str;
+ 
+     *va = (uint8_t*)*va + (STACK_SIZE * EFI_PAGE_SIZE);

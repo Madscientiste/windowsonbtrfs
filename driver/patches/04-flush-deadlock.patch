@@ -1,0 +1,39 @@
+diff --git a/src/cache.c b/src/cache.c
+index 90b0e2a..b621bb4 100644
+--- a/src/cache.c
++++ b/src/cache.c
+@@ -25,7 +25,9 @@ static BOOLEAN __stdcall acquire_for_lazy_write(PVOID Context, BOOLEAN Wait) {
+ 
+     TRACE("(%p, %u)\n", Context, Wait);
+ 
+-    if (!ExAcquireResourceSharedLite(&fcb->Vcb->tree_lock, Wait))
++    // A program can hold tree_lock while Windows makes it wait for this very write. So don't queue
++    // behind a flush that waits for that program: all three would wait for ever.
++    if (!ExAcquireSharedStarveExclusive(&fcb->Vcb->tree_lock, Wait))
+         return false;
+ 
+     if (!ExAcquireResourceExclusiveLite(fcb->Header.Resource, Wait)) {
+diff --git a/src/fastio.c b/src/fastio.c
+index a3af055..25cbbcd 100644
+--- a/src/fastio.c
++++ b/src/fastio.c
+@@ -284,7 +284,8 @@ static NTSTATUS __stdcall fast_io_acquire_for_mod_write(PFILE_OBJECT FileObject,
+ 
+     // Make sure we don't get interrupted by the flush thread, which can cause a deadlock
+ 
+-    if (!ExAcquireResourceSharedLite(&fcb->Vcb->tree_lock, false))
++    // See acquire_for_lazy_write.
++    if (!ExAcquireSharedStarveExclusive(&fcb->Vcb->tree_lock, false))
+         return STATUS_CANT_WAIT;
+ 
+     if (!ExAcquireResourceExclusiveLite(fcb->Header.Resource, false)) {
+@@ -334,7 +335,8 @@ static NTSTATUS __stdcall fast_io_acquire_for_ccflush(PFILE_OBJECT FileObject, P
+     if (!fcb)
+         return STATUS_INVALID_PARAMETER;
+ 
+-    ExAcquireResourceSharedLite(&fcb->Vcb->tree_lock, true);
++    // See acquire_for_lazy_write.
++    ExAcquireSharedStarveExclusive(&fcb->Vcb->tree_lock, true);
+     ExAcquireResourceExclusiveLite(fcb->Header.Resource, true);
+ 
+     IoSetTopLevelIrp((PIRP)FSRTL_CACHE_TOP_LEVEL_IRP);

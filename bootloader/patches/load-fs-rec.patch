@@ -1,0 +1,19 @@
+Load Fs_Rec, the driver that recognises file systems.
+
+It has a driver type of its own, which Quibble skipped. Without it, Windows never starts the
+FAT and NTFS drivers when a disk needs them.
+
+diff --git a/src/boot.cpp b/src/boot.cpp
+index 64492e1..777a7ca 100644
+--- a/src/boot.cpp
++++ b/src/boot.cpp
+@@ -1426,7 +1426,8 @@ static EFI_STATUS load_drivers(EFI_BOOT_SERVICES* bs, EFI_REGISTRY_HIVE* hive, H
+ 
+         Status = hive->QueryValue(hive, key, L"Type", &type, &length, &reg_type);
+ 
+-        if (EFI_ERROR(Status) || reg_type != REG_DWORD || (type != SERVICE_KERNEL_DRIVER && type != SERVICE_FILE_SYSTEM_DRIVER)) {
++        if (EFI_ERROR(Status) || reg_type != REG_DWORD || (type != SERVICE_KERNEL_DRIVER && type != SERVICE_FILE_SYSTEM_DRIVER &&
++                                                              type != SERVICE_RECOGNIZER_DRIVER)) {
+             i++;
+             continue;
+         }

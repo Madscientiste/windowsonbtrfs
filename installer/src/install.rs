@@ -1,0 +1,336 @@
+use std::{
+    fs,
+    io::{Read, Write},
+    path::{Path, PathBuf},
+    process::{Command, Stdio},
+    time::Instant,
+};
+
+use anyhow::{Context, Result, bail, ensure};
+
+use crate::{
+    Install,
+    event::{Event, Reporter},
+    firmware::BootPartition,
+    plan::{Role, Target},
+    progress::percent,
+    windows,
+};
+
+/// The letters of the new partitions while we install.
+const BOOT: &str = "S:";
+const WINDOWS: &str = "W:";
+const LOG: &str = r"X:\wob-install.log";
+const NAME: &str = "Windows on btrfs";
+
+const STEPS: usize = 7;
+
+struct Job<'a> {
+    reporter: &'a Reporter,
+    step: usize,
+    /// The folder of our own files on the stick.
+    files: PathBuf,
+    log: fs::File,
+    /// The disk that got new partitions, and their unique numbers.
+    added: Option<(u32, Vec<[u8; 16]>)>,
+}
+
+pub fn run(options: &Install, reporter: &Reporter) -> Result<()> {
+    let clock = Instant::now();
+    let stick = windows::stick()?;
+    let mut job = Job {
+        reporter,
+        step: 0,
+        files: stick.join("wob"),
+        log: fs::File::create(LOG).context(LOG)?,
+        added: None,
+    };
+    let result = job.run(options, &stick);
+    if let Err(error) = &result {
+        writeln!(job.log, "error: {error:#}").ok();
+        if let Err(error) = job.undo() {
+            writeln!(job.log, "error: the new partitions are still there: {error:#}").ok();
+        }
+    }
+    // The log is the only trace of what went wrong, and X: is gone after a restart.
+    for folder in [stick.as_path(), Path::new(&format!(r"{BOOT}\"))] {
+        fs::copy(LOG, folder.join("wob-install.log")).ok();
+    }
+    result?;
+    reporter.say(&Event::Done {
+        seconds: clock.elapsed().as_secs(),
+    });
+    Ok(())
+}
+
+impl Job<'_> {
+    fn run(&mut self, options: &Install, stick: &Path) -> Result<()> {
+        // Look for every file first. A missing one must not leave a half-made disk.
+        let image = ["install.wim", "install.esd", "install.swm"]
+            .map(|name| stick.join("sources").join(name))
+            .into_iter()
+            .find(|path| path.is_file())
+            .context("the stick has no Windows install file")?;
+        for file in [
+            r"driver\btrfs.sys",
+            r"system32\ubtrfs.dll",
+            r"loader\quibble.efi",
+            r"loader\btrfs.efi",
+        ] {
+            ensure!(
+                self.files.join(file).is_file(),
+                "the stick misses wob\\{file}"
+            );
+        }
+
+        self.step("partitions");
+        let disks = windows::disks()?;
+        for disk in &disks {
+            writeln!(self.log, "{disk:?}")?;
+        }
+        let disk = disks
+            .into_iter()
+            .find(|disk| disk.number == options.disk)
+            .with_context(|| format!("there is no disk {}", options.disk))?;
+        let target = match options.free_space {
+            Some(start) => Target::FreeSpace(start),
+            None => Target::WholeDisk,
+        };
+        let plan = disk.plan(target, options.size)?;
+        writeln!(self.log, "{plan:?}")?;
+        let made = windows::write_partitions(&disk, &plan)?;
+        self.added = Some((disk.number, made.iter().map(|p| p.id).collect()));
+        let of = |role| {
+            made.iter()
+                .find(|p| p.role == role)
+                .context("a partition is missing")
+        };
+        let (boot, main) = (of(Role::Boot)?, of(Role::Windows)?);
+
+        self.step("format");
+        windows::give_letter(disk.number, boot.number, BOOT)?;
+        self.run_tool("format.com", &[BOOT, "/fs:fat32", "/q", "/y", "/v:WOBBOOT"])?;
+        windows::give_letter(disk.number, main.number, WINDOWS)?;
+        fs::copy(
+            self.files.join(r"system32\ubtrfs.dll"),
+            r"X:\Windows\System32\ubtrfs.dll",
+        )?;
+        let format = self.files.join(r"system32\mkbtrfs.exe");
+        self.run_tool(&format.to_string_lossy(), &[WINDOWS, "Windows"])?;
+        // The driver reads its settings when it first sees a disk, so it starts after the format.
+        let id = windows::btrfs_id(disk.number, main)?;
+        windows::start_driver(&self.files.join(r"driver\btrfs.sys"), &id)?;
+        windows::mount_btrfs(&id, WINDOWS)?;
+        writeln!(self.log, "btrfs {id}")?;
+
+        self.step("windows files");
+        let mut args = vec![
+            "/English".into(),
+            "/Apply-Image".into(),
+            format!("/ImageFile:{}", image.display()),
+            format!("/Index:{}", options.image),
+            format!(r"/ApplyDir:{WINDOWS}\"),
+        ];
+        if image.extension().is_some_and(|kind| kind == "swm") {
+            args.push(format!(
+                "/SWMFile:{}",
+                image.with_file_name("install*.swm").display()
+            ));
+        }
+        self.run_tool("dism.exe", &args)?;
+
+        self.step("driver");
+        let system32 = format!(r"{WINDOWS}\Windows\System32");
+        fs::copy(
+            self.files.join(r"driver\btrfs.sys"),
+            format!(r"{system32}\drivers\btrfs.sys"),
+        )?;
+        copy_folder(&self.files.join("system32"), Path::new(&system32))?;
+        self.add_service(&system32, &id)?;
+
+        self.step("boot loader");
+        // Without /nofirmwaresync, it would change the boot entry of a Windows that is already there.
+        self.run_tool(
+            "bcdboot.exe",
+            &[
+                &format!(r"{WINDOWS}\Windows"),
+                "/s",
+                BOOT,
+                "/f",
+                "UEFI",
+                "/nofirmwaresync",
+            ],
+        )?;
+        self.put_loader(&id)?;
+
+        self.step("settings");
+        let answers = self.files.join("unattend.xml");
+        if answers.is_file() {
+            let panther = format!(r"{WINDOWS}\Windows\Panther");
+            fs::create_dir_all(&panther)?;
+            fs::copy(answers, format!(r"{panther}\unattend.xml"))?;
+        }
+        let extra = self.files.join("extra");
+        if extra.is_dir() {
+            copy_folder(&extra, Path::new(&format!(r"{WINDOWS}\")))?;
+        }
+
+        self.step("boot entry");
+        windows::flush(WINDOWS)?;
+        windows::flush(BOOT)?;
+        windows::add_boot_entry(
+            NAME,
+            &BootPartition {
+                number: boot.number,
+                start: boot.start,
+                size: boot.size,
+                sector: boot.sector,
+                id: boot.id,
+            },
+            r"\EFI\Microsoft\Boot\bootmgfw.efi",
+        )
+    }
+
+    /// Gives the free space back, so that the user can try again.
+    fn undo(&mut self) -> Result<()> {
+        let Some((disk, ids)) = self.added.take() else {
+            return Ok(());
+        };
+        for letter in [WINDOWS, BOOT] {
+            windows::dismount(letter).ok();
+        }
+        windows::remove_partitions(disk, &ids)?;
+        writeln!(self.log, "removed the new partitions")?;
+        Ok(())
+    }
+
+    fn step(&mut self, name: &str) {
+        self.step += 1;
+        writeln!(self.log, "== {name}").ok();
+        self.reporter.say(&Event::Step {
+            name,
+            number: self.step,
+            of: STEPS,
+        });
+    }
+
+    /// Runs a Windows tool. Its text goes to the log, and its percentages to the screen.
+    fn run_tool(&mut self, tool: &str, args: &[impl AsRef<std::ffi::OsStr>]) -> Result<()> {
+        let mut child = Command::new(tool)
+            .args(args)
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::inherit())
+            .spawn()
+            .with_context(|| format!("could not start {tool}"))?;
+        let mut output = child.stdout.take().context("no output")?;
+        let (mut buffer, mut line, mut last) = ([0; 4096], String::new(), None);
+        loop {
+            let count = output.read(&mut buffer)?;
+            if count == 0 {
+                break;
+            }
+            for &byte in &buffer[..count] {
+                // Progress lines end with a carriage return only.
+                if byte != b'\r' && byte != b'\n' {
+                    line.push(byte as char);
+                    continue;
+                }
+                match percent(&line) {
+                    Some(percent) if last != Some(percent) => {
+                        last = Some(percent);
+                        self.reporter.say(&Event::Progress { percent });
+                    }
+                    Some(_) => {}
+                    None if line.trim().is_empty() => {}
+                    None => writeln!(self.log, "{line}")?,
+                }
+                line.clear();
+            }
+        }
+        let status = child.wait()?;
+        if !status.success() {
+            bail!("{tool} failed ({status}): see {LOG}");
+        }
+        Ok(())
+    }
+
+    /// Adds our driver to the new Windows, which is not running yet.
+    fn add_service(&mut self, system32: &str, btrfs: &str) -> Result<()> {
+        const HIVE: &str = r"HKLM\WOB";
+        self.run_tool(
+            "reg.exe",
+            &["load", HIVE, &format!(r"{system32}\config\SYSTEM")],
+        )?;
+        let key = format!(r"{HIVE}\ControlSet001\Services\btrfs");
+        let ours = format!(r"{key}\{btrfs}");
+        let pnp = format!(r"{HIVE}\ControlSet001\Control\Pnp");
+        let values = [
+            (&key, "Type", "REG_DWORD", "1"),
+            (&key, "Start", "REG_DWORD", "1"),
+            (&key, "ErrorControl", "REG_DWORD", "1"),
+            (
+                &key,
+                "ImagePath",
+                "REG_EXPAND_SZ",
+                r"system32\drivers\btrfs.sys",
+            ),
+            (&key, "Group", "REG_SZ", "File System"),
+            (&key, "DisplayName", "REG_SZ", "btrfs"),
+            // Windows may read the disk of a Linux beside it, and only write to its own.
+            (&key, "Readonly", "REG_DWORD", "1"),
+            (&ours, "Readonly", "REG_DWORD", "0"),
+            // Windows looks for its disk once, and stops when it comes late. This lets it retry for 30 seconds.
+            (&pnp, "PollBootPartitionTimeout", "REG_DWORD", "30000"),
+        ];
+        let result = values.iter().try_for_each(|(key, name, kind, value)| {
+            self.run_tool(
+                "reg.exe",
+                &["add", key, "/v", name, "/t", kind, "/d", value, "/f"],
+            )
+        });
+        self.run_tool("reg.exe", &["unload", HIVE])?;
+        result
+    }
+
+    /// Puts our loader where the firmware and Windows look for Microsoft's, and keeps Microsoft's beside it.
+    fn put_loader(&self, btrfs: &str) -> Result<()> {
+        let efi = PathBuf::from(format!(r"{BOOT}\EFI"));
+        let microsoft = efi.join(r"Microsoft\Boot");
+        fs::rename(
+            microsoft.join("bootmgfw.efi"),
+            microsoft.join("bootmgfw-microsoft.efi"),
+        )?;
+        let settings = format!(
+            "[FREELOADER]\r\nDefaultOS=Windows\r\nTimeOut=3\r\n\r\n[Operating Systems]\r\nWindows=\"{NAME}\"\r\n\r\n\
+             [Windows]\r\nSystemPath=btrfs({btrfs})\\Windows\r\nOptions=/TESTSIGNING\r\n"
+        );
+        for (folder, name) in [
+            (efi.join("Boot"), "bootx64.efi"),
+            (microsoft, "bootmgfw.efi"),
+        ] {
+            fs::create_dir_all(folder.join("drivers"))?;
+            fs::copy(self.files.join(r"loader\quibble.efi"), folder.join(name))?;
+            fs::copy(
+                self.files.join(r"loader\btrfs.efi"),
+                folder.join(r"drivers\btrfs.efi"),
+            )?;
+            fs::write(folder.join("freeldr.ini"), &settings)?;
+        }
+        Ok(())
+    }
+}
+
+fn copy_folder(from: &Path, to: &Path) -> Result<()> {
+    fs::create_dir_all(to)?;
+    for entry in fs::read_dir(from)? {
+        let entry = entry?;
+        let target = to.join(entry.file_name());
+        if entry.file_type()?.is_dir() {
+            copy_folder(&entry.path(), &target)?;
+        } else {
+            fs::copy(entry.path(), &target).with_context(|| target.display().to_string())?;
+        }
+    }
+    Ok(())
+}

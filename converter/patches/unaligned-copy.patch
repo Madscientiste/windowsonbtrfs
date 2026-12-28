@@ -1,0 +1,31 @@
+Copy words to unaligned addresses with memcpy.
+
+The old code told the compiler that the addresses were aligned. At -O3, GCC 14 and 15 then skip
+some bytes, so runs of zeros in WOF-compressed files hold other data. Windows 11 keeps most of
+its system files compressed that way.
+
+diff --git a/src/ebiggers/decompress_common.h b/src/ebiggers/decompress_common.h
+index 33f644c..7ad60a2 100644
+--- a/src/ebiggers/decompress_common.h
++++ b/src/ebiggers/decompress_common.h
+@@ -416,7 +416,10 @@ make_huffman_decode_table(u16 decode_table[], unsigned num_syms,
+ static forceinline void
+ copy_word_unaligned(const void *src, void *dst)
+ {
+-	*(machine_word_t*)dst = *(machine_word_t*)src;
++	machine_word_t v;
++
++	memcpy(&v, src, WORDBYTES);
++	memcpy(dst, &v, WORDBYTES);
+ }
+ 
+ static forceinline machine_word_t
+@@ -512,7 +515,7 @@ lz_copy(u32 length, u32 offset, u8 *out_begin, u8 *out_next, u8 *out_end,
+ 			 * if the data contains many repeated bytes. */
+ 			machine_word_t v = repeat_byte(*(out_next - 1));
+ 			do {
+-				*(machine_word_t*)out_next = v;
++				memcpy(out_next, &v, WORDBYTES);
+ 				src += WORDBYTES;
+ 				out_next += WORDBYTES;
+ 			} while (out_next < end);

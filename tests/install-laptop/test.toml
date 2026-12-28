@@ -1,0 +1,3 @@
+summary = "Install Windows on a computer like Shaade's laptop, beside another Windows and a Linux"
+layer = "story"
+args = []

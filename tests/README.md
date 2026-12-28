@@ -1,0 +1,168 @@
+# Tests
+
+Each folder is one test. `cargo wob test` lists them, and `cargo wob test NAME` runs one. A test works on
+a throwaway copy of a VM, so nothing it breaks stays broken.
+
+A test has three parts:
+
+- **`test.toml`:** one line that says what the test proves, its layer, and the arguments of its script.
+- **`job/run.ps1`:** what runs inside Windows.
+- **`test.sh`:** starts and stops the VM, then checks the result. A test without one only runs its job.
+
+For a quick try, no test is needed. This runs one line in a throwaway Windows and prints the answer:
+
+```sh
+cargo wob try -c 'Get-Volume -DriveLetter C'
+```
+
+## The layers
+
+`cargo wob test --layer NAME` runs all the tests of a layer, one after the other.
+
+| Layer | What it needs | When to run it |
+| --- | --- | --- |
+| `quick` | No VM, a few seconds | on every change |
+| `features` | A throwaway VM per test | when the driver or the boot loader changes |
+| `damage` | A throwaway VM per test | before a merge |
+| `story` | A throwaway VM per test, for longer | before a release |
+| `speed` | The whole computer | when you work on speed |
+
+Two computers never give the same speed, so a benchmark always compares NTFS and btrfs on the same one.
+
+**Disk space:** when a test ends, `wob` removes its virtual disks and keeps the logs in `.lab/runs`. Start it
+with `KEEP=1` to look at the disks. A test makes small disks on top of a base VM, never full copies.
+
+## What each test does
+
+- **`install/test.sh [VM]`:** starts our USB stick in a VM, on a disk that already holds a Linux. Windows must
+  install in the free space, start from its own entry in the firmware's list, and leave the Linux as it was.
+  That Linux spans two partitions and has crashed, so its last file is only in its log. If Windows
+  shows that Linux disk, it must read its files, and must be refused when it writes. Today Windows does not
+  show it, so that part is skipped.
+- **`install-laptop/test.sh [VM]`:** the same installation on a computer with two disks. The first disk holds
+  an older Windows on NTFS and a free space. The second disk holds an Arch Linux and the only boot
+  partition, which all systems share. The new Windows must reach the desktop, the Linux must not change,
+  and the older Windows must still start.
+- **`data-drive/test.sh`:** Linux makes an 8 GiB btrfs disk with zstd compression
+  and 212 seed files. Windows installs WinBtrfs 1.10, reads the seed files, then writes,
+  renames, deletes, links and snapshots files. Linux then runs `btrfs check` with data
+  checksums and reads every file back with `btrfs restore`. The report is `report.md` in
+  the run folder.
+- **`reserved-space/test.sh VM`:** a program can reserve space for a file before it writes. The test makes 90
+  such files, deletes them, and cuts the power while some are still open. The disk check must find no lost
+  space, right after the cut and after the next start.
+- **`boot/job`:** runs in a Windows that boots from btrfs. It checks that `C:` is Btrfs, and
+  that Windows knows which partition it was started from. Windows must also use AVX, the wide
+  registers of the processor. It then writes a 50 MB file, reboots, and checks
+  that the file is intact.
+- **`features/job`:** tries the file features that Windows programs use, then Windows'
+  own repair and install tools. Run it on the NTFS VM too, to know which failures are normal.
+- **`power-cut/test.sh VM [CUTS]`:** stops the VM dead while it writes, starts it again, and
+  checks that no file Windows had called safe is lost.
+- **`registry-cut/test.sh VM [CUTS]`:** the same for a value in Windows' registry. With `WAIT=40`
+  the cut lands while Windows copies the registry, so the boot loader has to repair it.
+- **`hive-log/test.sh DISK`:** runs the boot loader's registry repair on Linux. It uses the disk
+  of a VM that was stopped dead, then damaged copies of its registry.
+- **`loader-signatures/test.sh DISK`:** runs the boot loader's signature check on Linux, on the boot
+  files of a VM's disk. Every boot file must pass. Then it changes one byte at a time, and each changed
+  copy must be refused. It takes about 2 minutes.
+- **`loader-rules/test.sh`:** checks the boot loader's rules that need no Windows disk, on Linux. Test
+  mode must not pass in any spelling. A signer without the code signing use must be refused. A second
+  signature inside the first must count. A 250-letter name must stay inside its message. It takes about
+  15 seconds, and needs the boot loader's sources from one build.
+- **`secure-boot/test.sh VM`:** needs a VM from `lab/secure-boot.sh`. A good Windows must start. Then
+  Windows asks for test mode, and the loader must ignore that. Windows also makes a driver without a
+  signature inside a boot driver, and the loader must find it in a catalog. Last, Linux changes one
+  byte of a boot driver, and the loader must refuse to start.
+- **`full-disk/job`:** fills the disk. Windows must say that there is no space, keep the
+  older files, and work again after a delete.
+- **`snapshot/test.sh VM`:** takes snapshots, breaks Windows on purpose, then picks a
+  snapshot in the boot menu. The old state must be back.
+- **`snapshot-after-cut/test.sh VM`:** cuts the power while Windows writes safely, then starts
+  a snapshot. Those last writes are only in the driver's log, and starting a snapshot writes on
+  the disk. The other Windows must still have every one of them.
+- **`fl-studio/test.sh VM`:** installs the trial of FL Studio from the internet. It plays a demo song, exports
+  it as a sound file, restarts Windows and does both again. QEMU records what Windows plays, and the test
+  checks that there is music. It can't measure the delay of the sound, or test real music hardware.
+- **`apps/test.sh VM`:** installs Chrome, VS Code and VLC from the internet and uses each one: web pages, a
+  speed test, two downloads, a text file, a video. Windows then restarts, and all three must work again.
+  Each step has a time, and most have a screenshot. Run it on the NTFS VM too, to compare. This test and
+  `fl-studio` are the only ones with internet. Their Windows can't reach this computer or private networks.
+- **`safe-write-cut/test.sh VM [CUTS]`:** three programs overwrite parts of their files, and
+  Windows confirms each write as safe. The power is cut, and every confirmed write must still be there.
+  When a cut leaves the driver's log on the disk, a real Linux kernel replays that log on a copy. It has
+  to find the same writes.
+- **`linux-log/test.sh VM`:** the other way round. Linux writes to a file on the Windows disk
+  and crashes, so the change is only in Linux's log. Windows must find it.
+- **`low-memory/test.sh VM [SECONDS]`:** a VM with 3 GB of memory runs a program that wants 4 GB,
+  while four others save files. Windows must not freeze. `KEEP=1` leaves a frozen VM running.
+- **`hibernate/test.sh VM`:** Windows hibernates, and must go on where it was at the next
+  start. The power is cut right after: the saved session must be unusable by then. Windows then
+  hibernates twice more. The first time, the VM comes back with less memory. The second time, the
+  boot manager's settings are hidden, so it stops on its error screen. Both times, Windows must
+  then start fresh.
+- **`changed-while-asleep/test.sh VM [--untouched]`:** Windows hibernates while it writes, and
+  Linux then adds 200 files to its disk. Windows must start fresh, and the 200 files must stay whole.
+  With `--untouched` Linux adds nothing, and Windows must go on where it was.
+- **`windows-update/test.sh VM`:** installs a real monthly Windows update (a 5 GB download),
+  restarts, and compares the version number. Run it on an NTFS VM too, to know that the update is good.
+- **`resize/test.sh VM [GIB]`:** shrinks `C:` to 25 GiB with `wob-resize`, while two programs write
+  files. Windows first writes 768 MB that the driver may have to move. Before that, it turns off its
+  page file and memory dumps, because the driver can't move them. Windows restarts, then `C:` grows
+  into all the free space, and 16 files of 1 GB fill it before the next restart. Each time, every file
+  must be whole. Linux then checks the disk, and only the size of `C:` may change in the partition
+  table. It needs a driver with patches 45 and 46.
+- **`resize-cut/test.sh VM [GIB] [WHEN]`:** cuts the power during a shrink. With `move`, the default,
+  the cut comes while the driver moves data. With `partition`, it comes right as the partition
+  changes. The disk check must be clean, and the partition must not be smaller than the file system.
+  After the restart, the files must be whole, and the same shrink must work.
+- **`random-writes/test.sh VM [SECONDS]`:** four programs change files at random, and compare
+  each file with a copy in memory. Then again after a reboot.
+- **`shrink-while-reading/test.sh VM [SECONDS]`:** 16 programs open, read, shorten and close the same
+  files, over and over. No program may get stuck, and what was cut off must come back as zeros.
+- **`changing-memory/job`:** writes files while another thread changes the same memory. Windows must
+  still be able to read every block.
+- **`ntfs-checks/test.sh VM`:** tries each Windows file that insists on the name "NTFS". The checks are
+  written in `driver/ntfs-checks.toml`. Run it on the NTFS VM too, to know that the checks are right.
+- **`ntfs-scan/test.sh`:** tests `driver/ntfs-scan.py` on small made-up programs. It must find the text and
+  the functions that use it, and compare them with an inventory. A new file must never get "NTFS".
+- **`sysmain/job`:** lists volumes the way SysMain does, and C: must be in the list. Windows must show C:
+  once, as a started device. SysMain must run after two boots and after 5 restarts. It fails without
+  patch 41, which makes the boot volume a device that Windows knows.
+- **`kernel-marks/job`:** a program writes named marks on files. Its own must stay, those of Windows' kernel
+  must be dropped, and more than 64 KB must be refused. Run it on the NTFS VM too: both must pass.
+- **`transactions/test.sh VM`:** changes files inside a transaction, a group of changes that all happen
+  or none does. After a commit the files must be the same as without a transaction. After a rollback, or
+  when the program dies, every file must be as it was: content, times, access rules and extended
+  attributes. It also tries what other programs do meanwhile: they read the files, hold them open, or
+  want to write them. It tries that again 36 seconds later, once the driver has forgotten the files. The
+  rollback then puts back a file that grew twice and is still open. More cases cover a file that is
+  deleted and then changed, a delete that is taken back, two transactions on one file, and symbolic
+  links. A delete with POSIX rules must wait for the handles of its transaction. On btrfs, no program
+  may write into the driver's undo folders. The kept copy of a file that was just made must be readable
+  there. A file of a second subvolume must be refused.
+  The test attaches a second btrfs volume of 1 GB, with three files that Linux wrote. A transaction
+  deletes one of them. The volume must then refuse a lock. It is dismounted before a rollback, and before a commit, which
+  must fail. Each time the file must be as it was once Windows has mounted the volume again.
+  The job stops two Windows services that write a file on each new volume. Windows' cache keeps such
+  a file open, and a dismounted volume stays in memory as long as a file is open.
+  Run it on the NTFS VM too: it skips some cases there, and says why.
+  Which case Windows stopped in is in `out/progress.txt`.
+  `TEST_BUILD=1` wants a test build of the driver (`DEFINE=TXF_TEST driver/build.sh`). Then a failed
+  transaction must not be committed. One rollback must try a step again and end. Two rollbacks stop
+  on purpose, one of them for low memory, and a program then writes new content into their files.
+  Windows starts a second time. Both must be left alone, with the new content, until an administrator
+  removes their folders. A third rollback stops on the second volume, and the volume is dismounted
+  in the 800 ms that the driver tries again. The driver's log must also show that every file a rollback
+  put back has its checksums in memory.
+- **`transactions-cut/test.sh VM [CUTS]`:** the power is cut in the middle of transactions. At the
+  next start, each folder must hold all the changes of its transaction or none of them. It must hold
+  all of them when Windows had confirmed the transaction. For the first cut, one transaction makes
+  all its changes and they are saved. So the next start always has one to undo. The other cuts come
+  at random.
+- **`link-list/job`:** makes 600 links, then compares the volume's hidden list of links with a walk
+  through all folders. The setup of a new Windows reads that list.
+- **`same-name/test.sh VM [SECONDS]`:** four programs create the same file at once. Exactly one may
+  succeed each time.
+- **`benchmark/test.sh ROUNDS VM VM...`:** compares the speed of the same Windows in several
+  VMs. Run nothing else on the machine during it.

@@ -1,0 +1,228 @@
+diff --git a/src/btrfs.c b/src/btrfs.c
+index 78d7c9b..16dde1b 100755
+--- a/src/btrfs.c
++++ b/src/btrfs.c
+@@ -1781,6 +1781,7 @@ void reap_fcb(fcb* fcb) {
+ 
+     ExDeleteResourceLite(&fcb->nonpaged->resource);
+     ExDeleteResourceLite(&fcb->nonpaged->paging_resource);
++    ExDeleteResourceLite(&fcb->nonpaged->size_lock);
+     ExDeleteResourceLite(&fcb->nonpaged->dir_children_lock);
+ 
+     ExFreeToNPagedLookasideList(&fcb->Vcb->fcb_np_lookaside, fcb->nonpaged);
+@@ -2438,6 +2439,34 @@ NTSTATUS delete_fileref(_In_ file_ref* fileref, _In_ bool make_orphan, _In_opt_
+     return STATUS_SUCCESS;
+ }
+ 
++// Drops the cache of a file that its last program has closed.
++static void purge_closed_file(fcb* fcb, file_ref* fileref) {
++    IO_STATUS_BLOCK iosb;
++    LARGE_INTEGER offset;
++    int64_t size;
++
++    ExAcquireResourceSharedLite(&fcb->Vcb->tree_lock, true);
++    ExAcquireResourceExclusiveLite(fcb->Header.Resource, true);
++
++    // Another program can have opened it by now, and what that one wrote must not get lost.
++    if (!fileref || fileref->open_count == 0)
++        CcFlushCache(&fcb->nonpaged->segment_object, NULL, 0, &iosb);
++
++    ExReleaseResourceLite(&fcb->Vcb->tree_lock);
++
++    if (!fileref || fileref->open_count == 0) {
++        size = max(fcb->Header.FileSize.QuadPart, fcb->Header.AllocationSize.QuadPart);
++
++        // Never with a length of 0: that waits for ever if the file is still mapped, and makes
++        // CcSetFileSizes do the same later on.
++        for (offset.QuadPart = 0; offset.QuadPart < size; offset.QuadPart += 0x40000000) {
++            CcPurgeCacheSection(&fcb->nonpaged->segment_object, &offset, (ULONG)min(size - offset.QuadPart, 0x40000000), false);
++        }
++    }
++
++    ExReleaseResourceLite(fcb->Header.Resource);
++}
++
+ _Dispatch_type_(IRP_MJ_CLEANUP)
+ _Function_class_(DRIVER_DISPATCH)
+ static NTSTATUS __stdcall drv_cleanup(_In_ PDEVICE_OBJECT DeviceObject, _In_ PIRP Irp) {
+@@ -2611,12 +2640,7 @@ static NTSTATUS __stdcall drv_cleanup(_In_ PDEVICE_OBJECT DeviceObject, _In_ PIR
+             if (!NT_SUCCESS(iosb.Status))
+                 ERR("CcFlushCache returned %08lx\n", iosb.Status);
+ 
+-            if (!ExIsResourceAcquiredSharedLite(fcb->Header.PagingIoResource)) {
+-                ExAcquireResourceExclusiveLite(fcb->Header.PagingIoResource, true);
+-                ExReleaseResourceLite(fcb->Header.PagingIoResource);
+-            }
+-
+-            CcPurgeCacheSection(FileObject->SectionObjectPointer, NULL, 0, false);
++            purge_closed_file(fcb, fileref);
+ 
+             TRACE("flushed cache on close (FileObject = %p, fcb = %p, AllocationSize = %I64x, FileSize = %I64x, ValidDataLength = %I64x)\n",
+                   FileObject, fcb, fcb->Header.AllocationSize.QuadPart, fcb->Header.FileSize.QuadPart, fcb->Header.ValidDataLength.QuadPart);
+diff --git a/src/btrfs_drv.h b/src/btrfs_drv.h
+index 9743581..1bc093a 100755
+--- a/src/btrfs_drv.h
++++ b/src/btrfs_drv.h
+@@ -207,6 +207,7 @@ typedef struct _fcb_nonpaged {
+     SECTION_OBJECT_POINTERS segment_object;
+     ERESOURCE resource;
+     ERESOURCE paging_resource;
++    ERESOURCE size_lock; // the cache of a file must not be used while it learns a new size; before Header.Resource
+     ERESOURCE dir_children_lock;
+     struct _page_file* page_file; // for paging on a page file, see pagefile.c
+ } fcb_nonpaged;
+diff --git a/src/cache.c b/src/cache.c
+index b621bb4..f3b5534 100644
+--- a/src/cache.c
++++ b/src/cache.c
+@@ -64,9 +64,15 @@ static BOOLEAN __stdcall acquire_for_read_ahead(PVOID Context, BOOLEAN Wait) {
+ 
+     TRACE("(%p, %u)\n", Context, Wait);
+ 
+-    if (!ExAcquireResourceSharedLite(fcb->Header.Resource, Wait))
++    // CcSetFileSizes waits for ever if the pages it drops are read again, and only read-ahead goes by the old size.
++    if (!ExAcquireResourceSharedLite(&fcb->nonpaged->size_lock, Wait))
+         return false;
+ 
++    if (!ExAcquireResourceSharedLite(fcb->Header.Resource, Wait)) {
++        ExReleaseResourceLite(&fcb->nonpaged->size_lock);
++        return false;
++    }
++
+     IoSetTopLevelIrp((PIRP)FSRTL_CACHE_TOP_LEVEL_IRP);
+ 
+     return true;
+@@ -79,6 +85,7 @@ static void __stdcall release_from_read_ahead(PVOID Context) {
+     TRACE("(%p)\n", Context);
+ 
+     ExReleaseResourceLite(fcb->Header.Resource);
++    ExReleaseResourceLite(&fcb->nonpaged->size_lock);
+ 
+     if (IoGetTopLevelIrp() == (PIRP)FSRTL_CACHE_TOP_LEVEL_IRP)
+         IoSetTopLevelIrp(NULL);
+diff --git a/src/create.c b/src/create.c
+index aaa5cc4..46b7d97 100644
+--- a/src/create.c
++++ b/src/create.c
+@@ -128,6 +128,7 @@ fcb* create_fcb(device_extension* Vcb, POOL_TYPE pool_type) {
+     RtlZeroMemory(fcb->nonpaged, sizeof(struct _fcb_nonpaged));
+ 
+     ExInitializeResourceLite(&fcb->nonpaged->paging_resource);
++    ExInitializeResourceLite(&fcb->nonpaged->size_lock);
+     fcb->Header.PagingIoResource = &fcb->nonpaged->paging_resource;
+ 
+     ExInitializeFastMutex(&fcb->nonpaged->HeaderMutex);
+diff --git a/src/fastio.c b/src/fastio.c
+index 2ceb28c..6ce459f 100644
+--- a/src/fastio.c
++++ b/src/fastio.c
+@@ -380,11 +380,18 @@ static BOOLEAN __stdcall fast_io_write(PFILE_OBJECT FileObject, PLARGE_INTEGER F
+         return false;
+     }
+ 
++    if (!ExAcquireResourceSharedLite(&fcb->nonpaged->size_lock, Wait)) {
++        ExReleaseResourceLite(&fcb->Vcb->tree_lock);
++        FsRtlExitFileSystem();
++        return false;
++    }
++
+     ret = FsRtlCopyWrite(FileObject, FileOffset, Length, false, LockKey, Buffer, IoStatus, DeviceObject);
+ 
+     if (ret)
+         fcb->inode_item.size = fcb->Header.FileSize.QuadPart;
+ 
++    ExReleaseResourceLite(&fcb->nonpaged->size_lock);
+     ExReleaseResourceLite(&fcb->Vcb->tree_lock);
+ 
+     FsRtlExitFileSystem();
+diff --git a/src/fileinfo.c b/src/fileinfo.c
+index 74996f1..c98ca6a 100755
+--- a/src/fileinfo.c
++++ b/src/fileinfo.c
+@@ -3372,6 +3372,7 @@ static NTSTATUS set_end_of_file_information(device_extension* Vcb, PIRP Irp, PFI
+ 
+     ExAcquireResourceSharedLite(&Vcb->tree_lock, true);
+ 
++    ExAcquireResourceExclusiveLite(&fcb->nonpaged->size_lock, true);
+     ExAcquireResourceExclusiveLite(fcb->Header.Resource, true);
+ 
+     if (fileref ? fileref->deleted : fcb->deleted) {
+@@ -3518,6 +3519,7 @@ end:
+             ERR("CcSetFileSizes threw exception %08lx\n", Status);
+     }
+ 
++    ExReleaseResourceLite(&fcb->nonpaged->size_lock);
+     ExReleaseResourceLite(&Vcb->tree_lock);
+ 
+     return Status;
+@@ -3545,6 +3547,7 @@ static NTSTATUS set_allocation_information(device_extension* Vcb, PIRP Irp, PFIL
+ 
+     ExAcquireResourceSharedLite(&Vcb->tree_lock, true);
+ 
++    ExAcquireResourceExclusiveLite(&fcb->nonpaged->size_lock, true);
+     ExAcquireResourceExclusiveLite(fcb->Header.Resource, true);
+ 
+     if (fileref ? fileref->deleted : fcb->deleted) {
+@@ -3668,6 +3671,7 @@ end:
+             ERR("CcSetFileSizes threw exception %08lx\n", Status);
+     }
+ 
++    ExReleaseResourceLite(&fcb->nonpaged->size_lock);
+     ExReleaseResourceLite(&Vcb->tree_lock);
+ 
+     return Status;
+@@ -4097,6 +4101,7 @@ static NTSTATUS set_valid_data_length_information(device_extension* Vcb, PIRP Ir
+ 
+     ExAcquireResourceSharedLite(&Vcb->tree_lock, true);
+ 
++    ExAcquireResourceExclusiveLite(&fcb->nonpaged->size_lock, true);
+     ExAcquireResourceExclusiveLite(fcb->Header.Resource, true);
+ 
+     if (fcb->atts & FILE_ATTRIBUTE_SPARSE_FILE) {
+@@ -4160,6 +4165,7 @@ end:
+             fcb->Header.AllocationSize = ccfs.AllocationSize;
+     }
+ 
++    ExReleaseResourceLite(&fcb->nonpaged->size_lock);
+     ExReleaseResourceLite(&Vcb->tree_lock);
+ 
+     return Status;
+diff --git a/src/write.c b/src/write.c
+index 025b597..8876280 100755
+--- a/src/write.c
++++ b/src/write.c
+@@ -4780,7 +4780,7 @@ NTSTATUS write_file2(device_extension* Vcb, PIRP Irp, LARGE_INTEGER offset, void
+     fcb* fcb;
+     ccb* ccb;
+     file_ref* fileref;
+-    bool paging_lock = false, acquired_fcb_lock = false, acquired_tree_lock = false, pagefile;
++    bool paging_lock = false, acquired_fcb_lock = false, acquired_tree_lock = false, acquired_size_lock = false, pagefile;
+     ULONG filter = 0;
+ 
+     TRACE("(%p, %p, %I64x, %p, %lx, %u, %u)\n", Vcb, FileObject, offset.QuadPart, buf, *length, paging_io, no_cache);
+@@ -4853,6 +4853,15 @@ NTSTATUS write_file2(device_extension* Vcb, PIRP Irp, LARGE_INTEGER offset, void
+             acquired_tree_lock = true;
+     }
+ 
++    // A growing file must not tell the cache its size in the middle of a shrink.
++    if (!paging_io && !ExIsResourceAcquiredExclusiveLite(fcb->Header.Resource)) {
++        if (!ExAcquireResourceSharedLite(&fcb->nonpaged->size_lock, wait)) {
++            Status = STATUS_PENDING;
++            goto end;
++        } else
++            acquired_size_lock = true;
++    }
++
+     if (pagefile) {
+         if (!ExAcquireResourceSharedLite(fcb->Header.Resource, wait)) {
+             Status = STATUS_PENDING;
+@@ -5271,6 +5280,9 @@ end:
+             do_rollback(Vcb, rollback);
+     }
+ 
++    if (acquired_size_lock)
++        ExReleaseResourceLite(&fcb->nonpaged->size_lock);
++
+     if (acquired_fcb_lock)
+         ExReleaseResourceLite(fcb->Header.Resource);
+ 

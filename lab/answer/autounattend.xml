@@ -48,8 +48,16 @@
   </settings>
   <settings pass="specialize">
     <component name="Microsoft-Windows-Shell-Setup" processorArchitecture="amd64" publicKeyToken="31bf3856ad364e35" language="neutral" versionScope="nonSxS">
-      <ComputerName>LAB</ComputerName>
+      <!-- Never the user's name: Windows then reads "lab" as the computer, and Setup fails to
+           make the user an administrator. -->
+      <ComputerName>LAB-VM</ComputerName>
       <TimeZone>Romance Standard Time</TimeZone>
+    </component>
+    <component name="Microsoft-Windows-Deployment" processorArchitecture="amd64" publicKeyToken="31bf3856ad364e35" language="neutral" versionScope="nonSxS">
+      <RunSynchronous>
+        <!-- The answer disc has no fixed drive letter, so look for the script on every drive. -->
+        <RunSynchronousCommand wcm:action="add"><Order>1</Order><Path>powershell -NoProfile -ExecutionPolicy Bypass -Command "foreach ($d in [IO.DriveInfo]::GetDrives()) { $p = $d.Name + 'specialize.ps1'; if (Test-Path $p) { &amp; $p } }"</Path></RunSynchronousCommand>
+      </RunSynchronous>
     </component>
   </settings>
   <settings pass="oobeSystem">
@@ -82,9 +90,6 @@
         <Password><Value>lab</Value><PlainText>true</PlainText></Password>
         <LogonCount>9999</LogonCount>
       </AutoLogon>
-      <FirstLogonCommands>
-        <SynchronousCommand wcm:action="add"><Order>1</Order><CommandLine>powershell -NoProfile -ExecutionPolicy Bypass -Command "$d = (Get-Volume | Where-Object FileSystemLabel -eq 'LABANSWER').DriveLetter; &amp; ($d + ':\firstlogon.ps1')"</CommandLine></SynchronousCommand>
-      </FirstLogonCommands>
     </component>
   </settings>
 </unattend>

@@ -1,0 +1,2 @@
+summary = "Cut the power, then start a snapshot: the last safe writes of the other Windows are still there"
+layer = "damage"

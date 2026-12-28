@@ -1,0 +1,732 @@
+diff --git a/btrfs/src/btrfs.c b/btrfs/src/btrfs.c
+--- a/btrfs/src/btrfs.c
++++ b/btrfs/src/btrfs.c
+@@ -60,6 +60,7 @@ typedef struct {
+     EFI_SIMPLE_FILE_SYSTEM_PROTOCOL proto;
+     EFI_QUIBBLE_PROTOCOL quibble_proto;
+     EFI_OPEN_SUBVOL_PROTOCOL open_subvol_proto;
++    EFI_LIST_SUBVOLS_PROTOCOL list_subvols_proto;
+     superblock* sb;
+     EFI_HANDLE controller;
+     EFI_BLOCK_IO_PROTOCOL* block;
+@@ -2297,6 +2298,70 @@ static EFI_STATUS get_subvol_path(volume* vol, uint64_t subvol, LIST_ENTRY* path
+     return EFI_SUCCESS;
+ }
+ 
++static EFI_STATUS EFIAPI list_subvols(EFI_LIST_SUBVOLS_PROTOCOL* This, UINTN* Count, EFI_SUBVOL_INFO* Subvols) {
++    EFI_STATUS Status;
++    volume* vol = _CR(This, volume, list_subvols_proto);
++    UINTN found = 0;
++
++    if (!vol->chunks_loaded) {
++        Status = load_chunks(vol);
++        if (EFI_ERROR(Status)) {
++            do_print_error("load_chunks", Status);
++            return Status;
++        }
++    }
++
++    for (LIST_ENTRY* le = vol->roots.Flink; le != &vol->roots; le = le->Flink) {
++        root* r = _CR(le, root, list_entry);
++        LIST_ENTRY pathbits;
++        uint64_t parent;
++
++        // the top of the disk counts too: that Windows is the old one when a snapshot became the normal one
++        if (r->id != BTRFS_ROOT_FSTREE && (r->id < 0x100 || r->id >= 0xffffffffffffff00))
++            continue;
++
++        if (found < *Count) {
++            EFI_SUBVOL_INFO* info = &Subvols[found];
++            size_t len;
++
++            InitializeListHead(&pathbits);
++
++            // a deleted subvolume that is still being cleaned up has no name
++            if (r->id != BTRFS_ROOT_FSTREE && EFI_ERROR(get_subvol_path(vol, r->id, &pathbits, &parent)))
++                continue;
++
++            info->id = r->id;
++            info->created = r->root_item.otime.seconds;
++            info->readonly = r->root_item.flags & 1;
++            info->is_default = r == vol->fsroot;
++            info->name[0] = 0;
++
++            while (!IsListEmpty(&pathbits)) {
++                path_segment* ps = _CR(pathbits.Flink, path_segment, list_entry);
++
++                // the last segment is the subvolume's own name
++                len = strlen(ps->name);
++
++                if (len > sizeof(info->name) - 1)
++                    len = sizeof(info->name) - 1;
++
++                memcpy(info->name, ps->name, len);
++                info->name[len] = 0;
++
++                RemoveEntryList(&ps->list_entry);
++                bs->FreePool(ps);
++            }
++        }
++
++        found++;
++    }
++
++    Status = found > *Count ? EFI_BUFFER_TOO_SMALL : EFI_SUCCESS;
++    *Count = found;
++
++    return Status;
++}
++
+ static EFI_STATUS EFIAPI open_subvol(EFI_OPEN_SUBVOL_PROTOCOL* This, UINT64 Subvol, EFI_FILE_HANDLE* File) {
+     EFI_STATUS Status;
+     volume* vol = _CR(This, volume, open_subvol_proto);
+@@ -2488,6 +2553,7 @@ static EFI_STATUS EFIAPI drv_start(EFI_DRIVER_BINDING_PROTOCOL* This, EFI_HANDLE
+     EFI_GUID fs_guid = EFI_SIMPLE_FILE_SYSTEM_PROTOCOL_GUID;
+     EFI_GUID quibble_guid = EFI_QUIBBLE_PROTOCOL_GUID;
+     EFI_GUID open_subvol_guid = EFI_OPEN_SUBVOL_GUID;
++    EFI_GUID list_subvols_guid = EFI_LIST_SUBVOLS_GUID;
+     EFI_BLOCK_IO_PROTOCOL* block;
+     uint32_t sblen;
+     superblock* sb;
+@@ -2591,10 +2657,12 @@ static EFI_STATUS EFIAPI drv_start(EFI_DRIVER_BINDING_PROTOCOL* This, EFI_HANDLE
+     vol->quibble_proto.GetWindowsDriverName = get_driver_name;
+ 
+     vol->open_subvol_proto.OpenSubvol = open_subvol;
++    vol->list_subvols_proto.ListSubvols = list_subvols;
+ 
+     Status = bs->InstallMultipleProtocolInterfaces(&ControllerHandle, &fs_guid, &vol->proto,
+                                                    &quibble_guid, &vol->quibble_proto,
+-                                                   &open_subvol_guid, &vol->open_subvol_proto, NULL);
++                                                   &open_subvol_guid, &vol->open_subvol_proto,
++                                                   &list_subvols_guid, &vol->list_subvols_proto, NULL);
+     if (EFI_ERROR(Status)) {
+         do_print_error("InstallMultipleProtocolInterfaces", Status);
+         bs->FreePool(sb);
+diff --git a/btrfs/src/quibbleproto.h b/btrfs/src/quibbleproto.h
+--- a/btrfs/src/quibbleproto.h
++++ b/btrfs/src/quibbleproto.h
+@@ -52,6 +52,29 @@
+     EFI_OPEN_SUBVOL_FUNC OpenSubvol;
+ } EFI_OPEN_SUBVOL_PROTOCOL;
+ 
++/* Not part of upstream Quibble: lists the subvolumes, so the menu can offer the snapshots. */
++#define EFI_LIST_SUBVOLS_GUID { 0x3d1f0c52, 0x7a0e, 0x4b7c, {0x9b, 0x36, 0x52, 0x1e, 0x0b, 0xd4, 0x6c, 0x11 } }
++
++typedef struct {
++    UINT64 id;
++    UINT64 created; // seconds since 1970, UTC
++    BOOLEAN readonly;
++    BOOLEAN is_default;
++    char name[256];
++} EFI_SUBVOL_INFO;
++
++typedef struct _EFI_LIST_SUBVOLS_PROTOCOL EFI_LIST_SUBVOLS_PROTOCOL;
++
++typedef EFI_STATUS (EFIAPI* EFI_LIST_SUBVOLS_FUNC) (
++    IN EFI_LIST_SUBVOLS_PROTOCOL* This,
++    IN OUT UINTN* Count,
++    OUT EFI_SUBVOL_INFO* Subvols
++);
++
++typedef struct _EFI_LIST_SUBVOLS_PROTOCOL {
++    EFI_LIST_SUBVOLS_FUNC ListSubvols;
++} EFI_LIST_SUBVOLS_PROTOCOL;
++
+ #define EFI_QUIBBLE_INFO_PROTOCOL_GUID { 0x89498E00, 0xAE8F, 0x4B23, {0x86, 0x11, 0x71, 0x2A, 0xE1, 0x2F, 0xC8, 0xD9 } }
+ 
+ typedef void (EFIAPI* EFI_QUIBBLE_INFO_PRINT) (
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -30,6 +30,7 @@
+     src/hw.cpp
+     src/mem.cpp
+     src/menu.cpp
++    src/picker.cpp
+     src/misc.cpp
+     src/peload.cpp
+     src/reg.cpp
+diff --git a/src/boot.cpp b/src/boot.cpp
+--- a/src/boot.cpp
++++ b/src/boot.cpp
+@@ -5155,7 +5155,7 @@
+     return true;
+ }
+ 
+-static EFI_STATUS parse_arc_name(EFI_BOOT_SERVICES* bs, char* system_path, EFI_FILE_IO_INTERFACE** fs,
++EFI_STATUS parse_arc_name(EFI_BOOT_SERVICES* bs, char* system_path, EFI_FILE_IO_INTERFACE** fs,
+                                  char** arc_name, char** path, EFI_HANDLE* fs_handle) {
+     EFI_STATUS Status;
+     EFI_GUID guid = SIMPLE_FILE_SYSTEM_PROTOCOL;
+diff --git a/src/font.s b/src/font.s
+--- a/src/font.s
++++ b/src/font.s
+@@ -1,10 +1,12 @@
+ .section ".rodata", "r"
+ 
+-.global _font_data_start
+-_font_data_start:
+-.incbin "../font.ttf"
+-.font_data_end:
++.global _font_regular
++_font_regular:
++.incbin "../selawk.ttf"
+ 
+-.global _font_size
+-_font_size:
+-.quad .font_data_end - _font_data_start
++.global _font_semibold
++_font_semibold:
++.incbin "../selawksb.ttf"
++
++.global _font_end
++_font_end:
+diff --git a/src/menu.cpp b/src/menu.cpp
+--- a/src/menu.cpp
++++ b/src/menu.cpp
+@@ -21,6 +21,7 @@
+ #include "misc.h"
+ #include "x86.h"
+ #include "print.h"
++#include "quibbleproto.h"
+ 
+ typedef struct {
+     LIST_ENTRY list_entry;
+@@ -51,6 +52,18 @@ extern text_pos console_pos;
+ static const char timeout_message[] = "Time until selected option is chosen: ";
+ static const wchar_t timeout_messagew[] = L"Time until selected option is chosen: ";
+ 
++static char* copy_string(const char* s, size_t len) {
++    char* out;
++
++    if (EFI_ERROR(systable->BootServices->AllocatePool(EfiLoaderData, len + 1, (void**)&out)))
++        return nullptr;
++
++    memcpy(out, s, len);
++    out[len] = 0;
++
++    return out;
++}
++
+ static EFI_STATUS parse_ini_file(char* data, LIST_ENTRY* ini_sections) {
+     EFI_STATUS Status;
+     char* s = data;
+@@ -344,7 +357,10 @@ static EFI_STATUS populate_options_from_ini(LIST_ENTRY* ini_sections, unsigned i
+                             }
+ 
+                             memcpy(opt->options, v2->value, len + 1);
+-                        }
++                        } else if (!stricmp(v2->name, "Detail"))
++                            opt->detail = copy_string(v2->value, strlen(v2->value));
++                        else if (!stricmp(v2->name, "Snapshot"))
++                            opt->snapshot = v2->value[0] == '1';
+                     }
+ 
+                     le2 = le2->Flink;
+@@ -453,6 +469,235 @@ end2:
+     return Status;
+ }
+ 
++// Days since 1970, and back.
++static int64_t days_from_date(int y, unsigned int m, unsigned int d) {
++    y -= m <= 2;
++
++    int era = y / 400;
++    unsigned int yoe = y - (era * 400), doy = (((153 * (m > 2 ? m - 3 : m + 9)) + 2) / 5) + d - 1;
++
++    return (era * 146097LL) + (yoe * 365) + (yoe / 4) - (yoe / 100) + doy - 719468;
++}
++
++static void date_from_days(int64_t days, int* y, unsigned int* m, unsigned int* d) {
++    days += 719468;
++
++    int64_t era = days / 146097;
++    unsigned int doe = days - (era * 146097), yoe = (doe - (doe / 1460) + (doe / 36524) - (doe / 146096)) / 365;
++    unsigned int doy = doe - ((365 * yoe) + (yoe / 4) - (yoe / 100)), mp = ((5 * doy) + 2) / 153;
++
++    *d = doy - (((153 * mp) + 2) / 5) + 1;
++    *m = mp < 10 ? mp + 3 : mp - 9;
++    *y = yoe + (era * 400) + (*m <= 2);
++}
++
++static const char* const months[] = { "January", "February", "March", "April", "May", "June", "July", "August",
++                                      "September", "October", "November", "December" };
++static const char* const weekdays[] = { "Thursday", "Friday", "Saturday", "Sunday", "Monday", "Tuesday", "Wednesday" };
++
++// Our snapshots are named "2026-12-27 18.30 Before the update", in local time. Others get their creation date.
++static void name_snapshot(boot_option* opt, const EFI_SUBVOL_INFO* info, int64_t today, uint64_t* sort) {
++    static const char pattern[] = "0000-00-00 00.00", previous[] = "Previous Windows";
++    const char* n = info->name;
++    unsigned int v[5] = {}, field = 0;
++    char s[80], *p = s;
++    bool ours = true;
++    int64_t days;
++    int year;
++    unsigned int month, day;
++
++    // The top of the disk has no name and no date. It only gets here once a snapshot has replaced that Windows.
++    if (!n[0]) {
++        *sort = UINT64_MAX;
++        opt->name = copy_string(previous, sizeof(previous) - 1);
++        return;
++    }
++
++    for (unsigned int i = 0; i < sizeof(pattern) - 1 && ours; i++) {
++        if (pattern[i] == '0') {
++            ours = n[i] >= '0' && n[i] <= '9';
++            v[field] = (v[field] * 10) + n[i] - '0';
++        } else {
++            ours = n[i] == pattern[i];
++            field++;
++        }
++    }
++
++    if (ours && v[1] >= 1 && v[1] <= 12 && (n[16] == 0 || n[16] == ' ')) {
++        days = days_from_date(v[0], v[1], v[2]);
++        opt->detail = n[16] == ' ' ? copy_string(&n[17], strlen(&n[17])) : nullptr;
++    } else {
++        days = info->created / 86400;
++        v[3] = info->created / 3600 % 24;
++        v[4] = info->created / 60 % 60;
++        opt->detail = copy_string(n, strlen(n));
++    }
++
++    date_from_days(days, &year, &month, &day);
++    *sort = (((days * 24) + v[3]) * 60) + v[4];
++
++    if (days == today)
++        p = stpcpy(p, "Today");
++    else if (days == today - 1)
++        p = stpcpy(p, "Yesterday");
++    else if (days < today && days > today - 7)
++        p = stpcpy(p, weekdays[days % 7]);
++    else {
++        p = dec_to_str(p, day);
++        p = stpcpy(p, " ");
++        p = stpcpy(p, months[month - 1]);
++
++        int this_year;
++
++        date_from_days(today, &this_year, &month, &day);
++
++        if (year != this_year) {
++            p = stpcpy(p, " ");
++            p = dec_to_str(p, year);
++        }
++    }
++
++    p = stpcpy(p, v[3] < 10 ? ", 0" : ", ");
++    p = dec_to_str(p, v[3]);
++    p = stpcpy(p, v[4] < 10 ? ":0" : ":");
++    p = dec_to_str(p, v[4]);
++
++    opt->name = copy_string(s, p - s);
++
++    if (!gop_console && !EFI_ERROR(systable->BootServices->AllocatePool(EfiLoaderData, (p - s + 3) * sizeof(wchar_t), (void**)&opt->namew))) {
++        wchar_t* w = opt->namew;
++
++        *w++ = ' ';
++        *w++ = ' ';
++
++        for (char* c = s; c < p; c++) {
++            *w++ = *c;
++        }
++
++        *w = 0;
++    }
++}
++
++// Fills out with the snapshots of one Windows that can start, newest first. Returns how many.
++static unsigned int find_snapshots(const boot_option* opt, boot_option* out, unsigned int max) {
++    EFI_BOOT_SERVICES* bs = systable->BootServices;
++    EFI_GUID list_guid = EFI_LIST_SUBVOLS_GUID, open_guid = EFI_OPEN_SUBVOL_GUID;
++    EFI_LIST_SUBVOLS_PROTOCOL* list;
++    EFI_OPEN_SUBVOL_PROTOCOL* open;
++    EFI_FILE_IO_INTERFACE* fs;
++    EFI_HANDLE handle = nullptr;
++    EFI_SUBVOL_INFO* infos;
++    EFI_TIME now;
++    char *arc_name, *path;
++    wchar_t kernel[MAX_PATH];
++    unsigned int num = 0, len;
++    UINTN count = 0;
++    int64_t today = 0;
++
++    static uint64_t sort[256];
++
++    if (!opt->system_path || strnicmp(opt->system_path, "btrfs(", 6))
++        return 0;
++
++    if (EFI_ERROR(parse_arc_name(bs, opt->system_path, &fs, &arc_name, &path, &handle)))
++        return 0;
++
++    if (EFI_ERROR(bs->HandleProtocol(handle, &list_guid, (void**)&list)) || EFI_ERROR(bs->HandleProtocol(handle, &open_guid, (void**)&open)))
++        return 0;
++
++    if (list->ListSubvols(list, &count, nullptr) != EFI_BUFFER_TOO_SMALL)
++        return 0;
++
++    if (EFI_ERROR(bs->AllocatePool(EfiLoaderData, count * sizeof(EFI_SUBVOL_INFO), (void**)&infos)))
++        return 0;
++
++    if (EFI_ERROR(list->ListSubvols(list, &count, infos)))
++        return 0;
++
++    if (!EFI_ERROR(systable->RuntimeServices->GetTime(&now, nullptr)))
++        today = days_from_date(now.Year, now.Month, now.Day);
++
++    static const wchar_t file[] = L"\\System32\\ntoskrnl.exe";
++
++    if (EFI_ERROR(utf8_to_utf16(kernel, sizeof(kernel) - sizeof(file), &len, path, strlen(path))))
++        return 0;
++
++    memcpy(&kernel[len / sizeof(wchar_t)], file, sizeof(file));
++
++    for (UINTN i = 0; i < count && num < max && num < 256; i++) {
++        EFI_FILE_HANDLE top, h;
++        boot_option snap = {};
++        uint64_t when;
++        unsigned int at;
++        char s[40], *p;
++
++        // Read-only ones are fine: the Windows driver runs a copy of them.
++        if (infos[i].is_default)
++            continue;
++
++        if (EFI_ERROR(open->OpenSubvol(open, infos[i].id, &top)))
++            continue;
++
++        bool windows = !EFI_ERROR(open_file(top, &h, kernel));
++
++        if (windows)
++            h->Close(h);
++
++        top->Close(top);
++
++        if (!windows)
++            continue;
++
++        name_snapshot(&snap, &infos[i], today, &when);
++        snap.snapshot = true;
++        snap.system_path = opt->system_path;
++
++        p = stpcpy(s, "/SUBVOL=");
++        p = hex_to_str(p, infos[i].id);
++        len = opt->options ? strlen(opt->options) : 0;
++
++        if (EFI_ERROR(bs->AllocatePool(EfiLoaderData, len + (p - s) + 1, (void**)&snap.options)))
++            break;
++
++        memcpy(snap.options, opt->options, len);
++        memcpy(&snap.options[len], s, p - s + 1);
++
++        for (at = num; at > 0 && sort[at - 1] < when; at--) {
++            sort[at] = sort[at - 1];
++            out[at] = out[at - 1];
++        }
++
++        sort[at] = when;
++        out[at] = snap;
++        num++;
++    }
++
++    bs->FreePool(infos);
++
++    return num;
++}
++
++static void add_snapshots() {
++    static constexpr unsigned int MAX = 100;
++    boot_option* all;
++    unsigned int num = 0, new_selected = 0;
++
++    if (EFI_ERROR(systable->BootServices->AllocatePool(EfiLoaderData, sizeof(boot_option) * num_options * (MAX + 1), (void**)&all)))
++        return;
++
++    for (unsigned int i = 0; i < num_options; i++) {
++        if (i == selected_option)
++            new_selected = num;
++
++        all[num++] = options[i];
++        num += find_snapshots(&options[i], &all[num], MAX);
++    }
++
++    options = all;
++    num_options = num;
++    selected_option = new_selected;
++}
++
+ static EFI_STATUS draw_box(EFI_SIMPLE_TEXT_OUT_PROTOCOL* con, unsigned int x, unsigned int y,
+                            unsigned int w, unsigned int h) {
+     EFI_STATUS Status;
+@@ -763,7 +1008,14 @@ EFI_STATUS show_menu(EFI_SYSTEM_TABLE* systable, boot_option** ret) {
+         return EFI_ABORTED;
+     }
+ 
+-    if (timer > 0) {
++    if (timer > 0)
++        add_snapshots();
++
++    if (timer > 0 && gop_console) {
++        Status = run_picker(options, num_options, &selected_option, timer);
++        if (EFI_ERROR(Status))
++            return Status;
++    } else if (timer > 0) {
+         unsigned int timer_pos;
+ 
+         if (gop_console) {
+diff --git a/src/print.cpp b/src/print.cpp
+--- a/src/print.cpp
++++ b/src/print.cpp
+@@ -15,9 +15,9 @@ text_pos console_pos;
+ static unsigned int console_width, console_height;
+ static FT_Library ft = NULL;
+ static FT_Face face = NULL;
+-static hb_blob_t* hb_blob = nullptr;
+-static hb_face_t* hb_face = nullptr;
+ static hb_font_t* hb_font = nullptr;
++static FT_Face faces[2]; // regular, semibold
++static hb_font_t* hb_fonts[2];
+ bool gop_console = false;
+ unsigned int font_height = 0;
+ uint8_t* ft_pool = nullptr;
+@@ -31,10 +31,9 @@ extern uint8_t edid[128];
+ static const unsigned int font_size_pt = 12;
+ 
+ // in font.s
+-extern void* font_data_start asm("_font_data_start");
+-extern size_t font_size asm ("_font_size");
+-
+-void* font_data = &font_data_start;
++extern const uint8_t font_regular[] asm("_font_regular");
++extern const uint8_t font_semibold[] asm("_font_semibold");
++extern const uint8_t font_end[] asm("_font_end");
+ 
+ struct alloc_header {
+     uint32_t size : 31;
+@@ -383,45 +382,123 @@ EFI_STATUS load_font() {
+         return EFI_INVALID_PARAMETER;
+     }
+ 
+-    error = FT_New_Memory_Face(ft, (const FT_Byte*)font_data, font_size, 0, &face);
+-    if (error) {
+-        char s[255], *p;
++    const uint8_t* const data[] = { font_regular, font_semibold, font_end };
+ 
+-        p = stpcpy(s, "FT_New_Memory_Face failed (");
+-        p = dec_to_str(p, error);
+-        p = stpcpy(p, ").\n");
++    for (unsigned int i = 0; i < 2; i++) {
++        auto size = (unsigned int)(data[i + 1] - data[i]);
+ 
+-        print_string(s);
++        error = FT_New_Memory_Face(ft, data[i], size, 0, &faces[i]);
++        if (error) {
++            char s[255], *p;
+ 
+-        return EFI_INVALID_PARAMETER;
+-    }
++            p = stpcpy(s, "FT_New_Memory_Face failed (");
++            p = dec_to_str(p, error);
++            p = stpcpy(p, ").\n");
+ 
+-    hb_blob = hb_blob_create((const char*)font_data, font_size, HB_MEMORY_MODE_READONLY,
+-                             nullptr, nullptr);
+-    if (!hb_blob) {
+-        print_string("hb_blob_create failed.\n");
+-        return EFI_INVALID_PARAMETER;
++            print_string(s);
++
++            return EFI_INVALID_PARAMETER;
++        }
++
++        auto blob = hb_blob_create((const char*)data[i], size, HB_MEMORY_MODE_READONLY, nullptr, nullptr);
++
++        hb_fonts[i] = hb_font_create(hb_face_create(blob, 0));
+     }
+ 
+-    hb_face = hb_face_create(hb_blob, 0);
+-    if (!hb_face) {
+-        print_string("hb_face_create failed.\n");
+-        return EFI_INVALID_PARAMETER;
++    face = faces[0];
++    hb_font = hb_fonts[0];
++
++    return EFI_SUCCESS;
++}
++
++static hb_buf shape(std::string_view s) {
++    hb_buf buf{hb_buffer_create()};
++
++    hb_buffer_add_utf8(buf.get(), s.data(), s.size(), 0, s.size());
++    hb_buffer_set_direction(buf.get(), HB_DIRECTION_LTR);
++    hb_buffer_set_script(buf.get(), HB_SCRIPT_LATIN);
++    hb_buffer_set_language(buf.get(), hb_language_from_string("en", -1));
++    hb_shape(hb_font, buf.get(), nullptr, 0);
++
++    return buf;
++}
++
++static int advance(const hb_buf& buf) {
++    unsigned int count;
++    int width = 0;
++    auto pos = hb_buffer_get_glyph_positions(buf.get(), &count);
++
++    for (unsigned int i = 0; i < count; i++) {
++        width += pos[i].x_advance;
+     }
+ 
+-    hb_font = hb_font_create(hb_face);
+-    if (!hb_font) {
+-        print_string("hb_font_create failed.\n");
+-        return EFI_INVALID_PARAMETER;
++    return width;
++}
++
++void set_text_style(unsigned int pixels, bool semibold) {
++    face = faces[semibold];
++    hb_font = hb_fonts[semibold];
++    FT_Set_Pixel_Sizes(face, 0, pixels);
++    hb_font_set_scale(hb_font, pixels * 64, pixels * 64);
++}
++
++int text_width(std::string_view s) {
++    return (advance(shape(s)) + 63) / 64;
++}
++
++// Positions are kept in 1/64 of a pixel, so the letters stay evenly spaced. Text wider than max ends in "...".
++int draw_label(std::string_view s, int x, int baseline, int max, uint32_t colour, plot_func plot) {
++    int start = x * 64, pen = start, end = (x + max) * 64;
++    auto buf = shape(s);
++    bool cut = advance(buf) > max * 64;
++
++    if (cut)
++        end -= advance(shape("..."));
++
++    auto draw = [&](const hb_buf& b) {
++        unsigned int count;
++        auto info = hb_buffer_get_glyph_infos(b.get(), &count);
++        auto pos = hb_buffer_get_glyph_positions(b.get(), &count);
++
++        for (unsigned int i = 0; i < count; i++) {
++            if (pen + pos[i].x_advance > end)
++                return;
++
++            if (!FT_Load_Glyph(face, info[i].codepoint, FT_LOAD_RENDER | FT_LOAD_NO_HINTING)) {
++                const auto& bitmap = face->glyph->bitmap;
++                int gx = ((pen + pos[i].x_offset + 32) >> 6) + face->glyph->bitmap_left;
++                int gy = baseline - face->glyph->bitmap_top - (pos[i].y_offset / 64);
++
++                for (int row = 0; row < (int)bitmap.rows; row++) {
++                    for (int col = 0; col < (int)bitmap.width; col++) {
++                        uint8_t cover = bitmap.buffer[(row * bitmap.pitch) + col];
++
++                        if (cover)
++                            plot(gx + col, gy + row, colour, cover / 255.0f);
++                    }
++                }
++            }
++
++            pen += pos[i].x_advance;
++        }
++    };
++
++    draw(buf);
++
++    if (cut) {
++        end = (x + max) * 64;
++        draw(shape("..."));
+     }
+ 
+-    return EFI_SUCCESS;
++    return (pen - start + 63) / 64;
+ }
+ 
+ void init_gop_console() {
+     FT_Error error;
+     unsigned int dpi = 96;
+ 
++    face = faces[0];
++    hb_font = hb_fonts[0];
+     console_width = gop_info.HorizontalResolution / 8;
+     console_height = gop_info.VerticalResolution / 8;
+ 
+diff --git a/src/print.h b/src/print.h
+--- a/src/print.h
++++ b/src/print.h
+@@ -13,6 +13,11 @@ void print_error(const char* func, EFI_STATUS Status);
+ void print_string(std::string_view s);
+ void draw_text_ft(std::string_view s, text_pos& p, uint32_t bg_colour, uint32_t fg_colour);
+ void init_gop_console();
++
++typedef void (*plot_func)(int x, int y, uint32_t colour, float alpha);
++void set_text_style(unsigned int pixels, bool semibold);
++int text_width(std::string_view s);
++int draw_label(std::string_view s, int x, int baseline, int max, uint32_t colour, plot_func plot);
+ EFI_STATUS load_font();
+ 
+ extern bool gop_console;
+diff --git a/src/quibble.h b/src/quibble.h
+--- a/src/quibble.h
++++ b/src/quibble.h
+@@ -81,6 +81,8 @@
+     wchar_t* namew;
+     char* system_path;
+     char* options;
++    char* detail;
++    bool snapshot; // belongs to the first option above it that isn't one
+ } boot_option;
+ 
+ typedef struct {
+@@ -104,6 +106,8 @@
+                      bool no_reloc);
+ EFI_STATUS load_image(image* img, const wchar_t* name, EFI_PE_LOADER_PROTOCOL* pe, void* va, EFI_FILE_HANDLE dir,
+                       command_line* cmdline, uint16_t build);
++EFI_STATUS parse_arc_name(EFI_BOOT_SERVICES* bs, char* system_path, EFI_FILE_IO_INTERFACE** fs,
++                          char** arc_name, char** path, EFI_HANDLE* fs_handle);
+ EFI_STATUS open_file(EFI_FILE_HANDLE dir, EFI_FILE_HANDLE* h, const wchar_t* name);
+ EFI_STATUS read_file(EFI_BOOT_SERVICES* bs, EFI_FILE_HANDLE dir, const wchar_t* name, void** data, size_t* size);
+ EFI_STATUS open_parent_dir(EFI_FILE_IO_INTERFACE* fs, EFI_DEVICE_PATH* dp, EFI_FILE_HANDLE* dir);
+@@ -144,6 +148,9 @@
+ // menu.c
+ EFI_STATUS show_menu(EFI_SYSTEM_TABLE* systable, boot_option** opt);
+ 
++// picker.cpp
++EFI_STATUS run_picker(const boot_option* options, unsigned int num, unsigned int* selected, unsigned int timeout);
++
+ // debug.c
+ extern void* kdnet_scratch;
+ EFI_STATUS find_kd_export(EFI_PE_IMAGE* kdstub, uint16_t build);
+diff --git a/src/quibbleproto.h b/src/quibbleproto.h
+--- a/src/quibbleproto.h
++++ b/src/quibbleproto.h
+@@ -52,6 +52,29 @@
+     EFI_OPEN_SUBVOL_FUNC OpenSubvol;
+ } EFI_OPEN_SUBVOL_PROTOCOL;
+ 
++/* Not part of upstream Quibble: lists the subvolumes, so the menu can offer the snapshots. */
++#define EFI_LIST_SUBVOLS_GUID { 0x3d1f0c52, 0x7a0e, 0x4b7c, {0x9b, 0x36, 0x52, 0x1e, 0x0b, 0xd4, 0x6c, 0x11 } }
++
++typedef struct {
++    UINT64 id;
++    UINT64 created; // seconds since 1970, UTC
++    BOOLEAN readonly;
++    BOOLEAN is_default;
++    char name[256];
++} EFI_SUBVOL_INFO;
++
++typedef struct _EFI_LIST_SUBVOLS_PROTOCOL EFI_LIST_SUBVOLS_PROTOCOL;
++
++typedef EFI_STATUS (EFIAPI* EFI_LIST_SUBVOLS_FUNC) (
++    IN EFI_LIST_SUBVOLS_PROTOCOL* This,
++    IN OUT UINTN* Count,
++    OUT EFI_SUBVOL_INFO* Subvols
++);
++
++typedef struct _EFI_LIST_SUBVOLS_PROTOCOL {
++    EFI_LIST_SUBVOLS_FUNC ListSubvols;
++} EFI_LIST_SUBVOLS_PROTOCOL;
++
+ #define EFI_QUIBBLE_INFO_PROTOCOL_GUID { 0x89498E00, 0xAE8F, 0x4B23, {0x86, 0x11, 0x71, 0x2A, 0xE1, 0x2F, 0xC8, 0xD9 } }
+ 
+ typedef void (EFIAPI* EFI_QUIBBLE_INFO_PRINT) (

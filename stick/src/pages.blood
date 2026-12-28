@@ -1,0 +1,634 @@
+/// The pages of the USB stick. With `--demo` the disks are made up, and the snapshots always are.
+namespace stick
+
+@derive(Copy, Eq)
+enum Page { Start, Where, Driver, Progress, Failed, Installed, Which, Actions, Snapshots, Copy, Repair, Done }
+
+/// What a click or Enter does.
+@derive(Copy, Eq)
+enum Act { Go { page: Page }, Pick { n: u64 }, Check { n: u64 }, Menu, Disk { n: u64 }, Size, Delete, Refresh, Ask, Cancel, Quit, Nothing }
+
+@derive(Copy, Eq)
+enum Touch { Rest, Hot, Down }
+
+@derive(Copy, Eq)
+enum Kind { System, Linux, Windows, Other, Free }
+
+@derive(Copy)
+struct Part { kind: Kind, size: u64, start: u64 }
+
+@derive(Copy)
+struct Item { x: f32, y: f32, w: f32, h: f32, act: Act, row: bool }
+
+@derive(Copy)
+enum Icon { Logo { ten: bool }, Clock, Lock, Free, Fix, Folder, Disk, Delete, Undo, Refresh, Stick }
+
+struct App {
+    page: Page
+    /// Made-up disks, for working on the design.
+    demo: bool
+    job: Job
+    line: Vec<u8>
+    done: bool
+    failed: bool
+    error: str
+    /// Of the four lines on the install page, and of the whole install.
+    stage: u64
+    percent: u64
+    disks: Vec<Disk>
+    disk: u64
+    parts: Vec<Part>
+    /// The picked part, or NONE.
+    part: u64
+    /// The first row of the list that shows.
+    top: u64
+    scrolling: bool
+    /// Windows 10 is planned to go. Nothing happens to the disk before Install.
+    deleted: bool
+    /// How much of the free space Windows gets, in GB, while `typed` is false the next digit replaces it.
+    size: u64
+    typed: bool
+    menu: bool
+    asking: bool
+    driver: u64
+    snapshot: u64
+    folders: [bool; 4]
+    ten: bool
+    items: Vec<Item>
+    mouse_x: f32
+    mouse_y: f32
+    hover: u64
+    down: u64
+    /// A dialog or menu lies over what is being drawn, so the mouse does not reach it.
+    covered: bool
+    focus: u64
+    /// Puts the focus on the item that does this, at the next drawing.
+    focus_on: Act
+    keyboard: bool
+    entered: u64
+    now: u64
+}
+
+const NONE: u64 = 9999u64
+const LEFT: f32 = 76.0f32
+const WIDE: f32 = 560.0f32
+const BODY: f32 = 80.0f32
+const LINE: f32 = 18.9f32
+const SMALL: f32 = 16.875f32
+const INSTALL_MS: u64 = 14000u64
+/// Windows 11 asks for 64 GB.
+const LEAST_GB: u64 = 64u64
+
+/// Rows that fit on the page.
+const ROWS: u64 = 3u64
+const LIST_TOP: f32 = 164.0f32
+const LIST_HIGH: f32 = 178.0f32
+
+fn made_up(name: str, parts: [(Kind, u64)]) -> Disk {
+    let all: Vec<Part> = []
+    let size: u64 = 0
+    for i in 0..parts.len() {
+        all.push(Part { kind: parts[i].0, size: parts[i].1, start: size })
+        size += parts[i].1
+    }
+    Disk { number: 99, name: name.clone(), size, parts: all, labels: [] }
+}
+
+fn made_up_disks() -> Vec<Disk> {
+    let all: Vec<Disk> = []
+    all.push(made_up("Main disk", [(Kind.System, 1), (Kind.Linux, 664), (Kind.Windows, 158), (Kind.Free, 200), (Kind.System, 1)]))
+    all.push(made_up("Second disk", [(Kind.Free, 500)]))
+    all.push(made_up("Third disk", [(Kind.System, 1), (Kind.Linux, 60), (Kind.Linux, 30), (Kind.Free, 40), (Kind.Windows, 118), (Kind.System, 1)]))
+    all
+}
+
+/// The size of a part, and its label when it has one: "70 GB, arch".
+fn App.about(a: App, p: Part) -> str {
+    let size = size_text(p.size)
+    for l in a.disks[a.disk].labels {
+        if l.start == p.start && l.text != "Windows" { return "$size, ${l.text}" }
+    }
+    size
+}
+
+fn size_text(gb: u64) -> str {
+    if gb < 1000 { return "$gb GB" }
+    let tenths = gb * 10 / 1024
+    if tenths % 10 == 0 { "${tenths / 10} TB" } else { "${tenths / 10}.${tenths % 10} TB" }
+}
+
+fn replaces(a: App) -> bool { a.part < a.parts.len() && a.parts[a.part].kind == .Windows }
+
+/// The installer can't replace a Windows yet.
+fn App.can_pick(a: App, p: Part) -> bool { (a.demo && p.kind == .Windows) || (p.kind == .Free && p.size >= LEAST_GB) }
+
+/// The boot and recovery parts have no row.
+fn row_count(a: App) -> u64 {
+    let n: u64 = 0
+    for i in 0..a.parts.len() {
+        if a.parts[i].kind != .System { n += 1 }
+    }
+    n
+}
+
+fn snapshots() -> Vec<(str, str)> {
+    [("Today, 09:02", "Before the graphics driver"), ("Yesterday, 18:30", "Daily"), ("Thursday, 09:12", "Before the Windows update"), ("18 December, 21:05", "First start")]
+}
+
+fn draw_icon(g: Gfx, icon: Icon, x: f32, y: f32, size: f32, color: u32) needs { Gdip } {
+    match icon {
+        .Logo(ten) => {
+            // the line icons leave a margin in their square, so a plain logo beside them does too
+            let edge: f32 = if color == LOGO { 0.0 } else { size * 0.11 }
+            g.windows_logo(x + edge, y + edge, size - edge * 2.0, ten, color)
+        }
+        .Clock => g.icon(CLOCK, x, y, size, color)
+        .Lock => if size < 20.0 { g.icon(LOCK_SMALL, x, y, size, color) } else { g.icon(LOCK, x, y, size, color) }
+        .Free => if size < 20.0 { g.icon(FREE_SMALL, x, y, size, color) } else { g.icon(FREE, x, y, size, color) }
+        .Fix => g.icon(FIX, x, y, size, color)
+        .Folder => g.icon(FOLDER, x, y, size, color)
+        .Disk => g.icon(DISK, x, y, size, color)
+        .Delete => g.icon(DELETE, x, y, size, color)
+        .Undo => g.icon(UNDO, x, y, size, color)
+        .Refresh => g.icon(REFRESH, x, y, size, color)
+        .Stick => g.icon(STICK, x, y, size, color)
+    }
+}
+
+/// Adds something to click, and says whether the mouse is on it or pressing it.
+fn App.item(mut a: App, x: f32, y: f32, w: f32, h: f32, act: Act, row: bool) -> Touch {
+    a.items.push(Item { x, y, w, h, act, row })
+    let on = !a.covered && a.mouse_x >= x && a.mouse_x < x + w && a.mouse_y >= y && a.mouse_y < y + h
+    if !on { .Rest } else if a.down == a.items.len() - 1 { .Down } else if a.down == NONE { .Hot } else { .Rest }
+}
+
+/// Fluent's order: the mouse makes a surface a little lighter, a press makes it darker than at rest.
+fn row_fill(on: bool, touch: Touch) -> f32 {
+    match touch {
+        .Rest => if on { 0.11 } else { 0.039 }
+        .Hot => if on { 0.137 } else { 0.078 }
+        .Down => if on { 0.082 } else { 0.024 }
+    }
+}
+
+/// The accent bar of a picked row. It gets shorter under a press.
+fn picked_bar(g: Gfx, y: f32, h: f32, touch: Touch) needs { Gdip } {
+    let tall: f32 = if touch == .Down { 10.0 } else { h * 0.36 }
+    g.box(LEFT, y + (h - tall) / 2.0, 3.0, tall, 1.5, ACCENT, 1.0)
+}
+
+fn card(g: Gfx, y: f32, h: f32, alpha: f32) needs { Gdip } {
+    g.box(LEFT, y, WIDE, h, 6.0, WHITE, alpha)
+    g.border(LEFT, y, WIDE, h, 6.0, 1.0, WHITE, 0.063, false)
+}
+
+enum End { Empty, Arrow, Size, Warn { text: str } }
+
+/// One row with an icon. Gives back where the next row starts.
+fn row(mut a: App, mut g: Gfx, y: f32, icon: Icon, name: str, sub: str, act: Act, on: bool, end: End, least: f32) -> f32 needs { Gdip } {
+    let h: f32 = std.f32.max(least, if sub == "" { 52.0 } else { 52.9 })
+    let touch: Touch = if act == Act.Nothing { .Rest } else { a.item(LEFT, y, WIDE, h, act, true) }
+    card(g, y, h, row_fill(on, touch))
+    if on { picked_bar(g, y, h, touch) }
+    // where one Windows is picked on the disk, blue and red only mean "picked" and "erased"
+    let ink: u32 = if a.page == .Where { part_color(on, icon is .Logo(_)) } else if icon is .Logo(_) { LOGO } else { WHITE }
+    draw_icon(g, icon, LEFT + 17.0, y + (h - 24.0) / 2.0, 24.0, ink)
+    let top: f32 = y + (h - (if sub == "" { LINE } else { LINE + SMALL })) / 2.0
+    g.text(name, LEFT + 57.0, top, LINE, 14.0, true, if touch == .Down { PRESSED } else { WHITE }, .Left)
+    if sub != "" { g.text(sub, LEFT + 57.0, top + LINE, SMALL, 12.5, false, SOFT, .Left) }
+    match end {
+        .Empty => {}
+        .Size => size_box(mut a, mut g, y + (h - 32.0) / 2.0)
+        .Arrow => g.icon(CHEVRON, LEFT + WIDE - 35.0, y + (h - 18.0) / 2.0, 18.0, SOFT)
+        .Warn(text) => g.text(text, LEFT + WIDE - 17.0 - g.measure(text, 14.0, false), y + (h - LINE) / 2.0, LINE, 14.0, false, RED, .Left)
+    }
+    y + h + 5.0
+}
+
+/// A lower row with two columns, and a check box when `check` is there.
+fn list_row(mut a: App, mut g: Gfx, y: f32, name: str, detail: str, act: Act, on: bool, check: bool) -> f32 needs { Gdip } {
+    let touch = a.item(LEFT, y, WIDE, 42.0, act, true)
+    card(g, y, 42.0, row_fill(on, touch))
+    let x: f32 = if check { LEFT + 51.0 } else { LEFT + 17.0 }
+    if check {
+        check_box(g, LEFT + 17.0, y + 11.0, on, touch)
+    } else if on {
+        picked_bar(g, y, 42.0, touch)
+    }
+    g.text(name, x, y + 11.5, LINE, 14.0, false, if touch == .Down { PRESSED } else { WHITE }, .Left)
+    g.text(detail, x + 206.0, y + 12.5, SMALL, 12.5, false, SOFT, .Left)
+    y + 47.0
+}
+
+fn caption(mut g: Gfx, s: str, y: f32) -> f32 needs { Gdip } {
+    g.text(s, LEFT, y, SMALL, 12.5, false, SOFT, .Left)
+    y + 22.9
+}
+
+/// Text over as many lines as it needs.
+fn paragraph(mut g: Gfx, s: str, top: f32) -> f32 needs { Gdip } {
+    let y: f32 = top
+    let line = ""
+    for word in s.split(" ") {
+        let longer = if line == "" { word.clone() } else { "$line $word" }
+        if line != "" && g.measure(longer, 14.0, false) > WIDE {
+            g.text(line, LEFT, y, 20.0, 14.0, false, WHITE, .Left)
+            y += 20.0
+            line = word.clone()
+        } else {
+            line = longer
+        }
+    }
+    g.text(line, LEFT, y, 20.0, 14.0, false, WHITE, .Left)
+    y + 20.0
+}
+
+/// The start of a text, as much as fits.
+fn Gfx.fit(mut g: Gfx, s: str, size: f32, most: f32) -> str needs { Gdip } {
+    if g.measure(s, size, false) <= most { return s.clone() }
+    let out = ""
+    for c in s.chars() {
+        let longer = out.clone()
+        longer.push_char(c)
+        if g.measure("$longer...", size, false) > most { break }
+        out = longer
+    }
+    "$out..."
+}
+
+fn ticked(mut g: Gfx, s: str, y: f32) needs { Gdip } {
+    g.icon(TICK, LEFT, y + 0.45, 18.0, GREEN)
+    g.text(s, LEFT + 28.0, y, LINE, 14.0, false, WHITE, .Left)
+}
+
+fn part_color(picked: bool, full: bool) -> u32 {
+    if !picked { WHITE } else if full { RED } else { ACCENT }
+}
+
+fn part_icon(kind: Kind) -> Icon {
+    match kind {
+        .Linux | .Other => .Lock
+        .Windows => .Logo(true)
+        .Free | .System => .Free
+    }
+}
+
+/// Fluent's NumberBox. It has its own line at the bottom instead of a focus outline.
+fn size_box(mut a: App, mut g: Gfx, y: f32) needs { Gdip } {
+    let x: f32 = LEFT + WIDE - 118.0
+    let touch = a.item(x, y, 76.0, 32.0, .Size, false)
+    let editing = a.focus == a.items.len() - 1
+    g.text("Use", x - 8.0 - g.measure("Use", 14.0, false), y + 6.0, 20.0, 14.0, false, SOFT, .Left)
+    g.text("GB", x + 84.0, y + 6.0, 20.0, 14.0, false, SOFT, .Left)
+    if editing { g.box(x, y, 76.0, 32.0, 4.0, 0x1e1e1eu32, 0.7) } else { g.box(x, y, 76.0, 32.0, 4.0, WHITE, if touch == .Hot { 0.082 } else { 0.059 }) }
+    g.border(x, y, 76.0, 32.0, 4.0, 1.0, WHITE, 0.07, false)
+    if editing { g.box(x + 1.0, y + 30.0, 74.0, 2.0, 1.0, ACCENT, 1.0) } else { g.box(x + 2.0, y + 31.0, 72.0, 1.0, 0.0, WHITE, 0.545) }
+    let text = if a.size == 0 { "" } else { "${a.size}" }
+    let w: f32 = if a.size == 0 { 0.0 } else { g.measure(text, 14.0, false) }
+    if editing && !a.typed { g.box(x + 10.0, y + 7.0, w + 2.0, 18.0, 0.0, LOGO, 1.0) }
+    if a.size > 0 { g.text(text, x + 11.0, y + 6.0, 20.0, 14.0, false, WHITE, .Left) }
+    if editing && a.typed { g.box(x + 12.0 + w, y + 8.0, 1.0, 16.0, 0.0, WHITE, 1.0) }
+}
+
+/// A button with no surface of its own until the mouse is on it.
+fn subtle(mut a: App, mut g: Gfx, x: f32, y: f32, w: f32, act: Act) -> u32 needs { Gdip } {
+    if act == Act.Nothing { return 0x6e7278u32 }
+    let touch = a.item(x, y, w, 32.0, act, false)
+    if touch != .Rest { g.box(x, y, w, 32.0, 4.0, WHITE, if touch == .Hot { 0.078 } else { 0.043 }) }
+    if touch == .Down { PRESSED } else { WHITE }
+}
+
+fn command(mut a: App, mut g: Gfx, x: f32, icon: Icon, s: str, act: Act) -> f32 needs { Gdip } {
+    let y: f32 = 352.0
+    let w: f32 = g.measure(s, 14.0, false) + 48.0
+    let ink = subtle(mut a, mut g, x, y, w, act)
+    draw_icon(g, icon, x + 10.0, y + 6.0, 20.0, ink)
+    g.text(s, x + 38.0, y + 6.0, 20.0, 14.0, false, ink, .Left)
+    x + w + 4.0
+}
+
+/// A boot or recovery part. The same block explains itself above the bar.
+fn system_block(g: Gfx, x: f32, y: f32) needs { Gdip } {
+    g.box(x, y, 12.0, 10.0, 2.0, WHITE, 0.08)
+    g.crossed(x, y, 12.0, 10.0, 6.0, WHITE, 0.45)
+}
+
+/// The disk as a thin bar, with the icon of each row under its part. Only the picked part has a color.
+fn disk_bar(mut a: App, mut g: Gfx, y: f32) -> f32 needs { Gdip } {
+    let name = g.fit(a.disks[a.disk].name, 14.0, 270.0)
+    let wide: f32 = g.measure(name, 14.0, false)
+    let ink = subtle(mut a, mut g, LEFT - 8.0, y - 6.0, wide + 68.0, .Menu)
+    draw_icon(g, .Disk, LEFT - 1.7, y, 20.0, ink)
+    g.text(name, LEFT + 28.0, y, 20.0, 14.0, false, ink, .Left)
+    g.icon(DOWN, LEFT + 36.0 + wide, y + 2.0, 16.0, if ink == WHITE { SOFT } else { ink })
+    let size = size_text(a.disks[a.disk].size)
+    g.text(size, LEFT + WIDE - g.measure(size, 12.0, false), y + 2.0, 16.0, 12.0, false, SOFT, .Left)
+    let count = a.parts.len()
+    let all: u64 = 0
+    let small: u64 = 0
+    for i in 0..count {
+        if a.parts[i].kind == .System { small += 1 } else { all += a.parts[i].size }
+    }
+    if small > 0 {
+        let what = "Boot and recovery"
+        let at: f32 = LEFT + WIDE - g.measure(size, 12.0, false) - 20.0 - g.measure(what, 12.0, false)
+        system_block(g, at - 19.0, y + 5.0)
+        g.text(what, at, y + 2.0, 16.0, 12.0, false, SOFT, .Left)
+    }
+    // the system parts are too small to see, so they all get the same width
+    let shared: f32 = WIDE - 2.0 * (count - 1).to_f32() - 12.0 * small.to_f32()
+    let x: f32 = LEFT
+    for i in 0..count {
+        let p = a.parts[i]
+        if p.kind == .System {
+            system_block(g, x, y + 31.0)
+            x += 14.0
+            continue
+        }
+        let w: f32 = shared * p.size.to_f32() / all.to_f32()
+        let on = i == a.part
+        let full = p.kind != .Free
+        // Windows may take only a piece of the free space
+        let mine: f32 = if on && !full && a.size > 0 && a.size < p.size { w * a.size.to_f32() / p.size.to_f32() } else { w }
+        if mine < w - 3.0 { g.box(x + mine + 2.0, y + 31.0, w - mine - 2.0, 10.0, 2.0, WHITE, 0.11) }
+        g.box(x, y + 31.0, mine, 10.0, 2.0, part_color(on, full), if on { 1.0 } else if full { 0.3 } else { 0.11 })
+        if mine >= 16.0 { draw_icon(g, part_icon(p.kind), x + mine / 2.0 - 8.0, y + 48.0, 16.0, if on { part_color(true, full) } else { SOFT }) }
+        x += w + 2.0
+    }
+    y + 84.0
+}
+
+/// Fluent's thin scroll bar. It gets wider under the mouse.
+fn scroll_bar(a: App, g: Gfx) needs { Gdip } {
+    let n = row_count(a)
+    if n <= ROWS { return }
+    let tall: f32 = LIST_HIGH * ROWS.to_f32() / n.to_f32()
+    let y: f32 = LIST_TOP + LIST_HIGH * a.top.to_f32() / n.to_f32()
+    let w: f32 = if a.scrolling || a.on_scroll_bar() { 6.0 } else { 2.0 }
+    g.box(LEFT + WIDE + 13.0 - w / 2.0, y, w, tall, w / 2.0, WHITE, 0.545)
+}
+
+fn App.on_scroll_bar(a: App) -> bool {
+    let over = a.mouse_x >= LEFT + WIDE + 4.0 && a.mouse_x < LEFT + WIDE + 22.0 && a.mouse_y >= LIST_TOP && a.mouse_y < LIST_TOP + LIST_HIGH
+    over && a.page == .Where && !a.asking && !a.menu && row_count(a) > ROWS
+}
+
+/// Fluent's menu, under the name of the disk.
+fn disk_menu(mut a: App, mut g: Gfx) needs { Gdip } {
+    a.items.clear()
+    let x: f32 = LEFT - 8.0
+    let y: f32 = BODY + 30.0
+    g.box(x, y, 340.0, 10.0 + 36.0 * a.disks.len().to_f32(), 8.0, 0x2c2c2cu32, 1.0)
+    g.border(x, y, 340.0, 10.0 + 36.0 * a.disks.len().to_f32(), 8.0, 1.0, 0x757575u32, 0.4, false)
+    for i in 0..a.disks.len() {
+        let top: f32 = y + 5.0 + i.to_f32() * 36.0
+        let touch = a.item(x + 5.0, top, 330.0, 36.0, .Disk(i), false)
+        let fill: f32 = match touch {
+            .Rest => if i == a.disk { 0.059 } else { 0.0 }
+            .Hot => 0.078
+            .Down => 0.043
+        }
+        g.box(x + 5.0, top + 1.0, 330.0, 34.0, 4.0, WHITE, fill)
+        if i == a.disk { g.box(x + 5.0, top + 10.0, 3.0, 16.0, 1.5, ACCENT, 1.0) }
+        let ink: u32 = if touch == .Down { PRESSED } else { WHITE }
+        draw_icon(g, .Disk, x + 17.0, top + 8.0, 20.0, ink)
+        g.text(g.fit(a.disks[i].name, 14.0, 200.0), x + 47.0, top + 8.0, 20.0, 14.0, false, ink, .Left)
+        let size = size_text(a.disks[i].size)
+        g.text(size, x + 323.0 - g.measure(size, 12.0, false), top + 10.0, 16.0, 12.0, false, SOFT, .Left)
+    }
+}
+
+@derive(Copy)
+enum Look { Plain, Main }
+
+fn button(mut a: App, mut g: Gfx, s: str, right: bool, act: Act, look: Look) needs { Gdip } {
+    let w: f32 = std.f32.max(g.measure(s, 14.0, false) + 34.0, 120.0)
+    small_button(mut a, mut g, s, if right { LEFT + WIDE - w } else { LEFT }, 406.0, w, act, look)
+}
+
+fn small_button(mut a: App, mut g: Gfx, s: str, x: f32, y: f32, w: f32, act: Act, look: Look) needs { Gdip } {
+    if act == Act.Nothing {
+        g.box(x, y, w, 32.0, 4.0, WHITE, 0.11)
+        g.text(s, x + w / 2.0, y + 6.0, 20.0, 14.0, false, 0x7c8087u32, .Center)
+        return
+    }
+    let touch = a.item(x, y, w, 32.0, act, false)
+    let ink: u32 = match look {
+        .Main => {
+            g.box(x, y, w, 32.0, 4.0, ACCENT, match touch { .Rest => 1.0, .Hot => 0.9, .Down => 0.8 })
+            if touch == .Down { 0x24485au32 } else { 0u32 }
+        }
+        .Plain => {
+            g.box(x, y, w, 32.0, 4.0, WHITE, match touch { .Rest => 0.059, .Hot => 0.09, .Down => 0.031 })
+            g.border(x, y, w, 32.0, 4.0, 1.0, WHITE, 0.07, false)
+            if touch == .Down { PRESSED } else { WHITE }
+        }
+    }
+    g.text(s, x + w / 2.0, y + 6.0, 20.0, 14.0, false, ink, .Center)
+}
+
+fn check_box(g: Gfx, x: f32, y: f32, on: bool, touch: Touch) needs { Gdip } {
+    if on {
+        g.box(x, y, 20.0, 20.0, 4.0, ACCENT, match touch { .Rest => 1.0, .Hot => 0.9, .Down => 0.8 })
+        g.icon(TICK, x + 1.0, y + 1.0, 18.0, 0u32)
+    } else {
+        g.box(x, y, 20.0, 20.0, 4.0, if touch == .Rest { 0u32 } else { WHITE }, match touch { .Rest => 0.1, .Hot => 0.043, .Down => 0.082 })
+        g.border(x, y, 20.0, 20.0, 4.0, 1.0, WHITE, if touch == .Down { 0.16 } else { 0.545 }, false)
+    }
+}
+
+/// Fluent's ContentDialog. Cancel is the accent button and has the focus, so Enter never erases.
+fn ask(mut a: App, mut g: Gfx) needs { Gdip } {
+    // only the dialog can be clicked
+    a.items.clear()
+    g.box(-g.left, -g.top - g.shift, g.width.to_f32() / g.unit + 1.0, g.height.to_f32() / g.unit + 1.0, 0.0, 0u32, 0.45)
+    let x: f32 = 156.0
+    let y: f32 = 132.0
+    g.box(x, y, 400.0, 188.0, 8.0, 0x2c2c2cu32, 1.0)
+    g.box(x, y + 108.0, 400.0, 80.0, 8.0, 0x202020u32, 1.0)
+    g.box(x, y + 108.0, 400.0, 12.0, 0.0, 0x202020u32, 1.0)
+    g.border(x, y, 400.0, 188.0, 8.0, 1.0, 0x757575u32, 0.4, false)
+    g.text("Erase Windows 10?", x + 24.0, y + 22.0, 28.0, 20.0, true, WHITE, .Left)
+    g.text("92 GB of files, apps and settings.", x + 24.0, y + 62.0, 20.0, 14.0, false, WHITE, .Left)
+    small_button(mut a, mut g, "Erase and install", x + 24.0, y + 132.0, 172.0, .Go(.Progress), .Plain)
+    small_button(mut a, mut g, "Cancel", x + 204.0, y + 132.0, 172.0, .Cancel, .Main)
+}
+
+fn back_to(a: App) -> Page {
+    match a.page {
+        .Where | .Which => .Start
+        .Failed => .Where
+        .Driver => .Where
+        .Actions => .Which
+        .Snapshots | .Copy | .Repair => .Actions
+        _ => a.page
+    }
+}
+
+/// What the button on the right does, for Enter on a page with a list to choose from.
+fn next_of(a: App) -> Act {
+    match a.page {
+        .Where => if a.part == NONE || a.job.task != .None { .Nothing } else if replaces(a) || a.deleted { .Ask } else { .Go(.Progress) }
+        .Driver => .Go(.Where)
+        .Snapshots => .Go(.Done)
+        _ => .Nothing
+    }
+}
+
+fn install_done(a: App) -> f32 {
+    if !a.demo { return a.percent.to_f32() / 100.0 }
+    std.f32.min((a.now - a.entered).to_f32() / INSTALL_MS.to_f32(), 1.0)
+}
+
+fn draw_page(mut a: App, mut g: Gfx) needs { Gdip } {
+    a.items.clear()
+    a.covered = a.asking || a.menu
+    let title: str = match a.page {
+        .Start => "Windows on btrfs"
+        .Where => "Where should Windows go?"
+        .Driver => "Load driver"
+        .Progress => "Installing Windows 11"
+        .Installed => "Windows is installed"
+        .Failed => "Windows was not installed"
+        .Which => "Which Windows?"
+        .Actions => if a.ten { "Windows 10" } else { "Windows 11" }
+        .Snapshots => "Snapshots"
+        .Copy => "Copy my files"
+        .Repair => "Repair startup"
+        .Done => "Done"
+    }
+    g.text(title, LEFT, 28.0, 36.0, 28.0, true, WHITE, .Left)
+    let y: f32 = BODY
+    match a.page {
+        .Start => {
+            y = row(mut a, mut g, y, .Logo(false), "Install Windows", "", .Go(.Where), false, .Arrow, 52.0)
+            if a.demo {
+                let _ = row(mut a, mut g, y, .Clock, "Recover Windows", "", .Go(.Which), false, .Arrow, 52.0)
+            } else {
+                g.fade *= 0.55
+                let _ = row(mut a, mut g, y, .Clock, "Recover Windows", "Not ready yet", .Nothing, false, .Empty, 52.0)
+                g.fade /= 0.55
+            }
+        }
+        .Where => {
+            if a.disks.len() == 0 || a.job.task == .Disks {
+                if a.job.task == .Disks {
+                    g.ring(LEFT, y + 0.45, 18.0, ((a.now - a.entered) % 1400).to_f32() * 360.0 / 1400.0, ACCENT)
+                    g.text("Looking for disks", LEFT + 28.0, y, LINE, 14.0, false, WHITE, .Left)
+                } else {
+                    g.text("No disk found.", LEFT, y, LINE, 14.0, false, WHITE, .Left)
+                    let _ = paragraph(mut g, a.error, y + 27.9)
+                    let _ = command(mut a, mut g, LEFT - 8.0, .Refresh, "Refresh", .Refresh)
+                }
+            } else {
+                y = disk_bar(mut a, mut g, y)
+                let n: u64 = 0
+                for i in 0..a.parts.len() {
+                    let p = a.parts[i]
+                    if p.kind == .System { continue }
+                    n += 1
+                    if n <= a.top || n > a.top + ROWS { continue }
+                    let on = i == a.part
+                    let act: Act = if a.can_pick(p) { .Pick(i) } else { .Nothing }
+                    let dim: f32 = if a.can_pick(p) { 1.0 } else { 0.55 }
+                    g.fade *= dim
+                    y = match p.kind {
+                        .Windows => row(mut a, mut g, y, .Logo(true), if a.demo { "Windows 10" } else { "Windows" }, if a.demo { "${p.size} GB, 92 GB used" } else { a.about(p) }, act, on, if on { .Warn("Will be erased") } else { .Empty }, 56.0)
+                        .Free => row(mut a, mut g, y, .Free, "Free space", if a.can_pick(p) { "${p.size} GB" } else { "${p.size} GB, too small" }, act, on, if on { .Size } else { .Empty }, 56.0)
+                        _ => row(mut a, mut g, y, .Lock, if p.kind == .Linux { "Linux" } else { "Unknown data" }, a.about(p), act, false, .Empty, 56.0)
+                    }
+                    g.fade /= dim
+                }
+                scroll_bar(a, g)
+                let x: f32 = LEFT - 8.0
+                x = command(mut a, mut g, x, if a.deleted { .Undo } else { .Delete }, if a.deleted { "Undo delete" } else { "Delete" }, if a.deleted || replaces(a) { .Delete } else { .Nothing })
+                x = command(mut a, mut g, x, .Refresh, "Refresh", .Refresh)
+                let _ = command(mut a, mut g, x, .Stick, "Load driver", if a.demo { .Go(.Driver) } else { .Nothing })
+            }
+        }
+        .Driver => {
+            let names: [str; 2] = ["Intel storage", "AMD storage"]
+            let files: [str; 2] = ["iaStorVD.inf", "rcbottom.inf"]
+            for i in 0..2u64 {
+                y = list_row(mut a, mut g, y, names[i], files[i], .Pick(i), a.driver == i, false)
+            }
+            let _ = caption(mut g, "From the drivers folder on the USB stick.", y + 5.0)
+        }
+        .Progress => {
+            let done = install_done(a)
+            g.box(LEFT, y + 9.0, WIDE, 1.0, 0.0, WHITE, 0.545)
+            if done > 0.004 { g.box(LEFT, y + 8.0, WIDE * done, 3.0, 1.5, ACCENT, 1.0) }
+            g.text("${(done * 100.0).to_u64()}%", LEFT, y + 17.0, LINE, 14.0, false, SOFT, .Left)
+            let steps: [str; 4] = ["Prepare the disk", "Copy Windows", "Add the btrfs driver", "Add the boot menu"]
+            let ends: [f32; 4] = [0.08, 0.86, 0.94, 1.0]
+            y += 55.9
+            for i in 0..4u64 {
+                let over = if a.demo { done >= ends[i] } else { i < a.stage }
+                let started = if a.demo { i == 0 || done >= ends[i - 1] } else { i <= a.stage }
+                if over {
+                    g.icon(TICK, LEFT, y + 0.45, 18.0, GREEN)
+                } else if started {
+                    let turn: f32 = ((a.now - a.entered) % 1400).to_f32() * 360.0 / 1400.0
+                    g.ring(LEFT, y + 0.45, 18.0, turn, ACCENT)
+                }
+                g.text(steps[i], LEFT + 28.0, y, LINE, 14.0, started && !over, if started { WHITE } else { DIM }, .Left)
+                y += 27.9
+            }
+        }
+        .Failed => {
+            y = paragraph(mut g, a.error, y)
+            if !a.error.contains("wob-install.log") { let _ = paragraph(mut g, "The full log is X:\\wob-install.log.", y + 9.0) }
+        }
+        .Installed | .Done => ticked(mut g, "Remove the USB stick, then restart.", y)
+        .Which => {
+            y = row(mut a, mut g, y, .Logo(false), "Windows 11", "Last started today, 09:10", .Go(.Actions), false, .Arrow, 52.0)
+            let _ = row(mut a, mut g, y, .Logo(true), "Windows 10", "Last started 2 December", .Go(.Actions), false, .Arrow, 52.0)
+        }
+        .Actions => {
+            y = row(mut a, mut g, y, .Clock, "Go back to a snapshot", "", .Go(.Snapshots), false, .Arrow, 52.0)
+            y = row(mut a, mut g, y, .Fix, "Repair startup", "", .Go(.Repair), false, .Arrow, 52.0)
+            let _ = row(mut a, mut g, y, .Folder, "Copy my files", "", .Go(.Copy), false, .Arrow, 52.0)
+        }
+        .Snapshots => {
+            let all = snapshots()
+            for i in 0..all.len() {
+                y = list_row(mut a, mut g, y, all[i].0, all[i].1, .Pick(i), a.snapshot == i, false)
+            }
+            let _ = caption(mut g, "The current Windows stays in the boot menu.", y + 5.0)
+        }
+        .Copy => {
+            let names: [str; 4] = ["Desktop", "Documents", "Pictures", "Downloads"]
+            let sizes: [str; 4] = ["1.2 GB", "4.8 GB", "22 GB", "31 GB"]
+            for i in 0..4u64 {
+                y = list_row(mut a, mut g, y, names[i], sizes[i], .Check(i), a.folders[i], true)
+            }
+            y = caption(mut g, "Copy to", y)
+            let _ = row(mut a, mut g, y, .Disk, "USB drive", "120 GB free", .Nothing, false, .Empty, 52.0)
+        }
+        .Repair => {
+            for s in ["Disk", "Windows files", "btrfs driver"] {
+                ticked(mut g, s, y)
+                y += 27.9
+            }
+            g.text("!", LEFT + 9.0, y, LINE, 14.0, true, 0xfce100u32, .Center)
+            g.text("Boot menu is missing", LEFT + 28.0, y, LINE, 14.0, false, WHITE, .Left)
+        }
+    }
+    let back = back_to(a)
+    if back != a.page { button(mut a, mut g, "Back", false, .Go(back), .Plain) }
+    match a.page {
+        .Where => button(mut a, mut g, "Install", true, next_of(a), .Main)
+        .Driver => button(mut a, mut g, "Load", true, next_of(a), .Main)
+        .Snapshots => button(mut a, mut g, "Go back", true, next_of(a), .Main)
+        .Copy => button(mut a, mut g, "Copy", true, .Go(.Done), .Main)
+        .Repair => button(mut a, mut g, "Repair", true, .Go(.Done), .Main)
+        .Installed | .Done => button(mut a, mut g, "Restart", true, .Quit, .Main)
+        _ => {}
+    }
+    a.covered = false
+    if a.asking { ask(mut a, mut g) } else if a.menu { disk_menu(mut a, mut g) }
+    if a.keyboard && a.focus < a.items.len() && a.items[a.focus].act != Act.Size {
+        let i = a.items[a.focus]
+        g.border(i.x - 3.0, i.y - 3.0, i.w + 6.0, i.h + 6.0, if i.row { 8.0 } else { 6.0 }, 2.0, WHITE, 1.0, false)
+    }
+}

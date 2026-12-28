@@ -1,0 +1,935 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index bfa54be..62a06cb 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -110,6 +110,7 @@ set(SRC_FILES src/balance.c
+     src/treefuncs.c
+     src/treelog.c
+     src/pagefile.c
++    src/sleep.c
+     src/volume.c
+     src/worker-thread.c
+     src/write.c
+diff --git a/src/balance.c b/src/balance.c
+index 3552749..fd28a5c 100644
+--- a/src/balance.c
++++ b/src/balance.c
+@@ -2802,7 +2802,9 @@ static NTSTATUS finish_removing_device(_Requires_exclusive_lock_held_(_Curr_->tr
+     Vcb->superblock.total_bytes -= dev->devitem.total_bytes;
+     Vcb->devices_loaded--;
+ 
++    begin_disk_write();
+     RemoveEntryList(&dev->list_entry);
++    end_disk_write();
+ 
+     // flush
+ 
+@@ -3035,7 +3037,9 @@ static void trim_unalloc_space(_Requires_lock_held_(_Curr_->tree_lock) device_ex
+         le = le->Flink;
+     }
+ 
++    begin_disk_write();
+     Status = dev_ioctl(dev->devobj, IOCTL_STORAGE_MANAGE_DATA_SET_ATTRIBUTES, dmdsa, datalen, NULL, 0, true, NULL);
++    end_disk_write();
+     if (!NT_SUCCESS(Status))
+         WARN("IOCTL_STORAGE_MANAGE_DATA_SET_ATTRIBUTES returned %08lx\n", Status);
+ 
+diff --git a/src/btrfs.c b/src/btrfs.c
+index 5a8bbbc..78d7c9b 100755
+--- a/src/btrfs.c
++++ b/src/btrfs.c
+@@ -2046,8 +2046,11 @@ void uninit(_In_ device_extension* Vcb) {
+     IoReleaseVpbSpinLock(irql);
+ 
+     // FIXME - needs global_loading_lock to be held
+-    if (Vcb->list_entry.Flink)
++    if (Vcb->list_entry.Flink) {
++        begin_disk_write(); // the check after sleep may be using the list
+         RemoveEntryList(&Vcb->list_entry);
++        end_disk_write();
++    }
+ 
+     if (Vcb->balance.thread) {
+         Vcb->balance.paused = false;
+@@ -3440,6 +3443,8 @@ void init_device(_In_ device_extension* Vcb, _Inout_ device* dev, _In_ bool get_
+     STORAGE_PROPERTY_QUERY spq;
+     DEVICE_TRIM_DESCRIPTOR dtd;
+ 
++    watch_sleep(dev->devobj);
++    remember_superblock(dev);
+     dev->removable = is_device_removable(dev->devobj);
+     dev->change_count = dev->removable ? get_device_change_count(dev->devobj) : 0;
+ 
+@@ -4399,6 +4404,7 @@ static void calculate_sector_shift(device_extension* Vcb) {
+ static NTSTATUS mount_vol(_In_ PDEVICE_OBJECT DeviceObject, _In_ PIRP Irp) {
+     uint64_t log_root = 0;
+     uint8_t log_root_level = 0;
++    LONG naps = sleep_count();
+     PIO_STACK_LOCATION IrpSp;
+     PDEVICE_OBJECT NewDeviceObject = NULL;
+     PDEVICE_OBJECT DeviceToMount, readobj;
+@@ -5141,7 +5147,15 @@ exit:
+             IoDeleteDevice(NewDeviceObject);
+     } else {
+         ExAcquireResourceExclusiveLite(&global_loading_lock, true);
++        begin_disk_write();
+         InsertTailList(&VcbList, &Vcb->list_entry);
++
++        if (naps != sleep_count()) { // the check after sleep did not see this volume
++            WARN("mounting read-only, because the computer slept during the mount\n");
++            Vcb->readonly = true;
++        }
++
++        end_disk_write();
+         ExReleaseResourceLite(&global_loading_lock);
+ 
+         FsRtlNotifyVolumeEvent(Vcb->root_file, FSRTL_VOLUME_MOUNT);
+@@ -5586,119 +5600,6 @@ end:
+     return Status;
+ }
+ 
+-static bool device_still_valid(device* dev, uint64_t expected_generation) {
+-    NTSTATUS Status;
+-    unsigned int to_read;
+-    struct btrfs_super_block* sb;
+-
+-    to_read = (unsigned int)(dev->devobj->SectorSize == 0 ? sizeof(struct btrfs_super_block) : sector_align(sizeof(struct btrfs_super_block), dev->devobj->SectorSize));
+-
+-    sb = ExAllocatePoolWithTag(NonPagedPool, to_read, ALLOC_TAG);
+-    if (!sb) {
+-        ERR("out of memory\n");
+-        return false;
+-    }
+-
+-    Status = sync_read_phys(dev->devobj, dev->fileobj, superblock_addrs[0], to_read, (PUCHAR)sb, false);
+-    if (!NT_SUCCESS(Status)) {
+-        ERR("sync_read_phys returned %08lx\n", Status);
+-        ExFreePool(sb);
+-        return false;
+-    }
+-
+-    if (sb->magic != BTRFS_MAGIC) {
+-        ERR("magic not found\n");
+-        ExFreePool(sb);
+-        return false;
+-    }
+-
+-    if (!check_superblock_checksum(sb)) {
+-        ExFreePool(sb);
+-        return false;
+-    }
+-
+-    if (sb->generation > expected_generation) {
+-        ERR("generation was %I64x, expected %I64x\n", sb->generation, expected_generation);
+-        ExFreePool(sb);
+-        return false;
+-    }
+-
+-    ExFreePool(sb);
+-
+-    return true;
+-}
+-
+-_Function_class_(IO_WORKITEM_ROUTINE)
+-static void __stdcall check_after_wakeup(PDEVICE_OBJECT DeviceObject, PVOID con) {
+-    device_extension* Vcb = (device_extension*)con;
+-    LIST_ENTRY* le;
+-
+-    UNUSED(DeviceObject);
+-
+-    ExAcquireResourceExclusiveLite(&Vcb->tree_lock, true);
+-
+-    le = Vcb->devices.Flink;
+-
+-    // FIXME - do reads in parallel?
+-
+-    while (le != &Vcb->devices) {
+-        device* dev = CONTAINING_RECORD(le, device, list_entry);
+-
+-        if (dev->devobj) {
+-            if (!device_still_valid(dev, Vcb->superblock.generation - 1)) {
+-                PDEVICE_OBJECT voldev = Vcb->Vpb->RealDevice;
+-                KIRQL irql;
+-                PVPB newvpb;
+-
+-                WARN("forcing remount\n");
+-
+-                newvpb = ExAllocatePoolWithTag(NonPagedPool, sizeof(VPB), ALLOC_TAG);
+-                if (!newvpb) {
+-                    ERR("out of memory in check_after_wakeup, going readonly rather than unmounting\n");
+-
+-                    Vcb->readonly = true;
+-                    FsRtlNotifyVolumeEvent(Vcb->root_file, FSRTL_VOLUME_FORCED_CLOSED);
+-
+-                    ExReleaseResourceLite(&Vcb->tree_lock);
+-                    return;
+-                }
+-
+-                RtlZeroMemory(newvpb, sizeof(VPB));
+-
+-                newvpb->Type = IO_TYPE_VPB;
+-                newvpb->Size = sizeof(VPB);
+-                newvpb->RealDevice = voldev;
+-                newvpb->Flags = VPB_DIRECT_WRITES_ALLOWED;
+-
+-                Vcb->removing = true;
+-
+-                IoAcquireVpbSpinLock(&irql);
+-                voldev->Vpb = newvpb;
+-                IoReleaseVpbSpinLock(irql);
+-
+-                Vcb->vde = NULL;
+-
+-                ExReleaseResourceLite(&Vcb->tree_lock);
+-
+-                if (Vcb->open_files == 0)
+-                    uninit(Vcb);
+-                else { // remove from VcbList
+-                    ExAcquireResourceExclusiveLite(&global_loading_lock, true);
+-                    RemoveEntryList(&Vcb->list_entry);
+-                    Vcb->list_entry.Flink = NULL;
+-                    ExReleaseResourceLite(&global_loading_lock);
+-                }
+-
+-                return;
+-            }
+-        }
+-
+-        le = le->Flink;
+-    }
+-
+-    ExReleaseResourceLite(&Vcb->tree_lock);
+-}
+-
+ _Dispatch_type_(IRP_MJ_POWER)
+ _Function_class_(DRIVER_DISPATCH)
+ static NTSTATUS __stdcall drv_power(_In_ PDEVICE_OBJECT DeviceObject, _In_ PIRP Irp) {
+@@ -5723,36 +5624,11 @@ static NTSTATUS __stdcall drv_power(_In_ PDEVICE_OBJECT DeviceObject, _In_ PIRP
+             /* If power state is about to go to sleep or hibernate, do a flush. We do this on IRP_MJ_QUERY_POWER
+             * rather than IRP_MJ_SET_POWER because we know that the hard disks are still awake. */
+ 
+-            if (Vcb2) {
+-                ExAcquireResourceExclusiveLite(&Vcb2->tree_lock, true);
+-
+-                if (Vcb2->need_write && !Vcb2->readonly) {
+-                    TRACE("doing protective flush on power state change\n");
+-                    Status = do_write(Vcb2, NULL);
+-                } else
+-                    Status = STATUS_SUCCESS;
+-
+-                free_trees(Vcb2);
++            if (Vcb2 && !Vcb2->readonly) {
++                Status = do_flush(Vcb2);
+ 
+                 if (!NT_SUCCESS(Status))
+-                    ERR("do_write returned %08lx\n", Status);
+-
+-                ExReleaseResourceLite(&Vcb2->tree_lock);
+-            }
+-        } else if (IrpSp->MinorFunction == IRP_MN_SET_POWER && IrpSp->Parameters.Power.Type == SystemPowerState &&
+-            IrpSp->Parameters.Power.State.SystemState == PowerSystemWorking && vde->mounted_device) {
+-            device_extension* Vcb2 = vde->mounted_device->DeviceExtension;
+-
+-            /* If waking up, make sure that the FS hasn't been changed while we've been out (e.g., by dual-boot Linux) */
+-
+-            if (Vcb2) {
+-                PIO_WORKITEM work_item;
+-
+-                work_item = IoAllocateWorkItem(DeviceObject);
+-                if (!work_item) {
+-                    ERR("out of memory\n");
+-                } else
+-                    IoQueueWorkItem(work_item, check_after_wakeup, DelayedWorkQueue, Vcb2);
++                    ERR("do_flush returned %08lx\n", Status);
+             }
+         }
+ 
+@@ -6533,6 +6409,7 @@ NTSTATUS __stdcall DriverEntry(_In_ PDRIVER_OBJECT DriverObject, _In_ PUNICODE_S
+     init_cache();
+ 
+     InitializeListHead(&VcbList);
++    init_sleep(DeviceObject);
+     ExInitializeResourceLite(&global_loading_lock);
+     ExInitializeResourceLite(&pdo_list_lock);
+ 
+diff --git a/src/btrfs_drv.h b/src/btrfs_drv.h
+index 5420362..9743581 100755
+--- a/src/btrfs_drv.h
++++ b/src/btrfs_drv.h
+@@ -543,6 +543,7 @@ typedef struct {
+     ULONG part_num;
+     uint64_t stats[5];
+     bool stats_changed;
++    uint8_t written_csum[32]; // of the first superblock on the disk
+     LIST_ENTRY space;
+     LIST_ENTRY list_entry;
+     ULONG num_trim_entries;
+@@ -704,6 +705,7 @@ typedef struct {
+ #define VCB_TYPE_VOLUME     3
+ #define VCB_TYPE_PDO        4
+ #define VCB_TYPE_BUS        5
++#define VCB_TYPE_WATCHER    6 // see sleep.c
+ 
+ #define BALANCE_OPTS_DATA       0
+ #define BALANCE_OPTS_METADATA   1
+@@ -1505,6 +1507,14 @@ NTSTATUS update_page_map(fcb* fcb);
+ void free_page_file(fcb* fcb);
+ bool page_file_io(device_extension* Vcb, PIRP Irp, bool write, NTSTATUS* pStatus);
+ 
++// in sleep.c
++void init_sleep(PDEVICE_OBJECT DeviceObject);
++void watch_sleep(PDEVICE_OBJECT devobj);
++void remember_superblock(device* dev);
++LONG sleep_count(void);
++void begin_disk_write(void);
++void end_disk_write(void);
++
+ // in treelog.c
+ void init_log(device_extension* Vcb);
+ void discard_log(_Requires_exclusive_lock_held_(_Curr_->tree_lock) device_extension* Vcb);
+diff --git a/src/flushthread.c b/src/flushthread.c
+index 4df3ab4..08aeb6a 100644
+--- a/src/flushthread.c
++++ b/src/flushthread.c
+@@ -135,6 +135,8 @@ NTSTATUS write_data_phys(_In_ PDEVICE_OBJECT device, _In_ PFILE_OBJECT fileobj,
+ 
+     IoSetCompletionRoutine(Irp, write_completion, &context, true, true, true);
+ 
++    begin_disk_write();
++
+     Status = IoCallDriver(device, Irp);
+ 
+     if (Status == STATUS_PENDING) {
+@@ -142,6 +144,8 @@ NTSTATUS write_data_phys(_In_ PDEVICE_OBJECT device, _In_ PFILE_OBJECT fileobj,
+         Status = context.iosb.Status;
+     }
+ 
++    end_disk_write();
++
+     if (!NT_SUCCESS(Status)) {
+         ERR("IoCallDriver returned %08lx\n", Status);
+     }
+@@ -464,6 +468,8 @@ static void send_trims(device_extension* Vcb) {
+         }
+ 
+         RtlZeroMemory(context.stripes, sizeof(trim_context_stripe) * context.left);
++
++        begin_disk_write();
+ #endif
+ 
+         le = Vcb->devices.Flink;
+@@ -553,6 +559,8 @@ nextdev:
+ #ifndef DEBUG_TRIM_EMULATION
+         KeWaitForSingleObject(&context.Event, Executive, KernelMode, false, NULL);
+ 
++        end_disk_write();
++
+         for (num = 0; num < total_num; num++) {
+             if (context.stripes[num].dmdsa)
+                 ExFreePool(context.stripes[num].dmdsa);
+@@ -1813,6 +1821,8 @@ NTSTATUS do_tree_writes(device_extension* Vcb, LIST_ENTRY* tree_writes, bool no_
+         le = le->Flink;
+     }
+ 
++    begin_disk_write();
++
+     for (i = 0; i < num_bits; i++) {
+         if (wtc[i].stripes.Flink != &wtc[i].stripes) {
+             // launch writes and wait
+@@ -1835,6 +1845,8 @@ NTSTATUS do_tree_writes(device_extension* Vcb, LIST_ENTRY* tree_writes, bool no_
+             KeWaitForSingleObject(&wtc[i].Event, Executive, KernelMode, false, NULL);
+     }
+ 
++    end_disk_write();
++
+     for (i = 0; i < num_bits; i++) {
+         le = wtc[i].stripes.Flink;
+         while (le != &wtc[i].stripes) {
+@@ -2506,6 +2518,9 @@ static NTSTATUS prepare_superblocks(device_extension* Vcb, write_superblocks_con
+ 
+ static NTSTATUS write_superblocks(device_extension* Vcb, write_superblocks_context* context) {
+     LIST_ENTRY* le;
++    NTSTATUS Status = STATUS_SUCCESS;
++
++    begin_disk_write();
+ 
+     le = context->stripes.Flink;
+     while (le != &context->stripes) {
+@@ -2525,13 +2540,18 @@ static NTSTATUS write_superblocks(device_extension* Vcb, write_superblocks_conte
+         if (!NT_SUCCESS(stripe->Status)) {
+             ERR("device %I64x returned %08lx\n", stripe->device->devitem.devid, stripe->Status);
+             log_device_error(Vcb, stripe->device, BTRFS_DEV_STAT_WRITE_ERRS);
+-            return stripe->Status;
++            Status = stripe->Status;
+         }
+ 
++        if (NT_SUCCESS(stripe->Status) && ((struct btrfs_super_block*)stripe->buf)->bytenr == superblock_addrs[0])
++            RtlCopyMemory(stripe->device->written_csum, stripe->buf, sizeof(stripe->device->written_csum));
++
+         le = le->Flink;
+     }
+ 
+-    return STATUS_SUCCESS;
++    end_disk_write();
++
++    return Status;
+ }
+ 
+ static NTSTATUS flush_changed_extent(device_extension* Vcb, chunk* c, changed_extent* ce,
+diff --git a/src/fsctl.c b/src/fsctl.c
+index 8427cab..9b57d23 100644
+--- a/src/fsctl.c
++++ b/src/fsctl.c
+@@ -190,6 +190,8 @@ static NTSTATUS snapshot_tree_copy(device_extension* Vcb, uint64_t addr, root* s
+     if (wtc.stripes.Flink != &wtc.stripes) {
+         bool need_wait = false;
+ 
++        begin_disk_write();
++
+         // launch writes and wait
+         le = wtc.stripes.Flink;
+         while (le != &wtc.stripes) {
+@@ -206,6 +208,8 @@ static NTSTATUS snapshot_tree_copy(device_extension* Vcb, uint64_t addr, root* s
+         if (need_wait)
+             KeWaitForSingleObject(&wtc.Event, Executive, KernelMode, false, NULL);
+ 
++        end_disk_write();
++
+         le = wtc.stripes.Flink;
+         while (le != &wtc.stripes) {
+             write_data_stripe* stripe = CONTAINING_RECORD(le, write_data_stripe, list_entry);
+@@ -2737,7 +2741,9 @@ void trim_whole_device(device* dev) {
+     dmdsa.DataSetRangesOffset = 0;
+     dmdsa.DataSetRangesLength = 0;
+ 
++    begin_disk_write();
+     Status = dev_ioctl(dev->devobj, IOCTL_STORAGE_MANAGE_DATA_SET_ATTRIBUTES, &dmdsa, sizeof(DEVICE_MANAGE_DATA_SET_ATTRIBUTES), NULL, 0, true, NULL);
++    end_disk_write();
+     if (!NT_SUCCESS(Status))
+         WARN("IOCTL_STORAGE_MANAGE_DATA_SET_ATTRIBUTES returned %08lx\n", Status);
+ }
+@@ -3109,7 +3115,9 @@ static NTSTATUS add_device(device_extension* Vcb, PIRP Irp, KPROCESSOR_MODE proc
+     Vcb->superblock.num_devices++;
+     Vcb->superblock.total_bytes += size;
+     Vcb->devices_loaded++;
++    begin_disk_write();
+     InsertTailList(&Vcb->devices, &dev->list_entry);
++    end_disk_write();
+ 
+     // FIXME - send notification that volume size has increased
+ 
+diff --git a/src/pnp.c b/src/pnp.c
+index 3dfdcd7..5a46b53 100644
+--- a/src/pnp.c
++++ b/src/pnp.c
+@@ -342,10 +342,12 @@ static NTSTATUS pdo_device_usage_notification(pdo_device_extension* pdode, PIRP
+             PIRP Irp2;
+             PIO_STACK_LOCATION IrpSp2;
+             device_usage_context context;
++            PDEVICE_OBJECT top = IoGetAttachedDeviceReference(vc->devobj); // see watch_sleep
+ 
+-            Irp2 = IoAllocateIrp(vc->devobj->StackSize, false);
++            Irp2 = IoAllocateIrp(top->StackSize, false);
+             if (!Irp2) {
+                 ERR("out of memory\n");
++                ObDereferenceObject(top);
+                 ExReleaseResourceLite(&pdode->child_lock);
+                 return STATUS_INSUFFICIENT_RESOURCES;
+             }
+@@ -364,11 +366,13 @@ static NTSTATUS pdo_device_usage_notification(pdo_device_extension* pdode, PIRP
+ 
+             IoSetCompletionRoutine(Irp2, device_usage_completion, &context, true, true, true);
+ 
+-            context.Status = IoCallDriver(vc->devobj, Irp2);
++            context.Status = IoCallDriver(top, Irp2);
+ 
+             if (context.Status == STATUS_PENDING)
+                 KeWaitForSingleObject(&context.Event, Executive, KernelMode, false, NULL);
+ 
++            ObDereferenceObject(top);
++
+             if (!NT_SUCCESS(context.Status)) {
+                 ERR("IoCallDriver returned %08lx\n", context.Status);
+                 ExReleaseResourceLite(&pdode->child_lock);
+diff --git a/src/search.c b/src/search.c
+index 34d4df3..be4a68c 100644
+--- a/src/search.c
++++ b/src/search.c
+@@ -728,7 +728,7 @@ bool volume_arrival(PUNICODE_STRING devpath, bool fve_callback) {
+ 
+     // make sure we're not processing devices we've created ourselves
+ 
+-    if (devobj->DriverObject == drvobj)
++    if (devobj->DriverObject == drvobj && *(uint32_t*)devobj->DeviceExtension != VCB_TYPE_WATCHER)
+         goto end;
+ 
+     Status = dev_ioctl(devobj, IOCTL_VOLUME_ONLINE, NULL, 0, NULL, 0, true, NULL);
+diff --git a/src/sleep.c b/src/sleep.c
+new file mode 100644
+index 0000000..0903630
+--- /dev/null
++++ b/src/sleep.c
+@@ -0,0 +1,391 @@
++/* Sleep and hibernation.
++ *
++ * While Windows sleeps, another system can change the disk. Windows then wakes up with an old idea
++ * of what is where, and its first write would destroy data. So no write leaves the driver from the
++ * moment Windows goes to sleep until the disk has proven to be as we left it. */
++
++#include "btrfs_drv.h"
++
++#ifndef _MSC_VER
++DECLSPEC_IMPORT void __stdcall HalReturnToFirmware(ULONG Action);
++#define HalRebootRoutine 3
++#endif
++
++extern LIST_ENTRY VcbList;
++extern PDRIVER_OBJECT drvobj;
++
++#define WAIT_STEP_MS 10
++#define DRAIN_STEPS 6000 // a minute
++#define READ_TRIES 50
++#define READ_STEP_MS 200
++
++static KSPIN_LOCK sleep_lock;
++static KEVENT awake;
++static LONG asleep;  // set until the disks are checked
++static LONG naps;
++static ULONGLONG slept_before;
++static bool checking, check_again;
++static LONG writers;
++static PIO_WORKITEM check_item;
++
++typedef struct {
++    uint32_t type; // VCB_TYPE_WATCHER
++    PDEVICE_OBJECT lower;
++    PIO_WORKITEM drain_item;
++    PIRP sleep_irp;
++} watcher_extension;
++
++static PDRIVER_DISPATCH real_dispatch[IRP_MJ_MAXIMUM_FUNCTION + 1];
++static KMUTEX watcher_lock;
++
++static void wait_ms(ULONG ms) {
++    LARGE_INTEGER time;
++
++    time.QuadPart = -10000ll * ms;
++    KeDelayExecutionThread(KernelMode, false, &time);
++}
++
++static void wake_up(void);
++
++// How long the computer has slept since it started.
++static ULONGLONG time_slept(void) {
++    ULONGLONG unbiased = KeQueryUnbiasedInterruptTime();
++
++    return KeQueryInterruptTime() - unbiased;
++}
++
++LONG sleep_count(void) {
++    return InterlockedCompareExchange(&naps, 0, 0);
++}
++
++// Goes around each group of writes, from sending them to their end. Must not be nested.
++void begin_disk_write(void) {
++    while (true) {
++        InterlockedIncrement(&writers);
++
++        if (InterlockedCompareExchange(&asleep, 0, 0) == 0)
++            return;
++
++        InterlockedDecrement(&writers);
++
++        // The caller may hold a lock that another driver needs before Windows gets to wake our disk up.
++        // So look at the clock too: it only shows more sleep once the computer is running again.
++        LARGE_INTEGER second;
++        second.QuadPart = -10000000;
++
++        if (KeWaitForSingleObject(&awake, Executive, KernelMode, false, &second) == STATUS_TIMEOUT &&
++            time_slept() > slept_before + 5000000)
++            wake_up();
++    }
++}
++
++void end_disk_write(void) {
++    InterlockedDecrement(&writers);
++}
++
++static bool is_gone(NTSTATUS Status) {
++    return Status == STATUS_NO_SUCH_DEVICE || Status == STATUS_DEVICE_DOES_NOT_EXIST || Status == STATUS_DELETE_PENDING ||
++           Status == STATUS_DEVICE_NOT_CONNECTED || Status == STATUS_DEVICE_REMOVED || Status == STATUS_NO_MEDIA_IN_DEVICE;
++}
++
++// The checksum covers the whole superblock, and each mount for writing changes it.
++static NTSTATUS read_csum(PDEVICE_OBJECT devobj, PFILE_OBJECT fileobj, uint8_t* csum) {
++    NTSTATUS Status;
++    struct btrfs_super_block* sb;
++    ULONG to_read = (ULONG)sector_align(sizeof(struct btrfs_super_block), max(devobj->SectorSize, 1));
++
++    sb = ExAllocatePoolWithTag(NonPagedPool, to_read, ALLOC_TAG);
++    if (!sb)
++        return STATUS_INSUFFICIENT_RESOURCES;
++
++    Status = sync_read_phys(devobj, fileobj, superblock_addrs[0], to_read, (PUCHAR)sb, true);
++    if (NT_SUCCESS(Status))
++        RtlCopyMemory(csum, sb->csum, sizeof(sb->csum));
++
++    ExFreePool(sb);
++
++    return Status;
++}
++
++void remember_superblock(device* dev) {
++    NTSTATUS Status = read_csum(dev->devobj, dev->fileobj, dev->written_csum);
++
++    if (!NT_SUCCESS(Status)) {
++        ERR("could not read the superblock: %08lx\n", Status);
++        RtlZeroMemory(dev->written_csum, sizeof(dev->written_csum));
++    }
++}
++
++static bool same_as_before(PDEVICE_OBJECT devobj, device* dev) {
++    NTSTATUS Status = STATUS_SUCCESS;
++    uint8_t csum[sizeof(dev->written_csum)];
++
++    // The disk itself is still waking up.
++    for (unsigned int i = 0; i < READ_TRIES; i++) {
++        Status = read_csum(devobj, dev->fileobj, csum);
++
++        if (NT_SUCCESS(Status))
++            return RtlCompareMemory(csum, dev->written_csum, sizeof(csum)) == sizeof(csum);
++
++        // Somebody unplugged the disk. Nothing can be written to it any more.
++        if (is_gone(Status))
++            return true;
++
++        wait_ms(READ_STEP_MS);
++    }
++
++    ERR("could not read the superblock after waking up: %08lx\n", Status);
++
++    return false;
++}
++
++// Takes no locks: their owners may be waiting for this to finish. The lists of volumes and disks only
++// change between begin_disk_write and end_disk_write, so they stay the same during the check.
++_Function_class_(IO_WORKITEM_ROUTINE)
++static void __stdcall check_disks(PDEVICE_OBJECT DeviceObject, PVOID con) {
++    bool done;
++
++    UNUSED(DeviceObject);
++    UNUSED(con);
++
++    do {
++        LONG nap = naps;
++        KIRQL irql;
++
++        for (LIST_ENTRY* le = VcbList.Flink; le != &VcbList; le = le->Flink) {
++            device_extension* Vcb = CONTAINING_RECORD(le, device_extension, list_entry);
++
++            for (LIST_ENTRY* le2 = Vcb->devices.Flink; le2 != &Vcb->devices; le2 = le2->Flink) {
++                device* dev = CONTAINING_RECORD(le2, device, list_entry);
++                PDEVICE_OBJECT devobj = dev->devobj; // becomes NULL when somebody unplugs the disk
++                bool same;
++
++                if (!devobj)
++                    continue;
++
++                ObReferenceObject(devobj);
++                same = same_as_before(devobj, dev);
++                ObDereferenceObject(devobj);
++
++                if (!same) {
++                    ERR("another system changed the disk during sleep, restarting\n");
++
++                    // Not a bugcheck: that writes a dump to where the page file used to be.
++                    HalReturnToFirmware(HalRebootRoutine);
++                }
++            }
++        }
++
++        KeAcquireSpinLock(&sleep_lock, &irql);
++
++        if (nap == naps) {
++            InterlockedExchange(&asleep, 0);
++            KeSetEvent(&awake, 0, false);
++        }
++
++        // Windows went back to sleep during the check.
++        done = nap == naps || !check_again;
++        checking = !done;
++        check_again = false;
++
++        KeReleaseSpinLock(&sleep_lock, irql);
++    } while (!done);
++}
++
++static void close_gate(void) {
++    KIRQL irql;
++
++    KeAcquireSpinLock(&sleep_lock, &irql);
++    naps++;
++    check_again = false; // an older wake-up must not open the gate
++    slept_before = time_slept();
++    KeClearEvent(&awake);
++    InterlockedExchange(&asleep, 1);
++    KeReleaseSpinLock(&sleep_lock, irql);
++}
++
++// A write that the disk holds back would otherwise go out before the check.
++static void drain_writes(void) {
++    unsigned int i;
++
++    for (i = 0; i < DRAIN_STEPS && InterlockedCompareExchange(&writers, 0, 0) != 0; i++)
++        wait_ms(WAIT_STEP_MS);
++
++    if (i == DRAIN_STEPS)
++        ERR("going to sleep with %li writes not finished\n", writers);
++}
++
++static NTSTATUS pass_power_irp(watcher_extension* ext, PIRP Irp) {
++    PoStartNextPowerIrp(Irp);
++    IoSkipCurrentIrpStackLocation(Irp);
++
++    return PoCallDriver(ext->lower, Irp);
++}
++
++_Function_class_(IO_WORKITEM_ROUTINE)
++static void __stdcall drain_and_pass(PDEVICE_OBJECT DeviceObject, PVOID con) {
++    watcher_extension* ext = DeviceObject->DeviceExtension;
++
++    UNUSED(con);
++
++    drain_writes();
++    pass_power_irp(ext, ext->sleep_irp);
++}
++
++static void wake_up(void) {
++    KIRQL irql;
++    bool start;
++
++    KeAcquireSpinLock(&sleep_lock, &irql);
++    start = asleep && !checking;
++    check_again = asleep && checking;
++    checking = checking || start;
++    KeReleaseSpinLock(&sleep_lock, irql);
++
++    if (start)
++        IoQueueWorkItem(check_item, check_disks, CriticalWorkQueue, NULL);
++}
++
++_Function_class_(IO_COMPLETION_ROUTINE)
++static NTSTATUS __stdcall usage_completion(PDEVICE_OBJECT DeviceObject, PIRP Irp, PVOID con) {
++    PDEVICE_OBJECT lower = con;
++
++    // The disk below can't be paged out any more once it holds a page file, so neither can we.
++    if (lower->Flags & DO_POWER_PAGABLE)
++        DeviceObject->Flags |= DO_POWER_PAGABLE;
++    else
++        DeviceObject->Flags &= ~DO_POWER_PAGABLE;
++
++    if (Irp->PendingReturned)
++        IoMarkIrpPending(Irp);
++
++    return STATUS_CONTINUE_COMPLETION;
++}
++
++static NTSTATUS watcher_dispatch(PDEVICE_OBJECT DeviceObject, PIRP Irp) {
++    watcher_extension* ext = DeviceObject->DeviceExtension;
++    PIO_STACK_LOCATION IrpSp = IoGetCurrentIrpStackLocation(Irp);
++    PDEVICE_OBJECT lower = ext->lower;
++    UCHAR major = IrpSp->MajorFunction, minor = IrpSp->MinorFunction;
++    NTSTATUS Status;
++
++    if (major == IRP_MJ_POWER) {
++        if (minor == IRP_MN_SET_POWER && IrpSp->Parameters.Power.Type == SystemPowerState) {
++            SYSTEM_POWER_STATE state = IrpSp->Parameters.Power.State.SystemState;
++
++            if (state == PowerSystemWorking)
++                wake_up();
++            else if (state < PowerSystemShutdown && check_item) {
++                close_gate();
++
++                if (KeGetCurrentIrql() < DISPATCH_LEVEL)
++                    drain_writes();
++                else {
++                    IoMarkIrpPending(Irp);
++                    ext->sleep_irp = Irp;
++                    IoQueueWorkItem(ext->drain_item, drain_and_pass, CriticalWorkQueue, NULL);
++                    return STATUS_PENDING;
++                }
++            }
++        }
++
++        return pass_power_irp(ext, Irp);
++    }
++
++    if (major == IRP_MJ_PNP && minor == IRP_MN_DEVICE_USAGE_NOTIFICATION) {
++        IoCopyCurrentIrpStackLocationToNext(Irp);
++        IoSetCompletionRoutine(Irp, usage_completion, lower, true, true, true);
++        return IoCallDriver(lower, Irp);
++    }
++
++    IoSkipCurrentIrpStackLocation(Irp);
++    Status = IoCallDriver(lower, Irp);
++
++    if (major == IRP_MJ_PNP && minor == IRP_MN_REMOVE_DEVICE) {
++        IoDetachDevice(lower);
++        IoFreeWorkItem(ext->drain_item);
++        IoDeleteDevice(DeviceObject);
++    }
++
++    return Status;
++}
++
++_Function_class_(DRIVER_DISPATCH)
++static NTSTATUS __stdcall dispatch(PDEVICE_OBJECT DeviceObject, PIRP Irp) {
++    uint32_t* type = DeviceObject->DeviceExtension;
++
++    if (type && *type == VCB_TYPE_WATCHER)
++        return watcher_dispatch(DeviceObject, Irp);
++
++    return real_dispatch[IoGetCurrentIrpStackLocation(Irp)->MajorFunction](DeviceObject, Irp);
++}
++
++// Puts a small device on top of the partition's, to hear when its disk goes to sleep. Our own devices are
++// no use for that: they are not in the stack of the disk, so Windows gives them no fixed order with it. The
++// system-wide callback for sleep comes too early, as Windows still waits for writes after it.
++void watch_sleep(PDEVICE_OBJECT devobj) {
++    NTSTATUS Status;
++    PDEVICE_OBJECT watcher, top = IoGetAttachedDeviceReference(devobj);
++    watcher_extension* ext;
++    bool found = false;
++
++    KeWaitForSingleObject(&watcher_lock, Executive, KernelMode, false, NULL);
++
++    while (top) {
++        PDEVICE_OBJECT next = IoGetLowerDeviceObject(top);
++        uint32_t* type = top->DeviceExtension;
++
++        found = found || (top->DriverObject == drvobj && type && *type == VCB_TYPE_WATCHER);
++        ObDereferenceObject(top);
++        top = next;
++    }
++
++    if (found)
++        goto end;
++
++    Status = IoCreateDevice(drvobj, sizeof(watcher_extension), NULL, devobj->DeviceType, 0, false, &watcher);
++    if (!NT_SUCCESS(Status)) {
++        ERR("IoCreateDevice returned %08lx\n", Status);
++        goto end;
++    }
++
++    ext = watcher->DeviceExtension;
++    ext->type = VCB_TYPE_WATCHER;
++    ext->drain_item = IoAllocateWorkItem(watcher);
++    if (!ext->drain_item) {
++        ERR("out of memory\n");
++        IoDeleteDevice(watcher);
++        goto end;
++    }
++
++    Status = IoAttachDeviceToDeviceStackSafe(watcher, devobj, &ext->lower);
++    if (!NT_SUCCESS(Status)) {
++        ERR("IoAttachDeviceToDeviceStackSafe returned %08lx\n", Status);
++        IoFreeWorkItem(ext->drain_item);
++        IoDeleteDevice(watcher);
++        goto end;
++    }
++
++    watcher->Characteristics |= ext->lower->Characteristics & (FILE_REMOVABLE_MEDIA | FILE_READ_ONLY_DEVICE | FILE_FLOPPY_DISKETTE);
++    watcher->Flags |= ext->lower->Flags & (DO_BUFFERED_IO | DO_DIRECT_IO | DO_POWER_PAGABLE);
++    watcher->Flags &= ~DO_DEVICE_INITIALIZING;
++
++end:
++    KeReleaseMutex(&watcher_lock, false);
++}
++
++// Comes after the driver has filled in its MajorFunction table.
++void init_sleep(PDEVICE_OBJECT DeviceObject) {
++    KeInitializeSpinLock(&sleep_lock);
++    KeInitializeEvent(&awake, NotificationEvent, true);
++    KeInitializeMutex(&watcher_lock, 0);
++
++    check_item = IoAllocateWorkItem(DeviceObject);
++    if (!check_item)
++        ERR("out of memory\n");
++
++    for (unsigned int i = 0; i <= IRP_MJ_MAXIMUM_FUNCTION; i++) {
++        real_dispatch[i] = drvobj->MajorFunction[i];
++        drvobj->MajorFunction[i] = dispatch;
++    }
++}
+diff --git a/src/volume.c b/src/volume.c
+index 304afb1..ab95822 100755
+--- a/src/volume.c
++++ b/src/volume.c
+@@ -325,6 +325,8 @@ NTSTATUS vol_write(IN PDEVICE_OBJECT DeviceObject, IN PIRP Irp) {
+ 
+     IoSetCompletionRoutine(Irp2, vol_read_completion, &context, true, true, true);
+ 
++    begin_disk_write();
++
+     Status = IoCallDriver(vc->devobj, Irp2);
+ 
+     if (Status == STATUS_PENDING) {
+@@ -332,6 +334,8 @@ NTSTATUS vol_write(IN PDEVICE_OBJECT DeviceObject, IN PIRP Irp) {
+         Status = context.iosb.Status;
+     }
+ 
++    end_disk_write();
++
+     IoFreeIrp(Irp2);
+ 
+     ExReleaseResourceLite(&pdode->child_lock);
+@@ -707,6 +711,7 @@ static NTSTATUS vol_ioctl_passthrough(volume_device_extension* vde, PIRP Irp) {
+     PIO_STACK_LOCATION IrpSp, IrpSp2;
+     KEVENT Event;
+     pdo_device_extension* pdode = vde->pdode;
++    bool trim = IoGetCurrentIrpStackLocation(Irp)->Parameters.DeviceIoControl.IoControlCode == IOCTL_STORAGE_MANAGE_DATA_SET_ATTRIBUTES;
+ 
+     TRACE("(%p, %p)\n", vde, Irp);
+ 
+@@ -753,6 +758,9 @@ static NTSTATUS vol_ioctl_passthrough(volume_device_extension* vde, PIRP Irp) {
+ 
+     IoSetCompletionRoutine(Irp2, vol_ioctl_completion, &Event, true, true, true);
+ 
++    if (trim)
++        begin_disk_write();
++
+     Status = IoCallDriver(vc->devobj, Irp2);
+ 
+     if (Status == STATUS_PENDING) {
+@@ -760,6 +768,9 @@ static NTSTATUS vol_ioctl_passthrough(volume_device_extension* vde, PIRP Irp) {
+         Status = Irp2->IoStatus.Status;
+     }
+ 
++    if (trim)
++        end_disk_write();
++
+     Irp->IoStatus.Status = Irp2->IoStatus.Status;
+     Irp->IoStatus.Information = Irp2->IoStatus.Information;
+ 
+diff --git a/src/write.c b/src/write.c
+index d2bc35b..025b597 100755
+--- a/src/write.c
++++ b/src/write.c
+@@ -2254,6 +2254,8 @@ NTSTATUS write_data_complete(device_extension* Vcb, uint64_t address, void* data
+         LIST_ENTRY* le = wtc.stripes.Flink;
+         bool no_wait = true;
+ 
++        begin_disk_write();
++
+         while (le != &wtc.stripes) {
+             write_data_stripe* stripe = CONTAINING_RECORD(le, write_data_stripe, list_entry);
+ 
+@@ -2268,6 +2270,8 @@ NTSTATUS write_data_complete(device_extension* Vcb, uint64_t address, void* data
+         if (!no_wait)
+             KeWaitForSingleObject(&wtc.Event, Executive, KernelMode, false, NULL);
+ 
++        end_disk_write();
++
+         le = wtc.stripes.Flink;
+         while (le != &wtc.stripes) {
+             write_data_stripe* stripe = CONTAINING_RECORD(le, write_data_stripe, list_entry);

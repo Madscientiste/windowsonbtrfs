@@ -1,0 +1,95 @@
+use std::path::PathBuf;
+
+use clap::{Args, Parser, Subcommand, ValueEnum};
+
+use crate::project::{DEFAULT_VM, Layer};
+
+/// Set up, build and test Windows on btrfs.
+#[derive(Parser)]
+#[command(
+    version,
+    arg_required_else_help = true,
+    after_help = "Exit codes: 0 it worked, 1 a check or a test failed, 2 the command could not run.\n\
+                  Scripts and agents: add --json to get one JSON object per line."
+)]
+pub struct Cli {
+    /// Print one JSON object per line, for scripts and agents
+    #[arg(long, global = true)]
+    pub json: bool,
+
+    #[command(subcommand)]
+    pub command: Command,
+}
+
+#[derive(Subcommand)]
+pub enum Command {
+    /// Check that this computer can build and test the project
+    Setup,
+    /// Build one part of the project
+    Build { part: Part },
+    /// Run a test, or list them all when no name is given
+    Test(TestArgs),
+    /// Run a PowerShell script in a throwaway Windows, and show what it prints
+    Try(TryArgs),
+    /// Work with the test VMs
+    Vm {
+        #[command(subcommand)]
+        action: VmAction,
+    },
+}
+
+#[derive(Clone, Copy, ValueEnum)]
+pub enum Part {
+    /// The btrfs driver for Windows
+    Driver,
+    /// The boot loader and its menu
+    Bootloader,
+    /// The tool that turns an NTFS disk into btrfs
+    Converter,
+    /// The USB stick that installs Windows on btrfs
+    Installer,
+}
+
+#[derive(Args)]
+pub struct TestArgs {
+    /// Name of the test
+    pub name: Option<String>,
+    /// Run all the tests of one layer, one after the other
+    #[arg(long, conflicts_with_all = ["name", "extra"])]
+    pub layer: Option<Layer>,
+    /// VM to run it in
+    #[arg(long, default_value = DEFAULT_VM)]
+    pub vm: String,
+    /// More arguments for the test itself
+    #[arg(last = true)]
+    pub extra: Vec<String>,
+}
+
+#[derive(Args)]
+pub struct TryArgs {
+    /// PowerShell file to run
+    #[arg(required_unless_present = "command")]
+    pub file: Option<PathBuf>,
+    /// Run this text instead of a file
+    #[arg(short, long, conflicts_with = "file")]
+    pub command: Option<String>,
+    /// VM to copy
+    #[arg(long, default_value = DEFAULT_VM)]
+    pub vm: String,
+}
+
+#[derive(Subcommand)]
+pub enum VmAction {
+    /// List the test VMs
+    List,
+}
+
+#[cfg(test)]
+mod tests {
+    use clap::CommandFactory;
+
+    #[test]
+    fn arguments_are_consistent() {
+        super::Cli::command().debug_assert();
+    }
+}

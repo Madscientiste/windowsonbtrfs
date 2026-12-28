@@ -1,0 +1,2 @@
+summary = "With Secure Boot on, a good Windows starts and one with a changed boot driver is refused"
+layer = "damage"

@@ -1,0 +1,141 @@
+//! Checks the partition table that Windows has written.
+//!
+//! On a disk made by Linux' fdisk, the first usable sector is often 2048 instead of 34. Windows then writes
+//! the list of partitions at sector 2, but its header says 32 sectors before the first usable one. The first
+//! copy of the table is broken, and only the backup at the end of the disk is left.
+
+use anyhow::{Context, Result, bail, ensure};
+
+/// Where Windows writes the list.
+pub const LIST: u64 = 2;
+
+pub struct Header {
+    bytes: Vec<u8>,
+    size: usize,
+}
+
+impl Header {
+    pub fn parse(sector: &[u8]) -> Result<Self> {
+        ensure!(
+            sector.get(..8) == Some(b"EFI PART"),
+            "the disk has no partition table"
+        );
+        let header = Self {
+            bytes: sector.to_vec(),
+            size: 92,
+        };
+        let size = header.number(12) as usize;
+        ensure!(
+            (92..=sector.len()).contains(&size),
+            "the partition table has a strange size"
+        );
+        Ok(Self { size, ..header })
+    }
+
+    fn number(&self, at: usize) -> u32 {
+        u32::from_le_bytes(self.bytes[at..at + 4].try_into().expect("four bytes"))
+    }
+
+    pub fn list_at(&self) -> u64 {
+        u64::from(self.number(72)) | u64::from(self.number(76)) << 32
+    }
+
+    pub fn list_size(&self) -> Result<usize> {
+        (self.number(80) as usize)
+            .checked_mul(self.number(84) as usize)
+            .filter(|size| (1..=1 << 20).contains(size))
+            .context("the list of partitions has a strange size")
+    }
+
+    pub fn matches(&self, list: &[u8]) -> bool {
+        crc32(list) == self.number(88)
+    }
+
+    /// The header, with the place where the list really is.
+    pub fn point_to(mut self, list_at: u64) -> Vec<u8> {
+        self.bytes[72..80].copy_from_slice(&list_at.to_le_bytes());
+        self.bytes[16..20].fill(0);
+        let sum = crc32(&self.bytes[..self.size]);
+        self.bytes[16..20].copy_from_slice(&sum.to_le_bytes());
+        self.bytes
+    }
+}
+
+/// Returns the sector to write when the header points to the wrong place. `read` gets a sector and a size.
+pub fn correction(
+    sector: &[u8],
+    mut read: impl FnMut(u64, usize) -> Result<Vec<u8>>,
+) -> Result<Option<Vec<u8>>> {
+    let header = Header::parse(sector)?;
+    let size = header.list_size()?;
+    if header.matches(&read(header.list_at(), size)?) {
+        return Ok(None);
+    }
+    if header.matches(&read(LIST, size)?) {
+        return Ok(Some(header.point_to(LIST)));
+    }
+    bail!("Windows wrote a broken partition table");
+}
+
+fn crc32(data: &[u8]) -> u32 {
+    !data.iter().fold(!0, |sum, &byte| {
+        (0..8).fold(sum ^ u32::from(byte), |sum, _| {
+            sum >> 1 ^ if sum & 1 == 1 { 0xedb8_8320 } else { 0 }
+        })
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const SECTOR: usize = 512;
+
+    /// A disk with the list at sector 2, and a header that points to `list_at`.
+    fn disk(list_at: u64) -> Vec<u8> {
+        let mut disk = vec![0; 2048 * SECTOR];
+        disk[2 * SECTOR..2 * SECTOR + 4].copy_from_slice(b"list");
+        let sum = crc32(&disk[2 * SECTOR..34 * SECTOR]);
+        let header = &mut disk[SECTOR..2 * SECTOR];
+        header[..8].copy_from_slice(b"EFI PART");
+        header[12..16].copy_from_slice(&92u32.to_le_bytes());
+        header[80..84].copy_from_slice(&128u32.to_le_bytes());
+        header[84..88].copy_from_slice(&128u32.to_le_bytes());
+        header[88..92].copy_from_slice(&sum.to_le_bytes());
+        let header = Header::parse(header).unwrap().point_to(list_at);
+        disk[SECTOR..2 * SECTOR].copy_from_slice(&header);
+        disk
+    }
+
+    fn correct(disk: &[u8]) -> Result<Option<Vec<u8>>> {
+        correction(&disk[SECTOR..2 * SECTOR], |sector, size| {
+            let start = sector as usize * SECTOR;
+            Ok(disk[start..start + size].to_vec())
+        })
+    }
+
+    #[test]
+    fn the_checksum_is_the_usual_one() {
+        assert_eq!(crc32(b"123456789"), 0xcbf4_3926);
+    }
+
+    #[test]
+    fn a_good_table_stays_as_it_is() {
+        assert!(correct(&disk(2)).unwrap().is_none());
+    }
+
+    #[test]
+    fn a_header_that_points_to_the_wrong_place_is_corrected() {
+        assert_eq!(
+            correct(&disk(2016)).unwrap().unwrap(),
+            disk(2)[SECTOR..2 * SECTOR]
+        );
+    }
+
+    #[test]
+    fn a_damaged_list_is_an_error() {
+        let mut disk = disk(2);
+        disk[2 * SECTOR] = 0;
+        assert!(correct(&disk).is_err());
+    }
+}
