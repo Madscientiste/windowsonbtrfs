@@ -47,7 +47,7 @@ for ((round = 0; round <= CUTS; round++)); do
     [ "$round" != "$CUTS" ] || break
     awk -v out="$RUN/safe.txt" '$1 == "START" { from[$2] = $3 } $1 == "ACK" { to[$2] = $3 }
         END { for (f in to) { print f, from[f], to[f] >>out; printf "%s: %d safe writes  ", f, to[f] - from[f] + 1 } print "" }' "$RUN/serial-$round.log"
-    if [[ "$VM" == *btrfs* ]]; then
+    if on_btrfs "$VM"; then
         "$ROOT/lab/check-disk.sh" "$RUN/vm/disk.qcow2" >"$RUN/check-$round.txt" 2>&1 || die "FAIL: btrfs check, see $RUN/check-$round.txt"
         root="$("$ROOT/lab/check-disk.sh" "$RUN/vm/disk.qcow2" btrfs inspect-internal dump-super {} | awk '$1 == "log_root" { print $2 }')"
         [ "$root" != 0 ] || continue

@@ -16,7 +16,7 @@ RUN_DIR="$RUN/vm" "$ROOT/lab/vm.sh" run "$VM" "$RUN/job" >"$RUN/vm.log" 2>&1 || 
 tr -d '\r' <"$RUN/vm/out/results.txt" | tee "$RUN/results.txt"
 ! grep -q '^FAIL' "$RUN/results.txt" || die "FAIL: a file has the wrong content"
 [ "$(grep -c '^PASS.*after a reboot' "$RUN/results.txt")" -ge 4 ] || die "FAIL: not every file was compared"
-if [[ "$VM" == *btrfs* ]]; then
+if on_btrfs "$VM"; then
     "$ROOT/lab/check-disk.sh" "$RUN/vm/disk.qcow2" >"$RUN/check.txt" 2>&1 || die "FAIL: btrfs check, see $RUN/check.txt"
 fi
 echo "PASS: random writes"

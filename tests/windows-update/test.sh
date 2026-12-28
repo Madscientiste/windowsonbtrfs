@@ -34,4 +34,7 @@ before="$(sed -n 's/.*build before: \([0-9.]*\).*/\1/p' "$RUN_DIR/out/results.tx
 after="$(sed -n 's/.*build after: \([0-9.]*\).*/\1/p' "$RUN_DIR/out/results.txt")"
 [ -n "$after" ] || die "FAIL: the update was refused"
 [ "$after" != "$before" ] || die "FAIL: Windows took the update back"
+if on_btrfs "$VM"; then
+    "$ROOT/lab/check-disk.sh" "$RUN_DIR/disk.qcow2" >"$RUN_DIR/check.txt" 2>&1 || die "FAIL: btrfs check, see $RUN_DIR/check.txt"
+fi
 echo "PASS: from $before to $after"

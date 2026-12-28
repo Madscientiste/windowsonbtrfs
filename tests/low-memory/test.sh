@@ -28,7 +28,7 @@ while kill -0 "$pid" 2>/dev/null; do
 done
 tr -d '\0\r' <"$serial" | grep -a '^BEAT' | tail -n 1
 tr -d '\0\r' <"$serial" | grep -aq '^ALIVE' || die "FAIL: the job did not finish; see $RUN/vm.log"
-if [[ "$VM" == *btrfs* ]]; then
+if on_btrfs "$VM"; then
     "$ROOT/lab/check-disk.sh" "$RUN/vm/disk.qcow2" >"$RUN/check.txt" 2>&1 || die "FAIL: btrfs check, see $RUN/check.txt"
 fi
 echo "PASS: low memory"
