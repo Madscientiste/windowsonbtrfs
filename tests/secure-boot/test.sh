@@ -4,13 +4,13 @@
 # 2. Windows makes a driver without a signature inside a boot driver, and asks for test mode. It must start
 #    again: the loader finds the driver in a catalog, and ignores test mode, however it is spelled.
 # 3. Linux changes one byte of a boot driver. The loader must refuse to start.
-# Usage: tests/secure-boot/test.sh VM      (a VM from tools/lab/secure-boot.sh)
+# Usage: tests/secure-boot/test.sh VM      (a VM from tools/lab/secure-boot.sh, or from tests/install with SECURE_BOOT=1)
 # The screen of the refusal goes in the run's folder. The VM's disks are removed at the end.
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 . "$HERE/../../tools/lab/env.sh"
 VM="${1:?usage: test.sh VM}"
-[ -e "$LAB/vms/$VM/secure-boot" ] || die "$VM was not made by tools/lab/secure-boot.sh"
+[ -e "$LAB/vms/$VM/secure-boot" ] || die "$VM has Secure Boot off"
 RUN="${RUN_DIR:-$LAB/runs/$(date +%Y%m%d-%H%M%S)-$VM-secure-boot}"
 mkdir -p "$RUN"
 pid=
@@ -20,8 +20,12 @@ cleanup() {
 }
 trap cleanup EXIT
 
-RUN_DIR="$RUN/vm" "$ROOT/tools/lab/vm.sh" run "$VM" "$HERE/job" >"$RUN/vm.log" 2>&1 ||
-    die "FAIL: Windows did not start twice; see $RUN/vm.log"
+RUN_DIR="$RUN/vm" "$ROOT/tools/lab/vm.sh" run "$VM" "$HERE/job" >"$RUN/vm.log" 2>&1 &
+pid=$!
+# Microsoft's loader starts the first entry, and this test is about ours. The job then makes every entry use ours.
+! grep -q '^\[Backup\]' "$LAB/vms/$VM/freeldr.ini" || python3 "$HERE/../snapshot/keys.py" "$RUN/vm" "$RUN/menu" down ret
+wait "$pid" || die "FAIL: Windows did not start twice; see $RUN/vm.log"
+pid=
 tr -d '\0\r' <"$RUN/vm/serial.log" >"$RUN/good-serial.txt"
 tr -d '\0\r' <"$RUN/vm/out/options.txt" >"$RUN/options.txt"
 ! grep -a 'LOADER-SIGNATURES refused' "$RUN/good-serial.txt" || die "FAIL: the loader refused a good file"
