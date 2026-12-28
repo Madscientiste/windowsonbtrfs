@@ -27,10 +27,24 @@ part() {
     qemu-img convert -O raw --image-opts \
         "driver=raw,offset=$1,size=$2,file.driver=qcow2,file.file.filename=$disk" "$3"
 }
-# The Linux partitions, without the partition table in front of them.
+# The two partitions of the Linux itself, byte for byte.
 linux_hash() {
-    part "$MIB" "$((FREE - MIB))" "$TMP/linux.part"
+    part "$((512 * MIB))" "$((FREE - 512 * MIB))" "$TMP/linux.part"
     sha256sum <"$TMP/linux.part"
+}
+# The files on the Linux's boot partition. Windows may mount it, but must leave its files alone.
+boot_files() {
+    local dir
+    dir="$(mktemp -d -p "$TMP")"
+    part "$MIB" "$((511 * MIB))" "$TMP/linux.boot"
+    mcopy -s -i "$TMP/linux.boot" ::/ "$dir/"
+    (cd "$dir" && find . -printf '%p %s\n' -type f -exec sha256sum {} + | sort)
+}
+# same WHEN: stops when the Linux is not as it was before the installation.
+same() {
+    [ "$before" = "$(linux_hash)" ] || die "FAIL: the Linux has changed $1"
+    boot_files >"$RUN/boot-files-now.txt"
+    diff "$RUN/boot-files.txt" "$RUN/boot-files-now.txt" || die "FAIL: the Linux's boot partition has changed $1"
 }
 
 # A disk with a boot partition and a btrfs that spans two partitions, all with files on them.
@@ -52,6 +66,7 @@ qemu-img convert -O qcow2 "$TMP/disk.raw" "$disk"
 "$ROOT/lab/linux-vm.sh" "$disk" "$HERE/linux.sh" >"$RUN/linux.log" 2>&1 || true
 grep -aq '^READY' "$RUN/linux.log" || die "the Linux did not write its files, see $RUN/linux.log"
 before="$(linux_hash)"
+boot_files >"$RUN/boot-files.txt"
 
 # The stick, with the lab's answers to Windows' questions.
 stick="$TMP/stick.img"
@@ -85,13 +100,13 @@ ln -s "$RUN/vm" "$LAB/vms/$name"
 xorriso -as mkisofs -quiet -J -V LABANSWER -o "$RUN/vm/answer.iso" "$ROOT/lab/answer"
 "$ROOT/lab/vm.sh" resume "$name" >"$RUN/first-start.log" 2>&1 ||
     die "FAIL: Windows did not finish its setup, see $RUN/first-start.log"
-[ "$before" = "$(linux_hash)" ] || die "FAIL: the Linux has changed"
+same "during the setup of Windows"
 "$ROOT/lab/check-disk.sh" "$disk" >"$RUN/check-2.txt" || die "FAIL: btrfs check, see $RUN/check-2.txt"
 
 RUN_DIR="$RUN/beside" "$ROOT/lab/vm.sh" run "$name" "$HERE/job" >"$RUN/beside.log" 2>&1 ||
     die "FAIL: Windows and the Linux disk, see $RUN/beside.log"
 disk="$RUN/beside/disk.qcow2"
-[ "$before" = "$(linux_hash)" ] || die "FAIL: Windows has changed the Linux while it read it"
+same "while Windows read it"
 if [ -n "$VM" ]; then
     unlink "$LAB/vms/$VM"
     mv "$RUN/vm" "$LAB/vms/$VM"
