@@ -81,6 +81,8 @@ fresh() {
     local line
     line="$(said "$1" "FRESH $2 ")"
     [ -n "$line" ] || die "$1: Windows did not start fresh; see $RUN/vm.log and $RUN/log-$1.txt"
+    grep -aq '^LOADER-START microsoft' "$RUN/serial-$1.log" || die "$1: Microsoft's loader did not start Windows"
+    ! grep -aq '^LOADER-START own' "$RUN/serial-$1.log" || die "$1: Microsoft's loader gave up, and ours took over"
     [[ "$line" == *"file ok" ]] || die "$1: the file written after the first resume is damaged"
 }
 

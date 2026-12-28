@@ -1,0 +1,335 @@
+Start Windows with Microsoft's own loader when its menu entry has the option /MSLOADER.
+
+--- a/src/boot.cpp
++++ b/src/boot.cpp
+@@ -5251,7 +5251,7 @@
+     return Status;
+ }
+ 
+-// Starts Microsoft's boot manager, which sits beside Quibble. It finds the saved session in its own
++// Starts Microsoft's boot manager. It finds the saved session in its own
+ // settings, and its resume loader reads the hibernation file through our btrfs driver. Only returns
+ // if that fails.
+ static EFI_STATUS chain_to_bootmgr(EFI_BOOT_SERVICES* bs, EFI_HANDLE image_handle) {
+@@ -5271,12 +5271,22 @@
+     if (EFI_ERROR(Status))
+         return Status;
+ 
+-    Status = create_file_device_path(bs, device_path, L"\\EFI\\Microsoft\\Boot\\bootmgfw-microsoft.efi", &dp);
+-    if (EFI_ERROR(Status))
+-        return Status;
++    // The first name is for a disk where Quibble sits in the place of Microsoft's file. Our installer leaves that
++    // file alone, because Windows replaces it when it updates its boot manager.
++    static const wchar_t* const names[] = { L"\\EFI\\Microsoft\\Boot\\bootmgfw-microsoft.efi",
++                                            L"\\EFI\\Microsoft\\Boot\\bootmgfw.efi" };
++
++    for (const wchar_t* name : names) {
++        Status = create_file_device_path(bs, device_path, name, &dp);
++        if (EFI_ERROR(Status))
++            return Status;
++
++        Status = bs->LoadImage(false, image_handle, dp, NULL, 0, &h);
++        bs->FreePool(dp);
++        if (Status != EFI_NOT_FOUND)
++            break;
++    }
+ 
+-    Status = bs->LoadImage(false, image_handle, dp, NULL, 0, &h);
+-    bs->FreePool(dp);
+     if (EFI_ERROR(Status)) {
+         print_error("LoadImage", Status);
+         return Status;
+@@ -5285,6 +5295,138 @@
+     return bs->StartImage(h, NULL, NULL);
+ }
+ 
++// Our Windows driver reads this note: which btrfs volume Windows starts from, and which subvolume. Microsoft's
++// loader only passes on a partition. The note lives in the firmware's memory until the next restart.
++static const wchar_t boot_note_name[] = L"WindowsOnBtrfsVolume";
++static const EFI_GUID boot_note_guid = { 0x6d0a7f15, 0x2b43, 0x4c9e, { 0x8f, 0x61, 0x0e, 0x57, 0xb2, 0x94, 0xd8, 0x3c } };
++
++static void remove_boot_note() {
++    systable->RuntimeServices->SetVariable((CHAR16*)boot_note_name, (EFI_GUID*)&boot_note_guid, 0, 0, NULL);
++}
++
++static EFI_STATUS leave_boot_note(const char* arc_name, uint64_t subvol) {
++    static const char prefix[] = "btrfs(";
++    struct {
++        uint8_t uuid[16];
++        uint64_t subvol;
++    } note = {};
++
++    if (strnicmp(arc_name, prefix, sizeof(prefix) - 1))
++        return EFI_UNSUPPORTED;
++
++    const char* s = arc_name + sizeof(prefix) - 1;
++
++    for (unsigned int digits = 0; digits < 32; s++) {
++        uint8_t v;
++
++        if (*s >= '0' && *s <= '9')
++            v = *s - '0';
++        else if (*s >= 'a' && *s <= 'f')
++            v = *s - 'a' + 10;
++        else if (*s >= 'A' && *s <= 'F')
++            v = *s - 'A' + 10;
++        else if (*s == '-')
++            continue;
++        else
++            return EFI_INVALID_PARAMETER;
++
++        note.uuid[digits / 2] = (uint8_t)(note.uuid[digits / 2] << 4 | v);
++        digits++;
++    }
++
++    note.subvol = subvol;
++
++    // A variable that something else left under this name can have other attributes, and would refuse ours.
++    remove_boot_note();
++
++    return systable->RuntimeServices->SetVariable((CHAR16*)boot_note_name, (EFI_GUID*)&boot_note_guid,
++                                                   EFI_VARIABLE_BOOTSERVICE_ACCESS | EFI_VARIABLE_RUNTIME_ACCESS,
++                                                   sizeof(note), &note);
++}
++
++// With Secure Boot on, Microsoft's loader refuses our driver unless the owner of this PC signed a policy that
++// names it. See system/driver/policy.
++static bool microsoft_trusts_driver(EFI_BOOT_SERVICES* bs, EFI_HANDLE image_handle) {
++    EFI_GUID guid = EFI_LOADED_IMAGE_PROTOCOL_GUID;
++    EFI_GUID guid2 = SIMPLE_FILE_SYSTEM_PROTOCOL;
++    EFI_LOADED_IMAGE_PROTOCOL* image;
++    EFI_FILE_IO_INTERFACE* fs;
++    EFI_FILE_HANDLE root, file;
++
++    if (!sig_secure_boot())
++        return true;
++
++    if (EFI_ERROR(bs->HandleProtocol(image_handle, &guid, (void**)&image)) ||
++        EFI_ERROR(bs->HandleProtocol(image->DeviceHandle, &guid2, (void**)&fs)) ||
++        EFI_ERROR(fs->OpenVolume(fs, &root)))
++        return false;
++
++    EFI_STATUS Status = open_file(root, &file, L"EFI\\Microsoft\\Boot\\CiPolicies\\Active\\{6D0A7F15-2B43-4C9E-8F61-0E57B294D83C}.cip");
++    root->Close(root);
++    if (EFI_ERROR(Status))
++        return false;
++
++    file->Close(file);
++    return true;
++}
++
++// A snapshot that hibernated keeps its session while another Windows changes the disk. Microsoft's loader would
++// resume it. We can't wipe it either: a snapshot can share the blocks of its file with others.
++static bool snapshot_sleeps(EFI_FILE_IO_INTERFACE* fs) {
++    EFI_STATUS Status;
++    EFI_FILE_HANDLE root, file;
++    char signature[4] = {};
++    UINTN size = sizeof(signature);
++
++    if (EFI_ERROR(fs->OpenVolume(fs, &root)))
++        return true;
++
++    Status = root->Open(root, &file, (CHAR16*)L"hiberfil.sys", EFI_FILE_MODE_READ, 0);
++    root->Close(root);
++    if (Status == EFI_NOT_FOUND)
++        return false;
++    if (EFI_ERROR(Status))
++        return true;
++
++    Status = file->Read(file, &size, signature);
++    file->Close(file);
++
++    return EFI_ERROR(Status) || !memcmp(signature, "HIBR", 4) || !memcmp(signature, "RSTR", 4);
++}
++
++// Lets Microsoft's own loader start Windows, so that Windows gets all it does: the hypervisor, processor fixes,
++// a random kernel address, the TPM's record. It only returns when it could not start.
++static EFI_STATUS start_with_microsoft(EFI_BOOT_SERVICES* bs, EFI_HANDLE image_handle, EFI_HANDLE fs_handle,
++                                       EFI_FILE_IO_INTERFACE* fs, const char* arc_name, uint64_t subvol) {
++    EFI_STATUS Status;
++    EFI_GUID guid = EFI_OPEN_SUBVOL_GUID;
++    EFI_OPEN_SUBVOL_PROTOCOL* open_subvol;
++
++    Status = bs->HandleProtocol(fs_handle, &guid, (void**)&open_subvol);
++    if (EFI_ERROR(Status))
++        return Status;
++
++    Status = open_subvol->ShowSubvol(open_subvol, subvol);
++
++    if (!EFI_ERROR(Status) && subvol != 0 && snapshot_sleeps(fs)) {
++        print_string("This snapshot was hibernated, and the disk may have changed since. It starts fresh.\n");
++        Status = EFI_ABORTED;
++    }
++
++    if (!EFI_ERROR(Status))
++        Status = leave_boot_note(arc_name, subvol);
++
++    if (!EFI_ERROR(Status)) {
++        sig_serial("LOADER-START microsoft\r\n");
++        Status = chain_to_bootmgr(bs, image_handle);
++    }
++
++    remove_boot_note();
++    open_subvol->ShowSubvol(open_subvol, 0);
++
++    return Status;
++}
++
+ // Reads the start of Windows' hibernation file. It begins with HIBR while a session waits in the file,
+ // and with RSTR after a resume that did not finish.
+ static uint8_t hiberfil_header[512];
+@@ -5875,6 +6017,17 @@
+         return;
+     }
+ 
++    if (has_option(opt->options, "MSLOADER")) {
++        if (microsoft_trusts_driver(bs, image_handle)) {
++            Status = start_with_microsoft(bs, image_handle, fs_handle, fs, arc_name, cmdline.subvol);
++            print_error("start_with_microsoft", Status);
++            print_string("Microsoft's loader could not start Windows, so ours does.\n");
++        } else
++            print_string("Secure Boot is on without our driver policy, so our own loader starts Windows.\n");
++
++        sig_serial("LOADER-START own\r\n");
++    }
++
+     if (cmdline.subvol != 0) {
+         EFI_GUID open_subvol_guid = EFI_OPEN_SUBVOL_GUID;
+         EFI_OPEN_SUBVOL_PROTOCOL* open_subvol;
+--- a/src/menu.cpp
++++ b/src/menu.cpp
+@@ -662,7 +662,8 @@
+         memcpy(snap.options, opt->options, len);
+         memcpy(&snap.options[len], s, p - s + 1);
+ 
+-        for (at = num; at > 0 && sort[at - 1] < when; at--) {
++        // The list is in order of creation, so a copy from the same minute goes above its original.
++        for (at = num; at > 0 && sort[at - 1] <= when; at--) {
+             sort[at] = sort[at - 1];
+             out[at] = out[at - 1];
+         }
+@@ -690,7 +691,16 @@
+             new_selected = num;
+ 
+         all[num++] = options[i];
+-        num += find_snapshots(&options[i], &all[num], MAX);
++
++        // The backup entry of a Windows has the same snapshots, so list them once.
++        bool listed = false;
++        for (unsigned int j = 0; j < i; j++) {
++            if (options[i].system_path && options[j].system_path && !strcmp(options[i].system_path, options[j].system_path))
++                listed = true;
++        }
++
++        if (!listed)
++            num += find_snapshots(&options[i], &all[num], MAX);
+     }
+ 
+     options = all;
+--- a/src/quibbleproto.h
++++ b/src/quibbleproto.h
+@@ -48,8 +48,15 @@
+     OUT EFI_FILE_HANDLE* File
+ );
+ 
++/* Not part of upstream Quibble: OpenVolume then shows this subvolume as the whole disk. 0 is the default one. */
++typedef EFI_STATUS (EFIAPI* EFI_SHOW_SUBVOL_FUNC) (
++    IN EFI_OPEN_SUBVOL_PROTOCOL* This,
++    IN UINT64 Subvol
++);
++
+ typedef struct _EFI_OPEN_SUBVOL_PROTOCOL {
+     EFI_OPEN_SUBVOL_FUNC OpenSubvol;
++    EFI_SHOW_SUBVOL_FUNC ShowSubvol;
+ } EFI_OPEN_SUBVOL_PROTOCOL;
+ 
+ /* Not part of upstream Quibble: lists the subvolumes, so the menu can offer the snapshots. */
+--- a/btrfs/src/quibbleproto.h
++++ b/btrfs/src/quibbleproto.h
+@@ -48,8 +48,15 @@
+     OUT EFI_FILE_HANDLE* File
+ );
+ 
++/* Not part of upstream Quibble: OpenVolume then shows this subvolume as the whole disk. 0 is the default one. */
++typedef EFI_STATUS (EFIAPI* EFI_SHOW_SUBVOL_FUNC) (
++    IN EFI_OPEN_SUBVOL_PROTOCOL* This,
++    IN UINT64 Subvol
++);
++
+ typedef struct _EFI_OPEN_SUBVOL_PROTOCOL {
+     EFI_OPEN_SUBVOL_FUNC OpenSubvol;
++    EFI_SHOW_SUBVOL_FUNC ShowSubvol;
+ } EFI_OPEN_SUBVOL_PROTOCOL;
+ 
+ /* Not part of upstream Quibble: lists the subvolumes, so the menu can offer the snapshots. */
+--- a/btrfs/src/btrfs.c
++++ b/btrfs/src/btrfs.c
+@@ -72,6 +72,7 @@
+     root* chunk_root;
+     LIST_ENTRY list_entry;
+     root* fsroot;
++    root* shown_root; // what OpenVolume shows, NULL for fsroot
+     EFI_WATCH_FILE_PROTOCOL watch_file_proto;
+     const CHAR16* watch_name;
+     EFI_WATCH_FILE_CALLBACK watch_callback;
+@@ -1432,7 +1433,7 @@
+         inode_num = ino->inode;
+         fn = &path[ino_name_len + 1];
+     } else {
+-        r = ino->vol->fsroot;
++        r = ino->vol->shown_root ? ino->vol->shown_root : ino->vol->fsroot;
+         inode_num = SUBVOL_ROOT_INODE;
+         fn = &path[1];
+     }
+@@ -2320,7 +2321,7 @@
+ 
+     populate_file_handle(&ino->proto);
+ 
+-    ino->r = vol->fsroot;
++    ino->r = vol->shown_root ? vol->shown_root : vol->fsroot;
+     ino->inode = SUBVOL_ROOT_INODE;
+     ino->vol = vol;
+ 
+@@ -2575,6 +2576,34 @@
+     return Status;
+ }
+ 
++static EFI_STATUS EFIAPI show_subvol(EFI_OPEN_SUBVOL_PROTOCOL* This, UINT64 Subvol) {
++    volume* vol = _CR(This, volume, open_subvol_proto);
++
++    vol->shown_root = NULL;
++
++    if (Subvol == 0)
++        return EFI_SUCCESS;
++
++    if (!vol->chunks_loaded) {
++        EFI_STATUS Status = load_chunks(vol);
++        if (EFI_ERROR(Status)) {
++            do_print_error("load_chunks", Status);
++            return Status;
++        }
++    }
++
++    for (LIST_ENTRY* le = vol->roots.Flink; le != &vol->roots; le = le->Flink) {
++        root* r = _CR(le, root, list_entry);
++
++        if (r->id == Subvol) {
++            vol->shown_root = r;
++            return EFI_SUCCESS;
++        }
++    }
++
++    return EFI_NOT_FOUND;
++}
++
+ static EFI_STATUS EFIAPI open_subvol(EFI_OPEN_SUBVOL_PROTOCOL* This, UINT64 Subvol, EFI_FILE_HANDLE* File) {
+     EFI_STATUS Status;
+     volume* vol = _CR(This, volume, open_subvol_proto);
+@@ -2880,6 +2909,7 @@
+     vol->quibble_proto.GetWindowsDriverName = get_driver_name;
+ 
+     vol->open_subvol_proto.OpenSubvol = open_subvol;
++    vol->open_subvol_proto.ShowSubvol = show_subvol;
+     vol->list_subvols_proto.ListSubvols = list_subvols;
+ 
+     Status = bs->InstallMultipleProtocolInterfaces(&ControllerHandle, &fs_guid, &vol->proto,

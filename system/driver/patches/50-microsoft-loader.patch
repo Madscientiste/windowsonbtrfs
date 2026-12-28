@@ -1,0 +1,210 @@
+Let Microsoft's boot loader start Windows from btrfs, not only Quibble.
+
+Quibble names the boot volume by its btrfs id. Microsoft's loader names a partition, so the kernel
+opened the bare partition, which our driver does not mount: stop code UNMOUNTABLE_BOOT_VOLUME. The
+driver now reads a note that our loader leaves in the firmware's memory, and makes that name lead to
+its own volume device.
+
+--- a/src/boot.c
++++ b/src/boot.c
+@@ -29,6 +29,7 @@
+ 
+ uint8_t boot_uuid[BTRFS_UUID_SIZE]; // initialized to 0
+ uint64_t boot_subvol = 0;
++bool boot_from_partition = false; // Microsoft's loader started Windows, see read_boot_note
+ 
+ // Not in any headers? Windbg knows about it though.
+ #define DOE_START_PENDING 0x10
+@@ -43,6 +44,72 @@
+     ULONG ExtensionFlags;
+ } DEVOBJ_EXTENSION2;
+ 
++// Microsoft's boot loader names the boot volume by its partition, such as \\ArcName\\multi(0)disk(0)rdisk(0)partition(3).
++// Our own loader ran before it and left a note in the firmware's memory: the volume's id, and the subvolume. The
++// partition's name then has to lead to our volume device. The kernel names partitions later than this, and keeps the
++// names that exist, so the name is taken now. It leads nowhere, and the kernel waits, until report_boot_volume.
++static UNICODE_STRING boot_partition_name;
++
++static bool read_boot_note(UNICODE_STRING* partition_name) {
++    static const WCHAR prefix[] = L"\\ArcName\\btrfs(";
++    static const GUID guid = { 0x6d0a7f15, 0x2b43, 0x4c9e, { 0x8f, 0x61, 0x0e, 0x57, 0xb2, 0x94, 0xd8, 0x3c } };
++
++    NTSTATUS Status;
++    UNICODE_STRING name, func, volume_name;
++    NTSTATUS (__stdcall *get_variable)(PUNICODE_STRING, LPGUID, PVOID, PULONG, PULONG);
++    WCHAR buf[(sizeof(prefix) / sizeof(WCHAR)) - 1 + 37];
++    WCHAR* w;
++    struct {
++        uint8_t uuid[BTRFS_UUID_SIZE];
++        uint64_t subvol;
++    } note;
++    ULONG len = sizeof(note);
++
++    RtlInitUnicodeString(&func, L"ExGetFirmwareEnvironmentVariable");
++    get_variable = MmGetSystemRoutineAddress(&func);
++
++    if (!get_variable)
++        return false;
++
++    RtlInitUnicodeString(&name, L"WindowsOnBtrfsVolume");
++
++    Status = get_variable(&name, (LPGUID)&guid, &note, &len, NULL);
++    if (!NT_SUCCESS(Status) || len != sizeof(note)) {
++        WARN("no note from the boot loader (%08lx)\n", Status);
++        return false;
++    }
++
++    RtlCopyMemory(buf, prefix, sizeof(prefix) - sizeof(WCHAR));
++    w = &buf[(sizeof(prefix) / sizeof(WCHAR)) - 1];
++
++    for (unsigned int i = 0; i < BTRFS_UUID_SIZE; i++) {
++        *w = hex_digit(note.uuid[i] >> 4); w++;
++        *w = hex_digit(note.uuid[i] & 0xf); w++;
++
++        if (i == 3 || i == 5 || i == 7 || i == 9) {
++            *w = L'-';
++            w++;
++        }
++    }
++
++    *w = L')';
++
++    volume_name.Buffer = buf;
++    volume_name.Length = volume_name.MaximumLength = sizeof(buf);
++
++    Status = IoCreateSymbolicLink(partition_name, &volume_name);
++    if (!NT_SUCCESS(Status)) {
++        ERR("IoCreateSymbolicLink returned %08lx\n", Status);
++        return false;
++    }
++
++    RtlCopyMemory(boot_uuid, note.uuid, BTRFS_UUID_SIZE);
++    boot_subvol = note.subvol;
++    boot_from_partition = true;
++
++    return true;
++}
++
+ static bool get_system_root() {
+     NTSTATUS Status;
+     HANDLE h;
+@@ -53,6 +120,7 @@
+ 
+     static const WCHAR system_root[] = L"\\SystemRoot";
+     static const WCHAR boot_device[] = L"\\Device\\BootDevice";
++    static const WCHAR arc_prefix[] = L"\\ArcName\\";
+     static const WCHAR arc_btrfs_prefix[] = L"\\ArcName\\btrfs(";
+ 
+     us.Buffer = (WCHAR*)system_root;
+@@ -169,6 +237,18 @@
+         return true;
+     }
+ 
++    if (boot_from_partition) {
++        ExFreePool(target.Buffer);
++        return true;
++    }
++
++    if (target.Length > sizeof(arc_prefix) - sizeof(WCHAR) &&
++        RtlCompareMemory(target.Buffer, arc_prefix, sizeof(arc_prefix) - sizeof(WCHAR)) == sizeof(arc_prefix) - sizeof(WCHAR) &&
++        read_boot_note(&target)) {
++        boot_partition_name = target;
++        return true;
++    }
++
+     ExFreePool(target.Buffer);
+ 
+     return false;
+@@ -226,6 +306,32 @@
+     ExFreePool(mmtn);
+ }
+ 
++static PDEVICE_OBJECT marked_partition = NULL;
++
++// Windows marks the partition that Microsoft's loader started from. The mark belongs to our volume device.
++void unmark_boot_partition(PDEVICE_OBJECT device) {
++    if (boot_from_partition && device->DriverObject != drvobj && device->Flags & DO_SYSTEM_BOOT_PARTITION) {
++        device->Flags &= ~DO_SYSTEM_BOOT_PARTITION;
++        marked_partition = device;
++    }
++}
++
++// True once, for the partition that had the mark.
++bool boot_partition_needs_rearrival(PDEVICE_OBJECT device) {
++    static bool done = false;
++    PDEVICE_OBJECT base;
++
++    if (!boot_from_partition || done)
++        return false;
++
++    base = IoGetDeviceAttachmentBaseRef(device);
++    unmark_boot_partition(base);
++    done = base == marked_partition;
++    ObDereferenceObject(base);
++
++    return done;
++}
++
+ static void check_boot_options() {
+     NTSTATUS Status;
+     WCHAR* s;
+@@ -348,6 +454,14 @@
+ 
+     *w = L')';
+ 
++    // Straight to the device: the mount manager only follows one name, and finds no drive letter otherwise.
++    if (boot_from_partition) {
++        IoDeleteSymbolicLink(&boot_partition_name);
++
++        if (!NT_SUCCESS(IoCreateSymbolicLink(&boot_partition_name, &pdode->vde->name)))
++            ERR("the boot partition's name does not lead to the boot volume\n");
++    }
++
+     arc_name.Buffer = name;
+     arc_name.Length = arc_name.MaximumLength = sizeof(name);
+ 
+--- a/src/btrfs.c
++++ b/src/btrfs.c
+@@ -4344,6 +4344,10 @@
+             WARN("check_mount_device returned %08lx\n", Status);
+ 
+         if (!direct_mount) {
++            // Windows stops with UNMOUNTABLE_BOOT_VOLUME when nothing mounts the partition it is marked to start from.
++            // BitLocker's driver opens it early.
++            unmark_boot_partition(IrpSp->Parameters.MountVolume.Vpb->RealDevice);
++
+             Status = STATUS_UNRECOGNIZED_VOLUME;
+             goto exit;
+         }
+--- a/src/btrfs_drv.h
++++ b/src/btrfs_drv.h
+@@ -1778,6 +1778,8 @@
+ // in boot.c
+ void check_system_root();
+ void boot_add_device(DEVICE_OBJECT* pdo);
++void unmark_boot_partition(PDEVICE_OBJECT device);
++bool boot_partition_needs_rearrival(PDEVICE_OBJECT device);
+ extern uint8_t boot_uuid[BTRFS_UUID_SIZE];
+ 
+ // based on function in sys/sysmacros.h
+--- a/src/search.c
++++ b/src/search.c
+@@ -731,6 +731,18 @@
+     if (devobj->DriverObject == drvobj && *(uint32_t*)devobj->DeviceExtension != VCB_TYPE_WATCHER)
+         goto end;
+ 
++    // The mount manager keeps the mark as it was when the partition arrived, and wants a drive letter for it. So the
++    // partition leaves and arrives again, without the mark.
++    if (boot_partition_needs_rearrival(devobj)) {
++        ObDereferenceObject(fileobj);
++        ExReleaseResourceLite(&boot_lock);
++
++        IoSetDeviceInterfaceState(devpath, false);
++        IoSetDeviceInterfaceState(devpath, true);
++
++        return true;
++    }
++
+     Status = dev_ioctl(devobj, IOCTL_VOLUME_ONLINE, NULL, 0, NULL, 0, true, NULL);
+     if (!NT_SUCCESS(Status))
+         TRACE("IOCTL_VOLUME_ONLINE returned %08lx\n", Status);

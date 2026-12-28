@@ -114,14 +114,18 @@ make each shutdown a hibernation, and Linux could then change the disk under the
   one disk, no compression, no copy-on-write. Until the file is closed, it refuses a balance, a
   shrink and the removal of a disk.
 - **Resuming:** Quibble reads the start of `hiberfil.sys`. When a session waits there, it starts
-  Microsoft's boot manager, `bootmgfw-microsoft.efi`. That one reads `winresume.efi` and the
+  Microsoft's boot manager. That one reads `winresume.efi` and the
   session through Quibble's btrfs reader. The reader writes only to `\hiberfil.sys`, where the
   resume loader marks the session as used, and flushes the disk after each write.
 - **Any other start:** Quibble first wipes the start of the file, so the session can't come back
   later on a disk that has changed. This happens for a snapshot from the menu and for the option
   `/NORESUME` in `freeldr.ini`.
+- **A snapshot that hibernated:** its session is never resumed, because another Windows may have changed the
+  disk since. Quibble can't wipe that file, as snapshots can share its blocks. Quibble's own loader then
+  starts the snapshot fresh. Most snapshots still share the file of the normal Windows. Quibble then sees the
+  session there, so the normal entry resumes it, and any other entry wipes it for both.
 - **A refused resume:** Microsoft's boot manager then asks for `winload.efi`, to start Windows
-  itself. Quibble's btrfs reader sees that. Quibble wipes the session and restarts the machine,
+  itself. That start would skip our note for the driver, so Quibble's btrfs reader watches for it. Quibble wipes the session and restarts the machine,
   and Windows starts fresh. The same happens when the boot manager returns to Quibble.
 - **A resume that never finished:** before it starts the boot manager, Quibble keeps a fingerprint
   of the session in a firmware variable. The same session at the next start means the attempt
