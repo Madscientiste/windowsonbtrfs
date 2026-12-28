@@ -39,6 +39,8 @@ with `KEEP=1` to look at the disks. A test makes small disks on top of a base VM
   That Linux spans two partitions and has crashed, so its last file is only in its log. If Windows
   shows that Linux disk, it must read its files, and must be refused when it writes. Today Windows does not
   show it, so that part is skipped.
+  With `SECURE_BOOT=1`, Secure Boot is on from the first start of the new Windows. Windows must then accept our
+  driver because of the policy on its boot partition, without test mode.
 - **`install-laptop/test.sh [VM]`:** the same installation on a computer with two disks. The first disk holds
   an older Windows on NTFS and a free space. The second disk holds an Arch Linux and the only boot
   partition, which all systems share. The new Windows must reach the desktop, the Linux must not change,
@@ -55,6 +57,9 @@ with `KEEP=1` to look at the disks. A test makes small disks on top of a base VM
   that Windows knows which partition it was started from. Windows must also use AVX, the wide
   registers of the processor. It then writes a 50 MB file, reboots, and checks
   that the file is intact.
+- **`start-features/test.sh VM`:** asks Windows what its boot loader gave it: processor fixes, a new kernel
+  address at each start, the TPM's record of the start. It then turns on Hyper-V and memory integrity. Both
+  must run after a restart. Run it on the NTFS VM too: Microsoft's own loader passes.
 - **`features/job`:** tries the file features that Windows programs use, then Windows'
   own repair and install tools. Run it on the NTFS VM too, to know which failures are normal.
 - **`power-cut/test.sh VM [CUTS]`:** stops the VM dead while it writes, starts it again, and
