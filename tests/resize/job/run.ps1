@@ -1,6 +1,7 @@
 # The resize test (see test.sh). Each start of Windows runs the next phase:
+#   0. turns the page file off, as a shrink needs, then restarts;
 #   1. shrinks C: while two programs write files, then restarts;
-#   2. checks the files, grows C: back, then restarts;
+#   2. checks the files, grows C: back, turns the page file on again, then restarts;
 #   3. checks the files and the sizes once more.
 # Every result goes to out\results.txt as PASS or FAIL.
 param([string]$Out)
@@ -8,10 +9,11 @@ $ErrorActionPreference = 'Stop'
 $job = Split-Path -Parent $MyInvocation.MyCommand.Path
 if (Test-Path "$job\cut.txt") { & "$job\cut.ps1" -Out $Out; return }
 . "$job\content.ps1"
+Add-Type -Path "$job\Length.cs"
 $resize = "$job\wob-resize.exe"
 $dir = 'C:\wobt\resize'
 $log = "$Out\results.txt"
-$phase = if (Test-Path "$Out\phase.txt") { [int](Get-Content "$Out\phase.txt") } else { 1 }
+$phase = if (Test-Path "$Out\phase.txt") { [int](Get-Content "$Out\phase.txt") } else { 0 }
 $target = [int64](Get-Content "$job\size-gib.txt") * 1GB
 $script:failed = 0
 
@@ -28,9 +30,14 @@ function Resize {
     $LASTEXITCODE
 }
 function Show { & $resize show C: --json | ConvertFrom-Json }
+# The partition of C:, as Windows lists it. It has no letter: the driver's volume has it.
+function PartitionOfC {
+    $s = Show
+    Get-Partition -DiskNumber $s.disk -PartitionNumber $s.partition.number
+}
 # The other partitions of the disk, one line each: number, start and size.
 function Others {
-    $c = Get-Partition -DriveLetter C
+    $c = PartitionOfC
     (Get-Partition -DiskNumber $c.DiskNumber | Where-Object PartitionNumber -ne $c.PartitionNumber |
         ForEach-Object { "$($_.PartitionNumber) $($_.Offset) $($_.Size)" }) -join '; '
 }
@@ -56,7 +63,11 @@ function Next($phase) {
     New-Item -ItemType File "$job\reboot" | Out-Null
 }
 
-if ($phase -eq 1) {
+if ($phase -eq 0) {
+    & "$job\page-file.ps1" -On $false
+    $next = 1
+} elseif ($phase -eq 1) {
+    Check 'Windows runs without a page file' { Same (Get-CimInstance Win32_PageFileUsage).Name '' }
     $before = Show
     $before | ConvertTo-Json -Depth 4 | Out-File -Encoding ascii "$Out\before.json"
     Others | Out-File -Encoding ascii "$Out\others.txt"
@@ -77,7 +88,7 @@ if ($phase -eq 1) {
             '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "$job\writer.ps1",
             $dir, $w, "$Out\acked-$w.txt", "$dir\stop")
     }
-    Start-Sleep 5
+    for ($t = 0; $t -lt 120 -and (Get-ChildItem $Out -Filter 'acked-*.txt').Count -lt 2; $t++) { Start-Sleep 1 }
     $code = Resize shrink C: --size $target
     New-Item -ItemType File "$dir\stop" | Out-Null
     $writers | Wait-Process
@@ -91,7 +102,8 @@ if ($phase -eq 1) {
     Check 'C: and its partition have the new size' {
         Same (Sizes $after) "file system $target, partition $target, free after $($before.free_after + $before.partition.size - $target)"
     }
-    Check 'Windows sees the smaller partition' { Same (Get-Partition -DriveLetter C).Size $target }
+    Check 'Windows sees the smaller partition' { Same (PartitionOfC).Size $target }
+    Check 'the volume gives programs its new length' { Same ([Length]::Of('C:')) $target }
     Check 'the other partitions stay' { Same (Others) (Get-Content "$Out\others.txt") }
     CheckFiles
     $after | ConvertTo-Json -Depth 4 | Out-File -Encoding ascii "$Out\shrunk.json"
@@ -105,12 +117,14 @@ if ($phase -eq 1) {
     Check 'C: and its partition are as large as before' {
         Same (Sizes (Show)) "file system $($before.partition.size + $before.free_after), partition $($before.partition.size + $before.free_after), free after 0"
     }
-    Check 'Windows sees the larger partition' { Same (Get-Partition -DriveLetter C).Size ($before.partition.size + $before.free_after) }
+    Check 'Windows sees the larger partition' { Same (PartitionOfC).Size ($before.partition.size + $before.free_after) }
+    Check 'the volume gives programs its new length' { Same ([Length]::Of('C:')) ($before.partition.size + $before.free_after) }
     Check 'Windows sees the larger volume' {
         $size = (Get-Volume C).Size
         if ($size -le $shrunk.file_system) { throw "Windows still says $size bytes" }
     }
     Check 'the other partitions stay' { Same (Others) (Get-Content "$Out\others.txt") }
+    & "$job\page-file.ps1" -On $true
     $next = 3
 } else {
     $before = Get-Content "$Out\before.json" | ConvertFrom-Json
@@ -119,6 +133,8 @@ if ($phase -eq 1) {
         $all = $before.partition.size + $before.free_after
         Same (Sizes (Show)) "file system $all, partition $all, free after 0"
     }
+    Check 'Windows has its page file again' { if (-not (Get-CimInstance Win32_PageFileUsage)) { throw 'no page file' } }
+    Check 'the volume gives programs its length' { Same ([Length]::Of('C:')) ($before.partition.size + $before.free_after) }
     Check 'the other partitions stay' { Same (Others) (Get-Content "$Out\others.txt") }
     'DONE' | Out-File -Append -Encoding ascii $log
 }
