@@ -2375,6 +2375,17 @@ static NTSTATUS update_chunk_cache_tree(device_extension* Vcb, chunk* c, PIRP Ir
         return Status;
     }
 
+    // find_item gives the last item at or before the key. For a new chunk, whose info item is not in
+    // the tree yet, that is the last item of the chunk before: it must stay.
+    while (tp.item->key.objectid < c->offset) {
+        traverse_ptr next_tp;
+
+        if (!find_next_item(Vcb, &tp, &next_tp, false, Irp))
+            goto after_tree_walk;
+
+        tp = next_tp;
+    }
+
     while (!IsListEmpty(&space_list) && tp.item->key.objectid < c->offset + c->chunk_item->length) {
         traverse_ptr next_tp;
 
