@@ -43,8 +43,9 @@ with `KEEP=1` to look at the disks. A test makes small disks on top of a base VM
   renames, deletes, links and snapshots files. Linux then runs `btrfs check` with data
   checksums and reads every file back with `btrfs restore`. The report is `report.md` in
   the run folder.
-- **`boot/job`:** runs in a Windows that boots from btrfs. It checks that `C:` is Btrfs,
-  writes a 50 MB file, reboots, and checks that the file is intact.
+- **`boot/job`:** runs in a Windows that boots from btrfs. It checks that `C:` is Btrfs, and
+  that Windows knows which partition it was started from. It then writes a 50 MB file, reboots, and checks
+  that the file is intact.
 - **`features/job`:** tries the file features that Windows programs use, then Windows'
   own repair and install tools. Run it on the NTFS VM too, to know which failures are normal.
 - **`power-cut/test.sh VM [CUTS]`:** stops the VM dead while it writes, starts it again, and

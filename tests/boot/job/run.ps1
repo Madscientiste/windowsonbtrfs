@@ -9,6 +9,9 @@ if (-not (Test-Path "$job\hash.txt")) {
     $format = [System.IO.DriveInfo]::new('C').DriveFormat
     "C: is $format" | Out-File "$Out\volumeinfo.txt"
     if ($format -ne 'Btrfs') { throw "C: is $format, not Btrfs" }
+    # Without a real partition here, Windows can't tell its own boot partition from another system's.
+    $boot = (Get-ItemProperty HKLM:\SYSTEM\Setup).SystemPartition
+    if ($boot -notlike '\Device\HarddiskVolume*') { throw "the boot partition is $boot" }
     Get-ComputerInfo -Property OsName, OsBuildNumber | Format-List | Out-File "$Out\os.txt"
     $buf = New-Object byte[] 50000000
     [System.Random]::new(1).NextBytes($buf)
