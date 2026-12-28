@@ -3439,7 +3439,6 @@ NTSTATUS truncate_file(fcb* fcb, uint64_t end, PIRP Irp, LIST_ENTRY* rollback) {
     return STATUS_SUCCESS;
 }
 
-__attribute__((nonnull(1,6)))
 // Cached data only gets its place on the disk when the cache is written back, and by then it is
 // too late to tell the program that the disk is full. So a file that grows reserves its space first.
 static NTSTATUS reserve_space(fcb* fcb, uint64_t length) {
@@ -3498,6 +3497,7 @@ void release_space(fcb* fcb, uint64_t length) {
     InterlockedAdd64(&fcb->Vcb->reserved, -(LONG64)length);
 }
 
+__attribute__((nonnull(1,6)))
 NTSTATUS extend_file(fcb* fcb, file_ref* fileref, uint64_t end, bool prealloc, PIRP Irp, LIST_ENTRY* rollback) {
     uint64_t oldalloc, newalloc;
     bool cur_inline;
@@ -5069,6 +5069,31 @@ exit:
     return Status;
 }
 
+// write_file, plus the two cases where the trees have to be written at once.
+NTSTATUS write_file_safe(device_extension* Vcb, PIRP Irp, bool wait, bool deferred_write) {
+    PIO_STACK_LOCATION IrpSp = IoGetCurrentIrpStackLocation(Irp);
+    PFILE_OBJECT FileObject = IrpSp->FileObject;
+    NTSTATUS Status = write_file(Vcb, Irp, wait, deferred_write);
+
+    if (Irp->Flags & IRP_PAGING_IO)
+        return Status;
+
+    // Space from deleted files only comes back once the trees are written.
+    if (Status == STATUS_DISK_FULL && wait && Vcb->need_write && NT_SUCCESS(do_flush(Vcb)))
+        Status = write_file(Vcb, Irp, wait, deferred_write);
+
+    // A write-through handle promises that each write is on the disk when it returns.
+    if (NT_SUCCESS(Status) && Status != STATUS_PENDING && (FileObject->Flags & FO_WRITE_THROUGH || IrpSp->Flags & SL_WRITE_THROUGH)) {
+        IO_STATUS_BLOCK iosb;
+
+        CcFlushCache(FileObject->SectionObjectPointer, NULL, 0, &iosb);
+
+        Status = NT_SUCCESS(iosb.Status) ? do_flush(Vcb) : iosb.Status;
+    }
+
+    return Status;
+}
+
 _Dispatch_type_(IRP_MJ_WRITE)
 _Function_class_(DRIVER_DISPATCH)
 __attribute__((nonnull(1,2)))
@@ -5152,11 +5177,8 @@ NTSTATUS __stdcall drv_write(IN PDEVICE_OBJECT DeviceObject, IN PIRP Irp) {
             if (Irp->Flags & IRP_PAGING_IO)
                 wait = true;
 
-            Status = write_file(Vcb, Irp, wait, false);
+            Status = write_file_safe(Vcb, Irp, wait, false);
 
-            // Space from deleted files only comes back once the trees are written.
-            if (Status == STATUS_DISK_FULL && wait && !(Irp->Flags & IRP_PAGING_IO) && Vcb->need_write && NT_SUCCESS(do_flush(Vcb)))
-                Status = write_file(Vcb, Irp, wait, false);
         }
     } except (EXCEPTION_EXECUTE_HANDLER) {
         Status = GetExceptionCode();

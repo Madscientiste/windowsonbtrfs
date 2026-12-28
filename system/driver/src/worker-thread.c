@@ -70,7 +70,7 @@ NTSTATUS do_write_job(device_extension* Vcb, PIRP Irp) {
     NTSTATUS Status;
 
     try {
-        Status = write_file(Vcb, Irp, true, true);
+        Status = write_file_safe(Vcb, Irp, true, true);
     } except (EXCEPTION_EXECUTE_HANDLER) {
         Status = GetExceptionCode();
     }
