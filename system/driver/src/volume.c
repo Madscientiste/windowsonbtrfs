@@ -569,6 +569,16 @@ end:
     return STATUS_SUCCESS;
 }
 
+// A partition can grow or shrink while it is mounted, so ask it each time.
+static uint64_t child_size(volume_child* vc) {
+    GET_LENGTH_INFORMATION gli;
+
+    if (vc->devobj && NT_SUCCESS(dev_ioctl(vc->devobj, IOCTL_DISK_GET_LENGTH_INFO, NULL, 0, &gli, sizeof(gli), true, NULL)))
+        vc->size = gli.Length.QuadPart;
+
+    return vc->size;
+}
+
 static NTSTATUS vol_get_length(volume_device_extension* vde, PIRP Irp) {
     PIO_STACK_LOCATION IrpSp = IoGetCurrentIrpStackLocation(Irp);
     pdo_device_extension* pdode = vde->pdode;
@@ -588,7 +598,7 @@ static NTSTATUS vol_get_length(volume_device_extension* vde, PIRP Irp) {
     while (le != &pdode->children) {
         volume_child* vc = CONTAINING_RECORD(le, volume_child, list_entry);
 
-        gli->Length.QuadPart += vc->size;
+        gli->Length.QuadPart += child_size(vc);
 
         le = le->Flink;
     }
@@ -619,7 +629,7 @@ static NTSTATUS vol_get_drive_geometry(PDEVICE_OBJECT DeviceObject, PIRP Irp) {
     while (le != &pdode->children) {
         volume_child* vc = CONTAINING_RECORD(le, volume_child, list_entry);
 
-        length += vc->size;
+        length += child_size(vc);
 
         le = le->Flink;
     }
