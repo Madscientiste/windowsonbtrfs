@@ -7,7 +7,7 @@ it again from a snapshot, a saved state of the disk.
 > **Virtual machines only.** Nothing was tried on a real computer yet. Don't install it on yours.
 
 <p align="center">
-  <img src="docs/images/boot-menu.png" width="826" alt="The boot menu, with two lines: Windows on btrfs, and Snapshots">
+  <img src="docs/images/boot-menu.png" width="826" alt="The boot menu of a new installation: Windows on btrfs, and its backup start">
 </p>
 
 [Why](#why-i-made-this) | [What works](#what-works) | [Quick start](#quick-start) | [Usage guide](docs/guide.md)
@@ -48,7 +48,8 @@ support it better.
 ## How it works
 
 - **The installer:** a USB stick that puts Windows straight on btrfs.
-- **The boot loader:** shows the menu when the computer starts, then starts Windows from btrfs.
+- **The boot loader:** shows the menu when the computer starts. Then Microsoft's own loader starts Windows, and
+  ours helps it read btrfs.
 - **The driver:** lets Windows read and write btrfs.
 
 ## How it looks
@@ -83,8 +84,11 @@ All of this was tested on Windows 11, in virtual machines.
 - **Install:** the USB stick installs Windows beside a Linux, and the Linux does not change.
 - **Snapshots:** a broken Windows starts again from an older state.
 - **Windows Update:** the December 2026 update installs.
-- **Power cuts:** a test cut the power 20 times during writes. No saved file was lost.
+- **Power cuts:** a test stopped the VM 20 times during writes. No saved file was lost. A real disk can also lose
+  what is in its own memory, and the test does not cover that yet.
 - **Hibernation:** Windows goes on where it was.
+- **Security:** memory integrity, which protects the core of Windows, and Secure Boot with your own keys.
+- **Virtual machines inside Windows:** Hyper-V and WSL 2, which runs a Linux in Windows.
 - **Resize:** `wob-resize` shrinks and grows `C:`.
 - **Programs:** Chrome, VS Code, VLC and FL Studio.
 
@@ -92,12 +96,13 @@ All of this was tested on Windows 11, in virtual machines.
 
 - **The installer's screens:** they only install into free space. They can't delete an old Windows or load a
   driver yet.
-- **Secure Boot:** it must be off while you install. Secure Boot only lets signed programs start, and the
-  driver only has a test signature, which Secure Boot refuses.
+- **Secure Boot:** this setting of the computer only lets signed programs start. It must be off during the
+  installation. To turn it on after, you need your own keys and a few more steps.
 - **Speed:** Windows starts in 38 seconds, against 33 on NTFS. A program that waits for each small write
   to reach the disk waits about ten times longer.
 - **NTFS-only features:** file encryption (EFS), shadow copies, NTFS compression and `chkdsk`.
 - **Linux disks:** the new Windows does not show the btrfs disks of a Linux yet.
+- **Docker Desktop:** it fails to start once, at the second start after its installation. Later starts work.
 - **Crash dumps:** when Windows crashes, it can't save its memory for later study.
 - **Windows' own recovery screen:** the installer does not set it up.
 
@@ -105,6 +110,7 @@ All of this was tested on Windows 11, in virtual machines.
 
 - A real computer.
 - A yearly Windows version upgrade.
+- A power cut that also empties the disk's own memory.
 - The light sleep of recent laptops (Modern Standby).
 - Windows 10 with the current driver and boot menu.
 
@@ -149,7 +155,8 @@ free disk space. Plan for about 60 GB. KVM is the part of Linux that runs virtua
 
 What comes next:
 
-- **Use it:** the [usage guide](docs/guide.md) shows how to install, update, go back to a snapshot and resize.
+- **Use it:** the [usage guide](docs/guide.md) shows how to update, go back to a snapshot, resize, and
+  what to do when Windows doesn't start.
 - **Test it:** `cargo wob test` lists the tests. The [test guide](tests/README.md) explains them.
 - **Look inside the lab:** the [lab guide](tools/lab/README.md) explains the virtual machines.
 
