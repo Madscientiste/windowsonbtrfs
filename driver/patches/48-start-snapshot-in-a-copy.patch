@@ -1,13 +1,34 @@
 diff --git a/src/btrfs.c b/src/btrfs.c
-index 7dba3b9..81146a2 100755
+index 7dba3b9..0126207 100755
 --- a/src/btrfs.c
 +++ b/src/btrfs.c
-@@ -4992,6 +4992,36 @@ static NTSTATUS mount_vol(_In_ PDEVICE_OBJECT DeviceObject, _In_ PIRP Irp) {
+@@ -4321,7 +4321,7 @@ static NTSTATUS mount_vol(_In_ PDEVICE_OBJECT DeviceObject, _In_ PIRP Irp) {
+     OBJECT_ATTRIBUTES oa;
+     device_extension* real_devext;
+     KIRQL irql;
+-    bool direct_mount = false;
++    bool direct_mount = false, boot_volume = false;
+ 
+     TRACE("(%p, %p)\n", DeviceObject, Irp);
+ 
+@@ -4527,8 +4527,10 @@ static NTSTATUS mount_vol(_In_ PDEVICE_OBJECT DeviceObject, _In_ PIRP Irp) {
+     }
+ 
+     if (pdode) {
+-        if (RtlCompareMemory(&boot_uuid, &pdode->uuid, BTRFS_UUID_SIZE) == BTRFS_UUID_SIZE && boot_subvol != 0)
++        if (RtlCompareMemory(&boot_uuid, &pdode->uuid, BTRFS_UUID_SIZE) == BTRFS_UUID_SIZE && boot_subvol != 0) {
+             Vcb->options.subvol_id = boot_subvol;
++            boot_volume = true;
++        }
+ 
+         if (pdode->children_loaded < pdode->num_children && (!Vcb->options.allow_degraded || !finished_probing || degraded_wait)) {
+             ERR("could not mount as %I64u device(s) missing\n", pdode->num_children - pdode->children_loaded);
+@@ -4992,6 +4994,37 @@ static NTSTATUS mount_vol(_In_ PDEVICE_OBJECT DeviceObject, _In_ PIRP Irp) {
          reap_fcbs(Vcb);
      }
  
 +    // After the log: the copy writes at once, and until then the log's own space still looks free.
-+    if (boot_subvol != 0 && root_fcb->subvol->id == boot_subvol && Vcb->options.subvol_id == boot_subvol &&
++    if (boot_volume && root_fcb->subvol->id == boot_subvol &&
 +        root_fcb->subvol->root_item.flags & BTRFS_ROOT_SUBVOL_RDONLY && !Vcb->readonly) {
 +        root* copy;
 +
@@ -18,6 +39,7 @@ index 7dba3b9..81146a2 100755
 +            RemoveEntryList(&root_fcb->list_entry);
 +
 +            root_fcb->subvol = copy;
++            root_fcb->atts &= ~FILE_ATTRIBUTE_READONLY; // it came from the snapshot
 +            InsertTailList(&copy->fcbs, &root_fcb->list_entry);
 +            copy->fcbs_ptrs[root_fcb->hash >> 24] = &root_fcb->list_entry;
 +
@@ -95,7 +117,7 @@ index 08aeb6a..90a7995 100644
      traverse_ptr tp;
      uint8_t* data;
 diff --git a/src/fsctl.c b/src/fsctl.c
-index 5ae4328..46a5f43 100644
+index 5ae4328..e2bc6d2 100644
 --- a/src/fsctl.c
 +++ b/src/fsctl.c
 @@ -255,55 +255,15 @@ void flush_subvol_fcbs(root* subvol) {
@@ -219,7 +241,7 @@ index 5ae4328..46a5f43 100644
      // create fileref for entry in other subvolume
  
      fr = create_fileref(Vcb);
-@@ -508,6 +522,243 @@ static NTSTATUS do_create_snapshot(device_extension* Vcb, PFILE_OBJECT parent, f
+@@ -508,6 +522,246 @@ static NTSTATUS do_create_snapshot(device_extension* Vcb, PFILE_OBJECT parent, f
      return Status;
  }
  
@@ -377,6 +399,9 @@ index 5ae4328..46a5f43 100644
 +    if (!parent)
 +        return STATUS_INTERNAL_ERROR;
 +
++    if (parent->root_item.flags & BTRFS_ROOT_SUBVOL_RDONLY)
++        return STATUS_ACCESS_DENIED;
++
 +    KeQuerySystemTime(&time);
 +    ExSystemTimeToLocalTime(&time, &local);
 +    RtlTimeToTimeFields(&local, &tf);
@@ -463,7 +488,7 @@ index 5ae4328..46a5f43 100644
  static NTSTATUS create_snapshot(device_extension* Vcb, PFILE_OBJECT FileObject, void* data, ULONG length, PIRP Irp) {
      PFILE_OBJECT subvol_obj;
      NTSTATUS Status;
-@@ -6359,6 +6610,10 @@ NTSTATUS fsctl_request(PDEVICE_OBJECT DeviceObject, PIRP* Pirp, uint32_t type) {
+@@ -6359,6 +6613,10 @@ NTSTATUS fsctl_request(PDEVICE_OBJECT DeviceObject, PIRP* Pirp, uint32_t type) {
                                        &Irp->IoStatus.Information, Irp->RequestorMode);
              break;
  

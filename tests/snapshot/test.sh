@@ -66,6 +66,7 @@ start snapshot down ret up up up ret
 wait "$pid" || die "the snapshot did not finish; see $RUN/vm.log"
 results second
 grep -qx 'state: before' "$RUN/second.txt" || die "FAIL: this is not the snapshot"
+grep -q '^root: ' "$RUN/second.txt" && ! grep -q '^root:.*ReadOnly' "$RUN/second.txt" || die "FAIL: C: still says that it is read-only, as the snapshot is"
 grep -qx 'write: changed in the copy' "$RUN/second.txt" || die "FAIL: the copy can't be written"
 grep -qx 'keep: kept' "$RUN/second.txt" || die "FAIL: the copy can't become the normal Windows"
 
