@@ -581,6 +581,19 @@ public static class Txf
         }
         if (MoveFileEx(Path.Combine(d, "from.txt"), changed, 1)) problem = problem ?? "another program renamed a file over one that a transaction has changed";
         if (DeleteFile(changed)) problem = problem ?? "another program deleted a file that a transaction has changed";
+        // A program that has the file open for writing since before the transaction. Either the
+        // transaction can't change the file, or the program can't write it any more.
+        using (var f = new FileStream(CreateFile(Path.Combine(d, "flags.txt"), Read | Write, ShareAll, IntPtr.Zero, OpenExisting, 0, IntPtr.Zero), FileAccess.ReadWrite, 1))
+        {
+            f.Read(new byte[30000], 0, 30000);
+            if (Flags(Path.Combine(d, "flags.txt"), 0x22, t))
+            {
+                bool wrote = true;
+                try { f.Position = 20; f.Write(Bytes(129, 10), 0, 10); } catch (IOException) { wrote = false; }
+                if (wrote) problem = problem ?? "another program wrote to a file that a transaction has changed";
+            }
+            else Notes.Add("NOTE  a transaction changes a file that another program has open for writing: error " + Marshal.GetLastWin32Error());
+        }
         Need(RollbackTransaction(t), "rollback");
         CloseHandle(t);
         return problem ?? Same(before, d);
