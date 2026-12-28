@@ -51,7 +51,7 @@ extern "C" int sig_no_snprintf(char*, size_t, const char*, ...) {
 }
 
 // QEMU saves this line for the tests. A computer without a serial port has nowhere to send it.
-static void serial(const char* line) {
+void sig_serial(const char* line) {
     EFI_GUID guid = EFI_SERIAL_IO_PROTOCOL_GUID;
     EFI_SERIAL_IO_PROTOCOL* port;
     UINTN size = strlen(line);
@@ -82,9 +82,9 @@ static void say_dropped(void*, const char* word, size_t len) {
     print_string("Secure Boot is on: the option ");
     print_string(shown);
     print_string(" is ignored.\n");
-    serial("LOADER-SIGNATURES ignored ");
-    serial(shown);
-    serial("\r\n");
+    sig_serial("LOADER-SIGNATURES ignored ");
+    sig_serial(shown);
+    sig_serial("\r\n");
 }
 
 void sig_filter_options(char* options) {
@@ -243,7 +243,7 @@ EFI_STATUS sig_check_file(const uint8_t* data, size_t size) {
     p = stpcpy(p, ": ");
     p = stpcpy(p, sig_reason(result));
     p = stpcpy(p, "\r\n");
-    serial(s);
+    sig_serial(s);
 
     p = stpcpy(s, "\nWindows will not start. ");
     p = stpcpy_name(p, current_name);
@@ -268,7 +268,7 @@ void sig_report() {
     p = stpcpy(p, " ms=");
     p = dec_to_str(p, ticks_per_ms ? ticks / ticks_per_ms : 0);
     p = stpcpy(p, "\r\n");
-    serial(s);
+    sig_serial(s);
 
     p = stpcpy(s, "Signatures checked: ");
     p = dec_to_str(p, checked);

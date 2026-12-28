@@ -16,7 +16,9 @@ last() { grep -Eq "$1" "$out/report-3.txt"; }
 kernels="$(cat "$out"/report-?.txt | awk '/ntoskrnl/ { print $2 }' | sort -u | wc -l)"
 check "the kernel's address changes at each start" [ "$kernels" -eq 3 ]
 check "Windows' processor fixes are loaded" grep -q mcupdate "$out/report-1.txt"
-check "the TPM has a record of this start" last '^measured boot logs +[0-9]'
+# Windows keeps the older records, so each start has to add one.
+records="$(cat "$out"/report-?.txt | grep '^measured boot logs *[0-9]' | sort -u | wc -l)"
+check "the TPM has a record of each start" [ "$records" -eq 3 ]
 check "Windows checks which programs may run" last '^code integrity +08-00-00-00-.[4-7C-F]'
 check "the hypervisor runs" last 'Hypervisor successfully started'
 check "Hyper-V starts a virtual machine" last 'start an empty VM +Running'

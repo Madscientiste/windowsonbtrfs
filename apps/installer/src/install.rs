@@ -329,8 +329,10 @@ impl Job<'_> {
             microsoft.join("bootmgfw-microsoft.efi"),
         )?;
         let settings = format!(
-            "[FREELOADER]\r\nDefaultOS=Windows\r\nTimeOut=3\r\n\r\n[Operating Systems]\r\nWindows=\"{NAME}\"\r\n\r\n\
-             [Windows]\r\nSystemPath=btrfs({btrfs})\\Windows\r\nOptions=/TESTSIGNING /MSLOADER\r\n"
+            "[FREELOADER]\r\nDefaultOS=Windows\r\nTimeOut=3\r\n\r\n[Operating Systems]\r\nWindows=\"{NAME}\"\r\n\
+             Backup=\"{NAME} (backup start)\"\r\n\r\n\
+             [Windows]\r\nSystemPath=btrfs({btrfs})\\Windows\r\nOptions=/TESTSIGNING /MSLOADER\r\n\r\n\
+             [Backup]\r\nSystemPath=btrfs({btrfs})\\Windows\r\nOptions=/TESTSIGNING\r\n"
         );
         for (folder, name) in [
             (efi.join("Boot"), "bootx64.efi"),
