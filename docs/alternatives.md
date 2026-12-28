@@ -14,11 +14,22 @@ A tool that only needs a feature the driver can offer does not belong here: the 
 | Previous Versions, Windows Backup | get an old file back, copy a running Windows | read-only snapshots | no tool in Windows yet |
 | NTFS compression | save space | btrfs compression | in the driver; no simple switch tested yet |
 | File encryption (EFS) | encrypt some files | nothing yet: BitLocker comes last | no |
+| Disk Management, `diskpart`, `Resize-Partition` | grow or shrink `C:` | `wob-resize`, our own small tool | yes, tested in VMs |
 
 ## Still ours to fix
 
 These are not on the list above, because people expect them to work as they are: Windows updates, Windows
-Search, SysMain, Store apps, and growing or shrinking a partition.
+Search, SysMain, Store apps.
+
+## Growing or shrinking C:
+
+Windows' tools refuse to resize a btrfs volume: they only do it for NTFS and ReFS. We don't tell
+them that btrfs is NTFS. Instead, [`wob-resize`](../resize/README.md) asks our driver to resize the
+file system, and changes the partition table itself. Its `--json` output is for other programs.
+
+- **Shrink:** the file system shrinks first, and the partition only after the disk says it is done.
+- **Grow:** only into free space right behind the partition. Nothing else moves.
+- **Not yet:** no button in Disk Management, and no btrfs that spans several partitions.
 
 ## Idea for later: hide what does not apply
 
