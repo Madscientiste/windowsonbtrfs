@@ -215,6 +215,10 @@ The whole update used three file transactions. The largest made 137 changes: 21 
 and 42 changed files. The two others made one change each. Windows moves most update files without a
 transaction.
 
+On 2026-12-28 the same update ran on a Windows that our own installer made. It used nine
+transactions there. The largest made 655 moves. The one of 137 changes came back with the same
+counts.
+
 A note takes its names plus 29 bytes, about 80 bytes for a Windows system file. It lives in memory
 and on the disk until the transaction ends. So the largest transaction needed about 11 kB. The kept
 files share their data with the originals, and take space only where the originals change.
