@@ -3620,6 +3620,17 @@ end:
                 uint64_t old_size;
                 bool failed = false;
 
+                // The chunks the balance emptied are only dropped when the trees are written.
+                // Until then they still lie past the new end, and the check below would fail.
+                Status = do_write(Vcb, NULL);
+                if (!NT_SUCCESS(Status)) {
+                    ERR("do_write returned %08lx\n", Status);
+                    Vcb->balance.status = Status;
+                    failed = true;
+                }
+
+                free_trees(Vcb);
+
                 ExAcquireResourceSharedLite(&Vcb->chunk_lock, true);
 
                 for (LIST_ENTRY* le = Vcb->chunks.Flink; le != &Vcb->chunks; le = le->Flink) {
@@ -3644,7 +3655,8 @@ end:
                 ExReleaseResourceLite(&Vcb->chunk_lock);
 
                 if (failed) {
-                    Vcb->balance.status = STATUS_DISK_FULL;
+                    if (NT_SUCCESS(Vcb->balance.status))
+                        Vcb->balance.status = STATUS_DISK_FULL;
 
                     Status = regenerate_space_list(Vcb, dev);
                     if (!NT_SUCCESS(Status))
