@@ -1336,6 +1336,17 @@ typedef struct {
     LIST_ENTRY list_entry;
 } ea_item;
 
+// Name in capitals. As on NTFS, $KERNEL. marks are trusted, so programs can't set them, and are told nothing.
+// $KERNEL.PURGE. marks must vanish when the file changes. We don't do that, so nobody can set those.
+static __inline bool ignore_ea(const ANSI_STRING* name, KPROCESSOR_MODE mode) {
+    static const char kernel[] = "$KERNEL.", purge[] = "$KERNEL.PURGE.";
+
+    if (name->Length >= sizeof(purge) - 1 && RtlCompareMemory(name->Buffer, purge, sizeof(purge) - 1) == sizeof(purge) - 1)
+        return true;
+
+    return mode != KernelMode && name->Length >= sizeof(kernel) - 1 && RtlCompareMemory(name->Buffer, kernel, sizeof(kernel) - 1) == sizeof(kernel) - 1;
+}
+
 static const char lxuid[] = "$LXUID";
 static const char lxgid[] = "$LXGID";
 static const char lxmod[] = "$LXMOD";
