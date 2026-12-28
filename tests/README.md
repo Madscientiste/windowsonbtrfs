@@ -83,6 +83,8 @@ with `KEEP=1` to look at the disks. A test makes small disks on top of a base VM
   older files, and work again after a delete.
 - **`snapshot/test.sh VM`:** takes snapshots, breaks Windows on purpose, then picks a
   snapshot in the boot menu. The old state must be back.
+- **`snapshot-asleep/test.sh VM`:** hibernates a snapshot, then writes 500 MB from the normal Windows. The snapshot
+  must then start fresh. Its old session would write with an old idea of the disk.
 - **`snapshot-after-cut/test.sh VM`:** cuts the power while Windows writes safely, then starts
   a snapshot. Those last writes are only in the driver's log, and starting a snapshot writes on
   the disk. The other Windows must still have every one of them.

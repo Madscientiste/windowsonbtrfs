@@ -36,9 +36,12 @@ The result is `.lab/installer/stick.img`, about 9 GB. It holds Microsoft's files
 The small Windows runs in test mode, because our driver has a test signature. Secure Boot must be off
 while you install.
 
-To turn Secure Boot on after the installation, sign our loader with your own key. Also put a driver policy in the
-stick's `wob/policy` folder. `system/driver/policy/make.sh` makes it. Windows decides at its first start whether it
-accepts such a policy, so the file has to be there from the beginning.
+To use Secure Boot, sign `quibble.efi` and `btrfs.efi` in the stick's `wob/loader` folder with your own key. Also
+put a driver policy in its `wob/policy` folder. `system/driver/policy/make.sh` makes it. Windows decides at its first start whether it
+accepts such a policy, so turn Secure Boot on right after the installation, before that first start.
+
+The boot menu gets two entries for the new Windows. The normal one uses Microsoft's loader. "Backup start" uses only
+ours, for when the normal one stops on an error screen.
 
 ## The commands
 

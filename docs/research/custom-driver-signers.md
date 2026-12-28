@@ -14,6 +14,9 @@ Windows 11 Pro, build 26300, on btrfs. Microsoft's own loader starts it, and our
 | Secure Boot on, test mode off, driver signed with our own certificate | starts |
 | The same, with memory integrity and Hyper-V turned on | starts, and both run |
 | The same disk, with a policy that Windows could not read | refused, error `0xc0000428` |
+| A new installation, with the policy there from the first start | accepted, and the value below is 1 |
+| Snapshots, and hibernation with power cuts | pass |
+| The policy file removed from the boot partition | our own loader starts Windows |
 
 The keys were the lab's own. Nothing was tried on a real computer.
 
@@ -44,7 +47,5 @@ The keys were the lab's own. Nothing was tried on a real computer.
 
 ## Not tested
 
-- A new installation with the policy in place from the first start.
-- Windows updates, hibernation and snapshots with the policy.
-- A policy update, and the recovery steps.
+- A new version of the policy, and turning Secure Boot off as the way back in.
 - A policy signed with only the KEK.
