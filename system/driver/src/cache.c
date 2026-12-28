@@ -64,8 +64,14 @@ static BOOLEAN __stdcall acquire_for_read_ahead(PVOID Context, BOOLEAN Wait) {
 
     TRACE("(%p, %u)\n", Context, Wait);
 
-    if (!ExAcquireResourceSharedLite(fcb->Header.Resource, Wait))
+    // CcSetFileSizes waits for ever if the pages it drops are read again, and only read-ahead goes by the old size.
+    if (!ExAcquireResourceSharedLite(&fcb->nonpaged->size_lock, Wait))
         return false;
+
+    if (!ExAcquireResourceSharedLite(fcb->Header.Resource, Wait)) {
+        ExReleaseResourceLite(&fcb->nonpaged->size_lock);
+        return false;
+    }
 
     IoSetTopLevelIrp((PIRP)FSRTL_CACHE_TOP_LEVEL_IRP);
 
@@ -79,6 +85,7 @@ static void __stdcall release_from_read_ahead(PVOID Context) {
     TRACE("(%p)\n", Context);
 
     ExReleaseResourceLite(fcb->Header.Resource);
+    ExReleaseResourceLite(&fcb->nonpaged->size_lock);
 
     if (IoGetTopLevelIrp() == (PIRP)FSRTL_CACHE_TOP_LEVEL_IRP)
         IoSetTopLevelIrp(NULL);
