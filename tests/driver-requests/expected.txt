@@ -1,0 +1,24 @@
+WINDOWS control devices 0xC0000010
+WINDOWS control lock 0xC0000024
+WINDOWS control uuid 0xC0000010
+WINDOWS developer links link attribute not set, windows 0x00000000 followed, linux 0x00000000 followed
+WINDOWS developer mklink symbolic link created for C:\lab\results\mklink-dev.txt <<===>> C:\lab\results\target.txt
+WINDOWS ranges kernel-address 0xC0000005 0 bytes
+WINDOWS retrieval kernel-address 0xC0000005 0 bytes
+WINDOWS safe administrator False
+WINDOWS safe dismount lock on a file 0xC000000D, dismount on a file 0xC000000D, lock on the volume 0xC0000022
+WINDOWS safe ea ea-overflow 0x80000005 11 bytes, rest kept
+WINDOWS safe links link attribute not set, windows 0xC0000061 read as a file, linux 0x00000000 not followed
+WINDOWS safe lx lx uid-0 0xC0000022, mode-600 0x00000000, mode-640-short-gid 0xC000000D, uid 65534 mode 100600
+WINDOWS safe mklink You do not have sufficient privilege to perform this operation.
+WINDOWS safe mknod mknod block 0xC0000022, fifo 0x00000000, symlink 0xC0000061
+WINDOWS safe object-id object-id 0x00000000, the file's number
+WINDOWS safe ranges 0x00000000 16 bytes, length 4919
+WINDOWS safe retrieval 0x00000000, as many extents as it counts
+WINDOWS safe set-inode inode uid-0-setuid 0xC0000022, chmod-600 0x00000000, uid 65534 mode 100600
+WINDOWS safe xattr xattr security.capability 0xC0000022, trusted.lab 0xC0000022, user.reparse 0xC0000022, btrfs.lab 0x00000000
+WINDOWS still runs
+WINDOWS volume file-ids 0xC000000D
+WINDOWS volume inode-info 0xC000000D
+WINDOWS volume object-id 0xC000000D
+WINDOWS volume position 0xC000000D
