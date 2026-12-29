@@ -33,7 +33,7 @@ The [usage guide](docs/guide.md#install) shows how to install Windows on btrfs i
    ```sh
    cargo wob build bootloader      # once: two of the quick tests need it
    cargo wob test --layer quick
-   cargo wob test NAME
+   cargo wob test NAME --vm win11-btrfs-patched    # the virtual machine that holds your build
    ```
 
 5. Write commit messages like `fix(driver): keep the messages about one disk in order`.
@@ -46,6 +46,8 @@ out. This one is useful, because the code can't show the reason:
 
 ```c
 // Somebody unplugged the disk. Nothing can be written to it any more.
+if (is_gone(Status))
+    return true;
 ```
 
 This one is noise, because the line below it says the same:
@@ -56,12 +58,13 @@ errors++;
 ```
 
 - **Short:** plain sentences, in plain ASCII. One or two lines are enough most of the time.
-- **About the code as it is now:** the commit message says what changed, and what was wrong before.
-- **No code in comments:** remove old code, because git keeps it.
+- **No history:** a comment describes the code as it is now. The commit message says what changed.
+- **No old code:** remove it, because git keeps it.
 - **No notes for later:** open an issue instead of a `TODO`.
-- **Scripts:** a script starts with what it does and how to call it.
+- **Scripts and functions:** a script starts with what it does and how to call it. A function can have one such line, when
+  its name and arguments don't say it.
 
-Code from other projects keeps its own comments.
+Code from other projects keeps its own comments. A new comment in those files follows this rule.
 
 ## Keep it small
 
