@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # Linux disks test: a second disk holds a Linux btrfs that spans two partitions, with Linux's owners and modes, two
-# subvolumes, names that Windows refuses, a link to a full path, and a log left by a crash. Windows has Readonly=1, as
-# our installer sets it. Windows must show the btrfs as one drive, read its files, refuse every write, and keep private
+# subvolumes, names that Windows refuses, a link to a full path, and a log left by a crash. Windows
+# must show the btrfs as one drive, read its files, refuse every write, and keep private
 # files private. The disk must be byte for byte the same afterwards, and Linux must still replay its log.
-# Usage: tests/linux-disks/test.sh VM   (a VM made by our installer, or one with Readonly=1 for the driver)
+# Usage: tests/linux-disks/test.sh VM   (a VM on btrfs)
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 . "$HERE/../../tools/lab/env.sh"

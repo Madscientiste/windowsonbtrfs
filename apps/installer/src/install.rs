@@ -292,8 +292,6 @@ impl Job<'_> {
             ),
             (&key, "Group", "REG_SZ", "Boot File System"),
             (&key, "DisplayName", "REG_SZ", "btrfs"),
-            // Windows may read the disk of a Linux beside it, and only write to its own.
-            (&key, "Readonly", "REG_DWORD", "1"),
             (&ours, "Readonly", "REG_DWORD", "0"),
             // Windows looks for its disk once, and stops when it comes late. This lets it retry for 30 seconds.
             (&pnp, "PollBootPartitionTimeout", "REG_DWORD", "30000"),

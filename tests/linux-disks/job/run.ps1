@@ -7,7 +7,6 @@ $lines = [Collections.Generic.List[string]]::new()
 
 Get-CimInstance Win32_Volume | Format-Table DriveLetter, Label, FileSystem, DeviceID | Out-File "$Out\volumes.txt"
 Get-PnpDevice | Where-Object { $_.InstanceId -like 'BTRFS\*' } | Format-List * | Out-File "$Out\devices.txt"
-$lines.Add("readonly rule: $((Get-ItemProperty HKLM:\SYSTEM\CurrentControlSet\Services\btrfs).Readonly)")
 
 $linux = @(Get-CimInstance Win32_Volume | Where-Object Label -eq 'linuxdata')
 $lines.Add("volumes named linuxdata: $($linux.Count)")
