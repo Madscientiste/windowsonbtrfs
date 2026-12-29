@@ -14,8 +14,8 @@ each file, so the driver answers those, and it keeps no records.
 ## When `C:` becomes read-only
 
 Our driver stops writing when it can't be sure that a save reached the disk. The disk stays sound, but programs can't
-save until a restart. Shaade's rule (2026-12-29): when our own driver causes it, we fix it now. When the drive or the
-user causes it, stopping is safe enough for now, and the items below come later.
+save until a restart. When our own driver causes it, that is a bug, and we fix it first. When the drive or the user
+causes it, stopping is safe enough for now, and the items below come later.
 
 - **Warn about a drive that gets worse:** Windows should show a notification before the drive dies. For example: "This
   drive refused 12 writes this week. Make a backup." The driver already counts the errors of each drive, as Linux does.
@@ -31,8 +31,30 @@ user causes it, stopping is safe enough for now, and the items below come later.
 - **One shared btrfs drive that both can write:** for example with a work folder and a music folder. Until then, Windows
   shows the disks of Linux read-only.
 
+## Going back when Windows breaks
+
+- **Automatic snapshots:** one before each update or driver installation, and one a day. Today you take them by hand.
+- **Repair a broken Windows from a snapshot:** this keeps the work done since the snapshot.
+- **Clean up:** nothing deletes the old copies of a snapshot yet.
+- **Recovery on the USB stick:** its pages exist, but they only show made-up disks.
+
+## Installing and updating
+
+- **A real computer:** the first test puts a second Windows in free space, beside the systems that are there.
+- **More choices in the installer:** its screens can't replace an old Windows, load a driver, or pick the Windows edition
+  yet.
+- **Secure Boot on during the installation:** today it must be off until the first start.
+- **Updates of our driver and boot loader:** a small Windows program that finds a new version, takes a snapshot and asks
+  before it installs. It keeps the old version, for when Windows doesn't start with the new one.
+
 ## Bigger projects
 
 - **Speed of small writes and of many small files:** the numbers are in [status.md](status.md#speed).
-- **Signing by Microsoft:** so that Windows trusts the driver without our own policy file.
-- **Our own driver and boot loader in Rust:** see [plan.md](plan.md).
+- **Signing by Microsoft:** so that Windows trusts the driver without a file signed with your own key.
+- **Our own driver and boot loader in Rust:** they must pass every test that today's pass. The
+  [tool survey](research/toolchain-survey.md) and the [notes on how Windows 11 starts](research/win11-boot-handoff.md)
+  are the preparation.
+- **One command that checks the code:** `wob check` will check the format of every language and run the tests that need no
+  VM. A commit hook will run it too.
+- **BitLocker:** disk encryption for a Windows on btrfs.
+- **Hidden file transactions:** other programs see the changes only once they are confirmed, as on NTFS.

@@ -15,6 +15,6 @@ To put it on a stick, copy `stick.exe`, its two fonts and `start.cmd` to the `wo
 - `stick.exe --check` lists the computer's real disks, for reading only, and times the drawing.
 - `icons.py FOLDER` writes `src/icons.blood` from Microsoft's Fluent System Icons (MIT license).
 
-It is written in [Blood](https://github.com/anomalyco/blood), a young language that Shaade wants to try.
+It is written in [Blood](https://github.com/anomalyco/blood), a young language.
 Blood's Windows support is experimental, so `build.sh` uses one fixed version. WinPE has no Direct3D, which
 Blood's own UI library needs. The program draws with GDI+ instead, which WinPE has.
