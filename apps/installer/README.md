@@ -47,6 +47,10 @@ accepts such a policy, so turn Secure Boot on right after the installation, befo
 The boot menu gets two entries for the new Windows. The normal one uses Microsoft's loader. "Backup start" uses only
 ours, for when the normal one stops on an error screen.
 
+The new Windows comes after the other systems in the computer's boot list, so the computer still starts what it started
+before. Only the first start goes to the new Windows by itself. Windows restarts during its setup: pick "Windows on
+btrfs" in the computer's boot menu each time, until you see the desktop.
+
 The installer turns off Fast Startup. With it, each shutdown is a hibernation: Linux could change the disk under the
 saved session, and a snapshot could come back at the next normal start.
 
