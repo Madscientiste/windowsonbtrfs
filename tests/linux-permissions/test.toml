@@ -1,0 +1,2 @@
+summary = "Windows respects the permissions of Linux files, and keeps them when a program saves a file"
+layer = "features"

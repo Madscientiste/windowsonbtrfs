@@ -1049,6 +1049,7 @@ static NTSTATUS move_across_subvols(file_ref* fileref, ccb* ccb, file_ref* destd
 
                 if (!me->dummyfcb->ads) {
                     me->dummyfcb->sd_dirty = me->fileref->fcb->sd_dirty;
+                    me->dummyfcb->sd_linux = me->fileref->fcb->sd_linux;
                     me->dummyfcb->atts_changed = me->fileref->fcb->atts_changed;
                     me->dummyfcb->atts_deleted = me->fileref->fcb->atts_deleted;
                     me->dummyfcb->extents_changed = me->fileref->fcb->extents_changed;
@@ -1075,7 +1076,7 @@ static NTSTATUS move_across_subvols(file_ref* fileref, ccb* ccb, file_ref* destd
                                                 me->fileref->fcb->type, me->fileref->dc && me->fileref->dc->name.Length >= sizeof(WCHAR) && me->fileref->dc->name.Buffer[0] == '.',
                                                 true, Irp);
 
-                    me->fileref->fcb->sd_dirty = !!me->fileref->fcb->sd;
+                    me->fileref->fcb->sd_dirty = me->fileref->fcb->sd && !me->fileref->fcb->sd_linux;
                     me->fileref->fcb->atts_changed = defda != me->fileref->fcb->atts;
                     me->fileref->fcb->extents_changed = !IsListEmpty(&me->fileref->fcb->extents);
                     me->fileref->fcb->rewrite_extents = true;
@@ -1706,6 +1707,7 @@ static NTSTATUS rename_stream_to_file(device_extension* Vcb, file_ref* fileref, 
 
     fileref->fcb->sd_dirty = ofr->fcb->sd_dirty;
     fileref->fcb->sd_deleted = ofr->fcb->sd_deleted;
+    fileref->fcb->sd_linux = ofr->fcb->sd_linux;
     fileref->fcb->atts_changed = ofr->fcb->atts_changed;
     fileref->fcb->atts_deleted = ofr->fcb->atts_deleted;
     fileref->fcb->extents_changed = true;
@@ -3263,8 +3265,8 @@ static NTSTATUS set_rename_information(device_extension* Vcb, PIRP Irp, PFILE_OB
 
     SeCaptureSubjectContext(&subjcont);
 
-    if (!may_add_to(related->fcb, &subjcont, false, fcb->type == BTRFS_FT_DIR ? FILE_ADD_SUBDIRECTORY : FILE_ADD_FILE,
-                    ccb->options & FILE_OPEN_FOR_BACKUP_INTENT, Irp->RequestorMode, &Status)) {
+    if (!may_add_to(related, &subjcont, false, fcb->type == BTRFS_FT_DIR ? FILE_ADD_SUBDIRECTORY : FILE_ADD_FILE,
+                    ccb->options & FILE_OPEN_FOR_BACKUP_INTENT, Irp->RequestorMode, Irp, &Status)) {
         SeReleaseSubjectContext(&subjcont);
         TRACE("SeAccessCheck failed, returning %08lx\n", Status);
         goto end;
@@ -3304,9 +3306,13 @@ static NTSTATUS set_rename_information(device_extension* Vcb, PIRP Irp, PFILE_OB
     if (oldfileref) {
         ACCESS_MASK already;
 
+        Status = current_linux_rules(oldfileref, Irp);
+        if (!NT_SUCCESS(Status))
+            goto end;
+
         SeCaptureSubjectContext(&subjcont);
 
-        already = folder_access(oldfileref, &subjcont, false, Irp->RequestorMode) & DELETE;
+        already = folder_access(oldfileref, &subjcont, false, Irp->RequestorMode, Irp) & DELETE;
 
         ExAcquireResourceSharedLite(oldfileref->fcb->Header.Resource, true);
 
@@ -3343,12 +3349,22 @@ static NTSTATUS set_rename_information(device_extension* Vcb, PIRP Irp, PFILE_OB
 
     started = !!t;
 
+    // A transaction can be undone, and this could not.
+    if (!t) {
+        remember_identity(fileref);
+        inherit_identity(fcb, related->fcb, &fnus, oldfileref ? oldfileref->fcb : NULL, false);
+    }
+
     if (fileref->parent->fcb->subvol != related->fcb->subvol && (fileref->fcb->subvol == fileref->parent->fcb->subvol || fileref->fcb == Vcb->dummy_fcb))
         Status = move_across_subvols(fileref, ccb, related, &utf8, &fnus, Irp);
     else if (related == fileref->parent) // keeping file in same directory
         Status = rename_in_same_directory(fileref, ccb, related, &utf8, &fnus, Irp);
     else
         Status = move_across_directories(fileref, ccb, related, &utf8, &fnus, Irp);
+
+    // It may be in another folder now.
+    if (fileref->fcb->sd_linux)
+        linux_rules_changed(fileref->fcb);
 
     // The note goes in before tree_lock is released, so one save has the rename and its note.
     if (NT_SUCCESS(Status) && t) {
@@ -3972,8 +3988,8 @@ static NTSTATUS set_link_information(device_extension* Vcb, PIRP Irp, PFILE_OBJE
 
     SeCaptureSubjectContext(&subjcont);
 
-    if (!may_add_to(related->fcb, &subjcont, false, FILE_ADD_FILE,
-                    ccb->options & FILE_OPEN_FOR_BACKUP_INTENT, Irp->RequestorMode, &Status)) {
+    if (!may_add_to(related, &subjcont, false, FILE_ADD_FILE,
+                    ccb->options & FILE_OPEN_FOR_BACKUP_INTENT, Irp->RequestorMode, Irp, &Status)) {
         SeReleaseSubjectContext(&subjcont);
         TRACE("SeAccessCheck failed, returning %08lx\n", Status);
         goto end;
@@ -4013,9 +4029,13 @@ static NTSTATUS set_link_information(device_extension* Vcb, PIRP Irp, PFILE_OBJE
     if (oldfileref) {
         ACCESS_MASK already;
 
+        Status = current_linux_rules(oldfileref, Irp);
+        if (!NT_SUCCESS(Status))
+            goto end;
+
         SeCaptureSubjectContext(&subjcont);
 
-        already = folder_access(oldfileref, &subjcont, false, Irp->RequestorMode) & DELETE;
+        already = folder_access(oldfileref, &subjcont, false, Irp->RequestorMode, Irp) & DELETE;
 
         ExAcquireResourceSharedLite(oldfileref->fcb->Header.Resource, true);
 
@@ -6417,8 +6437,11 @@ NTSTATUS __stdcall drv_set_ea(IN PDEVICE_OBJECT DeviceObject, IN PIRP Irp) {
 
             if (Irp->RequestorMode == KernelMode || ccb->access & FILE_WRITE_ATTRIBUTES) {
                 RtlCopyMemory(&fcb->inode_item.uid, item->value.Buffer, sizeof(uint32_t));
-                fcb->sd_dirty = true;
-                fcb->sd_deleted = false;
+
+                if (!fcb->sd_linux) {
+                    fcb->sd_dirty = true;
+                    fcb->sd_deleted = false;
+                }
             }
 
             RemoveEntryList(&item->list_entry);
@@ -6458,6 +6481,9 @@ NTSTATUS __stdcall drv_set_ea(IN PDEVICE_OBJECT DeviceObject, IN PIRP Irp) {
 
         le = le2;
     }
+
+    if (fcb->sd_linux)
+        linux_rules_changed(fcb); // the owner, the group or the mode may be new
 
     if (IsListEmpty(&ealist)) {
         fcb->ealen = 0;
