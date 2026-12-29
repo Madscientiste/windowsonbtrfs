@@ -17,6 +17,8 @@ TMP="$(mktemp -d -p "$LAB" patch-driver.XXXX)"
 trap 'rm -rf "$TMP"' EXIT
 mkdir "$TMP/job" "$TMP/new"
 cp "$SYS" "$TMP/job/"
+# With Secure Boot on, Windows accepts our build because of the policy on its boot partition, and refuses test mode.
+[ ! -e "$BASE/secure-boot" ] || cp "$BASE/secure-boot" "$TMP/job/"
 cat >"$TMP/job/run.ps1" <<'PS'
 param([string]$Out)
 $ErrorActionPreference = 'Stop'
@@ -29,10 +31,12 @@ if ((Get-FileHash $sys).Hash -ne (Get-FileHash "$job\btrfs.sys").Hash) { throw '
 Set-ItemProperty HKLM:\SYSTEM\CurrentControlSet\Services\btrfs ImagePath "system32\drivers\$name"
 # The installer sets this too. Without it, Windows looks for its disk only once.
 Set-ItemProperty HKLM:\SYSTEM\CurrentControlSet\Control\Pnp PollBootPartitionTimeout 30000 -Type DWord
-# As the installer does: Microsoft's loader has to load the driver, and accepts its test signature only in test mode.
+# As the installer does: Microsoft's loader has to load the driver.
 Set-ItemProperty HKLM:\SYSTEM\CurrentControlSet\Services\btrfs Start 0
 Set-ItemProperty HKLM:\SYSTEM\CurrentControlSet\Services\btrfs Group 'Boot File System'
-foreach ($setting in 'testsigning on', 'recoveryenabled no', 'bootstatuspolicy IgnoreAllFailures') {
+$settings = 'recoveryenabled no', 'bootstatuspolicy IgnoreAllFailures'
+if (-not (Test-Path "$job\secure-boot")) { $settings += 'testsigning on' }
+foreach ($setting in $settings) {
     cmd /c "bcdedit /set {current} $setting" | Out-File -Append "$Out\bcd.txt"
     if ($LASTEXITCODE) { throw "bcdedit refused $setting" }
 }
@@ -42,9 +46,13 @@ tr -d '\0' <"$TMP/run/out/status.txt" | grep -q exit-ok || die "the driver was n
 
 mv "$TMP/run/disk.qcow2" "$TMP/run/vars.fd" "$TMP/run/tpm" "$TMP/new/"
 cp "$BASE/os.txt" "$TMP/new/"
-# Our build has a test signature. Windows accepts it from the boot loader, but later only in test mode.
-# The backup entry stays on our own loader.
-sed '/^Options=\/TESTSIGNING/d; /^\[Backup\]/,$ s|^SystemPath=.*|&\nOptions=/TESTSIGNING|; t; /^SystemPath=/a Options=/TESTSIGNING /MSLOADER' "$BASE/freeldr.ini" >"$TMP/new/freeldr.ini"
+if [ -e "$BASE/secure-boot" ]; then
+    cp "$BASE/secure-boot" "$BASE/freeldr.ini" "$TMP/new/"
+else
+    # Our build has a test signature. Windows accepts it from the boot loader, but later only in test mode.
+    # The backup entry stays on our own loader.
+    sed '/^Options=\/TESTSIGNING/d; /^\[Backup\]/,$ s|^SystemPath=.*|&\nOptions=/TESTSIGNING|; t; /^SystemPath=/a Options=/TESTSIGNING /MSLOADER' "$BASE/freeldr.ini" >"$TMP/new/freeldr.ini"
+fi
 mv "$TMP/new" "$DST"
 chmod a-w "$DST/disk.qcow2" "$DST/vars.fd"
 "$ROOT/tools/lab/update-bootloader.sh" "$(basename "$DST")"

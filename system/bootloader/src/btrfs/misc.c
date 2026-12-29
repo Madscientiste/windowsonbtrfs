@@ -195,7 +195,7 @@ EFI_STATUS utf8_to_utf16(wchar_t* dest, unsigned int dest_max, unsigned int* des
         if (!(in[i] & 0x80))
             cp = in[i];
         else if ((in[i] & 0xe0) == 0xc0) {
-            if (i == src_len - 1 || (in[i+1] & 0xc0) != 0x80) {
+            if (src_len - i < 2 || (in[i+1] & 0xc0) != 0x80) {
                 cp = 0xfffd;
                 Status = EFI_INVALID_PARAMETER;
             } else {
@@ -203,7 +203,7 @@ EFI_STATUS utf8_to_utf16(wchar_t* dest, unsigned int dest_max, unsigned int* des
                 i++;
             }
         } else if ((in[i] & 0xf0) == 0xe0) {
-            if (i >= src_len - 2 || (in[i+1] & 0xc0) != 0x80 || (in[i+2] & 0xc0) != 0x80) {
+            if (src_len - i < 3 || (in[i+1] & 0xc0) != 0x80 || (in[i+2] & 0xc0) != 0x80) {
                 cp = 0xfffd;
                 Status = EFI_INVALID_PARAMETER;
             } else {
@@ -211,7 +211,7 @@ EFI_STATUS utf8_to_utf16(wchar_t* dest, unsigned int dest_max, unsigned int* des
                 i += 2;
             }
         } else if ((in[i] & 0xf8) == 0xf0) {
-            if (i >= src_len - 3 || (in[i+1] & 0xc0) != 0x80 || (in[i+2] & 0xc0) != 0x80 || (in[i+3] & 0xc0) != 0x80) {
+            if (src_len - i < 4 || (in[i+1] & 0xc0) != 0x80 || (in[i+2] & 0xc0) != 0x80 || (in[i+3] & 0xc0) != 0x80) {
                 cp = 0xfffd;
                 Status = EFI_INVALID_PARAMETER;
             } else {

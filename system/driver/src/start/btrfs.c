@@ -2795,6 +2795,38 @@ bool check_superblock_checksum(struct btrfs_super_block* sb) {
     return false;
 }
 
+// sb is the first superblock, as it was read. When it is damaged, the second one takes its place.
+bool find_good_superblock(PDEVICE_OBJECT device, PFILE_OBJECT fileobj, ULONG to_read, struct btrfs_super_block* sb) {
+    struct btrfs_super_block* sb2;
+    bool good;
+
+    if (sb->magic != BTRFS_MAGIC)
+        return false;
+
+    if (check_superblock_checksum(sb))
+        return true;
+
+    sb2 = ExAllocatePoolWithTag(NonPagedPool, to_read, ALLOC_TAG);
+    if (!sb2) {
+        ERR("out of memory\n");
+        return false;
+    }
+
+    // The same ID, or it is left over from an older filesystem.
+    good = NT_SUCCESS(sync_read_phys(device, fileobj, superblock_addrs[1], to_read, (PUCHAR)sb2, true)) &&
+           sb2->magic == BTRFS_MAGIC && check_superblock_checksum(sb2) &&
+           RtlCompareMemory(sb2->fsid, sb->fsid, BTRFS_UUID_SIZE) == BTRFS_UUID_SIZE;
+
+    if (good) {
+        WARN("the first superblock is damaged, so the second one is used\n");
+        RtlCopyMemory(sb, sb2, to_read);
+    }
+
+    ExFreePool(sb2);
+
+    return good;
+}
+
 static NTSTATUS read_superblock(_In_ device_extension* Vcb, _In_ PDEVICE_OBJECT device, _In_ PFILE_OBJECT fileobj, _In_ uint64_t length) {
     NTSTATUS Status;
     struct btrfs_super_block* sb;
@@ -4197,12 +4229,7 @@ static NTSTATUS check_mount_device(_In_ PDEVICE_OBJECT DeviceObject,
         goto end;
     }
 
-    if (sb->magic != BTRFS_MAGIC) {
-        Status = STATUS_SUCCESS;
-        goto end;
-    }
-
-    if (!check_superblock_checksum(sb)) {
+    if (!find_good_superblock(DeviceObject, NULL, to_read, sb)) {
         Status = STATUS_SUCCESS;
         goto end;
     }
@@ -4259,15 +4286,10 @@ static bool still_has_superblock(_In_ PDEVICE_OBJECT device, _In_ PFILE_OBJECT f
         return false;
     }
 
-    if (sb->magic != BTRFS_MAGIC) {
+    if (!find_good_superblock(device, fileobj, to_read, sb)) {
         TRACE("not a BTRFS volume\n");
         ExFreePool(sb);
         return false;
-    } else {
-        if (!check_superblock_checksum(sb)) {
-            ExFreePool(sb);
-            return false;
-        }
     }
 
     ObReferenceObject(device);
