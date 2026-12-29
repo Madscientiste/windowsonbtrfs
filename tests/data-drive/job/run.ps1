@@ -1,5 +1,5 @@
 # Data-drive test, run inside the Windows VM by the lab runner.
-# Phase 1 installs WinBtrfs and reboots. Phase 2 reads the seed files Linux wrote, then
+# Phase 1 installs WinBtrfs and reboots, unless Windows already has our driver. Phase 2 reads the seed files Linux wrote, then
 # writes, renames, deletes, links and snapshots files on the btrfs drive. Every result goes
 # to $Out; the host checks the drive itself afterwards with verify.sh.
 param([string]$Out)
@@ -19,10 +19,12 @@ function Hash-Tree($root, $file) {
 
 if ($phase -eq 1) {
     Get-ComputerInfo -Property OsName, OsBuildNumber, OsVersion | Format-List | Out-File "$Out\os.txt"
-    & "$job\winbtrfs\install-winbtrfs.ps1" -Out $Out
-    '2' | Set-Content $phaseFile
-    New-Item -ItemType File "$job\reboot" | Out-Null
-    return
+    if (-not (Get-Service btrfs -ErrorAction SilentlyContinue)) {
+        & "$job\winbtrfs\install-winbtrfs.ps1" -Out $Out
+        '2' | Set-Content $phaseFile
+        New-Item -ItemType File "$job\reboot" | Out-Null
+        return
+    }
 }
 
 # Phase 2: the driver is loaded after the reboot.
