@@ -2,6 +2,8 @@
 # Make a base VM that boots Windows from btrfs through Quibble, from an NTFS base VM.
 # Usage: tools/lab/to-btrfs.sh VM
 # Output: a new base VM named VM-btrfs-converted, for tools/lab/vm.sh run
+# BUILD=NAME takes the loader and the converter that were built with the same BUILD, and names the VM
+# VM-btrfs-converted-NAME. Running it again then replaces that VM.
 #
 # Needs system/bootloader/build.sh and tools/converter/build.sh first. Needs no root: every step
 # works on disk image files.
@@ -11,15 +13,16 @@ use_btrfs_progs
 find_ovmf
 
 SRC="${1:?usage: to-btrfs.sh VM}"
-QUIBBLE="$LAB/bootloader"
+QUIBBLE="$LAB/bootloader${BUILD:+-$BUILD}"
 BASE="$LAB/vms/$SRC"
-DST="$LAB/vms/$SRC-btrfs-converted"
-N2B="$LAB/tools/ntfs2btrfs/ntfs2btrfs"
+NEW_VM="$SRC-btrfs-converted${BUILD:+-$BUILD}"
+DST="$LAB/vms/$NEW_VM"
+N2B="$LAB/tools/ntfs2btrfs${BUILD:+-$BUILD}/ntfs2btrfs"
 [ -f "$BASE/os.txt" ] || die "no finished base VM named $SRC"
 ! grep -q "Windows 10" "$BASE/os.txt" || die "our boot loader does not start Windows 10"
 [ -f "$QUIBBLE/quibble.efi" ] || die "run system/bootloader/build.sh first"
 [ -x "$N2B" ] || die "run tools/converter/build.sh first"
-[ ! -e "$DST" ] || die "$DST already exists"
+make_room "$NEW_VM"
 
 # Everything is built in a temp folder on the lab's own disk, removed however the script ends.
 TMP="$(mktemp -d -p "$LAB" to-btrfs.XXXX)"
@@ -99,7 +102,8 @@ qemu-img convert -c -m 8 -W -o compression_type=zstd -O qcow2 "$TMP/disk.raw" "$
 cp "$OVMF_VARS" "$NEW/vars.fd"
 cp -r "$BASE/tpm" "$NEW/tpm"
 cp "$BASE/os.txt" "$NEW/os.txt"
+[ -z "${BUILD:-}" ] || echo "$BUILD" >"$NEW/build"
 chmod a-w "$NEW/disk.qcow2" "$NEW/vars.fd"
-mv "$NEW" "$DST"
+mv -T "$NEW" "$DST"
 echo "Base VM ready: $DST"
 echo "Next: tools/lab/vm.sh run $(basename "$DST") tests/boot/job"

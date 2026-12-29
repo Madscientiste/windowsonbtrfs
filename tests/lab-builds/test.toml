@@ -1,0 +1,3 @@
+summary = "Each named build gets its own VM, and a second run replaces it, without a VM"
+layer = "quick"
+args = []
