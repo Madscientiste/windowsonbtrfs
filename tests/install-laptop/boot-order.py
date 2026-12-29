@@ -1,6 +1,6 @@
-"""Checks that our entry comes after every other system, then writes a list that starts with ours.
+"""Writes a boot list that starts with one entry. With AFTER, that entry must come after this other one before.
 
-Usage: boot-order.py VARS.json FIRST.json   (files of virt-fw-vars)
+Usage: boot-order.py VARS.json OUT.json ENTRY [AFTER]   (files of virt-fw-vars, and parts of the entries' text)
 """
 
 import json
@@ -12,19 +12,15 @@ data = bytes.fromhex(boot["BootOrder"]["data"])
 order = [int.from_bytes(data[i : i + 2], "little") for i in range(0, len(data), 2)]
 
 
-def value(number):
-    return bytes.fromhex(boot[f"Boot{number:04X}"]["data"])
-
-
 def place(name):
     wide = name.encode("utf-16-le")
-    return next(i for i, number in enumerate(order) if wide in value(number))
+    return next(i for i, number in enumerate(order) if wide in bytes.fromhex(boot[f"Boot{number:04X}"]["data"]))
 
 
-ours, limine = place("Windows on btrfs"), place("limine.efi")
-if ours < limine:
+entry = place(sys.argv[3])
+if len(sys.argv) > 4 and entry < place(sys.argv[4]):
     sys.exit(1)
-order.insert(0, order.pop(ours))
+order.insert(0, order.pop(entry))
 boot["BootOrder"]["data"] = b"".join(n.to_bytes(2, "little") for n in order).hex()
 variables["variables"] = [boot["BootOrder"]]
 json.dump(variables, open(sys.argv[2], "w"))

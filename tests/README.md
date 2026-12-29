@@ -44,7 +44,8 @@ with `KEEP=1` to look at the disks. A test makes small disks on top of a base VM
 - **`install-laptop/test.sh [VM]`:** the same installation on a computer with two disks. The first disk holds
   an older Windows on NTFS and a free space. The second disk holds an Arch Linux and the only boot
   partition, which all systems share. The new Windows must reach the desktop, the Linux must not change,
-  and the older Windows must still start.
+  and the older Windows must still start. The computer must also still start Limine first, and Limine the
+  Linux: before the installation, right after it, and at the end.
 - **`data-drive/test.sh`:** Linux makes an 8 GiB btrfs disk with zstd compression
   and 212 seed files. Windows installs WinBtrfs 1.10, reads the seed files, then writes,
   renames, deletes, links and snapshots files. Linux then runs `btrfs check` with data
