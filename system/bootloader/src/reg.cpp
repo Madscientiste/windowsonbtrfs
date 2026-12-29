@@ -21,6 +21,8 @@
 #include "reg.h"
 #include "misc.h"
 #include "winreg.h"
+#include "hivelog.h"
+#include "quibble.h"
 #include "print.h"
 
 typedef struct {
@@ -34,7 +36,8 @@ static EFI_HANDLE reg_handle = NULL;
 static EFI_REGISTRY_PROTOCOL proto;
 static EFI_BOOT_SERVICES* bs;
 
-static EFI_STATUS EFIAPI OpenHive(EFI_FILE_HANDLE File, EFI_REGISTRY_HIVE** Hive);
+static EFI_STATUS EFIAPI OpenHive(EFI_FILE_HANDLE File, EFI_FILE_HANDLE LogDir, const wchar_t* const* LogNames,
+                                  uint32_t* RecoveryInfo, EFI_REGISTRY_HIVE** Hive);
 
 using namespace std;
 
@@ -118,7 +121,6 @@ static bool check_header(hive* h) {
         print_string("Hive is dirty.\n");
 
         // FIXME - recover by processing LOG files (old style, < Windows 8.1)
-        // FIXME - recover by processing LOG files (new style, >= Windows 8.1)
     }
 
     return true;
@@ -804,7 +806,80 @@ static bool validate_bins(span<const uint8_t> data) {
     return true;
 }
 
-static EFI_STATUS EFIAPI OpenHive(EFI_FILE_HANDLE File, EFI_REGISTRY_HIVE** Hive) {
+// After a crash or a power cut the hive can be half written. Windows writes the same changes to a log first, so
+// finish the job from there.
+static void recover_hive(hive* h, EFI_FILE_HANDLE dir, const wchar_t* const* names, uint32_t* info) {
+    auto base_block = (HBASE_BLOCK*)h->data;
+    hive_log logs[2];
+    hive_log_plan plan;
+
+    if (h->size < sizeof(HBASE_BLOCK) || base_block->Signature != HV_HBLOCK_SIGNATURE)
+        return;
+
+    bool header_ok = base_block->CheckSum == hive_checksum((uint8_t*)h->data);
+
+    if (header_ok && base_block->Sequence1 == base_block->Sequence2)
+        return;
+
+    for (unsigned int i = 0; i < 2; i++) {
+        void* data;
+        size_t size;
+
+        if (!EFI_ERROR(read_file(bs, dir, names[i], &data, &size)))
+            logs[i] = { (uint8_t*)data, size };
+    }
+
+    bool usable = hive_log_analyze((uint8_t*)h->data, h->size, header_ok, logs, plan);
+
+    if (usable && (size_t)h->pages * EFI_PAGE_SIZE < 0x1000 + (size_t)plan.length) {
+        EFI_PHYSICAL_ADDRESS addr;
+        UINTN pages = 1 + (plan.length / EFI_PAGE_SIZE);
+
+        EFI_STATUS Status = bs->AllocatePages(AllocateAnyPages, EfiLoaderData, pages, &addr);
+        if (EFI_ERROR(Status)) {
+            print_error("AllocatePages", Status);
+            usable = false;
+        } else {
+            memset((void*)(uintptr_t)addr, 0, pages * EFI_PAGE_SIZE);
+            memcpy((void*)(uintptr_t)addr, h->data, h->size);
+            bs->FreePages((EFI_PHYSICAL_ADDRESS)(uintptr_t)h->data, h->pages);
+            h->data = (void*)(uintptr_t)addr;
+            h->pages = pages;
+        }
+    }
+
+    if (usable) {
+        char s[255], *p;
+
+        hive_log_apply((uint8_t*)h->data, logs, plan);
+
+        if (h->size < 0x1000 + (size_t)plan.length)
+            h->size = 0x1000 + (size_t)plan.length;
+
+        // Bit 0: repaired. Bits 3 to 5: the log in use, 4 for LOG1 and 5 for LOG2.
+        info[0] = 1 | ((4 + plan.order[plan.count - 1]) << 3);
+        info[2] = plan.next_seq;
+        info[3] = plan.first_seq;
+        info[4] = plan.end;
+
+        p = stpcpy(s, "Registry repaired from its log, changes ");
+        p = dec_to_str(p, plan.first_seq);
+        p = stpcpy(p, " to ");
+        p = dec_to_str(p, plan.next_seq - 1);
+        p = stpcpy(p, ".\n");
+
+        print_string(s);
+    } else
+        print_string("The registry was not completely written, and no log can repair it.\n");
+
+    for (const auto& log : logs) {
+        if (log.data)
+            bs->FreePages((EFI_PHYSICAL_ADDRESS)(uintptr_t)log.data, (log.size + EFI_PAGE_SIZE - 1) / EFI_PAGE_SIZE);
+    }
+}
+
+static EFI_STATUS EFIAPI OpenHive(EFI_FILE_HANDLE File, EFI_FILE_HANDLE LogDir, const wchar_t* const* LogNames,
+                                  uint32_t* RecoveryInfo, EFI_REGISTRY_HIVE** Hive) {
     EFI_STATUS Status;
     EFI_FILE_INFO file_info;
     hive* h;
@@ -875,6 +950,8 @@ static EFI_STATUS EFIAPI OpenHive(EFI_FILE_HANDLE File, EFI_REGISTRY_HIVE** Hive
             return Status;
         }
     }
+
+    recover_hive(h, LogDir, LogNames, RecoveryInfo);
 
     if (!check_header(h)) {
         print_string("Header check failed.\n");

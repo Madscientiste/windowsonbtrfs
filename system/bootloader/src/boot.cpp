@@ -2109,9 +2109,10 @@ static EFI_STATUS load_errata_inf(EFI_BOOT_SERVICES* bs, EFI_REGISTRY_HIVE* hive
 static EFI_STATUS load_registry(EFI_BOOT_SERVICES* bs, EFI_FILE_HANDLE system32, EFI_REGISTRY_PROTOCOL* reg,
                                 void** data, uint32_t* size, LIST_ENTRY* images, LIST_ENTRY* drivers, LIST_ENTRY* mappings,
                                 void** va, uint16_t version, uint16_t build, EFI_FILE_HANDLE windir, LIST_ENTRY* core_drivers,
-                                wchar_t* fs_driver) {
+                                wchar_t* fs_driver, uint32_t* hive_recovery) {
     EFI_STATUS Status;
     EFI_FILE_HANDLE file = NULL;
+    static const wchar_t* const logs[] = { L"config\\SYSTEM.LOG1", L"config\\SYSTEM.LOG2" };
     EFI_REGISTRY_HIVE* hive;
     uint32_t set, length, type;
     HKEY rootkey, key, ccs;
@@ -2123,7 +2124,7 @@ static EFI_STATUS load_registry(EFI_BOOT_SERVICES* bs, EFI_FILE_HANDLE system32,
     if (EFI_ERROR(Status))
         return Status;
 
-    Status = reg->OpenHive(file, &hive);
+    Status = reg->OpenHive(file, system32, logs, hive_recovery, &hive);
     if (EFI_ERROR(Status)) {
         print_error("OpenHive", Status);
         file->Close(file);
@@ -3632,6 +3633,7 @@ static EFI_STATUS boot(EFI_HANDLE image_handle, EFI_BOOT_SERVICES* bs, EFI_FILE_
     loader_block_variant loader_block;
     std::optional<extension_block_variant> extension_block_opt;
     extension_block_variant extension_block;
+    uint32_t hive_recovery[5] = {};
 
     static const wchar_t drivers_dir_path[] = L"system32\\drivers";
 
@@ -3766,7 +3768,7 @@ static EFI_STATUS boot(EFI_HANDLE image_handle, EFI_BOOT_SERVICES* bs, EFI_FILE_
 
 
     Status = load_registry(bs, system32, reg, &registry, &reg_size, &images, &drivers, &mappings, &va, version, build,
-                           windir, &core_drivers, fs_driver);
+                           windir, &core_drivers, fs_driver, hive_recovery);
     if (EFI_ERROR(Status)) {
         print_error("load_registry", Status);
         goto end;
@@ -4473,6 +4475,13 @@ static EFI_STATUS boot(EFI_HANDLE image_handle, EFI_BOOT_SERVICES* bs, EFI_FILE_
         b->RegistryBase = va;
         b->RegistryLength = reg_size;
     }, loader_block);
+
+    std::visit([&](auto&& e) {
+        if constexpr (requires { e->SystemHiveRecoveryInfo; }) {
+            static_assert(sizeof(e->SystemHiveRecoveryInfo) == sizeof(hive_recovery));
+            memcpy(&e->SystemHiveRecoveryInfo, hive_recovery, sizeof(hive_recovery));
+        }
+    }, extension_block);
 
     store->system_hive.data = va;
     store->system_hive.size = reg_size;

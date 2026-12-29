@@ -28,6 +28,7 @@ set(SRC_FILES src/apiset.cpp
     src/debug.cpp
     src/funcoverride.cpp
     src/hw.cpp
+    src/hivelog.cpp
     src/mem.cpp
     src/menu.cpp
     src/misc.cpp
