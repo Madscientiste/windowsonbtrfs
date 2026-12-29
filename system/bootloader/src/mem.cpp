@@ -884,6 +884,171 @@ EFI_STATUS map_efi_runtime(EFI_BOOT_SERVICES* bs, LIST_ENTRY* mappings, void*& v
     return EFI_SUCCESS;
 }
 
+// The firmware's memory map as it was at boot, in the form the boot library keeps it. winresume.efi checks
+// it against the map it finds at resume, and gives each runtime region the address recorded here.
+struct resume_descriptor {
+    LIST_ENTRY list_entry;
+    uint64_t base_page;
+    uint64_t virtual_page;
+    uint64_t page_count;
+    uint32_t attributes;
+    uint32_t type;
+};
+
+struct resume_context {
+    uint32_t version;
+    uint32_t size;
+    uint32_t count;
+    uint32_t reserved;
+    resume_descriptor descriptors[1];
+};
+
+struct persistent_data {
+    GUID application;
+    GUID type;
+    uint32_t kind;
+    uint32_t size;
+    uint32_t offset;
+    uint32_t padding;
+};
+
+struct persistent_data_entry {
+    LIST_ENTRY list_entry;
+    void* data;
+    uint32_t size;
+};
+
+// {60c95d64-ade2-4287-9060-f0330119d02e}
+static const GUID resume_context_guid = { 0x64, 0x5d, 0xc9, 0x60, 0xe2, 0xad, 0x87, 0x42, 0x90, 0x60, 0xf0, 0x33, 0x01, 0x19, 0xd0, 0x2e };
+
+static const uint32_t BL_RESERVED_MEMORY = 0xf0000003;
+
+static uint32_t boot_library_memory_type(uint32_t type) {
+    switch (type) {
+        case EfiLoaderCode:
+        case EfiLoaderData:
+            return 0xd0000002;
+
+        case EfiConventionalMemory:
+            return 0xf0000001;
+
+        case EfiUnusableMemory:
+            return 0xf0000002;
+
+        case EfiBootServicesCode:
+        case EfiBootServicesData:
+            return 0xf0000004;
+
+        case EfiRuntimeServicesCode:
+            return 0xf0000006;
+
+        case EfiACPIReclaimMemory:
+            return 0xf0000008;
+
+        case EfiACPIMemoryNVS:
+            return 0xf0000009;
+
+        case EfiMemoryMappedIO:
+            return 0xf000000a;
+
+        case EfiMemoryMappedIOPortSpace:
+            return 0xf000000b;
+
+        case EfiPalCode:
+            return 0xf000000c;
+
+        case EfiRuntimeServicesData:
+            return 0xf000000e;
+
+        default:
+            return BL_RESERVED_MEMORY;
+    }
+}
+
+/* Without this the kernel has no value Control\Winresume\ResumeContext, and refuses to hibernate.
+ * Call it after map_efi_runtime, which chooses the addresses of the runtime regions. */
+EFI_STATUS add_resume_context(EFI_BOOT_SERVICES* bs, LIST_ENTRY* mappings, void*& va, LIST_ENTRY* persistent_data_list) {
+    EFI_STATUS Status;
+    EFI_PHYSICAL_ADDRESS addr;
+    unsigned int count = efi_map_size / map_desc_size;
+    // one more descriptor: the boot library keeps page 0 apart
+    size_t context_size = offsetof(resume_context, descriptors) + ((count + 1) * sizeof(resume_descriptor));
+    size_t size = sizeof(persistent_data_entry) + sizeof(persistent_data) + context_size;
+
+    Status = bs->AllocatePages(AllocateAnyPages, EfiLoaderData, page_count(size), &addr);
+    if (EFI_ERROR(Status)) {
+        print_error("AllocatePages", Status);
+        return Status;
+    }
+
+    memset((void*)(uintptr_t)addr, 0, page_count(size) * EFI_PAGE_SIZE);
+
+    auto entry = (persistent_data_entry*)(uintptr_t)addr;
+    auto data = (persistent_data*)(entry + 1);
+    auto context = (resume_context*)(data + 1);
+    auto out = context->descriptors;
+    auto desc = efi_memory_map;
+
+    for (unsigned int i = 0; i < count; i++) {
+        uint64_t base = desc->PhysicalStart / EFI_PAGE_SIZE, pages = desc->NumberOfPages;
+        uint32_t type = boot_library_memory_type(desc->Type);
+
+        if (base == 0 && pages != 0 && type != BL_RESERVED_MEMORY) {
+            out->page_count = 1;
+            out->type = BL_RESERVED_MEMORY;
+            out++;
+            base++;
+            pages--;
+        }
+
+        if (pages != 0) {
+            out->base_page = base;
+            out->page_count = pages;
+            out->type = type;
+
+            if (desc->Attribute & EFI_MEMORY_RUNTIME && efi_runtime_map) {
+                auto rt = efi_runtime_map;
+
+                while ((uint8_t*)rt < (uint8_t*)efi_runtime_map + efi_runtime_map_size) {
+                    if (rt->PhysicalStart == desc->PhysicalStart && rt->Attribute & EFI_MEMORY_RUNTIME) {
+                        out->virtual_page = rt->VirtualStart / EFI_PAGE_SIZE;
+                        break;
+                    }
+
+                    rt = (EFI_MEMORY_DESCRIPTOR*)((uint8_t*)rt + map_desc_size);
+                }
+            }
+
+            out++;
+        }
+
+        desc = (EFI_MEMORY_DESCRIPTOR*)((uint8_t*)desc + map_desc_size);
+    }
+
+    context->version = 1;
+    context->count = out - context->descriptors;
+    context->size = offsetof(resume_context, descriptors) + (context->count * sizeof(resume_descriptor));
+
+    memcpy(&data->type, &resume_context_guid, sizeof(GUID));
+    data->kind = 1;
+    data->size = context->size;
+    data->offset = sizeof(persistent_data);
+
+    Status = add_mapping(bs, mappings, va, entry, page_count(size), LoaderFirmwarePermanent);
+    if (EFI_ERROR(Status)) {
+        print_error("add_mapping", Status);
+        return Status;
+    }
+
+    entry->data = (uint8_t*)va + sizeof(persistent_data_entry);
+    entry->size = sizeof(persistent_data) + context->size;
+    InsertTailList(persistent_data_list, &entry->list_entry);
+
+    va = (uint8_t*)va + (page_count(size) * EFI_PAGE_SIZE);
+
+    return EFI_SUCCESS;
+}
+
 EFI_STATUS enable_paging(EFI_HANDLE image_handle, EFI_BOOT_SERVICES* bs, LIST_ENTRY* mappings,
                          LIST_ENTRY& mdl_head, void* mdl_tree, void* va, uintptr_t* loader_pages_spanned) {
     EFI_STATUS Status;
