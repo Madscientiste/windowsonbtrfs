@@ -1,28 +1,32 @@
 name: Report a bug
 description: Something fails, or does not do what the docs say.
-labels: [bug]
+labels: ["type: bug", "status: triage"]
 body:
+  - type: markdown
+    attributes:
+      value: One problem per issue. Give the title as what a person sees, such as "The Snapshots line is missing from the boot menu".
   - type: textarea
     id: what
     attributes:
-      label: What happened?
-      description: Also say what you expected. Add a picture of the screen if there is an error on it.
+      label: What happens
+      description: What you see, and what you expected instead. Add a picture if there is an error on the screen.
     validations:
       required: true
   - type: textarea
-    id: steps
+    id: example
     attributes:
-      label: How can we see it too?
-      description: Each step, from the start.
+      label: Example
+      description: One real case, step by step, from the start. Use the real names, values and messages.
       placeholder: |
-        1. Start Windows.
-        2. ...
+        1. I took a snapshot with `C:\snapshot.exe "Before the update"`.
+        2. I restarted Windows.
+        3. The boot menu had no "Snapshots" line.
     validations:
       required: true
   - type: dropdown
     id: where
     attributes:
-      label: Where did it happen?
+      label: Where it happens
       options:
         - In a virtual machine
         - On a real computer
@@ -41,15 +45,25 @@ body:
   - type: input
     id: version
     attributes:
-      label: Which version of the project?
+      label: Version of the project
       description: The output of `git rev-parse --short HEAD`.
     validations:
       required: true
   - type: input
     id: windows
     attributes:
-      label: Which version of Windows?
+      label: Version of Windows
       description: Run `winver` in Windows.
+  - type: textarea
+    id: cause
+    attributes:
+      label: Cause
+      description: Only if you know it. Name the file and the line. Say if it is a guess.
+  - type: textarea
+    id: fixes
+    attributes:
+      label: Possible fixes
+      description: Only if you have an idea. With more than one, say which is better, and why.
   - type: textarea
     id: logs
     attributes:

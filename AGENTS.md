@@ -12,5 +12,6 @@ say so before you write code.
 - **No backup:** `.lab` can be lost at any time. Push what is worth keeping.
 - **Load:** at most 4 VMs at the same time. More of them make tests fail for no real reason.
 - **Tests:** every fix gets a test that fails without it. Say what you did not check.
+- **Pull requests:** fill in the template, and get a fresh review of the last commit. Don't merge one with the label `hold`.
 - **Commits:** never list an AI as an author, and add no `Co-Authored-By` line for one.
 - **Style:** simple code, few comments, short sentences, plain ASCII.
