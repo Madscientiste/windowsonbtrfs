@@ -1330,6 +1330,13 @@ static NTSTATUS __stdcall drv_set_volume_information(_In_ PDEVICE_OBJECT DeviceO
         case FileFsLabelInformation:
             TRACE("FileFsLabelInformation\n");
 
+            if (IrpSp->Parameters.SetVolume.Length < offsetof(FILE_FS_LABEL_INFORMATION, VolumeLabel) ||
+                ((FILE_FS_LABEL_INFORMATION*)Irp->AssociatedIrp.SystemBuffer)->VolumeLabelLength >
+                IrpSp->Parameters.SetVolume.Length - offsetof(FILE_FS_LABEL_INFORMATION, VolumeLabel)) {
+                Status = STATUS_INVALID_PARAMETER;
+                break;
+            }
+
             Status = set_label(Vcb, Irp->AssociatedIrp.SystemBuffer);
             break;
 
