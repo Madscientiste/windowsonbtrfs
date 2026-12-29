@@ -16,12 +16,30 @@ function Step($step) {
     Start-Process powershell.exe -Credential (New-Object PSCredential 'stranger', $password) -WorkingDirectory C:\ -Wait `
         -ArgumentList "-NoProfile -ExecutionPolicy Bypass -File C:\lab\as-user.ps1 $step"
 }
+function Writable($when) {
+    try {
+        Write-VolumeCache C
+        [IO.File]::WriteAllText("C:\lab\probe-$when.txt", 'x')
+        Say "WINDOWS disk after $when writable"
+    } catch { Say "WINDOWS disk after $when NOT writable: $($_.Exception.Message)" }
+}
 # The steps that only answer come first. The last ones crashed Windows before the fixes, so they go one by one.
 Step safe
+# For the second review: a private Linux folder, a sticky one, and a file of uid 0 that keeps its Windows permissions.
+New-Item -ItemType Directory -Force C:\lab\home, C:\lab\tmp | Out-Null
+Set-Content C:\lab\home\notes.txt 'private notes'
+Set-Content C:\lab\tmp\other.txt 'anybody may write'
+Set-Content C:\lab\results\root-owned.txt 'root'
+& C:\lab\as-user.ps1 admin
+Step review2
+Step mknod
+Start-Sleep -Seconds 40
+Writable 'mknod'
 # Developer Mode lets anybody make a symbolic link, as on NTFS.
 $key = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\AppModelUnlock'
 New-Item -Force $key | Out-Null
 New-ItemProperty -Force $key AllowDevelopmentWithoutDevLicense -Value 1 -PropertyType DWord | Out-Null
 Step developer
-foreach ($step in 'control', 'volume', 'ranges', 'retrieval') { Step $step }
+foreach ($step in 'control', 'volume', 'ranges', 'retrieval', 'zero', 'csum') { Step $step }
+Writable 'all'
 Say 'WINDOWS still runs'

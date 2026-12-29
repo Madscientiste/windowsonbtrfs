@@ -20,6 +20,10 @@ public static class T {
     [DllImport("ntdll.dll")] static extern int NtQueryEaFile(IntPtr h, out IOSB iosb, IntPtr buf, uint len, byte single, IntPtr list, uint listlen, IntPtr index, byte restart);
     [DllImport("ntdll.dll")] static extern int NtSetInformationFile(IntPtr h, out IOSB iosb, IntPtr buf, uint len, int cls);
     [DllImport("ntdll.dll")] static extern int NtLockFile(IntPtr h, IntPtr ev, IntPtr apc, IntPtr ctx, IntPtr iosb, ref long offset, ref long length, uint key, byte now, byte exclusive);
+    [DllImport("ntdll.dll")] static extern int NtDeviceIoControlFile(IntPtr h, IntPtr ev, IntPtr apc, IntPtr ctx, out IOSB iosb, uint code, IntPtr inb, uint inl, IntPtr outb, uint outl);
+    [DllImport("ntdll.dll")] static extern int NtSetVolumeInformationFile(IntPtr h, out IOSB iosb, IntPtr buf, uint len, int cls);
+    [DllImport("ntdll.dll")] static extern int RtlAdjustPrivilege(int priv, bool enable, bool thread, out bool was);
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern bool MoveFileExW(string from, string to, uint flags);
 
     static readonly IntPtr Bad = new IntPtr(-1);
     const uint OPEN_EXISTING = 3, CREATE_ALWAYS = 2, BACKUP = 0x02000000, REPARSE = 0x00200000, OVERLAPPED = 0x40000000;
@@ -262,6 +266,222 @@ public static class T {
         long n = Marshal.ReadInt32(o, 0), bytes = io.Information.ToInt64();
         return St(s) + ", " + (bytes == 16 + 16 * n ? "as many extents as it counts" : n + " extents in " + bytes + " bytes");
     }
+
+    // subvolume and inode number, from the driver's own request
+    static long InodeNumber(IntPtr h) {
+        IntPtr o = Mem(24, 0);
+        return Fsctl(h, 0x2220A6, IntPtr.Zero, 0, o, 24) == 0 ? Marshal.ReadInt64(o, 8) : -1;
+    }
+    static IntPtr NewFileOf(string name, int bytes) {
+        using (FileStream f = new FileStream(Dir + "\\" + name, FileMode.Create)) { f.Write(new byte[bytes], 0, bytes); f.Flush(true); }
+        return Open(Dir + "\\" + name, 0x1701BF, 0);
+    }
+
+    // The new file's number must be a real one. Inode 0 turned C: read-only at the next write.
+    public static string MknodInode() {
+        IntPtr d = Open(Dir, 0x100003, BACKUP);
+        int s = Mknod(d, "fifo-inode", 5);
+        CloseHandle(d);
+        IntPtr h = Open(Dir + "\\fifo-inode", 0x100080, BACKUP | REPARSE);
+        long n = h == Bad ? -1 : InodeNumber(h);
+        if (h != Bad) CloseHandle(h);
+        return "mknod fifo " + St(s) + ", " + (n > 0x100 ? "a new inode" : "inode " + n) + ", name with a backslash " + St(MknodName("a\\b"));
+    }
+    static int MknodName(string name) {
+        IntPtr d = Open(Dir, 0x100003, BACKUP);
+        int s = Mknod(d, name, 5);
+        CloseHandle(d);
+        return s;
+    }
+
+    static int Ioctl(IntPtr h, uint code, IntPtr inb, uint inl, IntPtr outb, uint outl) {
+        IOSB io;
+        return NtDeviceIoControlFile(h, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, out io, code, inb, inl, outb, outl);
+    }
+    // Requests for the disk, sent on a handle to the user's own file. The SCSI one only reads.
+    public static string DiskThroughFile() {
+        IntPtr h = NewFileOf("own.bin", 10), o = Mem(4096, 0), b = Mem(608, 0);
+        string r = "layout " + St(Ioctl(h, 0x70050, IntPtr.Zero, 0, o, 4096)) + ", capacity " + St(Ioctl(h, 0x2D5140, IntPtr.Zero, 0, o, 4096));
+        Marshal.WriteInt16(b, 0, 56); Marshal.WriteByte(b, 6, 10); Marshal.WriteByte(b, 7, 32); Marshal.WriteByte(b, 8, 1);
+        Marshal.WriteInt32(b, 12, 512); Marshal.WriteInt32(b, 16, 10); Marshal.WriteInt64(b, 24, 96); Marshal.WriteInt32(b, 32, 56);
+        Marshal.WriteByte(b, 36, 0x28); Marshal.WriteByte(b, 41, 1); Marshal.WriteByte(b, 44, 1);
+        r += ", scsi read " + St(Ioctl(h, 0x4D004, b, 608, b, 608)) + ", stable guid " + St(Ioctl(h, 0x4D0018, IntPtr.Zero, 0, o, 16));
+        CloseHandle(h);
+        return r;
+    }
+    // On the volume the stable GUID is the file system's own, not zeros.
+    public static string VolumeGuid() {
+        IntPtr v = Open(@"\\.\C:", 0x100080, 0), o = Mem(16, 0);
+        int s = Ioctl(v, 0x4D0018, IntPtr.Zero, 0, o, 16);
+        CloseHandle(v);
+        return St(s) + ", " + (Marshal.ReadInt64(o, 0) != 0 || Marshal.ReadInt64(o, 8) != 0 ? "not zeros" : "zeros");
+    }
+
+    public static string Label() {
+        IntPtr h = NewFileOf("label.bin", 10);
+        byte[] nb = Encoding.Unicode.GetBytes("OWNED");
+        IntPtr i = Mem(4 + nb.Length, 0);
+        Marshal.WriteInt32(i, 0, nb.Length); Marshal.Copy(nb, 0, IntPtr.Add(i, 4), nb.Length);
+        IOSB io;
+        int s = NtSetVolumeInformationFile(h, out io, i, (uint)(4 + nb.Length), 2);
+        CloseHandle(h);
+        return St(s);
+    }
+
+    public static string Snapshot() {
+        IntPtr d = Open(Dir, 0x100007, BACKUP), src = Open(@"C:\", 0x100020, BACKUP);
+        byte[] nb = Encoding.Unicode.GetBytes("snap");
+        IntPtr i = Mem(18 + nb.Length + 8, 0);
+        Marshal.WriteIntPtr(i, 0, src); Marshal.WriteInt16(i, 16, (short)nb.Length);
+        Marshal.Copy(nb, 0, IntPtr.Add(i, 18), nb.Length);
+        int s = Fsctl(d, 0x2220AD, i, (uint)(18 + nb.Length + 8), IntPtr.Zero, 0);
+        CloseHandle(d); CloseHandle(src);
+        return St(s);
+    }
+
+    static string InodeFlags(IntPtr h) {
+        IntPtr o = Mem(120, 0);
+        int s = Fsctl(h, 0x2220B2, IntPtr.Zero, 0, o, 120);
+        return s != 0 ? "inode " + St(s) : "flags 0x" + Marshal.ReadInt64(o, 48).ToString("X") + " compression " + Marshal.ReadByte(o, 88);
+    }
+    // Compression on a system file through a handle that only reads attributes, then a flag that Linux does not know.
+    public static string InodeInfo() {
+        IntPtr h = Open(@"C:\Windows\System32\ntoskrnl.exe", 0x80, 0), i = Mem(48, 0);
+        Marshal.WriteByte(i, 36, 3); Marshal.WriteInt32(i, 40, 1);
+        string r = "compression " + St(Fsctl(h, 0x2220B5, i, 48, IntPtr.Zero, 0)) + " " + InodeFlags(h);
+        CloseHandle(h);
+        h = NewFile("flags.txt"); i = Mem(48, 0);
+        Marshal.WriteInt64(i, 0, 0x100000); Marshal.WriteInt32(i, 8, 1);
+        r += ", unknown flag " + St(Fsctl(h, 0x2220B5, i, 48, IntPtr.Zero, 0)) + " " + InodeFlags(h);
+        CloseHandle(h);
+        return r;
+    }
+
+    static int XattrValue(IntPtr h, string name, byte[] val) {
+        byte[] nb = Encoding.ASCII.GetBytes(name);
+        int len = 4 + nb.Length + val.Length;
+        IntPtr i = Mem(len + 1, 0);
+        Marshal.WriteInt16(i, 0, (short)nb.Length); Marshal.WriteInt16(i, 2, (short)val.Length);
+        Marshal.Copy(nb, 0, IntPtr.Add(i, 4), nb.Length);
+        Marshal.Copy(val, 0, IntPtr.Add(i, 4 + nb.Length), val.Length);
+        return Fsctl(h, 0x22210D, i, (uint)len, IntPtr.Zero, 0);
+    }
+    // A POSIX ACL with one entry: the owner may read and write.
+    static byte[] PosixAcl() { return new byte[] { 2, 0, 0, 0, 1, 0, 6, 0, 0xFF, 0xFF, 0xFF, 0xFF }; }
+    public static string XattrNames() {
+        IntPtr h = NewFile("names.txt");
+        string r = "empty " + St(XattrValue(h, "", new byte[] { 1 })) + ", 300 bytes " + St(XattrValue(h, "btrfs." + new string('A', 294), new byte[] { 1 })) +
+            ", posix acl " + St(XattrValue(h, "system.posix_acl_access", PosixAcl())) + ", bad posix acl " + St(XattrValue(h, "system.posix_acl_access", new byte[] { 1, 2, 3 })) +
+            ", other " + St(XattrValue(h, "lab.other", new byte[] { 1 }));
+        CloseHandle(h);
+        return r;
+    }
+    // Names of the attributes of a file, as GET_XATTRS gives them.
+    public static string XattrList(string path) {
+        IntPtr h = Open(path, 0x80, 0), o = Mem(4096, 0);
+        int s = Fsctl(h, 0x222108, IntPtr.Zero, 0, o, 4096);
+        CloseHandle(h);
+        if (s != 0) return St(s);
+        string r = ""; int off = 0;
+        while (true) {
+            int nl = Marshal.ReadInt16(o, off), vl = Marshal.ReadInt16(o, off + 2);
+            if (vl == 0) break;
+            byte[] nb = new byte[nl]; Marshal.Copy(IntPtr.Add(o, off + 4), nb, 0, nl);
+            r += (r == "" ? "" : " ") + Encoding.ASCII.GetString(nb);
+            off += 4 + nl + vl;
+        }
+        return r == "" ? "none" : r;
+    }
+
+    // A file of the user's own takes the name of a file of uid 0. It must keep its own owner.
+    public static string Replace() {
+        string target = @"C:\lab\results\root-owned.txt", mine = Dir + "\\replacement.txt";
+        File.WriteAllText(mine, "mine");
+        if (!MoveFileExW(mine, target, 1)) return "move failed " + Marshal.GetLastWin32Error();
+        IntPtr h = Open(target, 0x80, 0), o = Mem(120, 0);
+        int s = Fsctl(h, 0x2220B2, IntPtr.Zero, 0, o, 120);
+        CloseHandle(h);
+        return s != 0 ? "inode " + St(s) : "uid " + (uint)Marshal.ReadInt32(o, 24);
+    }
+
+    // Through a handle that only reads attributes, a link to a file of a private Linux folder.
+    public static string HardLink() {
+        IntPtr h = Open(@"C:\lab\home\notes.txt", 0x80, 0);
+        if (h == Bad) return "open failed " + Marshal.GetLastWin32Error();
+        byte[] nb = Encoding.Unicode.GetBytes(@"\??\" + Dir + @"\stolen.txt");
+        IntPtr i = Mem(20 + nb.Length, 0);
+        Marshal.WriteInt32(i, 16, nb.Length); Marshal.Copy(nb, 0, IntPtr.Add(i, 20), nb.Length);
+        IOSB io;
+        int s = NtSetInformationFile(h, out io, i, (uint)(20 + nb.Length), 11);
+        CloseHandle(h);
+        string r;
+        try { r = File.ReadAllText(Dir + @"\stolen.txt").Trim(); } catch (Exception e) { r = e.GetType().Name; }
+        return St(s) + ", through the new name: " + r;
+    }
+
+    // In the sticky folder C:\lab\tmp, a file of uid 1000 that everybody may write.
+    public static string Sticky() {
+        try { File.Delete(@"C:\lab\tmp\other.txt"); return "deleted"; } catch (Exception e) { return e.GetType().Name; }
+    }
+
+    public static string Zero() {
+        IntPtr h = NewFileOf("zero.bin", 100), i = Mem(16, 0);
+        Marshal.WriteInt64(i, 8, 0x10000000);
+        int s = Fsctl(h, 0x980C8, i, 16, IntPtr.Zero, 0);
+        CloseHandle(h);
+        return St(s) + ", size " + new FileInfo(Dir + "\\zero.bin").Length;
+    }
+
+    // Reserved space far past the end of a file of two sectors.
+    public static string Csum() {
+        IntPtr h = NewFileOf("csum.bin", 8192), a = Mem(8, 0), o = Mem(4096, 0xAA);
+        Marshal.WriteInt64(a, 0, 0x10000000);
+        IOSB io;
+        int alloc = NtSetInformationFile(h, out io, a, 8, 19);
+        int s = Fsctl(h, 0x226128, IntPtr.Zero, 0, o, 24 + 64);
+        bool kept = true;
+        for (int k = 24 + 64; k < 4096; k++) kept &= Marshal.ReadByte(o, k) == 0xAA;
+        CloseHandle(h);
+        return "allocation " + St(alloc) + ", checksums " + St(s) + ", sectors " + Marshal.ReadInt64(o, 8) + ", " + (kept ? "rest kept" : "rest overwritten");
+    }
+
+    // Administrator only. Takes the Windows permissions off a file, so that Linux's owner and mode rule it.
+    public static string LinuxOne(string path, uint uid, uint mode) {
+        bool was;
+        RtlAdjustPrivilege(18, true, false, out was); RtlAdjustPrivilege(28, true, false, out was);
+        IntPtr h = Open(path, 0x1C0180, BACKUP);
+        if (h == Bad) return path + " open failed " + Marshal.GetLastWin32Error();
+        string r = path + " " + St(XattrValue(h, "security.NTACL", new byte[0]));
+        IntPtr i = Mem(48, 0);
+        Marshal.WriteInt32(i, 12, (int)uid); Marshal.WriteInt32(i, 16, 1); Marshal.WriteInt32(i, 28, (int)mode); Marshal.WriteInt32(i, 32, 1);
+        r += " " + St(Fsctl(h, 0x2220B5, i, 48, IntPtr.Zero, 0));
+        CloseHandle(h);
+        return r;
+    }
+    // Administrator only: uid 0 on a file that keeps its Windows permissions, and an attribute for root.
+    public static string RootOwned(string path) {
+        bool was;
+        RtlAdjustPrivilege(18, true, false, out was);
+        IntPtr h = Open(path, 0x1C0180, BACKUP), i = Mem(48, 0);
+        Marshal.WriteInt32(i, 12, 0); Marshal.WriteInt32(i, 16, 1);
+        string r = St(Fsctl(h, 0x2220B5, i, 48, IntPtr.Zero, 0)) + " " + St(XattrValue(h, "trusted.lab", new byte[] { 1 }));
+        CloseHandle(h);
+        return r;
+    }
+    // Administrator only: a symbolic link with SeRestorePrivilege alone, as a backup program restores one.
+    public static string RestoreLink() {
+        bool was;
+        RtlAdjustPrivilege(35, false, false, out was); RtlAdjustPrivilege(18, true, false, out was);
+        string link = Dir + "\\restored-link.txt";
+        IntPtr h = CreateFileW(link, 0x40000000, 7, IntPtr.Zero, CREATE_ALWAYS, BACKUP | REPARSE, IntPtr.Zero);
+        byte[] b = Reparse(0xA000000C, SymlinkData(Dir + "\\target.txt"));
+        IntPtr i = Mem(b.Length, 0);
+        Marshal.Copy(b, 0, i, b.Length);
+        int s = Fsctl(h, 0x900A4, i, (uint)b.Length, IntPtr.Zero, 0);
+        CloseHandle(h);
+        RtlAdjustPrivilege(18, false, false, out was);
+        return St(s);
+    }
 }
 '@
 try { Add-Type -TypeDefinition $code -ErrorAction Stop } catch { Log "$Step compile failed: $($_.Exception.Message)"; exit 1 }
@@ -301,5 +521,26 @@ switch ($Step) {
     }
     'ranges' { Run 'kernel-address' { [T]::Ranges($true) } }
     'retrieval' { Run 'kernel-address' { [T]::Retrieval($true) } }
+    'review2' {
+        Run 'disk-on-file' { [T]::DiskThroughFile() }
+        Run 'volume-guid' { [T]::VolumeGuid() }
+        Run 'label-on-file' { [T]::Label() }
+        Run 'snapshot-of-c' { [T]::Snapshot() }
+        Run 'inode-info' { [T]::InodeInfo() }
+        Run 'xattr-names' { [T]::XattrNames() }
+        Run 'xattr-list' { [T]::XattrList('C:\lab\results\root-owned.txt') }
+        Run 'replace-root-owned' { [T]::Replace() }
+        Run 'hard-link-private' { [T]::HardLink() }
+        Run 'sticky-delete' { [T]::Sticky() }
+    }
+    'mknod' { Run 'inode' { [T]::MknodInode() } }
+    'zero' { Run 'past-the-end' { [T]::Zero() } }
+    'csum' { Run 'reserved-space' { [T]::Csum() } }
+    'admin' {
+        Run 'linux-home' { [T]::LinuxOne('C:\lab\home', 1000, 0x41C0) + ', ' + [T]::LinuxOne('C:\lab\home\notes.txt', 1000, 0x81A4) }
+        Run 'sticky' { [T]::LinuxOne('C:\lab\tmp', 0, 0x43FF) + ', ' + [T]::LinuxOne('C:\lab\tmp\other.txt', 1000, 0x81B6) }
+        Run 'root-owned' { [T]::RootOwned('C:\lab\results\root-owned.txt') }
+        Run 'restore-link' { [T]::RestoreLink() }
+    }
 }
 $port.Close()

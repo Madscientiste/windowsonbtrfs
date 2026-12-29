@@ -756,7 +756,10 @@ public static class Txf
         b[2] = 1;
         Encoding.ASCII.GetBytes(name).CopyTo(b, 4);
         b[4 + name.Length] = (byte)'x';
-        return Control(file, SetXattr, b, t);
+        // These names are for Linux's root, which SeRestorePrivilege stands for.
+        bool was;
+        RtlAdjustPrivilege(18, true, false, out was);
+        try { return Control(file, SetXattr, b, t); } finally { RtlAdjustPrivilege(18, was, false, out was); }
     }
 
     /// The btrfs driver runs the notes in \$Txf at the next start. So no program may put any there.
