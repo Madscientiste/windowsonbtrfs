@@ -33,6 +33,7 @@
 #include "tinymt32.h"
 #include "quibbleproto.h"
 #include "print.h"
+#include "sigload.h"
 
 typedef struct {
     LIST_ENTRY list_entry;
@@ -2674,6 +2675,7 @@ EFI_STATUS load_image(image* img, const wchar_t* name, EFI_PE_LOADER_PROTOCOL* p
 
     img->va = va;
 
+    sig_name(name);
     Status = pe->Load(file, !is_kdstub ? va : NULL, &img->img);
     if (EFI_ERROR(Status)) {
         char s[255], *p;
@@ -3595,6 +3597,8 @@ static EFI_STATUS load_fonts(EFI_BOOT_SERVICES* bs, EFI_FILE_HANDLE windir) {
 void call_startup(void* stack, void* loader_block, void* KiSystemStartup);
 #endif
 
+static bool has_option(const char* options, const char* name);
+
 static EFI_STATUS boot(EFI_HANDLE image_handle, EFI_BOOT_SERVICES* bs, EFI_FILE_HANDLE root, char* options,
                        char* path, char* arc_name, EFI_PE_LOADER_PROTOCOL* pe, EFI_REGISTRY_PROTOCOL* reg,
                        command_line* cmdline, wchar_t* fs_driver) {
@@ -3681,6 +3685,8 @@ static EFI_STATUS boot(EFI_HANDLE image_handle, EFI_BOOT_SERVICES* bs, EFI_FILE_
         print_error("open_file", Status);
         return Status;
     }
+
+    sig_start(system32, has_option(options, "CHECKSIGNATURES"));
 
     InitializeListHead(&images);
     InitializeListHead(&mappings);
@@ -4465,6 +4471,8 @@ static EFI_STATUS boot(EFI_HANDLE image_handle, EFI_BOOT_SERVICES* bs, EFI_FILE_
         if (EFI_ERROR(Status))
             print_error("load_fonts", Status); // non-fatal
     }
+
+    sig_report();
 
     windir->Close(windir);
     windir = NULL;
@@ -5992,6 +6000,8 @@ static void EFIAPI stack_changed(EFI_BOOT_SERVICES* bs, EFI_HANDLE image_handle)
     }
 
     memset(&cmdline, 0, sizeof(command_line));
+
+    sig_filter_options(opt->options);
 
     if (opt->options)
         parse_options(opt->options, &cmdline);

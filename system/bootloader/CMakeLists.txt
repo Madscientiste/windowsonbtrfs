@@ -35,6 +35,9 @@ set(SRC_FILES src/apiset.cpp
     src/misc.cpp
     src/peload.cpp
     src/reg.cpp
+    src/sigcheck.cpp
+    src/sigkeys.cpp
+    src/sigload.cpp
     src/tinymt32.cpp
     src/print.cpp
     src/font.s)
@@ -118,3 +121,14 @@ endif()
 
 target_link_libraries(quibble freetype)
 target_link_libraries(quibble harfbuzz)
+
+# Mbed TLS does the cryptography of the signature check: RSA, SHA-2 and X.509 only.
+set(MBEDTLS_FILES asn1parse asn1write bignum bignum_core constant_time md oid pk pk_wrap pkparse platform_util
+    rsa rsa_alt_helpers sha256 sha512 x509 x509_crt)
+list(TRANSFORM MBEDTLS_FILES PREPEND ${MBEDTLS_DIR}/library/)
+list(TRANSFORM MBEDTLS_FILES APPEND .c)
+add_library(mbedcrypto STATIC ${MBEDTLS_FILES})
+target_include_directories(mbedcrypto PUBLIC ${MBEDTLS_DIR}/include)
+target_compile_definitions(mbedcrypto PUBLIC MBEDTLS_CONFIG_FILE="${CMAKE_CURRENT_SOURCE_DIR}/src/mbedtls-config.h")
+target_compile_options(mbedcrypto PRIVATE -ffreestanding -fno-builtin)
+target_link_libraries(quibble mbedcrypto)
