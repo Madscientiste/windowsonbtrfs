@@ -83,9 +83,9 @@ fetch https://raw.githubusercontent.com/limine-bootloader/limine/v11.4.1-binary/
 mkdir -p "$TMP/files/EFI/limine" "$TMP/first"
 cp "$LAB/cache/limine/limine-11.4.1.efi" "$TMP/files/EFI/limine/limine.efi"
 cp "$HERE/limine.conf" "$TMP/files/EFI/limine/"
-cp "$LAB/cache/linux-vm/vmlinuz" "$TMP/files/vmlinuz-linux"
+cp "$LAB/cache/linux-vm-2/vmlinuz" "$TMP/files/vmlinuz-linux"
 install -m 755 "$HERE/start-init.sh" "$TMP/first/init"
-(cat "$LAB/cache/linux-vm/base.cpio" && cd "$TMP/first" && echo init | cpio -o -H newc --quiet) >"$TMP/files/initramfs-linux.img"
+(cat "$LAB/cache/linux-vm-2/base.cpio" && cd "$TMP/first" && echo init | cpio -o -H newc --quiet) >"$TMP/files/initramfs-linux.img"
 mcopy -s -i "$TMP/two.raw@@$ESP" "$TMP/files"/* ::/
 truncate -s 1280M "$TMP/root1.raw" "$TMP/root2.raw"
 mkfs.btrfs -q -L arch -d single -m dup "$TMP/root1.raw" "$TMP/root2.raw" 2>/dev/null
