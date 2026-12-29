@@ -4965,7 +4965,8 @@ static NTSTATUS open_file(PDEVICE_OBJECT DeviceObject, _Requires_lock_held_(_Cur
         is_reparse_list_name(&fn)) {
         // It shows the whole disk, so NTFS keeps it for administrators.
         if (Irp->RequestorMode == UserMode &&
-            !SeTokenIsAdmin(SeQuerySubjectContextToken(&IrpSp->Parameters.Create.SecurityContext->AccessState->SubjectSecurityContext))) {
+            (!may_act_as(&IrpSp->Parameters.Create.SecurityContext->AccessState->SubjectSecurityContext) ||
+             !SeTokenIsAdmin(SeQuerySubjectContextToken(&IrpSp->Parameters.Create.SecurityContext->AccessState->SubjectSecurityContext)))) {
             Status = STATUS_ACCESS_DENIED;
             goto exit;
         }

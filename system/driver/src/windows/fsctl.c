@@ -1191,6 +1191,11 @@ static NTSTATUS create_subvol(device_extension* Vcb, PFILE_OBJECT FileObject, vo
     if (!data || datalen < sizeof(btrfs_create_subvol))
         return STATUS_INVALID_PARAMETER;
 
+    // A failure further down sets C: read-only.
+    Status = caller_may_act();
+    if (!NT_SUCCESS(Status))
+        return Status;
+
     bcs = (btrfs_create_subvol*)data;
 
     if (offsetof(btrfs_create_subvol, name[0]) + bcs->namelen > datalen)
@@ -1360,7 +1365,10 @@ static NTSTATUS create_subvol(device_extension* Vcb, PFILE_OBJECT FileObject, vo
     if (r->root_item.flags & BTRFS_ROOT_SUBVOL_RDONLY)
         rootfcb->atts |= FILE_ATTRIBUTE_READONLY;
 
-    SeCaptureSubjectContext(&subjcont);
+    // Checked at the start too, so that only a caller that changes its token meanwhile ends here.
+    Status = capture_caller(&subjcont);
+    if (!NT_SUCCESS(Status))
+        goto end;
 
     ExAcquireResourceSharedLite(fcb->Header.Resource, true);
 
@@ -1727,9 +1735,11 @@ static NTSTATUS set_inode_info(PFILE_OBJECT FileObject, void* data, ULONG length
     if (!ccb)
         return STATUS_INVALID_PARAMETER;
 
-    // The owner, group and mode follow linux_change_allowed below, as chmod and chown do.
-    if ((bsii->flags_changed || bsii->compression_type_changed) && !(ccb->access & FILE_WRITE_ATTRIBUTES) &&
-        Irp->RequestorMode == UserMode) {
+    // The owner, group and mode also follow linux_change_allowed below, as chmod and chown do. The shell extension
+    // opens a file with WRITE_DAC to change them.
+    if (Irp->RequestorMode == UserMode &&
+        (((bsii->flags_changed || bsii->compression_type_changed) && !(ccb->access & FILE_WRITE_ATTRIBUTES)) ||
+         ((bsii->mode_changed || bsii->uid_changed || bsii->gid_changed) && !(ccb->access & (FILE_WRITE_ATTRIBUTES | WRITE_DAC))))) {
         WARN("insufficient privileges\n");
         return STATUS_ACCESS_DENIED;
     }
@@ -4535,7 +4545,11 @@ static NTSTATUS mknod(device_extension* Vcb, PFILE_OBJECT FileObject, void* data
     fcb->subvol = parfcb->subvol;
     fcb->type = bmn->type;
 
-    SeCaptureSubjectContext(&subjcont);
+    Status = capture_caller(&subjcont);
+    if (!NT_SUCCESS(Status)) {
+        reap_fcb(fcb);
+        goto end;
+    }
 
     ExAcquireResourceSharedLite(parfileref->fcb->Header.Resource, true);
 

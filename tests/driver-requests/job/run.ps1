@@ -32,7 +32,7 @@ Set-Content C:\lab\tmp\other.txt 'anybody may write'
 Set-Content C:\lab\results\root-owned.txt 'root'
 & C:\lab\as-user.ps1 admin
 Step review2
-# For the third review: files that a user may only read.
+# For the third review: files that a user may only read, and ada, whose Linux user 1000 has a file anybody may write.
 New-Item -ItemType Directory -Force C:\lab\ow | Out-Null
 foreach ($n in 'readable1', 'readable2', 'readable3', 'readable4') {
     $f = "C:\lab\ow\$n.txt"
@@ -44,6 +44,15 @@ foreach ($n in 'readable1', 'readable2', 'readable3', 'readable4') {
     [IO.File]::SetAccessControl($f, $acl)
 }
 Set-Content C:\lab\ow\readable4.txt -Stream s 'text of the stream'
+New-LocalUser ada -Password $password | Out-Null
+Add-LocalGroupMember -SID S-1-5-32-545 -Member ada
+$mappings = 'HKLM:\SYSTEM\CurrentControlSet\Services\btrfs\Mappings'
+New-Item -Path $mappings -Force | Out-Null
+New-ItemProperty -Path $mappings -Name (Get-LocalUser ada).SID.Value -Value 1000 -PropertyType DWord -Force | Out-Null
+Start-Sleep -Seconds 5
+New-Item -ItemType Directory -Force C:\lab\home2 | Out-Null
+Set-Content C:\lab\home2\shared.txt 'shared by ada'
+& C:\lab\as-user.ps1 admin3
 Step review3
 $sizes = Get-ChildItem C:\lab\ow | ForEach-Object { "$($_.Name) $($_.Length)" }
 Say "WINDOWS review3 sizes $($sizes -join ', '), stream $((Get-Item C:\lab\ow\readable4.txt -Stream s).Length)"

@@ -379,6 +379,35 @@ void inherit_identity(fcb* fcb, struct _fcb* parent, PUNICODE_STRING name, struc
     take_identity(fcb, &id, keep_sd);
 }
 
+// Windows gives any program a token that only names another account, without its password ("S4U"). Such a token is
+// for identification, not to act: SeAccessCheck and the privilege checks refuse it, and so does each rule that reads
+// the token itself.
+bool may_act_as(PSECURITY_SUBJECT_CONTEXT subjcont) {
+    return !subjcont->ClientToken || subjcont->ImpersonationLevel >= SecurityImpersonation;
+}
+
+NTSTATUS capture_caller(PSECURITY_SUBJECT_CONTEXT subjcont) {
+    SeCaptureSubjectContext(subjcont);
+
+    if (may_act_as(subjcont))
+        return STATUS_SUCCESS;
+
+    SeReleaseSubjectContext(subjcont);
+
+    return STATUS_BAD_IMPERSONATION_LEVEL;
+}
+
+// For a request that makes a file: its owner comes from the caller's token.
+NTSTATUS caller_may_act(void) {
+    SECURITY_SUBJECT_CONTEXT subjcont;
+    NTSTATUS Status = capture_caller(&subjcont);
+
+    if (NT_SUCCESS(Status))
+        SeReleaseSubjectContext(&subjcont);
+
+    return Status;
+}
+
 // The Linux user that the caller's Windows account is linked to, or UID_NOBODY when it has no link.
 static uint32_t linked_uid(PACCESS_TOKEN token) {
     TOKEN_USER* tu;
@@ -423,7 +452,9 @@ bool linux_root(KPROCESSOR_MODE processor_mode) {
     if (processor_mode == KernelMode || SeSinglePrivilegeCheck(RtlConvertLongToLuid(SE_RESTORE_PRIVILEGE), processor_mode))
         return true;
 
-    SeCaptureSubjectContext(&subjcont);
+    if (!NT_SUCCESS(capture_caller(&subjcont)))
+        return false;
+
     SeLockSubjectContext(&subjcont);
     admin = SeTokenIsAdmin(SeQuerySubjectContextToken(&subjcont));
     SeUnlockSubjectContext(&subjcont);
@@ -437,6 +468,7 @@ bool linux_root(KPROCESSOR_MODE processor_mode) {
 NTSTATUS linux_change_allowed(fcb* fcb, ACCESS_MASK access, KPROCESSOR_MODE processor_mode, uint32_t uid, uint32_t gid, uint32_t mode) {
     uint32_t old = fcb->inode_item.mode, own;
     SECURITY_SUBJECT_CONTEXT subjcont;
+    NTSTATUS Status;
     PACCESS_TOKEN token;
     bool allowed, mine;
 
@@ -446,7 +478,10 @@ NTSTATUS linux_change_allowed(fcb* fcb, ACCESS_MASK access, KPROCESSOR_MODE proc
     if (linux_root(processor_mode))
         return STATUS_SUCCESS;
 
-    SeCaptureSubjectContext(&subjcont);
+    Status = capture_caller(&subjcont);
+    if (!NT_SUCCESS(Status))
+        return Status;
+
     SeLockSubjectContext(&subjcont);
     token = SeQuerySubjectContextToken(&subjcont);
 
@@ -480,7 +515,9 @@ bool linux_owner(fcb* fcb, KPROCESSOR_MODE processor_mode) {
     if (linux_root(processor_mode))
         return true;
 
-    SeCaptureSubjectContext(&subjcont);
+    if (!NT_SUCCESS(capture_caller(&subjcont)))
+        return false;
+
     SeLockSubjectContext(&subjcont);
     token = SeQuerySubjectContextToken(&subjcont);
 
