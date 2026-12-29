@@ -69,7 +69,8 @@ They are in [../../tests](../../tests/README.md).
 2. `tests/install/test.sh win11-btrfs` installs Windows from it, next to a small Linux. It keeps the result
    as the base VM `win11-btrfs`.
 3. `tools/lab/update-driver.sh win11-btrfs` makes the base VM `win11-btrfs-patched`, with the driver from
-   `system/driver/build.sh`. Tests run on `win11-btrfs`; give them `--vm win11-btrfs-patched` to try a new driver.
+   `system/driver/build.sh` and the boot loader from `system/bootloader/build.sh`. Build both first. With `BUILD=NAME`, it
+   takes the two builds of that name. Tests run on `win11-btrfs`; give them `--vm win11-btrfs-patched` to try your build.
 
 After a new Quibble build, `tools/lab/update-bootloader.sh win11-btrfs-patched` puts it in that VM without installing
 again. It writes into the VM itself, so only give it a VM that you made.

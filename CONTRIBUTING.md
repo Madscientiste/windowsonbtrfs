@@ -33,8 +33,11 @@ The [usage guide](docs/guide.md#install) shows how to install Windows on btrfs i
    ```sh
    cargo wob build bootloader      # once: two of the quick tests need it
    cargo wob test --layer quick
-   cargo wob test NAME --vm win11-btrfs-patched    # the virtual machine that holds your build
+   cargo wob test NAME --vm win11-btrfs-patched    # the VM with your build
    ```
+
+   `tools/lab/update-driver.sh win11-btrfs` makes that virtual machine (VM) from your build. Without `--vm`, a test uses
+   an older one.
 
 5. Write commit messages like `fix(driver): keep the messages about one disk in order`.
 6. Open a pull request and fill in its template. Say what you did not test. If there is an issue, name it on the first line.
@@ -61,8 +64,8 @@ errors++;
 - **No history:** a comment describes the code as it is now. The commit message says what changed.
 - **No old code:** remove it, because git keeps it.
 - **No notes for later:** open an issue instead of a `TODO`.
-- **Scripts and functions:** a script starts with what it does and how to call it. A function can have one such line, when
-  its name and arguments don't say it.
+- **Scripts and functions:** a script starts with what it does and how to call it. A function can have a short
+  description, when its name and arguments don't say what it does.
 
 Code from other projects keeps its own comments. A new comment in those files follows this rule.
 
