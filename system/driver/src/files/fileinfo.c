@@ -1657,6 +1657,7 @@ static NTSTATUS rename_stream_to_file(device_extension* Vcb, file_ref* fileref, 
     ANSI_STRING adsdata;
     dir_child* dc;
     fcb* dummyfcb;
+    bool was_dirty;
 
     if (fileref->fcb->type != BTRFS_FT_REG_FILE)
         return STATUS_INVALID_PARAMETER;
@@ -1687,6 +1688,14 @@ static NTSTATUS rename_stream_to_file(device_extension* Vcb, file_ref* fileref, 
         WARN("can only overwrite existing stream if it is zero-length\n");
         return STATUS_INVALID_PARAMETER;
     }
+
+    // The stream's data would become the reparse point, without the checks of SET_REPARSE_POINT.
+    if (reparse_in_data(ofr->fcb))
+        return STATUS_ACCESS_DENIED;
+
+    // Another name of the file, or a transaction, would still point to the old fcb.
+    if (ofr->fcb->inode_item.nlink > 1 || txf_conflict(ofr->fcb, NULL))
+        return STATUS_INVALID_PARAMETER;
 
     Status = excise_extents(Vcb, ofr->fcb, 0, WHOLE_FILE, Irp, rollback);
     if (!NT_SUCCESS(Status)) {
@@ -1771,11 +1780,11 @@ static NTSTATUS rename_stream_to_file(device_extension* Vcb, file_ref* fileref, 
     fileref->fcb->created = ofr->fcb->created;
     fileref->fcb->ads = false;
 
-    if (fileref->fcb->adsxattr.Buffer) {
-        ExFreePool(fileref->fcb->adsxattr.Buffer);
-        fileref->fcb->adsxattr.Length = fileref->fcb->adsxattr.MaximumLength = 0;
-        fileref->fcb->adsxattr.Buffer = NULL;
-    }
+    // The dummy below deletes the stream's xattr, so it needs its name.
+    dummyfcb->adsxattr = fileref->fcb->adsxattr;
+    dummyfcb->adshash = fileref->fcb->adshash;
+    fileref->fcb->adsxattr.Buffer = NULL;
+    fileref->fcb->adsxattr.Length = fileref->fcb->adsxattr.MaximumLength = 0;
 
     adsdata = fileref->fcb->adsdata;
 
@@ -1798,11 +1807,22 @@ static NTSTATUS rename_stream_to_file(device_extension* Vcb, file_ref* fileref, 
 
     mark_fcb_dirty(fileref->fcb);
 
-    // mark old parent fcb so it gets ignored by flush_fcb
-    ofr->fcb->created = true;
+    // The inode is fileref->fcb's now. The save must not see the old fcb: as a deleted one, it would delete the
+    // whole inode, and the save of the new one would then fail.
     ofr->fcb->deleted = true;
 
-    mark_fcb_dirty(ofr->fcb);
+    ExAcquireResourceExclusiveLite(&Vcb->dirty_fcbs_lock, true);
+
+    was_dirty = ofr->fcb->dirty;
+    if (was_dirty) {
+        ofr->fcb->dirty = false;
+        RemoveEntryList(&ofr->fcb->list_entry_dirty);
+    }
+
+    ExReleaseResourceLite(&Vcb->dirty_fcbs_lock);
+
+    if (was_dirty)
+        free_fcb(ofr->fcb);
 
     // copy parent fileref onto this one
 
@@ -1936,8 +1956,6 @@ static NTSTATUS rename_stream_to_file(device_extension* Vcb, file_ref* fileref, 
     dummyfcb->subvol = fileref->fcb->subvol;
     dummyfcb->inode = fileref->fcb->inode;
     dummyfcb->hash = fileref->fcb->hash;
-    dummyfcb->adsxattr = fileref->fcb->adsxattr;
-    dummyfcb->adshash = fileref->fcb->adshash;
     dummyfcb->ads = true;
     dummyfcb->deleted = true;
 
