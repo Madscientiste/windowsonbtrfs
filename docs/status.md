@@ -168,6 +168,10 @@ Each fix has its own commit in `system/driver/`. The numbers below are those of 
   first write destroyed what Linux had written. The driver now holds every write back until it has
   compared the disk with what it wrote last. If they differ, the computer restarts and Windows starts
   fresh.
+- **Sleep with a write unfinished:** the driver waited one minute for the disk to finish its writes, then went
+  to sleep anyway. A late write could land after another system had changed the disk. The driver now waits
+  until every write is done. If the disk never answers, Windows stops with an error after ten minutes, and
+  the disk is as after a power cut.
 - **Windows freezes when a file is closed and opened at once** (32): when its last program closed a file,
   the driver dropped the file from memory without a lock. If another program opened it at that moment,
   Windows lost track of it. The next program that shortened the file then waited for ever, with the
