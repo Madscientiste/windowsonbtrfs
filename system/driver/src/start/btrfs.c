@@ -1793,7 +1793,8 @@ static NTSTATUS close_file(_In_ PFILE_OBJECT FileObject, _In_ PIRP Irp) {
     fcb* fcb;
     ccb* ccb;
     file_ref* fileref = NULL;
-    LONG open_files;
+    device_extension* Vcb;
+    PDEVICE_OBJECT devobj;
 
     UNUSED(Irp);
 
@@ -1805,7 +1806,11 @@ static NTSTATUS close_file(_In_ PFILE_OBJECT FileObject, _In_ PIRP Irp) {
         return STATUS_SUCCESS;
     }
 
-    open_files = InterlockedDecrement(&fcb->Vcb->open_files);
+    Vcb = fcb->Vcb;
+    devobj = Vcb->devobj;
+
+    // Somebody else may tear the volume down as soon as open_files is 0. This keeps Vcb itself until we have looked.
+    ObReferenceObject(devobj);
 
     ccb = FileObject->FsContext2;
 
@@ -1854,18 +1859,17 @@ static NTSTATUS close_file(_In_ PFILE_OBJECT FileObject, _In_ PIRP Irp) {
 
     CcUninitializeCacheMap(FileObject, NULL, NULL);
 
-    if (open_files == 0 && fcb->Vcb->removing) {
-        uninit(fcb->Vcb);
-        return STATUS_SUCCESS;
+    if (Vcb->Vpb->Flags & VPB_MOUNTED) {
+        if (fileref)
+            free_fileref(fileref);
+        else
+            free_fcb(fcb);
     }
 
-    if (!(fcb->Vcb->Vpb->Flags & VPB_MOUNTED))
-        return STATUS_SUCCESS;
+    if (InterlockedDecrement(&Vcb->open_files) == 0 && Vcb->removing)
+        uninit(Vcb);
 
-    if (fileref)
-        free_fileref(fileref);
-    else
-        free_fcb(fcb);
+    ObDereferenceObject(devobj);
 
     return STATUS_SUCCESS;
 }
@@ -5277,6 +5281,7 @@ static NTSTATUS verify_volume(_In_ PDEVICE_OBJECT devobj) {
 
     Status = STATUS_SUCCESS;
 
+    ObReferenceObject(devobj);
     InterlockedIncrement(&Vcb->open_files); // so pnp_surprise_removal doesn't uninit the device while we're still using it
 
     le = Vcb->devices.Flink;
@@ -5302,10 +5307,13 @@ static NTSTATUS verify_volume(_In_ PDEVICE_OBJECT devobj) {
     if (locked)
         ExReleaseResourceLite(&Vcb->tree_lock);
 
-    if (remove) {
+    if (remove)
         uninit(Vcb);
+
+    ObDereferenceObject(devobj);
+
+    if (remove)
         return Status;
-    }
 
     if (failed_devices == 0 || (Vcb->options.allow_degraded && failed_devices < Vcb->superblock.num_devices)) {
         Vcb->Vpb->RealDevice->Flags &= ~DO_VERIFY_VOLUME;
