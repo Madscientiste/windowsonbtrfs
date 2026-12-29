@@ -18,6 +18,7 @@
 #include <stddef.h>
 #include <string.h>
 #include "peload.h"
+#include "sigload.h"
 #include "peloaddef.h"
 #include "misc.h"
 #include "quibble.h"
@@ -1123,6 +1124,13 @@ static EFI_STATUS EFIAPI Load(EFI_FILE_HANDLE File, void* VirtualAddress, EFI_PE
             bs->FreePool(img);
             return Status;
         }
+    }
+
+    Status = sig_check_file(data, file_size);
+    if (EFI_ERROR(Status)) {
+        bs->FreePages((EFI_PHYSICAL_ADDRESS)(uintptr_t)data, pages);
+        bs->FreePool(img);
+        return Status;
     }
 
     if (!check_header(data, file_size, &nt_header)) {
