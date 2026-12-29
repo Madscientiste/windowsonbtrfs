@@ -20,6 +20,7 @@ btrfs inspect-internal dump-tree -t 5 "$RUN/btrfs.img" | grep -c 'compression [1
 
 echo "[2/4] Packing the job"
 cp "$HERE/job/run.ps1" "$RUN/job/"
+btrfs inspect-internal dump-super "$RUN/btrfs.img" | awk '$1 == "fsid" { print $2 }' >"$RUN/job/uuid.txt"
 pack_winbtrfs "$RUN/job/winbtrfs"
 
 echo "[3/4] Running it in the $VM VM"

@@ -1,5 +1,5 @@
 # Data-drive test, run inside the Windows VM by the lab runner.
-# Phase 1 installs WinBtrfs and reboots, unless Windows already has our driver. Phase 2 reads the seed files Linux wrote, then
+# Phase 1 installs WinBtrfs, or lets our own driver write to the disk, and reboots. Phase 2 reads the seed files Linux wrote, then
 # writes, renames, deletes, links and snapshots files on the btrfs drive. Every result goes
 # to $Out; the host checks the drive itself afterwards with verify.sh.
 param([string]$Out)
@@ -21,10 +21,15 @@ if ($phase -eq 1) {
     Get-ComputerInfo -Property OsName, OsBuildNumber, OsVersion | Format-List | Out-File "$Out\os.txt"
     if (-not (Get-Service btrfs -ErrorAction SilentlyContinue)) {
         & "$job\winbtrfs\install-winbtrfs.ps1" -Out $Out
-        '2' | Set-Content $phaseFile
-        New-Item -ItemType File "$job\reboot" | Out-Null
-        return
+    } else {
+        # Our installer lets Windows write to its own btrfs only, and this disk is there to be written.
+        $key = "HKLM:\SYSTEM\CurrentControlSet\Services\btrfs\$((Get-Content "$job\uuid.txt").Trim())"
+        New-Item -Force $key | Out-Null
+        Set-ItemProperty $key Readonly 0 -Type DWord
     }
+    '2' | Set-Content $phaseFile
+    New-Item -ItemType File "$job\reboot" | Out-Null
+    return
 }
 
 # Phase 2: the driver is loaded after the reboot.
