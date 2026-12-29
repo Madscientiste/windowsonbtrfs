@@ -1,6 +1,8 @@
 //! Decides where the new partitions go. It never proposes to move, shrink or replace a partition.
 
-use anyhow::{Result, bail, ensure};
+use std::path::PathBuf;
+
+use anyhow::{Context, Result, bail, ensure};
 use serde::Serialize;
 
 const MIB: u64 = 1 << 20;
@@ -44,6 +46,29 @@ pub struct Disk {
     pub usable: (u64, u64),
     pub is_stick: bool,
     pub partitions: Vec<Partition>,
+}
+
+/// The label of the small second partition that Ventoy makes. Ventoy starts ISO files from its first partition.
+pub const VENTOY: &str = "VTOYEFI";
+
+/// The top folder of the Ventoy stick, from each folder's disk and partition. Ventoy keeps its files on partition 1.
+pub fn ventoy_files(
+    disks: &[Disk],
+    roots: impl IntoIterator<Item = ((u32, u32), PathBuf)>,
+) -> Result<PathBuf> {
+    let ventoy = |place: (u32, u32)| {
+        let on = |disk: &Disk| disk.number == place.0 && disk.partitions.iter().any(|p| p.label == VENTOY);
+        place.1 == 1 && disks.iter().any(on)
+    };
+    let mut found = roots.into_iter().filter(|(place, _)| ventoy(*place));
+    let (place, root) = found
+        .next()
+        .context("there is no Ventoy stick to keep the copy of the partition table on")?;
+    ensure!(
+        found.all(|(other, _)| other == place),
+        "there are two Ventoy sticks, so unplug the other one"
+    );
+    Ok(root)
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
@@ -211,6 +236,36 @@ mod tests {
             .collect();
         all.sort_unstable();
         all.windows(2).any(|pair| pair[0].1 > pair[1].0)
+    }
+
+    fn ventoy(number: u32) -> Disk {
+        let mut disk = disk(&[(MIB, 8 * GIB), (9 * GIB, 32 * MIB), (10 * GIB, GIB)]);
+        disk.number = number;
+        disk.partitions[1].label = VENTOY.into();
+        disk
+    }
+
+    fn files_on(disks: &[Disk], roots: &[((u32, u32), &str)]) -> Option<String> {
+        let roots = roots.iter().map(|&(place, root)| (place, root.into()));
+        let root = ventoy_files(disks, roots).ok()?;
+        Some(root.to_str()?.into())
+    }
+
+    #[test]
+    fn a_ventoy_stick_gets_its_files_on_the_first_partition() {
+        let disks = [disk(&[(MIB, GIB)]), ventoy(1)];
+        let roots = [((0, 1), "C:"), ((1, 3), "D:"), ((1, 2), "E:"), ((1, 1), "F:")];
+        assert_eq!(files_on(&disks, &roots).as_deref(), Some("F:"));
+        assert_eq!(files_on(&disks, &roots[..3]), None);
+        assert_eq!(files_on(&disks[..1], &roots), None);
+    }
+
+    #[test]
+    fn two_ventoy_sticks_are_refused_but_two_letters_are_not() {
+        let disks = [ventoy(1), ventoy(2)];
+        assert_eq!(files_on(&disks, &[((1, 1), "D:"), ((2, 1), "E:")]), None);
+        let twice = files_on(&disks, &[((1, 1), "D:"), ((1, 1), "E:")]);
+        assert_eq!(twice.as_deref(), Some("D:"));
     }
 
     #[test]
