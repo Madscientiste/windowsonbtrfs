@@ -242,10 +242,16 @@ static NTSTATUS pdo_query_device_id(pdo_device_extension* pdode, PIRP Irp) {
     int i;
 
     static const WCHAR pref[] = L"Btrfs\\";
+    static const WCHAR data_pref[] = L"Btrfs\\Data-";
 
-    RtlCopyMemory(name, pref, sizeof(pref) - sizeof(WCHAR));
+    // Windows remembers that it found no INF for such a volume from an older driver, under the old id, and would
+    // try again at each start with problem code 28. A raw device with a new id needs no setup.
+    const WCHAR* p = pdode->volume_is_pdo && !pdode->boot ? data_pref : pref;
+    size_t len = pdode->volume_is_pdo && !pdode->boot ? sizeof(data_pref) : sizeof(pref);
 
-    noff = &name[(sizeof(pref) / sizeof(WCHAR)) - 1];
+    RtlCopyMemory(name, p, len - sizeof(WCHAR));
+
+    noff = &name[(len / sizeof(WCHAR)) - 1];
     for (i = 0; i < 16; i++) {
         *noff = hex_digit(pdode->uuid[i] >> 4); noff++;
         *noff = hex_digit(pdode->uuid[i] & 0xf); noff++;
