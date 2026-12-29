@@ -517,6 +517,25 @@ public static class T {
         if (s == 0) CloseHandle(h);
         return St(s);
     }
+    // A name that ends in a backslash must be a folder. disp: 1 open, 2 create.
+    static string SlashTry(string path, uint disp, uint options) {
+        USTR us = new USTR();
+        path = @"\??\" + path;
+        us.Length = (ushort)(path.Length * 2); us.MaximumLength = (ushort)(path.Length * 2 + 2); us.Buffer = Marshal.StringToHGlobalUni(path);
+        IntPtr pus = Marshal.AllocHGlobal(16); Marshal.StructureToPtr(us, pus, false);
+        OATTR oa = new OATTR(); oa.Length = 48; oa.ObjectName = pus; oa.Attributes = 0x40;
+        IOSB io; IntPtr h;
+        int s = NtCreateFile(out h, 0x80 | SYNC, ref oa, out io, IntPtr.Zero, 0x80, 7, disp, 0x20 | options, IntPtr.Zero, 0);
+        if (s == 0) CloseHandle(h);
+        return St(s);
+    }
+    public static string Slash(string dir, string alias) {
+        return "file " + SlashTry(dir + @"\f.txt\", 1, 0) + ", alias " + SlashTry(alias + @"\", 1, 0x200000) +
+               ", new file " + SlashTry(dir + @"\new.txt\", 2, 0) + " made " + System.IO.File.Exists(dir + @"\new.txt") +
+               ", stream " + SlashTry(dir + @"\f.txt:s\", 1, 0) + ", folder " + SlashTry(dir + @"\", 1, 0) +
+               ", new folder " + SlashTry(dir + @"\sub\", 2, 1);
+    }
+
     // Files of the administrator that a user may read, opened with "overwrite" or "supersede" and asking for no write.
     public static string Overwrite() {
         string d = @"C:\lab\ow";
@@ -737,6 +756,8 @@ switch ($Step) {
     'usage' { Run 'race' { [T]::UsageRace(90) } }
     'admin3' {
         Run 'linux-home' { [T]::LinuxOne('C:\lab\home2', 1000, 0x41ED) + ', ' + [T]::LinuxOne('C:\lab\home2\shared.txt', 1000, 0x81B6) }
+        Run 'trailing-backslash' { New-Item -ItemType Directory -Force C:\lab\slash | Out-Null; Set-Content C:\lab\slash\f.txt 'x'; [T]::Slash('C:\lab\slash', "$env:LOCALAPPDATA\Microsoft\WindowsApps\winget.exe") }
+        Run 'store-alias' { try { $o = & "$env:LOCALAPPDATA\Microsoft\WindowsApps\winget.exe" --version 2>&1; "winget exit $LASTEXITCODE $o" } catch { "winget failed: $(($_.Exception.Message -split 'At ')[0])" } }
     }
     'mknod' { Run 'inode' { [T]::MknodInode() } }
     'zero' { Run 'past-the-end' { [T]::Zero() } }

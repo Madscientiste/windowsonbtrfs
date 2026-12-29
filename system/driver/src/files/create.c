@@ -4837,7 +4837,7 @@ static NTSTATUS open_file(PDEVICE_OBJECT DeviceObject, _Requires_lock_held_(_Cur
     file_ref *related, *fileref = NULL;
     POOL_TYPE pool_type = IrpSp->Flags & SL_OPEN_PAGING_FILE ? NonPagedPool : PagedPool;
     ACCESS_MASK granted_access;
-    bool loaded_related = false, reparse_list = false;
+    bool loaded_related = false, reparse_list = false, must_be_dir = false;
     unsigned int tries = 0;
     UNICODE_STRING fn;
 
@@ -4981,6 +4981,10 @@ static NTSTATUS open_file(PDEVICE_OBJECT DeviceObject, _Requires_lock_held_(_Cur
         goto exit;
     }
 
+    // As on NTFS, a name that ends in a backslash must be a folder. Store app aliases rely on it.
+    must_be_dir = !(IrpSp->Flags & SL_OPEN_TARGET_DIRECTORY) && fn.Length > sizeof(WCHAR) &&
+                  fn.Buffer[(fn.Length / sizeof(WCHAR)) - 1] == '\\';
+
     if (RequestedDisposition == FILE_OPEN && !(IrpSp->Flags & SL_OPEN_TARGET_DIRECTORY) && (!related || related == Vcb->root_fileref) &&
         is_reparse_list_name(&fn)) {
         // It shows the whole disk, so NTFS keeps it for administrators.
@@ -5060,6 +5064,16 @@ loaded:
     if (NT_SUCCESS(Status) && fileref->deleted)
         Status = STATUS_OBJECT_NAME_NOT_FOUND;
 
+    // A Linux symbolic link can point to a folder, so its target decides.
+    if (NT_SUCCESS(Status) && must_be_dir &&
+        (fileref->fcb->ads || (fileref->fcb->type != BTRFS_FT_DIR && fileref->fcb->type != BTRFS_FT_SYMLINK))) {
+        Status = STATUS_NOT_A_DIRECTORY;
+
+        free_fileref(fileref);
+
+        goto exit;
+    }
+
     if (NT_SUCCESS(Status)) {
         if (RequestedDisposition == FILE_CREATE) {
             TRACE("file already exists, returning STATUS_OBJECT_NAME_COLLISION\n");
@@ -5088,6 +5102,8 @@ loaded:
 
         if (NT_SUCCESS(Status) && reparse_list)
             ((struct _ccb*)FileObject->FsContext2)->reparse_list = true;
+    } else if (must_be_dir && !(options & FILE_DIRECTORY_FILE)) {
+        Status = STATUS_NOT_A_DIRECTORY;
     } else {
         Status = file_create(Irp, Vcb, FileObject, related, loaded_related, &fn, RequestedDisposition, options, rollback);
 
