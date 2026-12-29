@@ -560,8 +560,8 @@ fn allow_firmware_access() -> Result<()> {
 }
 
 /// Adds our entry to the firmware's boot list, after the other systems. The next start goes to it, because Windows
-/// still has to finish its setup.
-pub fn add_boot_entry(name: &str, partition: &BootPartition, file: &str) -> Result<()> {
+/// still has to finish its setup. The inner error says why that part failed: a person can pick the entry instead.
+pub fn add_boot_entry(name: &str, partition: &BootPartition, file: &str) -> Result<Result<()>> {
     allow_firmware_access()?;
     let order = read_variable("BootOrder")?.unwrap_or_default();
     for number in 0..0x1000 {
@@ -573,8 +573,11 @@ pub fn add_boot_entry(name: &str, partition: &BootPartition, file: &str) -> Resu
                 value.is_some_and(|value| firmware::is_system(&value))
             };
             let order = firmware::order_with(number, &order, is_system);
-            write_variable("BootOrder", &order)?;
-            return write_variable("BootNext", &number.to_le_bytes());
+            if let Err(error) = write_variable("BootOrder", &order) {
+                write_variable(&variable, &[]).ok(); // an empty value removes it
+                return Err(error);
+            }
+            return Ok(write_variable("BootNext", &number.to_le_bytes()));
         }
     }
     bail!("the firmware's boot list is full")

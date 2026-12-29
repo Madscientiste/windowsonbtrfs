@@ -49,7 +49,8 @@ ours, for when the normal one stops on an error screen.
 
 The new Windows comes after the other systems in the computer's boot list, so the computer still starts what it started
 before. Only the first start goes to the new Windows by itself. Windows restarts during its setup: pick "Windows on
-btrfs" in the computer's boot menu each time, until you see the desktop.
+btrfs" in the computer's boot menu each time, until you see the desktop. The key for that menu is often F12, F11 or
+Esc. If the other system starts instead, nothing is lost: restart and pick again.
 
 The installer turns off Fast Startup. With it, each shutdown is a hibernation: Linux could change the disk under the
 saved session, and a snapshot could come back at the next normal start.
@@ -66,16 +67,37 @@ wob-install install --disk 0 --free-space 3221225472
 - **`--free-space START`:** installs in the free space that starts at that byte. `disks` prints the number.
 - **`--erase-disk`:** erases the whole disk first.
 - **`--size BYTES`:** uses only that much for the new partitions, and leaves the rest free.
-- **`restore-partitions --disk N --file FILE`:** puts back the partition table from before an installation. The
-  installer keeps it on the stick, as `wob\partition-table-disk0-1.gpt`. A Linux can put it back too, with
-  `sgdisk --load-backup=FILE /dev/DISK`. It only changes the list of partitions, not what is in them.
 - **`--image N`:** picks the Windows edition in the install file. The default is 1.
 
 With `--json`, each line is one JSON object, for a program that shows the progress. Its `event` field is
-`disk`, `step`, `progress`, `done` or `error`.
+`disk`, `step`, `progress`, `done`, `restored` or `error`.
 
 The log is `wob-install.log`, on the stick and on the new boot partition. When something fails, the installer
 removes its new partitions, so you can try again.
+
+## Put the old partition table back
+
+The partition table is the list that says where each partition of a disk starts and ends. The installer saves it on the
+stick before it changes a disk. If something went wrong, this puts it back:
+
+1. Rename `wob\start.cmd` on the stick to `start.off`. The small Windows then stops at a command prompt.
+2. Start the computer from the stick. Its letter is often `D:`, and `dir D:\wob` shows whether it is.
+3. `D:\wob\wob-install disks` shows the number of each disk. The number can differ from the one in the file's name.
+4. Run this with your own numbers:
+
+   ```sh
+   D:\wob\wob-install restore-partitions --disk 0 --file D:\wob\partition-table-disk0-1.gpt
+   ```
+
+- **The file's name:** `disk0` is the number that the disk had that day. The last number counts up, so 1 is the oldest
+  copy. `wob-install.log` names the copy of each installation.
+- **What it can't do:** it only brings back the list. After `--erase-disk`, the data is gone. The entry "Windows on
+  btrfs" stays in the computer's boot list.
+- **When it refuses:** a partition newer than the copy would be lost, or the disk is not the one from the copy. It says
+  which. `--replace` does it anyway.
+- **Undo:** it first saves the table of that moment as `before-restore-disk0-1.gpt`, beside the copy.
+
+From a Linux, `sgdisk --load-backup=FILE /dev/DISK` does the same, without these checks.
 
 ## The code
 

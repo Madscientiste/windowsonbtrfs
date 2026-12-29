@@ -1,3 +1,5 @@
+use std::path::PathBuf;
+
 use serde::Serialize;
 
 use crate::plan::{Disk, Space};
@@ -22,6 +24,10 @@ pub enum Event<'a> {
     },
     Done {
         seconds: u64,
+    },
+    /// The old partition table is back. `before` is a copy of the one that it replaced.
+    Restored {
+        before: Option<PathBuf>,
     },
     Error {
         message: String,
@@ -77,6 +83,12 @@ impl Reporter {
             Event::Step { name, number, of } => println!("[{number}/{of}] {name}"),
             Event::Progress { percent } => println!("  {percent} %"),
             Event::Done { seconds } => println!("done in {seconds} s"),
+            Event::Restored { before } => {
+                println!("the old partition table is back");
+                if let Some(before) = before {
+                    println!("the one from just before is in {}", before.display());
+                }
+            }
             Event::Error { message } => eprintln!("error: {message}"),
         }
     }

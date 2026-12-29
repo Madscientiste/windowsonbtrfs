@@ -23,7 +23,8 @@ others are the same afterwards. It refuses a btrfs that spans several partitions
 old MBR table.
 
 Before it changes the partition, the tool saves the old partition table in `C:\ProgramData\WindowsOnBtrfs`, and prints
-the name of the file. Copy it to a USB stick. `sgdisk --load-backup=FILE /dev/DISK` puts it back from a Linux.
+the name of the file. `--copy-to D:\` keeps it on a USB stick instead, which is safer: a copy on the same disk helps
+nobody when that disk doesn't start. `sgdisk --load-backup=FILE /dev/DISK` puts it back from a Linux.
 
 ## How a shrink stays safe
 
