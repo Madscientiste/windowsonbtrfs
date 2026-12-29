@@ -487,6 +487,7 @@ public static class T {
     [StructLayout(LayoutKind.Sequential)] struct OATTR { public int Length; public IntPtr RootDirectory; public IntPtr ObjectName; public uint Attributes; public IntPtr SecurityDescriptor; public IntPtr Qos; }
     [DllImport("ntdll.dll")] static extern int NtCreateFile(out IntPtr h, uint access, ref OATTR oa, out IOSB iosb, IntPtr alloc, uint attrs, uint share, uint disp, uint options, IntPtr ea, uint ealen);
     [DllImport("kernel32.dll")] static extern IntPtr VirtualAlloc(IntPtr a, UIntPtr size, uint type, uint prot);
+    [DllImport("kernel32.dll", SetLastError = true)] static extern bool ReadFile(IntPtr h, byte[] buf, uint n, out uint read, IntPtr ov);
     [DllImport("kernel32.dll", SetLastError = true)] static extern bool WriteFile(IntPtr h, byte[] buf, uint n, out uint written, IntPtr ov);
     [DllImport("kernel32.dll", SetLastError = true)] static extern bool FlushFileBuffers(IntPtr h);
     [DllImport("advapi32.dll", SetLastError = true)] static extern bool SetThreadToken(IntPtr thread, IntPtr token);
@@ -857,40 +858,54 @@ public static class T {
         return "largest folder rules " + St(s) + ", new folder inside " + St(Child(d + @"\sub", 0x21));
     }
 
-    static int RenameToData(IntPtr st) {
-        byte[] nb = Encoding.Unicode.GetBytes("::$DATA");
+    static int RenameTo(IntPtr h, string name) {
+        byte[] nb = Encoding.Unicode.GetBytes(name);
         IntPtr ri = Mem(20 + nb.Length, 0);
         Marshal.WriteByte(ri, 0, 1); Marshal.WriteInt32(ri, 16, nb.Length); Marshal.Copy(nb, 0, IntPtr.Add(ri, 20), nb.Length);
         IOSB io;
-        return NtSetInformationFile(st, out io, ri, (uint)(20 + nb.Length), 10);
+        return NtSetInformationFile(h, out io, ri, (uint)(20 + nb.Length), 10);
     }
-    public static string StreamMake(string name) {
-        string f = Dir + @"\" + name;
-        File.WriteAllBytes(f, new byte[0]);
-        IntPtr st = CreateFileW(f + ":s", 0x40000000, 7, IntPtr.Zero, 1, 0, IntPtr.Zero);
-        byte[] text = Encoding.ASCII.GetBytes("text that was written into the stream");
+    static string Filled(string f, int size) {
+        IntPtr h = CreateFileW(f, 0x40000000, 7, IntPtr.Zero, 1, 0, IntPtr.Zero);
         uint done;
-        bool ok = WriteFile(st, text, (uint)text.Length, out done, IntPtr.Zero);
-        CloseHandle(st);
-        return "stream of " + done + " bytes " + ok;
+        bool ok = WriteFile(h, Encoding.ASCII.GetBytes(new string('s', size)), (uint)size, out done, IntPtr.Zero);
+        CloseHandle(h);
+        return ok && done == size ? "" : "write failed, ";
     }
-    // The stream of an empty file becomes the file's data, as on NTFS.
-    public static string StreamToData(string name) {
-        string f = Dir + @"\" + name;
+    static string Whole(string f, int size) {
+        IntPtr h = CreateFileW(f, 0x80000000, 7, IntPtr.Zero, OPEN_EXISTING, 0, IntPtr.Zero);
+        if (h == Bad) return "can't be opened " + Marshal.GetLastWin32Error();
+        byte[] b = new byte[size + 1];
+        uint done;
+        bool ok = ReadFile(h, b, (uint)b.Length, out done, IntPtr.Zero);
+        CloseHandle(h);
+        return ok && Encoding.ASCII.GetString(b, 0, (int)done) == new string('s', size) ? "whole" : "changed";
+    }
+    // A stream must not become the file's data, nor the reverse. The second case holds an old handle whose name is gone.
+    public static string StreamToData(string name, bool oldHandle) {
+        string f = Dir + @"\" + name, r = Filled(f, 0) + Filled(f + ":s", 9000);
+        IntPtr old = IntPtr.Zero;
+        if (oldHandle) {
+            CreateHardLinkW(f + ".2", f, IntPtr.Zero);
+            old = CreateFileW(f + ".2", 0xC0010000, 7, IntPtr.Zero, OPEN_EXISTING, 0, IntPtr.Zero);
+            File.Delete(f + ".2");
+        }
         IntPtr st = CreateFileW(f + ":s", 0x00110080, 7, IntPtr.Zero, OPEN_EXISTING, 0, IntPtr.Zero);
-        if (st == Bad) return "open of the stream failed " + Marshal.GetLastWin32Error();
-        int s = RenameToData(st);
+        r += "rename " + St(RenameTo(st, "::$DATA"));
         CloseHandle(st);
-        return "rename " + St(s) + ", " + Read(f);
+        if (oldHandle) {
+            uint done;
+            r += ", write by the old handle " + WriteFile(old, new byte[] { 1 }, 1, out done, IntPtr.Zero);
+            CloseHandle(old);
+        }
+        return r + ", size " + Size(f) + ", stream " + Whole(f + ":s", 9000);
     }
-    // A file with a second name keeps its old fcb under that name, so the rename is refused.
-    public static string StreamLinked() {
-        StreamMake("linked.txt");
-        bool linked = CreateHardLinkW(Dir + @"\linked2.txt", Dir + @"\linked.txt", IntPtr.Zero);
-        IntPtr st = CreateFileW(Dir + @"\linked.txt:s", 0x00110080, 7, IntPtr.Zero, OPEN_EXISTING, 0, IntPtr.Zero);
-        int s = RenameToData(st);
-        CloseHandle(st);
-        return "second name " + linked + ", rename " + St(s) + ", size " + Size(Dir + @"\linked2.txt");
+    public static string DataToStream(string name) {
+        string f = Dir + @"\" + name, r = Filled(f, 9000);
+        IntPtr h = CreateFileW(f, 0x00110080, 7, IntPtr.Zero, OPEN_EXISTING, 0, IntPtr.Zero);
+        r += "rename " + St(RenameTo(h, ":s"));
+        CloseHandle(h);
+        return r + ", file " + Whole(f, 9000);
     }
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern bool CreateHardLinkW(string link, string existing, IntPtr sa);
 
@@ -904,7 +919,7 @@ public static class T {
         uint w;
         r += ", link written " + WriteFile(st, b, (uint)b.Length, out w, IntPtr.Zero);
         CloseHandle(h);
-        r += ", rename " + St(RenameToData(st));
+        r += ", rename " + St(RenameTo(st, "::$DATA"));
         CloseHandle(st);
         IntPtr q = Open(f, 0x80, REPARSE | BACKUP), o = Mem(16384, 0);
         int s = Fsctl(q, 0x900A8, IntPtr.Zero, 0, o, 16384);
@@ -1031,11 +1046,10 @@ switch ($Step) {
     'review4-reparse' { Run 'big' { [T]::BigReparse() } }
     'review4-ea' { Run 'big' { [T]::BigEa() } }
     'review4-sd' { Run 'big' { [T]::BigSd() } }
-    'review4-stream-make' { Run 'made' { [T]::StreamMake('settled.txt') } }
     'review4-stream' {
-        Run 'settled' { [T]::StreamToData('settled.txt') + ", streams left $(@(Get-Item C:\lab\results\settled.txt -Stream * | Where-Object Stream -ne ':$DATA').Count)" }
-        Run 'fresh' { [T]::StreamMake('fresh.txt') + ', ' + [T]::StreamToData('fresh.txt') }
-        Run 'linked' { [T]::StreamLinked() }
+        Run 'to-data' { [T]::StreamToData('to-data.txt', $false) }
+        Run 'to-data-old-handle' { [T]::StreamToData('old-handle.txt', $true) }
+        Run 'to-stream' { [T]::DataToStream('to-stream.txt') }
     }
     'review4-legacy' { Run 'legacy' { [T]::Legacy('C:\lab\results\legacy.exe') }; Run 'list' { [T]::ReparseList() } }
     'review4-races' { Run 'devices' { [T]::DevicesRace(30) }; Run 'filesystems' { [T]::FilesystemsRace(30) } }

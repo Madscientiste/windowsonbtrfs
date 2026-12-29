@@ -22,7 +22,6 @@ WINDOWS disk after races writable
 WINDOWS disk after reparse writable
 WINDOWS disk after sd writable
 WINDOWS disk after stream writable
-WINDOWS disk after stream-make writable
 WINDOWS disk after subvol writable
 WINDOWS mknod inode mknod fifo 0x00000000, a new inode, name with a backslash 0xC0000033
 WINDOWS ranges kernel-address 0xC0000005 0 bytes
@@ -47,16 +46,15 @@ WINDOWS review3 sizes readable1.txt 19, readable2.txt 19, readable3.txt 19, read
 WINDOWS review3 stream-rename DOSATTRIB 0xC0000033, reparse 0xC0000033
 WINDOWS review3 txf-mark sparse on a read handle 0xC0000022, then a writer outside allowed
 WINDOWS review4-ea big 16206 bytes 0x00000000, 16207 bytes 0xC0000050, 30000 bytes 0xC0000050
-WINDOWS review4-legacy legacy overwrite 0x00000000, stream 0x00000000, link written True, rename 0xC0000022, now a symbolic link no
+WINDOWS review4-legacy legacy overwrite 0x00000000, stream 0x00000000, link written True, rename 0xC00000BB, now a symbolic link no
 WINDOWS review4-legacy list open 0xC0000022
 WINDOWS review4-races devices 0x00000000, race done
 WINDOWS review4-races filesystems 0x00000000, race done
 WINDOWS review4-reparse big file 16216 0x00000000, file 16217 0xC0000278, file 16384 0xC0000278, folder 16384 0xC0000278
 WINDOWS review4-sd big 100 entries 0x00000000, 600 entries 0xC0000079
-WINDOWS review4-stream fresh stream of 37 bytes True, rename 0x00000000, reads text that was written into the stream
-WINDOWS review4-stream linked second name True, rename 0xC000000D, size 0
-WINDOWS review4-stream settled rename 0x00000000, reads text that was written into the stream, streams left 0
-WINDOWS review4-stream-make made stream of 37 bytes True
+WINDOWS review4-stream to-data rename 0xC00000BB, size 0, stream whole
+WINDOWS review4-stream to-data-old-handle rename 0xC00000BB, write by the old handle True, size 1, stream whole
+WINDOWS review4-stream to-stream rename 0xC00000BB, file whole
 WINDOWS review4-subvol subvol-ident normal 0x00000000, identification (set True) 0xC00000A5, normal again 0x00000000
 WINDOWS review4-subvol subvol-race no request answered 'write protected', other answers 0
 WINDOWS safe administrator False
