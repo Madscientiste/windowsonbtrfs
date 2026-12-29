@@ -1561,6 +1561,7 @@ uint32_t inherit_mode(fcb* parfcb, bool is_dir);
 // in linux-rules.c
 NTSTATUS linux_rules_acl(fcb* fcb, ACL* dacl, PSID owner, PSID group, ACL** out);
 void linux_rules_changed(fcb* fcb);
+NTSTATUS copy_folder_rules(file_ref* fileref, SECURITY_DESCRIPTOR** out) __attribute__((nonnull(1,2)));
 NTSTATUS current_linux_rules(file_ref* fileref, PIRP Irp);
 void remember_identity(file_ref* fileref);
 void inherit_identity(fcb* fcb, struct _fcb* parent, PUNICODE_STRING name, struct _fcb* replaced, bool keep_sd);
