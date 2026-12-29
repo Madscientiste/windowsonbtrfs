@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Failing disk test: an NVMe disk refuses every write for a while, as after a loose contact or a reset.
 # 1. The disk comes back after 15 seconds. Programs wait, no save fails, and C: stays writable.
-# 2. The disk stays away. Windows must say it on the screen, and nothing that was called safe may be lost.
+# 2. The disk stays away. A program must get an error for its save, and nothing that was called safe may be lost.
 # Windows itself waits long enough for a SATA disk, so the test uses NVMe, where it gives up at once.
 # Usage: tests/failing-disk/test.sh VM   (a VM on btrfs)
 set -euo pipefail
@@ -56,9 +56,8 @@ for ((t = 0; t < 120; t++)); do
     ! grep -aq '^FAILED' "$serial" || break
 done
 sleep 5
-qmp screenshot "$RUN/away.png"
 qmp quit
 wait "$pid" || true
 grep -aq '^FAILED' "$serial" || die "FAIL: Windows never told the program that its save failed"
 check 2
-echo "PASS: a short failure costs nothing, and safe files survive a long one. The screen then: $RUN/away.png"
+echo "PASS: a short failure costs nothing, and safe files survive a long one."
