@@ -575,6 +575,28 @@ static void find_boot_identifier(EFI_BOOT_SERVICES* bs, EFI_HANDLE image_handle,
     hive->Close(hive);
 }
 
+/* The kernel only turns on the processor states the loader allows. Without AVX, programs that look at the
+ * processor and not at Windows crash. This is what winload allows, without AMX (needs a larger kernel stack)
+ * and without the separate save area for processor traces. */
+static uint64_t allowed_xsave_features() {
+    static const uint64_t wanted = 0xdff;
+    int regs[4];
+    uint64_t user, supervisor = 0;
+
+    __cpuid(regs, 1);
+    if (!(regs[2] & (1 << 26))) // no XSAVE
+        return 0;
+
+    __cpuidex(regs, 0xd, 0);
+    user = ((uint64_t)(uint32_t)regs[3] << 32) | (uint32_t)regs[0];
+
+    __cpuidex(regs, 0xd, 1);
+    if ((regs[0] & 0xa) == 0xa) // compact format, and XSAVES
+        supervisor = ((uint64_t)(uint32_t)regs[3] << 32) | (uint32_t)regs[2];
+
+    return (user & wanted) | (supervisor & wanted);
+}
+
 template<typename T>
 static EFI_STATUS initialize_extension_block(loader_store* store, T& extblock, uint16_t version, uint16_t build,
                                              uint16_t revision) {
@@ -626,6 +648,11 @@ static EFI_STATUS initialize_extension_block(loader_store* store, T& extblock, u
     if constexpr (requires { T::KernelLargeStackSize; }) {
         if (build >= WIN11_BUILD_24H2)
             extblock.KernelLargeStackSize = 0x12000;
+    }
+
+    if constexpr (requires { T::XsaveAllowedFeatures; }) {
+        extblock.XsaveAllowedFeatures = allowed_xsave_features();
+        extblock.XsaveFlags = 0x58; // may use: XSAVEOPT, the compact format, XFD
     }
 
     if (kdnet_loaded) {
