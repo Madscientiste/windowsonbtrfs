@@ -15,7 +15,7 @@
 # Watch any running VM with a VNC viewer on 127.0.0.1:5900+VNC (default VNC=1, port 5901).
 # When Windows crashes, the VM stops and DIR/crash.log has the error's code. CRASH=pause freezes it instead.
 # MEM sets the VM memory (default 6G). HYPERV=0 hides the Hyper-V features from Windows:
-# upstream Quibble can hang with them. NESTED=1 lets Windows start its own hypervisor. DISK_BUS=nvme makes the system disk an NVMe one, as in a laptop.
+# an older Quibble could hang with them. NESTED=1 lets Windows start its own hypervisor. DISK_BUS=nvme makes the system disk an NVMe one, as in a laptop.
 # DISK2=FILE.qcow2 adds a second NVMe disk. The firmware's own boot list then decides what starts, or
 # BOOT_DISK2=1 starts the second disk's default loader. "run" writes to FILE itself, not to a copy.
 # RECORD=1 keeps every write and flush of the system disk in DIR/writes.log, for tools/lab/lose-writes.sh.
