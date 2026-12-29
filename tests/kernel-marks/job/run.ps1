@@ -114,6 +114,11 @@ Check 'marks above what a file can hold together are refused' {
     Same ([Marks]::Set("$dir\large", 'WOB.B', $size)) '0xC0000050'
     Same ([Marks]::List("$dir\large")) 'WOB.A'
 }
+# The app service asks so for the files of each package that comes with Windows, at its first start.
+Check 'marks asked by name on a file without marks come back empty' {
+    'x' | Set-Content "$dir\no-marks"
+    Same ([Marks]::Query("$dir\no-marks", '$KERNEL.PURGE.APPXFICACHE', 'WOB.X')) '0x00000000 $KERNEL.PURGE.APPXFICACHE=0 WOB.X=0'
+}
 Check 'Windows can ask if short names are made' {
     $ntfs = (Get-Volume C).FileSystemType -eq 'NTFS' -and -not $btrfs
     Same ([Marks]::ShortNames('C:\')) $ntfs
@@ -150,6 +155,18 @@ Check 'a write raises the number at once, while the file stays open' {
     $n += [Marks]::Number($f)
     Say "MARKS INFO numbers: before, first write, second write, 5 s later, closed: $n"
     if ($n[1] -le $n[0]) { throw "still $($n[0])" }
+}
+Check 'a write after a close record raises the number, while the file stays open' {
+    $f = "$dir\held-close"
+    'x' | Set-Content $f
+    $s = [Marks]::Writer($f)
+    try {
+        $s.WriteByte(1); $s.Flush()
+        $closed = [Marks]::Close($f)
+        $s.WriteByte(1); $s.Flush()
+        $n = [Marks]::Number($f)
+    } finally { $s.Dispose() }
+    if ($n -le $closed) { throw "still $closed" }
 }
 # What NTFS does, measured on the NTFS VM: the mark goes when the data or its size changes.
 foreach ($change in 'append', 'same byte', 'grow', 'shrink', 'mapped', 'overwrite', 'zero', 'reparse', 'transaction') {

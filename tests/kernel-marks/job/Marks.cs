@@ -100,6 +100,36 @@ public static class Marks {
         }
     }
 
+    // NtQueryEaFile with a list of names: its status, then each entry returned as name=value length.
+    public static string Query(string path, params string[] names) {
+        var list = new List<byte>();
+        for (int i = 0; i < names.Length; i++) {
+            var entry = new List<byte> { 0, 0, 0, 0, (byte)names[i].Length };
+            entry.AddRange(Encoding.ASCII.GetBytes(names[i]));
+            entry.Add(0);
+            while (i < names.Length - 1 && entry.Count % 4 != 0) entry.Add(0);
+            if (i < names.Length - 1) BitConverter.GetBytes(entry.Count).CopyTo(entry.ToArray(), 0);
+            var e = entry.ToArray();
+            if (i < names.Length - 1) BitConverter.GetBytes(e.Length).CopyTo(e, 0);
+            list.AddRange(e);
+        }
+        var data = new byte[4096];
+        var at = Marshal.AllocHGlobal(list.Count);
+        Marshal.Copy(list.ToArray(), 0, at, list.Count);
+        uint result;
+        using (var file = Open(path))
+            result = NtQueryEaFile(file, new long[2], data, data.Length, false, at, list.Count, IntPtr.Zero, true);
+        Marshal.FreeHGlobal(at);
+        var text = "0x" + result.ToString("X8");
+        if (result != 0) return text;
+        for (int i = 0; ; ) {
+            text += " " + Encoding.ASCII.GetString(data, i + 8, data[i + 5]) + "=" + BitConverter.ToUInt16(data, i + 6);
+            int next = BitConverter.ToInt32(data, i);
+            if (next == 0) return text;
+            i += next;
+        }
+    }
+
     public static string ShortNames(string path) {
         bool enabled;
         using (var file = Open(path))
