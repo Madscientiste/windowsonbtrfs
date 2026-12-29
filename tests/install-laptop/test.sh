@@ -3,6 +3,7 @@
 #   disk 0: free space where an NTFS partition was, and the current Windows on NTFS
 #   disk 1: an Arch Linux on one btrfs over two partitions, swap, and the only boot partition, which both systems share
 # The new Windows must reach the desktop from its own boot entry. The Linux must not change, and the old Windows must start.
+# Limine must still start the Linux after the installation, and no Windows may put itself in front of it.
 # Usage: tests/install-laptop/test.sh [VM]     (needs apps/installer/build.sh first)
 #   VM: the base VM that plays the current Windows, win11 by default
 set -euo pipefail
@@ -76,7 +77,15 @@ ESP=$((2833 * MIB))
 mformat -i "$TMP/two.raw@@$ESP" -F -v ARCH -T $((512 * 2048)) ::
 mkdir "$TMP/files"
 mcopy -s -i "$TMP/esp.raw" ::/ "$TMP/files/"
-echo "Limine" >"$TMP/files/limine.conf"
+fetch https://raw.githubusercontent.com/limine-bootloader/limine/v11.4.1-binary/BOOTX64.EFI \
+    333f7a69379b1f47e019be215885cdc078b9edd6e9255cbe2f706d6c5ec0ef06 "$LAB/cache/limine/limine-11.4.1.efi"
+"$ROOT/tools/lab/linux-vm.sh" prepare
+mkdir -p "$TMP/files/EFI/limine" "$TMP/first"
+cp "$LAB/cache/limine/limine-11.4.1.efi" "$TMP/files/EFI/limine/limine.efi"
+cp "$HERE/limine.conf" "$TMP/files/EFI/limine/"
+cp "$LAB/cache/linux-vm/vmlinuz" "$TMP/files/vmlinuz-linux"
+install -m 755 "$HERE/start-init.sh" "$TMP/first/init"
+(cat "$LAB/cache/linux-vm/base.cpio" && cd "$TMP/first" && echo init | cpio -o -H newc --quiet) >"$TMP/files/initramfs-linux.img"
 mcopy -s -i "$TMP/two.raw@@$ESP" "$TMP/files"/* ::/
 truncate -s 1280M "$TMP/root1.raw" "$TMP/root2.raw"
 mkfs.btrfs -q -L arch -d single -m dup "$TMP/root1.raw" "$TMP/root2.raw" 2>/dev/null
@@ -123,8 +132,39 @@ mcopy -i "$stick@@1M" "$ROOT"/tools/lab/answer/{specialize,finish,lab-runner}.ps
 
 echo "Installing. Watch: VNC 127.0.0.1:$((5900 + ${VNC:-1}))"
 fw_vars() { uvx --quiet --from virt-firmware==26.12.1 virt-fw-vars -i "$@" 2>/dev/null; }
-# The laptop starts Limine first. Its file is no program here.
-fw_vars "$BASE/vars.fd" -o "$RUN/vm/vars.fd" --append-boot-filepath '\EFI\limine\limine.efi'
+# first IN OUT ENTRY [AFTER]: puts an entry first in the boot list.
+first() {
+    fw_vars "$1" --output-json "$TMP/vars.json" || return 1
+    python3 -I "$HERE/boot-order.py" "$TMP/vars.json" "$TMP/first.json" "${@:3}" || return 1
+    fw_vars "$1" -o "$TMP/vars.fd" --set-json "$TMP/first.json" || return 1
+    mv "$TMP/vars.fd" "$2"
+}
+# without IN OUT TEXT: leaves an entry out of the boot list.
+without() {
+    local entry
+    entry="$(fw_vars "$1" --print | sed -n "s/^\(Boot[0-9A-F]*\) .*$3.*/\1/p")"
+    [ -n "$entry" ] || die "FAIL: no $3 in the boot list"
+    fw_vars "$1" -o "$2" --delete "$entry"
+}
+# starts_linux WHEN VARS: the computer must start Limine, and Limine must start the Linux. Both disks stay as they are.
+# The installer's choice for the next start only is left out.
+starts_linux() {
+    local log="$RUN/limine-${1// /-}.log"
+    qemu-img create -q -f qcow2 -b "$one" -F qcow2 "$TMP/one.qcow2"
+    qemu-img create -q -f qcow2 -b "$two" -F qcow2 "$TMP/two.qcow2"
+    fw_vars "$2" -o "$TMP/linux.fd" --delete BootNext
+    timeout 3m qemu-system-x86_64 -name lab-limine -machine q35,accel=kvm -cpu host -smp 2 -m 2G -no-reboot \
+        -drive "if=pflash,format=raw,readonly=on,file=$OVMF_CODE" -drive "if=pflash,format=raw,file=$TMP/linux.fd" \
+        -drive "if=none,id=one,file=$TMP/one.qcow2,format=qcow2" -device nvme,serial=lab,drive=one \
+        -drive "if=none,id=two,file=$TMP/two.qcow2,format=qcow2" -device nvme,serial=lab2,drive=two \
+        -display none -monitor none -nic none -serial "file:$log" || true
+    grep -aq '^LINUX-STARTED' "$log" || die "FAIL: Limine did not start the Linux $1, see $log"
+}
+
+# The laptop starts Limine first.
+fw_vars "$BASE/vars.fd" -o "$TMP/laptop.fd" --append-boot-filepath '\EFI\limine\limine.efi'
+first "$TMP/laptop.fd" "$RUN/vm/vars.fd" limine.efi
+starts_linux "before the installation" "$RUN/vm/vars.fd"
 cp -r "$BASE/tpm" "$RUN/vm/tpm"
 start=$SECONDS
 timeout 40m qemu-system-x86_64 -name lab-install-laptop -machine q35,accel=kvm -cpu host -smp 4 -m "${MEM:-4G}" \
@@ -140,12 +180,10 @@ mcopy -n -i "$stick@@1M" ::/wob/disks.json ::/wob-install.log "$RUN/" || die "FA
 echo "installed in $((SECONDS - start)) s"
 same "during the installation"
 fw_vars "$RUN/vm/vars.fd" --print | grep '^Boot' >"$RUN/boot-list.txt"
-fw_vars "$RUN/vm/vars.fd" --output-json "$TMP/vars.json"
+starts_linux "after the installation" "$RUN/vm/vars.fd"
 # The new Windows must come last. The test then puts it first, as a person who picks it at each start.
-python3 -I "$HERE/boot-order.py" "$TMP/vars.json" "$TMP/first.json" ||
+first "$RUN/vm/vars.fd" "$RUN/vm/vars.fd" "Windows on btrfs" limine.efi ||
     die "FAIL: the new Windows starts before the systems that were there, see $RUN/boot-list.txt"
-fw_vars "$RUN/vm/vars.fd" -o "$TMP/vars.fd" --set-json "$TMP/first.json"
-cp "$TMP/vars.fd" "$RUN/vm/vars.fd"
 
 ln -s "$RUN/vm" "$LAB/vms/$name"
 xorriso -as mkisofs -quiet -J -V LABANSWER -o "$RUN/vm/answer.iso" "$ROOT/tools/lab/answer"
@@ -159,7 +197,14 @@ for job in boot install; do
 done
 # The second disk's own loader is Microsoft's, and starts the old Windows. That one was installed on a SATA disk,
 # and Windows can't start when its disk becomes an NVMe one.
+# The lab's firmware would start Limine before it, so Limine's entry is left out here.
+without "$RUN/vm/vars.fd" "$TMP/old.fd" 'limine\.efi'
+mv "$TMP/old.fd" "$RUN/vm/vars.fd"
 DISK_BUS=sata BOOT_DISK2=1 RUN_DIR="$RUN/old" "$ROOT/tools/lab/vm.sh" run "$name" "$HERE/old" >"$RUN/old.log" 2>&1 ||
     die "FAIL: the old Windows, see $RUN/old.log"
 [ "$before" = "$(linux_hash)" ] || die "FAIL: the old Windows has changed the Linux"
-echo "PASS: both Windows start, and the Linux did not change ($((SECONDS - start)) s)"
+# The boot list as the last start of the new Windows left it. The test itself had put that Windows first, so only its
+# entry goes: whatever else stands in front of Limine now would start, and the Linux would not.
+without "$RUN/install/vars.fd" "$TMP/end.fd" 'title="Windows on btrfs"'
+starts_linux "at the end" "$TMP/end.fd"
+echo "PASS: both Windows start, Limine starts the Linux, and the Linux did not change ($((SECONDS - start)) s)"
