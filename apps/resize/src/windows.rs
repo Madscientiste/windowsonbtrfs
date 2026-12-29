@@ -5,6 +5,7 @@ use std::{
     fs::{File, OpenOptions},
     mem::{size_of, zeroed},
     os::windows::{fs::OpenOptionsExt, io::AsRawHandle},
+    path::{Path, PathBuf},
     ptr::null_mut,
 };
 
@@ -246,6 +247,12 @@ pub fn superblock_on_disk(state: &State) -> Result<Superblock> {
         superblock::SIZE,
     )?;
     Superblock::parse(&block)
+}
+
+/// Keeps a copy of the partition table, for wob-install or sgdisk.
+pub fn save_table(state: &State) -> Result<PathBuf> {
+    let data = std::env::var_os("ProgramData").context("Windows has no ProgramData folder")?;
+    wob_disk::windows::save_table(state.disk, &Path::new(&data).join("WindowsOnBtrfs"))
 }
 
 /// Gives the partition a new size. Its start stays. Returns the partitions as they are after.

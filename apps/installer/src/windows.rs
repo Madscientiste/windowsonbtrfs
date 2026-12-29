@@ -559,7 +559,8 @@ fn allow_firmware_access() -> Result<()> {
     )
 }
 
-/// Puts our entry first in the firmware's boot list. All other entries stay.
+/// Adds our entry to the firmware's boot list, after the other systems. The next start goes to it, because Windows
+/// still has to finish its setup.
 pub fn add_boot_entry(name: &str, partition: &BootPartition, file: &str) -> Result<()> {
     allow_firmware_access()?;
     let order = read_variable("BootOrder")?.unwrap_or_default();
@@ -567,7 +568,13 @@ pub fn add_boot_entry(name: &str, partition: &BootPartition, file: &str) -> Resu
         let variable = format!("Boot{number:04X}");
         if read_variable(&variable)?.is_none() {
             write_variable(&variable, &firmware::entry(name, partition, file))?;
-            return write_variable("BootOrder", &firmware::order_with(number, &order));
+            let is_system = |n: u16| {
+                let value = read_variable(&format!("Boot{n:04X}")).ok().flatten();
+                value.is_some_and(|value| firmware::is_system(&value))
+            };
+            let order = firmware::order_with(number, &order, is_system);
+            write_variable("BootOrder", &order)?;
+            return write_variable("BootNext", &number.to_le_bytes());
         }
     }
     bail!("the firmware's boot list is full")

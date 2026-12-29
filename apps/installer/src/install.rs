@@ -100,6 +100,10 @@ impl Job<'_> {
         };
         let plan = disk.plan(target, options.size)?;
         writeln!(self.log, "{plan:?}")?;
+        if disk.gpt {
+            let copy = wob_disk::windows::save_table(disk.number, &self.files)?;
+            writeln!(self.log, "the old partition table is in {}", copy.display())?;
+        }
         let made = windows::write_partitions(&disk, &plan)?;
         self.added = Some((disk.number, made.iter().map(|p| p.id).collect()));
         let of = |role| {

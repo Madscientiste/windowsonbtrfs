@@ -79,6 +79,7 @@ cp --reflink=auto "$STICK" "$stick"
 # The stick itself can be disk 0 or 1, and has no free space.
 printf '%s\r\n' "@set install=\"%~dp0wob-install.exe\" install --free-space $FREE" \
     '@for %%d in (0 1) do @%install% --disk %%d --image 99 & type "%~dp0..\wob-install.log" >>"%~dp0first-try.log"' \
+    '@for %%d in (0 1) do @"%~dp0wob-install.exe" restore-partitions --disk %%d --file "%~dp0partition-table-disk%%d-1.gpt" && echo restored %%d >>"%~dp0restored.txt"' \
     '@%install% --size 68719476736 --disk 0 || %install% --size 68719476736 --disk 1' '@wpeutil shutdown' >"$TMP/start.cmd"
 mcopy -o -i "$stick@@1M" "$TMP/start.cmd" ::/wob/
 mcopy -o -i "$stick@@1M" "$ROOT/tools/lab/answer/autounattend.xml" ::/wob/unattend.xml
@@ -95,7 +96,10 @@ if [ -n "${SECURE_BOOT:-}" ]; then
 fi
 
 echo "Installing. Watch: VNC 127.0.0.1:$((5900 + ${VNC:-1}))"
-cp "$OVMF_VARS" "$RUN/vm/vars.fd"
+# The firmware's list already has a system. Its file is no program, so the firmware tries it and goes on to the next.
+uvx --quiet --from virt-firmware==26.12.1 virt-fw-vars -i "$OVMF_VARS" -o "$RUN/vm/vars.fd" \
+    --append-boot-filepath '\EFI\Microsoft\Boot\bootmgfw.efi' 2>/dev/null
+part 0 "$MIB" "$TMP/table-before"
 start=$SECONDS
 timeout 40m qemu-system-x86_64 -name lab-install -machine q35,accel=kvm -cpu host -smp 4 -m "${MEM:-4G}" \
     -drive "if=pflash,format=raw,readonly=on,file=$OVMF_CODE" -drive "if=pflash,format=raw,file=$RUN/vm/vars.fd" \
@@ -108,9 +112,21 @@ timeout 40m qemu-system-x86_64 -name lab-install -machine q35,accel=kvm -cpu hos
 
 mcopy -n -i "$stick@@1M" ::/wob/first-try.log ::/wob-install.log "$RUN/" || die "FAIL: the installer left no log"
 grep -q '^removed the new partitions' "$RUN/first-try.log" || die "FAIL: the first try left its partitions, see $RUN/first-try.log"
+mcopy -n -i "$stick@@1M" '::/wob/partition-table-*' ::/wob/restored.txt "$RUN/" || die "FAIL: the installer kept no partition table"
+for copy in "$RUN"/partition-table-*; do
+    truncate -s "$(qemu-img info --output=json "$disk" | jq '."virtual-size"')" "$TMP/restored"
+    sgdisk --load-backup="$copy" "$TMP/restored" >/dev/null || die "FAIL: sgdisk refuses $copy"
+    cmp <(head -c 17408 "$TMP/restored") <(head -c 17408 "$TMP/table-before") || die "FAIL: $copy is not the table from before"
+done
 ! grep '^error:' "$RUN/wob-install.log" || die "FAIL: see $RUN/wob-install.log"
 echo "installed in $((SECONDS - start)) s"
 "$ROOT/tools/lab/check-disk.sh" "$disk" >"$RUN/check-1.txt" || die "FAIL: btrfs check, see $RUN/check-1.txt"
+
+list="$(uvx --quiet --from virt-firmware==26.12.1 virt-fw-vars -i "$RUN/vm/vars.fd" --print 2>/dev/null | grep '^Boot')"
+echo "$list" >"$RUN/boot-list.txt"
+number() { echo "$list" | sed -n "/$1/s/^Boot\([0-9A-F]\{4\}\).*/\1/p" | head -1; }
+[[ "$(echo "$list" | sed -n 's/^BootOrder *: boot order: //p')" == *"$(number 'Microsoft.*bootmgfw')"*"$(number 'title="Windows on btrfs"')"* ]] ||
+    die "FAIL: the new Windows starts before the system that was there, see $RUN/boot-list.txt"
 
 if [ -n "${SECURE_BOOT:-}" ]; then
     owner="$(uuidgen)"
