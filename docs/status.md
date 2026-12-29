@@ -5,8 +5,9 @@ Updated on 2026-12-28. The plan is in [plan.md](plan.md), the lab guide in
 
 ## Where it stands
 
-Windows 10 and Windows 11 start from btrfs in a VM. All of this ran on virtual disks only.
-The tests below ran on Windows 11, with our build of the btrfs driver.
+Windows 11 starts from btrfs in a VM. All of this ran on virtual disks only, with our build of the btrfs driver.
+Windows 10 does not start with our boot loader. Its kernel stops with error 0x100, which means that it does not
+know the layout of the data that the loader passes.
 
 - **Power cuts:** the test stopped Windows dead 20 times while it wrote. No file that Windows
   had called safe was lost, up to 948 files, and the disk check was clean each time. A real disk also loses
@@ -93,7 +94,6 @@ The NTFS tools we replace instead of repairing are in [alternatives.md](alternat
 - a yearly Windows version upgrade, and a real computer
 - the light sleep of recent laptops (Modern Standby), and hibernation on a real computer
 - a power cut that also loses what the disk had in its own cache
-- Windows 10 with the current driver and boot menu
 
 ## Speed
 
@@ -285,8 +285,7 @@ Administrators group. The computer is now `LAB-VM`, and `lab` is an administrato
 - **Windows takes the boot back:** once it can read its boot partition, it makes its own boot entry the first
   choice again. Our installer makes that entry point to our loader. A Windows that was converted from NTFS in the
   lab has Quibble in the place of Microsoft's file instead. Windows can then overwrite it with an update.
-- **Hyper-V features:** `tools/lab/vm.sh` turns them on. Upstream Quibble can hang with them,
-  so set `HYPERV=0` for its tests.
+- **Hyper-V features:** `tools/lab/vm.sh` turns them on. `HYPERV=0` turns them off.
 - **Windows 11 version:** the VM says build 26300, but its kernel is 26100.10248. The
   Quibble patch is for 26100, so no other VM is needed.
 - **Rattle:** its build asks for 32 GB of memory. The laptop has 31.5 GB, the devbox 62 GB.
