@@ -219,6 +219,11 @@ btrfs volumes in three ways, each for a measured reason. Evidence: test.
   mount manager.
 
 Measured over three boots: the device is started with no problem code and no restart wanted.
+
+**Later, every btrfs volume:** other btrfs volumes are now reported the same way, so they need no setup file
+either. Their hardware id is `BtrfsDataVolume`, and their device id starts with `Btrfs\Data-`. Only C: waits for
+its start, keeps its own name and can't be disabled. The old device id kept problem code 28 on such a volume from the
+older driver. Windows remembered that it had found no setup file for it.
 `Get-Volume` and `mountvol` show C: once. SysMain runs, and the driver's file stays the same.
 
 **What did not work:** four earlier tries gave the driver's bus device a volume interface instead.
