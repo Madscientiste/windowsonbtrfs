@@ -513,6 +513,7 @@ static NTSTATUS private_sd(fcb* fcb) {
         ExFreePool(fcb->sd);
 
     fcb->sd = (SECURITY_DESCRIPTOR*)sd;
+    fcb->sd_linux = false;
     fcb->sd_dirty = true;
     fcb->sd_deleted = false;
 
@@ -1163,7 +1164,8 @@ NTSTATUS txf_save(txn* t, file_ref* fileref) {
     copy->inode_item.nlink = 1;
     copy->inode_item.generation = copy->inode_item.transid = Vcb->superblock.generation;
     copy->created = true;
-    copy->sd_dirty = !!copy->sd;
+    copy->sd_linux = fcb->sd_linux;
+    copy->sd_dirty = copy->sd && !copy->sd_linux;
     copy->atts_changed = true;
     copy->reparse_xattr_changed = !!copy->reparse_xattr.Buffer;
     copy->ea_changed = !!copy->ea_xattr.Buffer;
@@ -1782,8 +1784,12 @@ static NTSTATUS undo_moved(device_extension* Vcb, root* subvol, note_data* note,
     else {
         Status = move_across_directories(fr, NULL, old_parent, &utf8, &name, NULL);
 
-        if (NT_SUCCESS(Status))
+        if (NT_SUCCESS(Status)) {
             old_parent = NULL; // the file holds that reference now
+
+            if (fr->fcb->sd_linux)
+                linux_rules_changed(fr->fcb);
+        }
     }
 
     ExReleaseResourceLite(fr->fcb->Header.Resource);
@@ -1806,6 +1812,7 @@ end:
 
 typedef struct {
     SECURITY_DESCRIPTOR* sd;
+    bool sd_linux;
     ANSI_STRING ea, reparse;
     LIST_ENTRY xattrs;
 } kept_properties;
@@ -1858,6 +1865,7 @@ static NTSTATUS copy_properties(struct _fcb* saved, kept_properties* p) {
             return STATUS_INSUFFICIENT_RESOURCES;
 
         RtlCopyMemory(p->sd, saved->sd, len);
+        p->sd_linux = saved->sd_linux;
     }
 
     if (!copy_string(&p->ea, &saved->ea_xattr) || !copy_string(&p->reparse, &saved->reparse_xattr)) {
@@ -1913,8 +1921,10 @@ static void restore_properties(struct _fcb* fcb, struct _fcb* saved, kept_proper
 
         fcb->sd = p->sd;
         p->sd = NULL;
+        fcb->sd_linux = p->sd_linux;
         fcb->sd_dirty = true;
-        fcb->sd_deleted = false;
+        fcb->sd_deleted = p->sd_linux;
+        linux_rules_changed(fcb);
     }
 
     replace_string(&fcb->ea_xattr, &p->ea);
