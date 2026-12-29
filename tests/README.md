@@ -82,6 +82,13 @@ with `KEEP=1` to look at the disks. A test makes small disks on top of a base VM
   mode must not pass in any spelling. A signer without the code signing use must be refused. A second
   signature inside the first must count. A 250-letter name must stay inside its message. It takes about
   15 seconds, and needs the boot loader's sources from one build.
+- **`loader-damage/test.sh`:** runs the boot loader's btrfs reader on Linux, on two small disks that it damages in
+  memory. With one bad copy of the index, every file must still be right. With no good copy left, the reader must
+  give an error, never wrong data. It then reads disks with made-up contents, to catch crashes. It takes about
+  20 seconds, and needs the boot loader's sources from one build.
+- **`damaged-copies/test.sh VM`:** the same with a real Windows. It damages the first copy of every index block of
+  the disk, then the first superblock (the block that the rest is found from). Each time, Windows must start and
+  find its files as they were.
 - **`secure-boot/test.sh VM`:** needs a VM with Secure Boot on, and tests our own loader. A good Windows must start. Then
   Windows asks for test mode, and the loader must ignore that. Windows also makes a driver without a
   signature inside a boot driver, and the loader must find it in a catalog. Last, Linux changes one

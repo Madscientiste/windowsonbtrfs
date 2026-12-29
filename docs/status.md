@@ -22,6 +22,11 @@ know the layout of the data that the loader passes.
 - **Safe small writes:** the driver now writes them to a small log, like Linux does. After a cut,
   Windows replays the log. A real Linux replays our log too, and Windows replays the log of Linux.
 - **Low memory:** Windows works through a long shortage of memory, with its page file on btrfs.
+- **Damaged index:** btrfs keeps two copies of its index. A test damages the first copy of each of its 43,000
+  blocks. Later it damages the first superblock (the block that the rest is found from). Windows starts each time,
+  and every file is right. A file's own data has one copy only. When that is damaged, the boot loader gives an
+  error instead of wrong data. The page file and the hibernation file have no checksums, so nothing can check them.
+  When the disk can't read its first superblock at all, Windows does not start, and Linux refuses the disk too.
 - **Microsoft's own loader:** our loader shows the menu, then Microsoft's starts Windows. Windows then runs
   memory integrity and Hyper-V, and gets processor fixes and a random kernel address. See
   [the boot loader](../system/bootloader/README.md).
@@ -219,6 +224,8 @@ Each fix has its own commit in `system/driver/`. The numbers below are those of 
   in each chunk. When it wrote that list for a new chunk, its search could land on the last entry of
   the chunk before, and it deleted that entry. Linux' check then found free space that the tree did not
   list. `tests/resize` showed it after a grow. The original WinBtrfs has the same bug.
+- **One damaged superblock hid the whole disk** (50): the driver can use a spare superblock. But to decide if a
+  disk is btrfs, it only looked at the first one. It now looks at the second one too.
 - **One wrong byte in the index** (our own bug, in an early version of 19): a write finished its
   bookkeeping after it had let go of its locks. A save could free that memory first, and the write then
   changed one byte of something else. Rule: finish everything before the locks are released.

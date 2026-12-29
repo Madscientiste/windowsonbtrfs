@@ -1202,6 +1202,7 @@ root* find_default_subvol(_In_ _Requires_lock_held_(_Curr_->tree_lock) device_ex
 
 void do_shutdown(PIRP Irp);
 bool check_superblock_checksum(struct btrfs_super_block* sb);
+bool find_good_superblock(PDEVICE_OBJECT device, PFILE_OBJECT fileobj, ULONG to_read, struct btrfs_super_block* sb);
 
 #ifdef _MSC_VER
 #define funcname __FUNCTION__
