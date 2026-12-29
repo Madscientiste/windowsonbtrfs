@@ -397,17 +397,6 @@ NTSTATUS capture_caller(PSECURITY_SUBJECT_CONTEXT subjcont) {
     return STATUS_BAD_IMPERSONATION_LEVEL;
 }
 
-// For a request that makes a file: its owner comes from the caller's token.
-NTSTATUS caller_may_act(void) {
-    SECURITY_SUBJECT_CONTEXT subjcont;
-    NTSTATUS Status = capture_caller(&subjcont);
-
-    if (NT_SUCCESS(Status))
-        SeReleaseSubjectContext(&subjcont);
-
-    return Status;
-}
-
 // The Linux user that the caller's Windows account is linked to, or UID_NOBODY when it has no link.
 static uint32_t linked_uid(PACCESS_TOKEN token) {
     TOKEN_USER* tu;

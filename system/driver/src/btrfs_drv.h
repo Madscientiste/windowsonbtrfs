@@ -1533,7 +1533,7 @@ NTSTATUS fileref_get_filename(file_ref* fileref, PUNICODE_STRING fn, USHORT* nam
 void insert_dir_child_into_hash_lists(fcb* fcb, dir_child* dc);
 void remove_dir_child_from_hash_lists(fcb* fcb, dir_child* dc);
 NTSTATUS duplicate_fcb(fcb* oldfcb, fcb** pfcb);
-NTSTATUS create_directory_fcb(device_extension* Vcb, root* r, fcb* parfcb, fcb** pfcb);
+NTSTATUS create_directory_fcb(device_extension* Vcb, root* r, fcb* parfcb, PSECURITY_SUBJECT_CONTEXT subjcont, fcb** pfcb);
 NTSTATUS rename_in_same_directory(file_ref* fileref, ccb* ccb, file_ref* related, ANSI_STRING* utf8, UNICODE_STRING* fnus, PIRP Irp);
 NTSTATUS move_across_directories(file_ref* fileref, ccb* ccb, file_ref* related, ANSI_STRING* utf8, UNICODE_STRING* fnus, PIRP Irp);
 void add_fcb_to_subvol(_In_ _Requires_exclusive_lock_held_(_Curr_->Vcb->fcb_lock) fcb* fcb);
@@ -1580,7 +1580,6 @@ void linux_rules_changed(fcb* fcb);
 bool linux_root(KPROCESSOR_MODE processor_mode);
 bool may_act_as(PSECURITY_SUBJECT_CONTEXT subjcont);
 NTSTATUS capture_caller(PSECURITY_SUBJECT_CONTEXT subjcont);
-NTSTATUS caller_may_act(void);
 bool linux_owner(fcb* fcb, KPROCESSOR_MODE processor_mode);
 NTSTATUS linux_change_allowed(fcb* fcb, ACCESS_MASK access, KPROCESSOR_MODE processor_mode, uint32_t uid, uint32_t gid, uint32_t mode);
 NTSTATUS copy_folder_rules(file_ref* fileref, SECURITY_DESCRIPTOR** out) __attribute__((nonnull(1,2)));
