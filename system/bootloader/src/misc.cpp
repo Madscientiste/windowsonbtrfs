@@ -752,7 +752,11 @@ const char* error_string(EFI_STATUS Status) {
 }
 
 char* stpcpy_utf16(char* dest, const wchar_t* src) {
-    while (*src) {
+    // Every caller builds a message in 255 bytes, with at most two names in it. A name from the registry can
+    // be longer than that, so a message keeps the first 100 bytes of each.
+    char* last = dest + 100 - 4;
+
+    while (*src && dest <= last) {
         uint32_t cp = *src;
 
         if ((cp & 0xfc00) == 0xd800) {
