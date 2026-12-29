@@ -9,31 +9,13 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 . "$HERE/../../tools/lab/env.sh"
 VM="${1:?usage: test.sh VM}"
 RUN="${RUN_DIR:-$LAB/runs/$(date +%Y%m%d-%H%M%S)-$VM-linux-disks}"
-use_btrfs_progs
 mkdir -p "$RUN/job"
 TMP="$(mktemp -d -p "$RUN")"
 trap 'rm -rf "$TMP" "$RUN/vm/disk.qcow2"' EXIT
-MIB=$((1 << 20))
 disk="$TMP/linux.raw"
 
 echo "[1/5] Making the Linux disk"
-truncate -s 1536M "$TMP/p1.raw" "$TMP/p2.raw"
-mkfs.btrfs -q -L linuxdata -d single -m raid1 "$TMP/p1.raw" "$TMP/p2.raw"
-truncate -s 3100M "$disk"
-sfdisk -q "$disk" <<'PARTITIONS'
-label: gpt
-start=1MiB, size=1536MiB, type=0FC63DAF-8483-4772-8E79-3D69D8477DE4, uuid=8E3D3A1C-1D6B-4C55-9F3A-7E1B5C2D0A01
-start=1537MiB, size=1536MiB, type=0FC63DAF-8483-4772-8E79-3D69D8477DE4, uuid=8E3D3A1C-1D6B-4C55-9F3A-7E1B5C2D0A02
-PARTITIONS
-dd if="$TMP/p1.raw" of="$disk" bs=1M seek=1 conv=notrunc,sparse status=none
-dd if="$TMP/p2.raw" of="$disk" bs=1M seek=1537 conv=notrunc,sparse status=none
-rm "$TMP/p1.raw" "$TMP/p2.raw"
-qemu-img create -q -f qcow2 -F raw -b "$disk" "$TMP/linux.qcow2"
-cp "$(command -v btrfs)" "$TMP/tools.raw" # linux.sh reads it from its second disk
-"$ROOT/tools/lab/linux-vm.sh" "$TMP/linux.qcow2" "$HERE/linux.sh" "$TMP/tools.raw" >"$RUN/linux.log" 2>&1 || true
-grep -aq '^READY' "$RUN/linux.log" || die "Linux did not make its files, see $RUN/linux.log"
-qemu-img commit -q "$TMP/linux.qcow2"
-rm "$TMP/linux.qcow2"
+"$HERE/make-disk.sh" "$disk" "$RUN/linux.log"
 before="$(sha256sum <"$disk")"
 
 echo "[2/5] Running Windows with the disk"
