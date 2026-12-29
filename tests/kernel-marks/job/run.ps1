@@ -42,6 +42,15 @@ if (Test-Path "$job\check.txt") {
             Same (Has "$dir\lx-target" $esb) $false
         }
         Check 'a kernel mark that Linux put among the user marks is dropped' { Same (Has "$dir\lx-user" $esb) $false }
+        Check 'a write that Windows finds in the log of Linux drops the mark' {
+            Same ([Marks]::Level("$dir\lx-log")) 'none'
+            Same (Has "$dir\lx-log" $esb) $false
+        }
+        # Linux writes such a file in place, so after a crash its data may not match its stamp.
+        Check 'a NODATACOW file keeps no purge mark over a restart' {
+            Same ([Marks]::Level("$dir\nocow")) 'none'
+            Same (Has "$dir\nocow" $esb) $false
+        }
     }
     Say 'MARKS done'
     return
@@ -72,6 +81,13 @@ Check 'a kernel mark from a normal user is dropped' {
     Start-Process powershell.exe -Credential (New-Object PSCredential 'marker', $password) -WorkingDirectory C:\ -Wait -ArgumentList "-NoProfile -EncodedCommand $encoded"
     Same (Get-Content C:\wobt\user-said.txt) '0x00000000'
     Same ([Marks]::List("$dir\user")) ''
+}
+# The SMB server runs in kernel mode, and sets marks for a remote user. WOB.SMB shows that the request got through.
+Check 'a kernel mark sent over SMB is dropped' {
+    New-SmbShare -Name wobt -Path C:\wobt -FullAccess Everyone | Out-Null
+    'x' | Set-Content "$dir\smb"
+    foreach ($name in '$KERNEL.PURGE.WOB', 'WOB.SMB') { Same ([Marks]::Set('\\127.0.0.1\wobt\marks\smb', $name, 1)) '0x00000000' }
+    Same ([Marks]::List("$dir\smb") -join ' ') 'WOB.SMB'
 }
 Check 'a kernel mark on a new file is dropped' {
     Same ([Marks]::Create("$dir\new", '$Kernel.Wob', 2)) '0x00000000'
@@ -109,6 +125,31 @@ Check 'a copy has no kernel mark' {
     Copy-Item $f "$dir\copy"
     Same (Has "$dir\copy" $esb) $false
     Same ([Marks]::Level("$dir\copy")) 'none'
+}
+# The lazy writer saves cached data a few seconds later, but the mark has to go at the write itself.
+Check 'a mark goes at the write, while the file stays open' {
+    $f = Signed 'held'
+    $s = [Marks]::Writer($f)
+    try {
+        $s.WriteByte(1)
+        $s.Flush()
+        Same (Has $f $esb) $false
+    } finally { $s.Dispose() }
+    Same ([Marks]::Level($f)) 'none'
+}
+Check 'a write raises the number at once, while the file stays open' {
+    $f = "$dir\held-number"
+    'x' | Set-Content $f
+    $n = @([Marks]::Number($f))
+    $s = [Marks]::Writer($f)
+    try {
+        foreach ($i in 1..2) { $s.WriteByte(1); $s.Flush(); $n += [Marks]::Number($f) }
+        Start-Sleep 5
+        $n += [Marks]::Number($f)
+    } finally { $s.Dispose() }
+    $n += [Marks]::Number($f)
+    Say "MARKS INFO numbers: before, first write, second write, 5 s later, closed: $n"
+    if ($n[1] -le $n[0]) { throw "still $($n[0])" }
 }
 # What NTFS does, measured on the NTFS VM: the mark goes when the data or its size changes.
 foreach ($change in 'append', 'same byte', 'grow', 'shrink', 'mapped', 'overwrite', 'zero', 'reparse', 'transaction') {
@@ -158,6 +199,21 @@ if ($btrfs) {
         Same (([Marks]::List($f) | Sort-Object) -join ' ') "$esb WOB.X"
         Same ([Marks]::Level($f)) $level
     }
+    Check 'a block clone into a file drops the mark' {
+        $f = Signed 'cloned'
+        [IO.File]::WriteAllBytes("$dir\zeros", (New-Object byte[] 4096))
+        [Marks]::Clone("$dir\zeros", $f)
+        Same (Has $f $esb) $false
+        Same ([Marks]::Level($f)) 'none'
+    }
+    Check 'a NODATACOW file can take a mark' {
+        $f = "$dir\nocow"
+        [IO.File]::WriteAllBytes($f, [byte[]]@())
+        [Marks]::NoCow($f)
+        [IO.File]::WriteAllBytes($f, [IO.File]::ReadAllBytes($signed))
+        Same ([Marks]::Sign($f)) 'signed'
+        if (-not (Has $f $esb)) { throw "no $esb after signing" }
+    }
     Check 'a snapshot has its own journal and no purge mark' {
         [Marks]::Subvolume($dir, 'sub')
         Copy-Item $signed "$dir\sub\f"
@@ -172,8 +228,10 @@ if ($btrfs) {
 }
 
 # For the second run. Linux reads lx-keep, writes to lx-write, and copies the mark of lx-keep to the others.
+# Last, it writes to lx-log with fsync and crashes, so Windows finds that write in the log of Linux.
 $keep = Signed 'lx-keep'
 $write = Signed 'lx-write'
+$log = Signed 'lx-log'
 Copy-Item $signed "$dir\lx-target"
 Copy-Item $signed "$dir\lx-user"
 Set-Content "$dir\before.txt" ([Marks]::Level($keep)), ([Marks]::Number($write))
