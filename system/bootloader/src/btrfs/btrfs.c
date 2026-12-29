@@ -23,6 +23,7 @@
 #include "misc.h"
 #include "quibbleproto.h"
 #include "btrfs.h"
+#include "check.h"
 
 #define Z_SOLO
 #define ZLIB_INTERNAL
@@ -37,6 +38,9 @@
 
 #define __S_IFDIR 0040000
 
+#define MAX_COMPRESSED_EXTENT 0x1000000 // far above the 128 KB that Linux and Windows write
+#define MAX_FOLDER_DEPTH 0x1000
+
 EFI_SYSTEM_TABLE* systable;
 EFI_BOOT_SERVICES* bs;
 EFI_QUIBBLE_INFO_PROTOCOL* info_proto = NULL;
@@ -48,6 +52,14 @@ typedef struct {
     LIST_ENTRY list_entry;
     CHUNK_ITEM chunk_item;
 } chunk;
+
+typedef struct {
+    void* data; // one tree block per level, then the positions
+    KEY* key;
+    void* item;
+    uint16_t itemlen;
+    uint16_t* positions;
+} traverse_ptr;
 
 typedef struct {
     LIST_ENTRY list_entry;
@@ -73,18 +85,12 @@ typedef struct {
     LIST_ENTRY list_entry;
     root* fsroot;
     root* shown_root; // what OpenVolume shows, NULL for fsroot
+    bool told_damage;
+    traverse_ptr csums; // the last item used of the checksum tree, or no data
     EFI_WATCH_FILE_PROTOCOL watch_file_proto;
     const CHAR16* watch_name;
     EFI_WATCH_FILE_CALLBACK watch_callback;
 } volume;
-
-typedef struct {
-    void* data;
-    KEY* key;
-    void* item;
-    uint16_t itemlen;
-    uint16_t* positions;
-} traverse_ptr;
 
 typedef struct {
     EFI_FILE_PROTOCOL proto;
@@ -139,9 +145,6 @@ __inline static void populate_file_handle(EFI_FILE_PROTOCOL* h);
 static EFI_STATUS load_inode(inode* ino);
 
 EFI_STATUS lzo_decompress(uint8_t* inbuf, uint32_t inlen, uint8_t* outbuf, uint32_t outlen, uint32_t inpageoff);
-
-// crc32c.c
-uint32_t calc_crc32c(uint32_t seed, uint8_t* msg, unsigned int msglen);
 
 LIST_ENTRY volumes;
 
@@ -199,6 +202,7 @@ static EFI_STATUS bootstrap_roots(volume* vol) {
     r->id = BTRFS_ROOT_ROOT;
     r->root_item.block_number = vol->sb->root_tree_addr;
     r->root_item.root_level = vol->sb->root_level;
+    r->root_item.generation = vol->sb->generation;
 
     vol->root_root = r;
 
@@ -215,6 +219,7 @@ static EFI_STATUS bootstrap_roots(volume* vol) {
     r->id = BTRFS_ROOT_CHUNK;
     r->root_item.block_number = vol->sb->chunk_tree_addr;
     r->root_item.root_level = vol->sb->chunk_root_level;
+    r->root_item.generation = vol->sb->chunk_root_generation;
 
     vol->chunk_root = r;
 
@@ -261,17 +266,16 @@ static EFI_STATUS block_io(volume* vol, bool write, EFI_LBA lba, uint32_t size, 
     return Status;
 }
 
-static EFI_STATUS io_data(volume* vol, bool write, uint64_t address, uint32_t size, void* data) {
-    EFI_STATUS Status;
+static EFI_STATUS find_chunk(volume* vol, uint64_t address, uint32_t size, chunk** out) {
     LIST_ENTRY* le;
     chunk* c = NULL;
-    CHUNK_ITEM_STRIPE* stripes;
 
     le = vol->chunks.Flink;
     while (le != &vol->chunks) {
         chunk* c2 = _CR(le, chunk, list_entry);
 
-        if (address >= c2->address && address < c2->address + c2->chunk_item.size) {
+        if (address >= c2->address && address - c2->address < c2->chunk_item.size &&
+            size <= c2->chunk_item.size - (address - c2->address)) {
             c = c2;
             break;
         } else if (c2->address > address)
@@ -308,54 +312,139 @@ static EFI_STATUS io_data(volume* vol, bool write, uint64_t address, uint32_t si
         return EFI_INVALID_PARAMETER;
     }
 
-    stripes = (CHUNK_ITEM_STRIPE*)((uint8_t*)&c->chunk_item + sizeof(CHUNK_ITEM));
+    *out = c;
 
-    if (write) {
-        // Every copy has to get the new data, and the ones on other devices are out of reach.
-        for (unsigned int i = 0; i < c->chunk_item.num_stripes; i++) {
-            if (stripes[i].dev_id != vol->sb->dev_item.dev_id)
-                return EFI_UNSUPPORTED;
-        }
+    return EFI_SUCCESS;
+}
 
-        for (unsigned int i = 0; i < c->chunk_item.num_stripes; i++) {
-            Status = block_io(vol, true, (stripes[i].offset + address - c->address) / vol->block->Media->BlockSize,
-                              size, data);
-            if (EFI_ERROR(Status)) {
-                do_print_error("WriteBlocks", Status);
-                return Status;
-            }
-        }
+static EFI_STATUS write_data(volume* vol, uint64_t address, uint32_t size, void* data) {
+    EFI_STATUS Status;
+    chunk* c;
+    CHUNK_ITEM_STRIPE* stripes;
 
-        return EFI_SUCCESS;
+    Status = find_chunk(vol, address, size, &c);
+    if (EFI_ERROR(Status))
+        return Status;
+
+    stripes = (CHUNK_ITEM_STRIPE*)(&c->chunk_item + 1);
+
+    // Every copy has to get the new data, and the ones on other devices are out of reach.
+    for (unsigned int i = 0; i < c->chunk_item.num_stripes; i++) {
+        if (stripes[i].dev_id != vol->sb->dev_item.dev_id)
+            return EFI_UNSUPPORTED;
     }
 
     for (unsigned int i = 0; i < c->chunk_item.num_stripes; i++) {
-        // FIXME - support other devices
-        // FIXME - use other stripe if csum error
-
-        if (stripes[i].dev_id == vol->sb->dev_item.dev_id) {
-            Status = block_io(vol, false, (stripes[i].offset + address - c->address) / vol->block->Media->BlockSize,
-                              size, data);
-            if (EFI_ERROR(Status)) {
-                do_print_error("ReadBlocks", Status);
-                continue;
-            }
-
-            return EFI_SUCCESS;
+        Status = block_io(vol, true, (stripes[i].offset + address - c->address) / vol->block->Media->BlockSize,
+                          size, data);
+        if (EFI_ERROR(Status)) {
+            do_print_error("WriteBlocks", Status);
+            return Status;
         }
+    }
+
+    return EFI_SUCCESS;
+}
+
+typedef bool (*copy_check)(volume* vol, const void* data, const void* expected);
+
+// Gives the first copy that can be read and that passes the check. Without a check, the first that can be read.
+static EFI_STATUS read_copy(volume* vol, uint64_t address, uint32_t size, void* data, copy_check check,
+                            const void* expected) {
+    EFI_STATUS Status;
+    chunk* c;
+    CHUNK_ITEM_STRIPE* stripes;
+
+    Status = find_chunk(vol, address, size, &c);
+    if (EFI_ERROR(Status))
+        return Status;
+
+    stripes = (CHUNK_ITEM_STRIPE*)(&c->chunk_item + 1);
+
+    for (unsigned int i = 0; i < c->chunk_item.num_stripes; i++) {
+        // FIXME - support other devices
+        if (stripes[i].dev_id != vol->sb->dev_item.dev_id)
+            continue;
+
+        Status = block_io(vol, false, (stripes[i].offset + address - c->address) / vol->block->Media->BlockSize,
+                          size, data);
+        if (EFI_ERROR(Status)) {
+            do_print_error("ReadBlocks", Status);
+            continue;
+        }
+
+        if (!check || check(vol, data, expected))
+            return EFI_SUCCESS;
+
+        // Once is enough: a bad disk can have thousands of them.
+        if (!vol->told_damage)
+            do_print("This disk has damaged places. A good copy is used where there is one.\n");
+
+        vol->told_damage = true;
+    }
+
+    {
+        char s[100], *p;
+
+        p = stpcpy(s, "No good copy of address ");
+        p = hex_to_str(p, address);
+        p = stpcpy(p, ".\n");
+
+        do_print(s);
     }
 
     return EFI_VOLUME_CORRUPTED;
 }
 
-static EFI_STATUS read_data(volume* vol, uint64_t address, uint32_t size, void* data) {
-    return io_data(vol, false, address, size, data);
+static bool check_tree_block(volume* vol, const void* data, const void* expected) {
+    return tree_block_ok(vol->sb, data, expected);
+}
+
+static EFI_STATUS read_tree(volume* vol, const tree_block_info* info, void* data) {
+    return read_copy(vol, info->address, vol->sb->leaf_size, data, check_tree_block, info);
+}
+
+static bool check_sector(volume* vol, const void* data, const void* expected) {
+    return sector_csum(vol->sb, data) == *(const uint32_t*)expected;
+}
+
+static EFI_STATUS find_csum(volume* vol, uint64_t address, uint32_t* csum);
+
+// Reads whole sectors of file data, and checks each one.
+static EFI_STATUS read_sectors(volume* vol, uint64_t address, uint32_t size, uint8_t* data) {
+    EFI_STATUS Status;
+    uint32_t sector_size = vol->sb->sector_size;
+    bool read;
+
+    // An unreadable sector fails the whole range, and then each sector is read alone below.
+    Status = read_copy(vol, address, size, data, NULL, NULL);
+    read = !EFI_ERROR(Status);
+
+    for (uint32_t i = 0; i < size; i += sector_size) {
+        uint32_t csum;
+        copy_check check = check_sector;
+
+        Status = find_csum(vol, address + i, &csum);
+        if (Status == EFI_NOT_FOUND) // the file has no checksum here
+            check = NULL;
+        else if (EFI_ERROR(Status))
+            return Status;
+
+        if (read && (!check || check_sector(vol, data + i, &csum)))
+            continue;
+
+        Status = read_copy(vol, address + i, sector_size, data + i, check, &csum);
+        if (EFI_ERROR(Status))
+            return Status;
+    }
+
+    return EFI_SUCCESS;
 }
 
 // Reads or writes file data that is stored as it is, at any offset and length.
-static EFI_STATUS io_range(volume* vol, bool write, uint64_t address, uint64_t len, uint8_t* buf) {
+static EFI_STATUS io_range(volume* vol, bool write, bool has_csums, uint64_t address, uint64_t len, uint8_t* buf) {
     EFI_STATUS Status;
-    uint32_t block_size = vol->block->Media->BlockSize;
+    uint32_t block_size = has_csums ? vol->sb->sector_size : vol->block->Media->BlockSize;
 
     while (len > 0) {
         uint32_t head = address & (block_size - 1);
@@ -364,7 +453,13 @@ static EFI_STATUS io_range(volume* vol, bool write, uint64_t address, uint64_t l
         if (head == 0 && len >= block_size) {
             n = len > 0x1000000 ? 0x1000000 : (uint32_t)(len & ~(uint64_t)(block_size - 1));
 
-            Status = io_data(vol, write, address, n, buf);
+            if (write)
+                Status = write_data(vol, address, n, buf);
+            else if (has_csums)
+                Status = read_sectors(vol, address, n, buf);
+            else
+                Status = read_copy(vol, address, n, buf, NULL, NULL);
+
             if (EFI_ERROR(Status))
                 return Status;
         } else {
@@ -378,12 +473,15 @@ static EFI_STATUS io_range(volume* vol, bool write, uint64_t address, uint64_t l
             if (EFI_ERROR(Status))
                 return Status;
 
-            Status = io_data(vol, false, address - head, block_size, tmp);
+            if (has_csums)
+                Status = read_sectors(vol, address - head, block_size, tmp);
+            else
+                Status = read_copy(vol, address - head, block_size, tmp, NULL, NULL);
 
             if (!EFI_ERROR(Status)) {
                 if (write) {
                     memcpy(tmp + head, buf, n);
-                    Status = io_data(vol, true, address - head, block_size, tmp);
+                    Status = write_data(vol, address - head, block_size, tmp);
                 } else
                     memcpy(buf, tmp + head, n);
             }
@@ -424,171 +522,199 @@ static int keycmp(KEY* key1, KEY* key2) {
     return 0;
 }
 
+static void free_traverse_ptr(traverse_ptr* tp) {
+    bs->FreePool(tp->data);
+    tp->data = NULL;
+}
+
+static tree_header* tree_at(volume* vol, traverse_ptr* tp, unsigned int depth) {
+    return (tree_header*)((uint8_t*)tp->data + (depth * vol->sb->leaf_size));
+}
+
+static void use_leaf_item(volume* vol, traverse_ptr* tp, unsigned int depth) {
+    leaf_node* nodes = (leaf_node*)(tree_at(vol, tp, depth) + 1);
+    leaf_node* node = &nodes[tp->positions[depth]];
+
+    tp->key = &node->key;
+    tp->item = (uint8_t*)nodes + node->offset;
+    tp->itemlen = node->size;
+}
+
+// Reads the block that the current position of the level above points to.
+static EFI_STATUS read_child(volume* vol, traverse_ptr* tp, unsigned int depth) {
+    tree_header* parent = tree_at(vol, tp, depth - 1);
+    internal_node* node = (internal_node*)(parent + 1) + tp->positions[depth - 1];
+    tree_block_info info = { .address = node->address, .generation = node->generation, .level = parent->level - 1 };
+
+    return read_tree(vol, &info, tree_at(vol, tp, depth));
+}
+
+static EFI_STATUS read_top_tree(volume* vol, root* r) {
+    EFI_STATUS Status;
+    tree_block_info info = { .address = r->root_item.block_number, .generation = r->root_item.generation,
+                             .level = r->root_item.root_level, .is_root = true };
+    void* data;
+
+    Status = bs->AllocatePool(EfiBootServicesData, vol->sb->leaf_size, &data);
+    if (EFI_ERROR(Status)) {
+        do_print_error("AllocatePool", Status);
+        return Status;
+    }
+
+    Status = read_tree(vol, &info, data);
+    if (EFI_ERROR(Status)) {
+        do_print_error("read_tree", Status);
+        bs->FreePool(data);
+        return Status;
+    }
+
+    r->top_tree = data;
+
+    return EFI_SUCCESS;
+}
+
+// Finds the last item that is not after searchkey, or the first item of the tree when all are after it.
 static EFI_STATUS find_item(volume* vol, root* r, traverse_ptr* tp, KEY* searchkey) {
     EFI_STATUS Status;
-    tree_header* tree;
-    uint64_t addr;
+    unsigned int levels = r->root_item.root_level + 1;
 
-    Status = bs->AllocatePool(EfiBootServicesData, (r->root_item.root_level + 1) * vol->sb->leaf_size, (void**)&tp->data);
-    if (EFI_ERROR(Status)) {
-        do_print_error("AllocatePool", Status);
-        return Status;
-    }
-
-    Status = bs->AllocatePool(EfiBootServicesData, (r->root_item.root_level + 1) * sizeof(uint16_t), (void**)&tp->positions);
-    if (EFI_ERROR(Status)) {
-        do_print_error("AllocatePool", Status);
-        bs->FreePool(tp->data);
-        return Status;
-    }
-
-    addr = r->root_item.block_number;
+    if (levels > MAX_TREE_LEVEL + 1)
+        return EFI_VOLUME_CORRUPTED;
 
     if (!r->top_tree) {
-        Status = bs->AllocatePool(EfiBootServicesData, vol->sb->leaf_size, &r->top_tree);
-        if (EFI_ERROR(Status)) {
-            do_print_error("AllocatePool", Status);
+        Status = read_top_tree(vol, r);
+        if (EFI_ERROR(Status))
             return Status;
-        }
-
-        Status = read_data(vol, r->root_item.block_number, vol->sb->leaf_size, r->top_tree);
-        if (EFI_ERROR(Status)) {
-            do_print_error("read_data", Status);
-            bs->FreePool(r->top_tree);
-            r->top_tree = NULL;
-            return Status;
-        }
     }
+
+    if (((tree_header*)r->top_tree)->num_items == 0)
+        return EFI_NOT_FOUND;
+
+    Status = bs->AllocatePool(EfiBootServicesData, levels * (vol->sb->leaf_size + sizeof(uint16_t)), &tp->data);
+    if (EFI_ERROR(Status)) {
+        do_print_error("AllocatePool", Status);
+        return Status;
+    }
+
+    tp->positions = (uint16_t*)tree_at(vol, tp, levels);
 
     memcpy(tp->data, r->top_tree, vol->sb->leaf_size);
 
-    for (unsigned int i = 0; i < (unsigned int)(r->root_item.root_level + 1); i++) {
+    for (unsigned int i = 0; i < levels; i++) {
+        tree_header* tree;
+        uint8_t* nodes;
+        size_t node_size;
+        uint32_t first = 0, after;
+
         if (i != 0) {
-            Status = read_data(vol, addr, vol->sb->leaf_size, (uint8_t*)tp->data + (i * vol->sb->leaf_size));
+            Status = read_child(vol, tp, i);
             if (EFI_ERROR(Status)) {
-                do_print_error("read_data", Status);
+                do_print_error("read_tree", Status);
+                free_traverse_ptr(tp);
                 return Status;
             }
         }
 
-        tree = (tree_header*)((uint8_t*)tp->data + (i * vol->sb->leaf_size));
+        tree = tree_at(vol, tp, i);
+        nodes = (uint8_t*)(tree + 1);
+        node_size = tree->level == 0 ? sizeof(leaf_node) : sizeof(internal_node);
+        after = tree->num_items;
 
-        // FIXME - check csum
+        // both kinds of node start with their key
+        while (after - first > 1) {
+            uint32_t middle = first + ((after - first) / 2);
 
-        if (tree->level != r->root_item.root_level - i) {
-            char s[100], *p;
-
-            p = stpcpy(s, "Tree level was ");
-            p = dec_to_str(p, tree->level);
-            p = stpcpy(p, ", expected");
-            p = dec_to_str(p, r->root_item.root_level - i);
-            p = stpcpy(p, ".\n");
-
-            do_print(s);
-
-            return EFI_VOLUME_CORRUPTED;
+            if (keycmp(searchkey, (KEY*)(nodes + (middle * node_size))) < 0)
+                after = middle;
+            else
+                first = middle;
         }
 
-        if (tree->level != 0) {
-            internal_node* nodes = (internal_node*)((uint8_t*)tree + sizeof(tree_header));
-
-            for (unsigned int j = 0; j < tree->num_items; j++) {
-                int cmp = keycmp(searchkey, &nodes[j].key);
-
-                if (cmp == 0 || (cmp != -1 && j == tree->num_items - 1) || (cmp == -1 && j == 0)) {
-                    tp->positions[i] = j;
-                    addr = nodes[j].address;
-                    break;
-                }
-
-                if (cmp == -1) {
-                    tp->positions[i] = j - 1;
-                    addr = nodes[j - 1].address;
-                    break;
-                }
-            }
-        } else {
-            leaf_node* nodes = (leaf_node*)((uint8_t*)tree + sizeof(tree_header));
-
-            for (unsigned int j = 0; j < tree->num_items; j++) {
-                int cmp = keycmp(searchkey, &nodes[j].key);
-
-                if (cmp == 0 || (cmp == -1 && j == 0)) {
-                    tp->key = &nodes[j].key;
-                    tp->item = (uint8_t*)nodes + nodes[j].offset;
-                    tp->itemlen = nodes[j].size;
-                    tp->positions[i] = j;
-                    return EFI_SUCCESS;
-                }
-
-                if (cmp == -1) {
-                    tp->key = &nodes[j - 1].key;
-                    tp->item = (uint8_t*)nodes + nodes[j - 1].offset;
-                    tp->itemlen = nodes[j - 1].size;
-                    tp->positions[i] = j - 1;
-                    return EFI_SUCCESS;
-                }
-            }
-
-            tp->key = &nodes[tree->num_items - 1].key;
-            tp->item = (uint8_t*)nodes + nodes[tree->num_items - 1].offset;
-            tp->itemlen = nodes[tree->num_items - 1].size;
-            tp->positions[i] = tree->num_items - 1;
-
-            return EFI_SUCCESS;
-        }
+        tp->positions[i] = (uint16_t)first;
     }
 
-    return EFI_NOT_FOUND;
+    use_leaf_item(vol, tp, levels - 1);
+
+    return EFI_SUCCESS;
 }
 
 static EFI_STATUS next_item(volume* vol, traverse_ptr* tp) {
-    EFI_STATUS Status;
     uint8_t level = ((tree_header*)tp->data)->level;
 
     tp->positions[level]++;
 
     for (int i = level; i >= 0; i--) {
-        tree_header* tree = (tree_header*)((uint8_t*)tp->data + (i * vol->sb->leaf_size));
-
-        if (tp->positions[i] == tree->num_items) {
+        if (tp->positions[i] >= tree_at(vol, tp, i)->num_items) {
             if (i == 0)
                 return EFI_NOT_FOUND;
 
             tp->positions[i-1]++;
-        } else {
-            leaf_node* nodes;
+            continue;
+        }
 
-            for (unsigned int j = i + 1; j <= level; j++) {
-                internal_node* int_nodes = (internal_node*)((uint8_t*)tp->data + ((j - 1) * vol->sb->leaf_size) + sizeof(tree_header));
-                uint64_t addr = int_nodes[tp->positions[j - 1]].address;
+        for (unsigned int j = i + 1; j <= level; j++) {
+            EFI_STATUS Status = read_child(vol, tp, j);
 
-                Status = read_data(vol, addr, vol->sb->leaf_size, (uint8_t*)tp->data + (j * vol->sb->leaf_size));
-                if (EFI_ERROR(Status)) {
-                    do_print_error("read_data", Status);
-                    return Status;
-                }
-
-                // FIXME - check crc32
-
-                tp->positions[j] = 0;
+            if (EFI_ERROR(Status)) {
+                do_print_error("read_tree", Status);
+                return Status;
             }
 
-            nodes = (leaf_node*)((uint8_t*)tp->data + (level * vol->sb->leaf_size) + sizeof(tree_header));
-
-            tp->key = &nodes[tp->positions[level]].key;
-            tp->item = (uint8_t*)nodes + nodes[tp->positions[level]].offset;
-            tp->itemlen = nodes[tp->positions[level]].size;
-
-            return EFI_SUCCESS;
+            tp->positions[j] = 0;
         }
+
+        break;
     }
+
+    use_leaf_item(vol, tp, level);
 
     return EFI_SUCCESS;
 }
 
-static void free_traverse_ptr(traverse_ptr* tp) {
-    bs->FreePool(tp->data);
+static bool csums_cover(volume* vol, uint64_t address) {
+    traverse_ptr* tp = &vol->csums;
+
+    return tp->data && tp->key->obj_id == EXTENT_CSUM_ID && tp->key->obj_type == TYPE_EXTENT_CSUM &&
+           address >= tp->key->offset &&
+           (address - tp->key->offset) / vol->sb->sector_size < tp->itemlen / sizeof(uint32_t);
+}
+
+static EFI_STATUS find_csum(volume* vol, uint64_t address, uint32_t* csum) {
+    traverse_ptr* tp = &vol->csums;
+
+    // One item covers up to 16 MB, so the last one is nearly always the right one.
+    if (!csums_cover(vol, address)) {
+        KEY searchkey = { .obj_id = EXTENT_CSUM_ID, .obj_type = TYPE_EXTENT_CSUM, .offset = address };
+        root* r = NULL;
+
+        if (tp->data)
+            free_traverse_ptr(tp);
+
+        if (vol->sb->csum_type != CSUM_TYPE_CRC32C)
+            return EFI_NOT_FOUND;
+
+        for (LIST_ENTRY* le = vol->roots.Flink; le != &vol->roots; le = le->Flink) {
+            root* r2 = _CR(le, root, list_entry);
+
+            if (r2->id == BTRFS_ROOT_CHECKSUM)
+                r = r2;
+        }
+
+        if (!r)
+            return EFI_NOT_FOUND;
+
+        EFI_STATUS Status = find_item(vol, r, tp, &searchkey);
+        if (EFI_ERROR(Status))
+            return Status;
+
+        if (!csums_cover(vol, address))
+            return EFI_NOT_FOUND;
+    }
+
+    memcpy(csum, (uint8_t*)tp->item + ((address - tp->key->offset) / vol->sb->sector_size * sizeof(uint32_t)),
+           sizeof(uint32_t));
+
+    return EFI_SUCCESS;
 }
 
 static EFI_STATUS load_roots(volume* vol) {
@@ -649,7 +775,8 @@ static EFI_STATUS load_roots(volume* vol) {
             break;
         else if (EFI_ERROR(Status)) {
             do_print_error("next_item", Status);
-            break;
+            free_traverse_ptr(&tp);
+            return Status;
         }
     } while (true);
 
@@ -865,11 +992,17 @@ static EFI_STATUS load_chunks(volume* vol) {
             break;
         else if (EFI_ERROR(Status)) {
             do_print_error("next_item", Status);
-            break;
+            free_traverse_ptr(&tp);
+            return Status;
         }
     } while (true);
 
     free_traverse_ptr(&tp);
+
+    if (IsListEmpty(&chunks2)) {
+        do_print("The disk has no chunks.\n");
+        return EFI_VOLUME_CORRUPTED;
+    }
 
     // replace chunks
     while (!IsListEmpty(&vol->chunks)) {
@@ -906,6 +1039,11 @@ static EFI_STATUS load_chunks(volume* vol) {
         }
 
         le = le->Flink;
+    }
+
+    if (!vol->fsroot) {
+        do_print("Could not find the default subvolume.\n");
+        return EFI_VOLUME_CORRUPTED;
     }
 
     vol->chunks_loaded = true;
@@ -1593,15 +1731,15 @@ static EFI_STATUS read_dir(inode* ino, UINTN* bufsize, void* buf) {
         return Status;
     }
 
-    if (*bufsize < offsetof(EFI_FILE_INFO, FileName[0]) + fnlen) {
-        *bufsize = offsetof(EFI_FILE_INFO, FileName[0]) + fnlen;
+    if (*bufsize < offsetof(EFI_FILE_INFO, FileName[0]) + fnlen + sizeof(WCHAR)) {
+        *bufsize = offsetof(EFI_FILE_INFO, FileName[0]) + fnlen + sizeof(WCHAR);
         return EFI_BUFFER_TOO_SMALL;
     }
 
-    *bufsize = offsetof(EFI_FILE_INFO, FileName[0]) + fnlen;
+    *bufsize = offsetof(EFI_FILE_INFO, FileName[0]) + fnlen + sizeof(WCHAR);
     info = (EFI_FILE_INFO*)buf;
 
-    info->Size = offsetof(EFI_FILE_INFO, FileName[0]) + fnlen;
+    info->Size = *bufsize;
     //info->FileSize = ino->inode_item.st_size; // FIXME
     //info->PhysicalSize = ino->inode_item.st_blocks; // FIXME
 //         info->CreateTime; // FIXME
@@ -1822,6 +1960,7 @@ static EFI_STATUS read_file(inode* ino, UINTN* bufsize, void* buf) {
     EFI_STATUS Status;
     uint64_t start, end;
     LIST_ENTRY* le;
+    bool has_csums;
 
     if (!ino->inode_loaded) {
         Status = load_inode(ino);
@@ -1832,6 +1971,8 @@ static EFI_STATUS read_file(inode* ino, UINTN* bufsize, void* buf) {
     }
 
     // FIXME - check is actually file (check st_mode)
+
+    has_csums = !(ino->inode_item.flags & BTRFS_INODE_NODATASUM);
 
     start = ino->position;
 
@@ -1894,7 +2035,7 @@ static EFI_STATUS read_file(inode* ino, UINTN* bufsize, void* buf) {
         if (ed->type == EXTENT_TYPE_REGULAR && ed->compression == BTRFS_COMPRESSION_NONE) {
             EXTENT_DATA2* ed2 = (EXTENT_DATA2*)&ed->data[0];
 
-            Status = io_range(ino->vol, false, ed2->address + ed2->offset + from, to - from, dest);
+            Status = io_range(ino->vol, false, has_csums, ed2->address + ed2->offset + from, to - from, dest);
             if (EFI_ERROR(Status)) {
                 do_print_error("io_range", Status);
                 return Status;
@@ -1914,7 +2055,8 @@ static EFI_STATUS read_file(inode* ino, UINTN* bufsize, void* buf) {
             uint32_t complen = ext->size - offsetof(EXTENT_DATA, data[0]);
             uint64_t skip = 0;
 
-            if (ed->decoded_size == 0 || ed->decoded_size > 0xffffffff) {
+            if (ed->decoded_size == 0 || ed->decoded_size > MAX_COMPRESSED_EXTENT ||
+                (ed->type == EXTENT_TYPE_REGULAR && (ed2->size == 0 || ed2->size > MAX_COMPRESSED_EXTENT))) {
                 do_print("ed->decoded_size was invalid\n");
                 return EFI_INVALID_PARAMETER;
             }
@@ -1936,9 +2078,9 @@ static EFI_STATUS read_file(inode* ino, UINTN* bufsize, void* buf) {
                     return Status;
                 }
 
-                Status = read_data(ino->vol, ed2->address, complen, comp);
+                Status = io_range(ino->vol, false, has_csums, ed2->address, complen, comp);
                 if (EFI_ERROR(Status)) {
-                    do_print_error("read_data", Status);
+                    do_print_error("io_range", Status);
                     bs->FreePool(comp);
                     bs->FreePool(tmp);
                     return Status;
@@ -1956,7 +2098,7 @@ static EFI_STATUS read_file(inode* ino, UINTN* bufsize, void* buf) {
                 return Status;
             }
 
-            if (skip + to > ed->decoded_size)
+            if (skip > ed->decoded_size || skip + to > ed->decoded_size)
                 to = ed->decoded_size > skip ? ed->decoded_size - skip : 0;
 
             if (to > from)
@@ -2030,7 +2172,7 @@ static EFI_STATUS write_file(inode* ino, UINTN* bufsize, void* buf) {
         from = start > ext->offset ? start - ext->offset : 0;
         to = (end < ext->offset + len ? end : ext->offset + len) - ext->offset;
 
-        Status = io_range(ino->vol, true, ed2->address + ed2->offset + from, to - from,
+        Status = io_range(ino->vol, true, false, ed2->address + ed2->offset + from, to - from,
                           (uint8_t*)buf + ext->offset + from - start);
         if (EFI_ERROR(Status)) {
             do_print_error("io_range", Status);
@@ -2120,7 +2262,6 @@ static EFI_STATUS load_inode(inode* ino) {
     }
 
     memcpy(&ino->inode_item, tp.item, sizeof(INODE_ITEM));
-    ino->inode_loaded = true;
 
     InitializeListHead(&ino->extents);
 
@@ -2131,11 +2272,11 @@ static EFI_STATUS load_inode(inode* ino) {
                 extent* ext;
                 bool skip = false;
 
-                if ((ed->type == EXTENT_TYPE_REGULAR || ed->type == EXTENT_TYPE_PREALLOC) &&
-                    tp.itemlen < offsetof(EXTENT_DATA, data[0]) + sizeof(EXTENT_DATA2)) {
-                    do_print("EXTENT_DATA was truncated\n");
-                    free_traverse_ptr(&tp);
-                    return EFI_VOLUME_CORRUPTED;
+                if (ed->type > EXTENT_TYPE_PREALLOC || (ed->type != EXTENT_TYPE_INLINE &&
+                    tp.itemlen < offsetof(EXTENT_DATA, data[0]) + sizeof(EXTENT_DATA2))) {
+                    do_print("EXTENT_DATA is not valid\n");
+                    Status = EFI_VOLUME_CORRUPTED;
+                    goto fail;
                 }
 
                 if (ed->type == EXTENT_TYPE_PREALLOC)
@@ -2150,8 +2291,7 @@ static EFI_STATUS load_inode(inode* ino) {
                     Status = bs->AllocatePool(EfiBootServicesData, offsetof(extent, extent_data) + tp.itemlen, (void**)&ext);
                     if (EFI_ERROR(Status)) {
                         do_print_error("AllocatePool", Status);
-                        free_traverse_ptr(&tp);
-                        return Status;
+                        goto fail;
                     }
 
                     ext->offset = tp.key->offset;
@@ -2159,6 +2299,12 @@ static EFI_STATUS load_inode(inode* ino) {
                     memcpy(&ext->extent_data, tp.item, tp.itemlen);
 
                     InsertTailList(&ino->extents, &ext->list_entry);
+
+                    if (ext->offset + extent_length(ext) < ext->offset) {
+                        do_print("EXTENT_DATA is not valid\n");
+                        Status = EFI_VOLUME_CORRUPTED;
+                        goto fail;
+                    }
                 }
             }
 
@@ -2167,15 +2313,28 @@ static EFI_STATUS load_inode(inode* ino) {
                 break;
             else if (EFI_ERROR(Status)) {
                 do_print_error("next_item", Status);
-                free_traverse_ptr(&tp);
-                return Status;
+                goto fail;
             }
         }
     }
 
     free_traverse_ptr(&tp);
+    ino->inode_loaded = true;
 
     return EFI_SUCCESS;
+
+fail:
+    // A file with only some of its extents would read as zeroes in the missing places.
+    while (!IsListEmpty(&ino->extents)) {
+        extent* ext = _CR(ino->extents.Flink, extent, list_entry);
+
+        RemoveEntryList(&ext->list_entry);
+        bs->FreePool(ext);
+    }
+
+    free_traverse_ptr(&tp);
+
+    return Status;
 }
 
 static EFI_STATUS EFIAPI file_set_position(struct _EFI_FILE_HANDLE* File, UINT64 Position) {
@@ -2381,6 +2540,7 @@ static EFI_STATUS get_subvol_path(volume* vol, uint64_t subvol, LIST_ENTRY* path
     ROOT_REF* rr;
     path_segment* ps;
     uint64_t dir_inode;
+    unsigned int depth = 0;
 
     searchkey.obj_id = subvol;
     searchkey.obj_type = TYPE_ROOT_BACKREF;
@@ -2459,6 +2619,11 @@ static EFI_STATUS get_subvol_path(volume* vol, uint64_t subvol, LIST_ENTRY* path
         }
 
         do {
+            if (++depth > MAX_FOLDER_DEPTH) {
+                do_print("A folder is inside itself.\n");
+                return EFI_VOLUME_CORRUPTED;
+            }
+
             searchkey.obj_id = dir_inode;
             searchkey.obj_type = TYPE_INODE_REF; // no hardlinks for directories, so should never be INODE_EXTREF
             searchkey.offset = 0xffffffffffffffff;
@@ -2640,13 +2805,14 @@ static EFI_STATUS EFIAPI open_subvol(EFI_OPEN_SUBVOL_PROTOCOL* This, UINT64 Subv
         LIST_ENTRY pathbits;
         uint64_t root_num = Subvol;
         uint64_t parent;
+        unsigned int depth = 0;
         unsigned int len, left;
         WCHAR* s;
 
         InitializeListHead(&pathbits);
 
         do {
-            Status = get_subvol_path(vol, root_num, &pathbits, &parent);
+            Status = ++depth > MAX_FOLDER_DEPTH ? EFI_VOLUME_CORRUPTED : get_subvol_path(vol, root_num, &pathbits, &parent);
             if (EFI_ERROR(Status)) {
                 do_print_error("get_subvol_path", Status);
 
@@ -2796,6 +2962,51 @@ static EFI_STATUS get_driver_name(EFI_QUIBBLE_PROTOCOL* This, CHAR16* DriverName
     return EFI_SUCCESS;
 }
 
+// Uses the newest good superblock, as the Windows driver does.
+static EFI_STATUS read_superblock(EFI_BLOCK_IO_PROTOCOL* block, uint32_t len, superblock* sb) {
+    EFI_STATUS Status;
+    uint32_t block_size = block->Media->BlockSize;
+    uint64_t disk_size = (block->Media->LastBlock + 1) * block_size;
+    superblock* copy;
+    bool found;
+
+    Status = block->ReadBlocks(block, block->Media->MediaId, superblock_addrs[0] / block_size, len, sb);
+    if (EFI_ERROR(Status))
+        return Status;
+
+    // Another filesystem may have been made here, and it leaves btrfs's other superblocks where they were.
+    if (sb->magic != BTRFS_MAGIC)
+        return EFI_UNSUPPORTED;
+
+    found = superblock_ok(sb, superblock_addrs[0], block_size);
+
+    Status = bs->AllocatePool(EfiBootServicesData, len, (void**)&copy);
+    if (EFI_ERROR(Status)) {
+        do_print_error("AllocatePool", Status);
+        return Status;
+    }
+
+    for (unsigned int i = 1; superblock_addrs[i] != 0 && superblock_addrs[i] + len <= disk_size; i++) {
+        Status = block->ReadBlocks(block, block->Media->MediaId, superblock_addrs[i] / block_size, len, copy);
+
+        if (EFI_ERROR(Status) || !superblock_ok(copy, superblock_addrs[i], block_size) ||
+            memcmp(&copy->uuid, &sb->uuid, sizeof(BTRFS_UUID)) || (found && copy->generation <= sb->generation))
+            continue;
+
+        memcpy(sb, copy, len);
+        found = true;
+    }
+
+    bs->FreePool(copy);
+
+    if (!found) {
+        do_print("Every superblock of this disk is damaged.\n");
+        return EFI_VOLUME_CORRUPTED;
+    }
+
+    return EFI_SUCCESS;
+}
+
 static EFI_STATUS EFIAPI drv_start(EFI_DRIVER_BINDING_PROTOCOL* This, EFI_HANDLE ControllerHandle,
                                    EFI_DEVICE_PATH_PROTOCOL* RemainingDevicePath) {
     EFI_STATUS Status;
@@ -2854,25 +3065,13 @@ static EFI_STATUS EFIAPI drv_start(EFI_DRIVER_BINDING_PROTOCOL* This, EFI_HANDLE
         return Status;
     }
 
-    // read superblock
-    // FIXME - check other superblocks?
-
-    Status = block->ReadBlocks(block, block->Media->MediaId, superblock_addrs[0] / block->Media->BlockSize, sblen, sb);
+    Status = read_superblock(block, sblen, sb);
     if (EFI_ERROR(Status)) {
         bs->FreePool(sb);
         bs->CloseProtocol(ControllerHandle, &block_guid, This->DriverBindingHandle, ControllerHandle);
         bs->CloseProtocol(ControllerHandle, &disk_guid, This->DriverBindingHandle, ControllerHandle);
         return Status;
     }
-
-    if (sb->magic != BTRFS_MAGIC) { // not a Btrfs FS
-        bs->FreePool(sb);
-        bs->CloseProtocol(ControllerHandle, &block_guid, This->DriverBindingHandle, ControllerHandle);
-        bs->CloseProtocol(ControllerHandle, &disk_guid, This->DriverBindingHandle, ControllerHandle);
-        return EFI_UNSUPPORTED;
-    }
-
-    // FIXME - test CRC32
 
     Status = bs->AllocatePool(EfiBootServicesData, sizeof(volume), (void**)&vol);
     if (EFI_ERROR(Status)) {
@@ -2899,8 +3098,6 @@ static EFI_STATUS EFIAPI drv_start(EFI_DRIVER_BINDING_PROTOCOL* This, EFI_HANDLE
         bs->CloseProtocol(ControllerHandle, &disk_guid, This->DriverBindingHandle, ControllerHandle);
         return EFI_UNSUPPORTED;
     }
-
-    // FIXME - check csum type (only needed if we do checksum checking)
 
     vol->proto.Revision = EFI_SIMPLE_FILE_SYSTEM_PROTOCOL_REVISION;
     vol->proto.OpenVolume = open_volume;

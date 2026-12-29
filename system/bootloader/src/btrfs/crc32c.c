@@ -16,6 +16,11 @@
  * along with btrfs-efi.  If not, see <http://www.gnu.org/licenses/>. */
 
 #include <stdint.h>
+#include <stdbool.h>
+
+#ifdef __x86_64__
+#include <cpuid.h>
+#endif
 
 static const uint32_t crctable[] = {
     0x00000000, 0xf26b8303, 0xe13b70f7, 0x1350f3f4, 0xc79a971f, 0x35f1141c, 0x26a1e7e8, 0xd4ca64eb,
@@ -52,12 +57,47 @@ static const uint32_t crctable[] = {
     0x79b737ba, 0x8bdcb4b9, 0x988c474d, 0x6ae7c44e, 0xbe2da0a5, 0x4c4623a6, 0x5f16d052, 0xad7d5351,
 };
 
-uint32_t calc_crc32c(uint32_t seed, uint8_t* msg, unsigned int msglen) {
-    uint32_t rem;
+#ifdef __x86_64__
+__attribute__((target("sse4.2")))
+static uint32_t crc32c_sse42(uint32_t rem, const uint8_t* msg, unsigned int msglen) {
+    uint64_t rem64 = rem;
 
-    // FIXME - use asm instructions if available
+    for (; msglen >= sizeof(uint64_t); msg += sizeof(uint64_t), msglen -= sizeof(uint64_t)) {
+        uint64_t word;
 
-    rem = seed;
+        __builtin_memcpy(&word, msg, sizeof(word));
+        rem64 = __builtin_ia32_crc32di(rem64, word);
+    }
+
+    rem = (uint32_t)rem64;
+
+    for (; msglen > 0; msg++, msglen--) {
+        rem = __builtin_ia32_crc32qi(rem, *msg);
+    }
+
+    return rem;
+}
+
+static bool has_sse42(void) {
+    static int known = -1;
+
+    if (known == -1) {
+        unsigned int a, b, c, d;
+
+        known = __get_cpuid(1, &a, &b, &c, &d) && (c & bit_SSE4_2);
+    }
+
+    return known;
+}
+#endif
+
+uint32_t calc_crc32c(uint32_t seed, const uint8_t* msg, unsigned int msglen) {
+    uint32_t rem = seed;
+
+#ifdef __x86_64__
+    if (has_sse42())
+        return crc32c_sse42(rem, msg, msglen);
+#endif
 
     for (unsigned i = 0; i < msglen; i++) {
         rem = crctable[(rem ^ msg[i]) & 0xff] ^ (rem >> 8);
