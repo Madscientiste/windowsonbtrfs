@@ -122,8 +122,9 @@ mmd -i "$stick@@1M" ::/wob/extra
 mcopy -i "$stick@@1M" "$ROOT"/tools/lab/answer/{specialize,finish,lab-runner}.ps1 ::/wob/extra/
 
 echo "Installing. Watch: VNC 127.0.0.1:$((5900 + ${VNC:-1}))"
-cp "$BASE/vars.fd" "$RUN/vm/vars.fd"
-chmod u+w "$RUN/vm/vars.fd"
+fw_vars() { uvx --quiet --from virt-firmware==26.12.1 virt-fw-vars -i "$@" 2>/dev/null; }
+# The laptop starts Limine first. Its file is no program here.
+fw_vars "$BASE/vars.fd" -o "$RUN/vm/vars.fd" --append-boot-filepath '\EFI\limine\limine.efi'
 cp -r "$BASE/tpm" "$RUN/vm/tpm"
 start=$SECONDS
 timeout 40m qemu-system-x86_64 -name lab-install-laptop -machine q35,accel=kvm -cpu host -smp 4 -m "${MEM:-4G}" \
@@ -138,6 +139,13 @@ mcopy -n -i "$stick@@1M" ::/wob/disks.json ::/wob-install.log "$RUN/" || die "FA
 ! grep '^error:' "$RUN/wob-install.log" || die "FAIL: see $RUN/wob-install.log"
 echo "installed in $((SECONDS - start)) s"
 same "during the installation"
+fw_vars "$RUN/vm/vars.fd" --print | grep '^Boot' >"$RUN/boot-list.txt"
+fw_vars "$RUN/vm/vars.fd" --output-json "$TMP/vars.json"
+# The new Windows must come last. The test then puts it first, as a person who picks it at each start.
+python3 -I "$HERE/boot-order.py" "$TMP/vars.json" "$TMP/first.json" ||
+    die "FAIL: the new Windows starts before the systems that were there, see $RUN/boot-list.txt"
+fw_vars "$RUN/vm/vars.fd" -o "$TMP/vars.fd" --set-json "$TMP/first.json"
+cp "$TMP/vars.fd" "$RUN/vm/vars.fd"
 
 ln -s "$RUN/vm" "$LAB/vms/$name"
 xorriso -as mkisofs -quiet -J -V LABANSWER -o "$RUN/vm/answer.iso" "$ROOT/tools/lab/answer"

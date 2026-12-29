@@ -144,6 +144,9 @@ if ($phase -eq 0) {
     Check 'the driver moved data during the shrink' {
         if (-not (Select-String -Quiet -Path "$Out\resize.txt" -Pattern 'The driver moves the data')) { throw 'no data was moved' }
     }
+    Check 'the old partition table is saved' {
+        Same (Get-Item C:\ProgramData\WindowsOnBtrfs\partition-table-disk*-1.gpt).Length 17920
+    }
     Check 'C: and its partition have the new size' {
         Same (Sizes $after) "file system $target, partition $target, free after $($before.free_after + $before.partition.size - $target)"
     }
