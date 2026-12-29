@@ -35,6 +35,12 @@ know the layout of the data that the loader passes.
   [custom-driver-signers.md](research/custom-driver-signers.md). The backup start uses our own loader. It
   checks the signature of each program it loads, and refuses a driver with one changed byte. The registry and
   older signed files are not protected there: see [loader-signatures.md](loader-signatures.md).
+- **A disk that stops answering for a moment:** the driver sends a failed write again for up to a minute, and
+  programs wait. An NVMe disk that refused every write for 15 seconds cost nothing. After a minute, `C:` becomes
+  read-only, so the disk stays sound. One bad sector that btrfs has to write does the same. When the disk fails a
+  flush (the request to really keep what it was sent), that happens at once, because a second flush cannot prove
+  that nothing was lost. Programs then get the error "The media is write protected", but Windows itself shows no
+  warning. Only a restart ends that.
 - **Linux's permissions:** a private file of Linux stays private in Windows, and keeps its owner, group and mode when
   a Windows program saves it. See [permissions.md](permissions.md).
 - **Hibernation:** Windows hibernates and goes on where it was, even while programs write. If Linux
