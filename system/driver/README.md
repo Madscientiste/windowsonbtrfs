@@ -34,7 +34,8 @@ Harmstone, and our fixes from December 2026 are on top.
 
 **`src/disk/`:** how btrfs keeps the data on the disk.
 
-- `flushthread.c`: saves the changes. `treelog.c`: logs safe writes, and replays the log after a power cut.
+- `flushthread.c`: saves the changes. `retry.c`: sends a failed write again.
+  `treelog.c`: logs safe writes, and replays the log after a power cut.
 - `treefuncs.c`: finds and changes items in the index. `extent-tree.c`: tracks which file uses which space.
 - `free-space.c`: keeps the map of free space. `balance.c`: moves data, for example to shrink a disk.
 - `compress.c`: compression. `scrub.c`: checks all data. `send.c`: writes a snapshot as a stream.

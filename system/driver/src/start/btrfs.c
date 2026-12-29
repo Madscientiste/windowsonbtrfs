@@ -4344,7 +4344,7 @@ static NTSTATUS mount_vol(_In_ PDEVICE_OBJECT DeviceObject, _In_ PIRP Irp) {
     OBJECT_ATTRIBUTES oa;
     device_extension* real_devext;
     KIRQL irql;
-    bool direct_mount = false, boot_volume = false;
+    bool direct_mount = false;
 
     TRACE("(%p, %p)\n", DeviceObject, Irp);
 
@@ -4556,7 +4556,7 @@ static NTSTATUS mount_vol(_In_ PDEVICE_OBJECT DeviceObject, _In_ PIRP Irp) {
     if (pdode) {
         if (RtlCompareMemory(&boot_uuid, &pdode->uuid, BTRFS_UUID_SIZE) == BTRFS_UUID_SIZE && boot_subvol != 0) {
             Vcb->options.subvol_id = boot_subvol;
-            boot_volume = true;
+            Vcb->boot_volume = true;
         }
 
         if (pdode->children_loaded < pdode->num_children && (!Vcb->options.allow_degraded || !finished_probing || degraded_wait)) {
@@ -5022,7 +5022,7 @@ static NTSTATUS mount_vol(_In_ PDEVICE_OBJECT DeviceObject, _In_ PIRP Irp) {
     }
 
     // After the log: the copy writes at once, and until then the log's own space still looks free.
-    if (boot_volume && root_fcb->subvol->id == boot_subvol &&
+    if (Vcb->boot_volume && root_fcb->subvol->id == boot_subvol &&
         root_fcb->subvol->root_item.flags & BTRFS_ROOT_SUBVOL_RDONLY && !Vcb->readonly) {
         root* copy;
 
