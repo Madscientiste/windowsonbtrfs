@@ -1,0 +1,58 @@
+name: Report a bug
+description: Something fails, or does not do what the docs say.
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: Also say what you expected. Add a picture of the screen if there is an error on it.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How can we see it too?
+      description: Each step, from the start.
+      placeholder: |
+        1. Start Windows.
+        2. ...
+    validations:
+      required: true
+  - type: dropdown
+    id: where
+    attributes:
+      label: Where did it happen?
+      options:
+        - In a virtual machine
+        - On a real computer
+    validations:
+      required: true
+  - type: dropdown
+    id: files
+    attributes:
+      label: Did you lose files, or are some damaged?
+      options:
+        - "No"
+        - "Yes"
+        - I don't know
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Which version of the project?
+      description: The output of `git rev-parse --short HEAD`.
+    validations:
+      required: true
+  - type: input
+    id: windows
+    attributes:
+      label: Which version of Windows?
+      description: Run `winver` in Windows.
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: Remove names, keys and other personal details first.
+      render: text
