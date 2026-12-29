@@ -42,4 +42,6 @@ New-ItemProperty -Force $key AllowDevelopmentWithoutDevLicense -Value 1 -Propert
 Step developer
 foreach ($step in 'control', 'volume', 'ranges', 'retrieval', 'zero', 'csum') { Step $step }
 Writable 'all'
+# This one stopped Windows before the fix, so it comes last.
+Step usage
 Say 'WINDOWS still runs'
