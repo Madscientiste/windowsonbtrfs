@@ -81,8 +81,8 @@ itself, so only give it a VM that you made.
 the boot loader and the converter of that name, and makes `win11-btrfs-converted-NAME`.
 
 **Running a script again:** with `BUILD=NAME`, these scripts replace the VM that they made before with that name. They
-stop when another VM is made from it. A run that you kept in `.lab/runs` no longer starts after that, because it needs
-the old disk. Without a name, the scripts stop when the VM exists.
+stop when another VM is made from it. A run that you kept in `.lab/runs` is broken after that, because it needs the old
+disk. Without a name, the scripts stop when the VM exists.
 
 ## Secure Boot with our own keys
 

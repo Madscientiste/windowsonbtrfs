@@ -57,11 +57,10 @@ else
     # The backup entry stays on our own loader.
     sed '/^Options=\/TESTSIGNING/d; /^\[Backup\]/,$ s|^SystemPath=.*|&\nOptions=/TESTSIGNING|; t; /^SystemPath=/a Options=/TESTSIGNING /MSLOADER' "$BASE/freeldr.ini" >"$TMP/new/freeldr.ini"
 fi
+chmod a-w "$TMP/new/disk.qcow2" "$TMP/new/vars.fd"
+# The new VM is not in .lab/vms yet, so the old one stays if this fails.
+"$ROOT/tools/lab/update-bootloader.sh" "../$(basename "$TMP")/new"
+cp "$BASE/os.txt" "$TMP/new/"
 [ -z "${BUILD:-}" ] || make_room "$NEW_VM"
 mv -T "$TMP/new" "$DST"
-# A VM without os.txt is not finished.
-trap 'rm -rf "$TMP"; [ -f "$DST/os.txt" ] || rm -rf "$DST"' EXIT
-chmod a-w "$DST/disk.qcow2" "$DST/vars.fd"
-"$ROOT/tools/lab/update-bootloader.sh" "$NEW_VM"
-cp "$BASE/os.txt" "$DST/"
 echo "Base VM ready: $DST"
