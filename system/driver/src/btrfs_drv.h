@@ -977,7 +977,9 @@ typedef struct pdo_device_extension {
     PDEVICE_OBJECT pdo;
     bool removable;
     bool dont_report;
-    bool volume_is_pdo; // the boot volume: Plug and Play knows the volume device itself, not this one
+    bool volume_is_pdo; // Plug and Play knows the volume device itself, not this one
+    bool boot;
+    bool started; // volume_is_pdo: Plug and Play has started the volume device
     KEVENT pnp_started;
 
     uint64_t num_children;
@@ -1192,7 +1194,6 @@ NTSTATUS find_chunk_usage(_In_ _Requires_lock_held_(_Curr_->tree_lock) device_ex
 
 _Function_class_(DRIVER_ADD_DEVICE)
 NTSTATUS __stdcall AddDevice(PDRIVER_OBJECT DriverObject, PDEVICE_OBJECT PhysicalDeviceObject);
-void volume_enable_interface(volume_device_extension* vde);
 
 void reap_fcb(fcb* fcb);
 void reap_fcbs(device_extension* Vcb);
@@ -1781,6 +1782,8 @@ _Function_class_(DRIVER_NOTIFICATION_CALLBACK_ROUTINE)
 NTSTATUS __stdcall pnp_removal(PVOID NotificationStructure, PVOID Context);
 
 void free_vol(volume_device_extension* vde);
+void volume_start(volume_device_extension* vde);
+void volume_remove(volume_device_extension* vde);
 
 // in scrub.c
 NTSTATUS start_scrub(device_extension* Vcb, KPROCESSOR_MODE processor_mode);
