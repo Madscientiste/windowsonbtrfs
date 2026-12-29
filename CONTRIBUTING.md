@@ -25,7 +25,7 @@ The [usage guide](docs/guide.md#install) shows how to install Windows on btrfs i
 ## Send a change
 
 1. Make a branch from `main`. Keep it to one subject.
-2. Write simple code with few comments. A comment says why, not what.
+2. Write simple code. Follow [the rule for comments](#comments).
 3. Add a test that fails without your fix. The [test page](tests/README.md) shows how a test is made.
 4. Run the tests that need no virtual machine, then the ones for the part you changed. The
    [test page](tests/README.md#the-layers) says which ones to run before a merge.
@@ -38,6 +38,30 @@ The [usage guide](docs/guide.md#install) shows how to install Windows on btrfs i
 
 5. Write commit messages like `fix(driver): keep the messages about one disk in order`.
 6. Open a pull request and fill in its template. Say what you did not test. If there is an issue, name it on the first line.
+
+## Comments
+
+A comment says only what the code can't: a reason, a limit, or a surprise. If the code already says it, leave the comment
+out. This one is useful, because the code can't show the reason:
+
+```c
+// Somebody unplugged the disk. Nothing can be written to it any more.
+```
+
+This one is noise, because the line below it says the same:
+
+```c
+// Add one to the number of errors.
+errors++;
+```
+
+- **Short:** plain sentences, in plain ASCII. One or two lines are enough most of the time.
+- **About the code as it is now:** the commit message says what changed, and what was wrong before.
+- **No code in comments:** remove old code, because git keeps it.
+- **No notes for later:** open an issue instead of a `TODO`.
+- **Scripts:** a script starts with what it does and how to call it.
+
+Code from other projects keeps its own comments.
 
 ## Keep it small
 
