@@ -30,6 +30,8 @@ use windows_sys::{
 use crate::{backup, gpt};
 
 pub const MAX_PARTITIONS: usize = 128;
+/// From ntddk.h: a disk, not a CD.
+const FILE_DEVICE_DISK: u32 = 7;
 
 pub fn wide(text: &str) -> Vec<u16> {
     text.encode_utf16().chain([0]).collect()
@@ -189,7 +191,8 @@ pub fn place_of(volume: &str) -> Option<(u32, u32)> {
         "",
     )
     .ok()?;
-    Some((place.DeviceNumber, place.PartitionNumber))
+    // CDs have their own numbers: the first one is 0 too.
+    (place.DeviceType == FILE_DEVICE_DISK).then_some((place.DeviceNumber, place.PartitionNumber))
 }
 
 pub fn read_at(file: &mut File, start: u64, size: usize) -> Result<Vec<u8>> {

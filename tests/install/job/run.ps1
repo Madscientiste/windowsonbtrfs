@@ -8,6 +8,9 @@ $ErrorActionPreference = 'Stop'
     $links = Get-Item HKLM:\SYSTEM\CurrentControlSet\Services\btrfs\Mappings
     foreach ($sid in $links.Property) { "linux user $($links.GetValue($sid)): $((Get-LocalUser -SID $sid).Name)" }
 } | Out-File -Encoding ascii "$Out\start.txt"
+foreach ($file in 'drivers\btrfs.sys', 'ubtrfs.dll') {
+    if ((Get-Item "C:\Windows\System32\$file").IsReadOnly) { throw "$file is read-only, so nobody can update it" }
+}
 $linux = @(Get-CimInstance Win32_Volume | Where-Object { $_.Label -eq 'arch' -and $_.FileSystem -ne 'FAT32' })
 Get-CimInstance Win32_Volume | Format-Table DriveLetter, Label, FileSystem, DeviceID | Out-File -Encoding ascii "$Out\volumes.txt"
 [IO.File]::WriteAllText('C:\lab\own-disk.txt', 'x')
