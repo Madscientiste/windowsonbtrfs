@@ -15,9 +15,9 @@ text_pos console_pos;
 static unsigned int console_width, console_height;
 static FT_Library ft = NULL;
 static FT_Face face = NULL;
-static hb_blob_t* hb_blob = nullptr;
-static hb_face_t* hb_face = nullptr;
 static hb_font_t* hb_font = nullptr;
+static FT_Face faces[2]; // regular, semibold
+static hb_font_t* hb_fonts[2];
 bool gop_console = false;
 unsigned int font_height = 0;
 uint8_t* ft_pool = nullptr;
@@ -31,10 +31,9 @@ extern uint8_t edid[128];
 static const unsigned int font_size_pt = 12;
 
 // in font.s
-extern void* font_data_start asm("_font_data_start");
-extern size_t font_size asm ("_font_size");
-
-void* font_data = &font_data_start;
+extern const uint8_t font_regular[] asm("_font_regular");
+extern const uint8_t font_semibold[] asm("_font_semibold");
+extern const uint8_t font_end[] asm("_font_end");
 
 struct alloc_header {
     uint32_t size : 31;
@@ -383,45 +382,123 @@ EFI_STATUS load_font() {
         return EFI_INVALID_PARAMETER;
     }
 
-    error = FT_New_Memory_Face(ft, (const FT_Byte*)font_data, font_size, 0, &face);
-    if (error) {
-        char s[255], *p;
+    const uint8_t* const data[] = { font_regular, font_semibold, font_end };
 
-        p = stpcpy(s, "FT_New_Memory_Face failed (");
-        p = dec_to_str(p, error);
-        p = stpcpy(p, ").\n");
+    for (unsigned int i = 0; i < 2; i++) {
+        auto size = (unsigned int)(data[i + 1] - data[i]);
 
-        print_string(s);
+        error = FT_New_Memory_Face(ft, data[i], size, 0, &faces[i]);
+        if (error) {
+            char s[255], *p;
 
-        return EFI_INVALID_PARAMETER;
+            p = stpcpy(s, "FT_New_Memory_Face failed (");
+            p = dec_to_str(p, error);
+            p = stpcpy(p, ").\n");
+
+            print_string(s);
+
+            return EFI_INVALID_PARAMETER;
+        }
+
+        auto blob = hb_blob_create((const char*)data[i], size, HB_MEMORY_MODE_READONLY, nullptr, nullptr);
+
+        hb_fonts[i] = hb_font_create(hb_face_create(blob, 0));
     }
 
-    hb_blob = hb_blob_create((const char*)font_data, font_size, HB_MEMORY_MODE_READONLY,
-                             nullptr, nullptr);
-    if (!hb_blob) {
-        print_string("hb_blob_create failed.\n");
-        return EFI_INVALID_PARAMETER;
-    }
-
-    hb_face = hb_face_create(hb_blob, 0);
-    if (!hb_face) {
-        print_string("hb_face_create failed.\n");
-        return EFI_INVALID_PARAMETER;
-    }
-
-    hb_font = hb_font_create(hb_face);
-    if (!hb_font) {
-        print_string("hb_font_create failed.\n");
-        return EFI_INVALID_PARAMETER;
-    }
+    face = faces[0];
+    hb_font = hb_fonts[0];
 
     return EFI_SUCCESS;
+}
+
+static hb_buf shape(std::string_view s) {
+    hb_buf buf{hb_buffer_create()};
+
+    hb_buffer_add_utf8(buf.get(), s.data(), s.size(), 0, s.size());
+    hb_buffer_set_direction(buf.get(), HB_DIRECTION_LTR);
+    hb_buffer_set_script(buf.get(), HB_SCRIPT_LATIN);
+    hb_buffer_set_language(buf.get(), hb_language_from_string("en", -1));
+    hb_shape(hb_font, buf.get(), nullptr, 0);
+
+    return buf;
+}
+
+static int advance(const hb_buf& buf) {
+    unsigned int count;
+    int width = 0;
+    auto pos = hb_buffer_get_glyph_positions(buf.get(), &count);
+
+    for (unsigned int i = 0; i < count; i++) {
+        width += pos[i].x_advance;
+    }
+
+    return width;
+}
+
+void set_text_style(unsigned int pixels, bool semibold) {
+    face = faces[semibold];
+    hb_font = hb_fonts[semibold];
+    FT_Set_Pixel_Sizes(face, 0, pixels);
+    hb_font_set_scale(hb_font, pixels * 64, pixels * 64);
+}
+
+int text_width(std::string_view s) {
+    return (advance(shape(s)) + 63) / 64;
+}
+
+// Positions are kept in 1/64 of a pixel, so the letters stay evenly spaced. Text wider than max ends in "...".
+int draw_label(std::string_view s, int x, int baseline, int max, uint32_t colour, plot_func plot) {
+    int start = x * 64, pen = start, end = (x + max) * 64;
+    auto buf = shape(s);
+    bool cut = advance(buf) > max * 64;
+
+    if (cut)
+        end -= advance(shape("..."));
+
+    auto draw = [&](const hb_buf& b) {
+        unsigned int count;
+        auto info = hb_buffer_get_glyph_infos(b.get(), &count);
+        auto pos = hb_buffer_get_glyph_positions(b.get(), &count);
+
+        for (unsigned int i = 0; i < count; i++) {
+            if (pen + pos[i].x_advance > end)
+                return;
+
+            if (!FT_Load_Glyph(face, info[i].codepoint, FT_LOAD_RENDER | FT_LOAD_NO_HINTING)) {
+                const auto& bitmap = face->glyph->bitmap;
+                int gx = ((pen + pos[i].x_offset + 32) >> 6) + face->glyph->bitmap_left;
+                int gy = baseline - face->glyph->bitmap_top - (pos[i].y_offset / 64);
+
+                for (int row = 0; row < (int)bitmap.rows; row++) {
+                    for (int col = 0; col < (int)bitmap.width; col++) {
+                        uint8_t cover = bitmap.buffer[(row * bitmap.pitch) + col];
+
+                        if (cover)
+                            plot(gx + col, gy + row, colour, cover / 255.0f);
+                    }
+                }
+            }
+
+            pen += pos[i].x_advance;
+        }
+    };
+
+    draw(buf);
+
+    if (cut) {
+        end = (x + max) * 64;
+        draw(shape("..."));
+    }
+
+    return (pen - start + 63) / 64;
 }
 
 void init_gop_console() {
     FT_Error error;
     unsigned int dpi = 96;
 
+    face = faces[0];
+    hb_font = hb_fonts[0];
     console_width = gop_info.HorizontalResolution / 8;
     console_height = gop_info.VerticalResolution / 8;
 

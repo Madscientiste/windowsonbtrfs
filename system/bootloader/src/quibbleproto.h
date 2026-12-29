@@ -52,6 +52,29 @@ typedef struct _EFI_OPEN_SUBVOL_PROTOCOL {
     EFI_OPEN_SUBVOL_FUNC OpenSubvol;
 } EFI_OPEN_SUBVOL_PROTOCOL;
 
+/* Not part of upstream Quibble: lists the subvolumes, so the menu can offer the snapshots. */
+#define EFI_LIST_SUBVOLS_GUID { 0x3d1f0c52, 0x7a0e, 0x4b7c, {0x9b, 0x36, 0x52, 0x1e, 0x0b, 0xd4, 0x6c, 0x11 } }
+
+typedef struct {
+    UINT64 id;
+    UINT64 created; // seconds since 1970, UTC
+    BOOLEAN readonly;
+    BOOLEAN is_default;
+    char name[256];
+} EFI_SUBVOL_INFO;
+
+typedef struct _EFI_LIST_SUBVOLS_PROTOCOL EFI_LIST_SUBVOLS_PROTOCOL;
+
+typedef EFI_STATUS (EFIAPI* EFI_LIST_SUBVOLS_FUNC) (
+    IN EFI_LIST_SUBVOLS_PROTOCOL* This,
+    IN OUT UINTN* Count,
+    OUT EFI_SUBVOL_INFO* Subvols
+);
+
+typedef struct _EFI_LIST_SUBVOLS_PROTOCOL {
+    EFI_LIST_SUBVOLS_FUNC ListSubvols;
+} EFI_LIST_SUBVOLS_PROTOCOL;
+
 #define EFI_QUIBBLE_INFO_PROTOCOL_GUID { 0x89498E00, 0xAE8F, 0x4B23, {0x86, 0x11, 0x71, 0x2A, 0xE1, 0x2F, 0xC8, 0xD9 } }
 
 typedef void (EFIAPI* EFI_QUIBBLE_INFO_PRINT) (

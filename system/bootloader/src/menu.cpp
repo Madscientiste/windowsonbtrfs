@@ -21,6 +21,7 @@
 #include "misc.h"
 #include "x86.h"
 #include "print.h"
+#include "quibbleproto.h"
 
 typedef struct {
     LIST_ENTRY list_entry;
@@ -50,6 +51,18 @@ extern text_pos console_pos;
 
 static const char timeout_message[] = "Time until selected option is chosen: ";
 static const wchar_t timeout_messagew[] = L"Time until selected option is chosen: ";
+
+static char* copy_string(const char* s, size_t len) {
+    char* out;
+
+    if (EFI_ERROR(systable->BootServices->AllocatePool(EfiLoaderData, len + 1, (void**)&out)))
+        return nullptr;
+
+    memcpy(out, s, len);
+    out[len] = 0;
+
+    return out;
+}
 
 static EFI_STATUS parse_ini_file(char* data, LIST_ENTRY* ini_sections) {
     EFI_STATUS Status;
@@ -344,7 +357,10 @@ static EFI_STATUS populate_options_from_ini(LIST_ENTRY* ini_sections, unsigned i
                             }
 
                             memcpy(opt->options, v2->value, len + 1);
-                        }
+                        } else if (!stricmp(v2->name, "Detail"))
+                            opt->detail = copy_string(v2->value, strlen(v2->value));
+                        else if (!stricmp(v2->name, "Snapshot"))
+                            opt->snapshot = v2->value[0] == '1';
                     }
 
                     le2 = le2->Flink;
@@ -451,6 +467,235 @@ end2:
     bs->CloseProtocol(image_handle, &guid, image_handle, NULL);
 
     return Status;
+}
+
+// Days since 1970, and back.
+static int64_t days_from_date(int y, unsigned int m, unsigned int d) {
+    y -= m <= 2;
+
+    int era = y / 400;
+    unsigned int yoe = y - (era * 400), doy = (((153 * (m > 2 ? m - 3 : m + 9)) + 2) / 5) + d - 1;
+
+    return (era * 146097LL) + (yoe * 365) + (yoe / 4) - (yoe / 100) + doy - 719468;
+}
+
+static void date_from_days(int64_t days, int* y, unsigned int* m, unsigned int* d) {
+    days += 719468;
+
+    int64_t era = days / 146097;
+    unsigned int doe = days - (era * 146097), yoe = (doe - (doe / 1460) + (doe / 36524) - (doe / 146096)) / 365;
+    unsigned int doy = doe - ((365 * yoe) + (yoe / 4) - (yoe / 100)), mp = ((5 * doy) + 2) / 153;
+
+    *d = doy - (((153 * mp) + 2) / 5) + 1;
+    *m = mp < 10 ? mp + 3 : mp - 9;
+    *y = yoe + (era * 400) + (*m <= 2);
+}
+
+static const char* const months[] = { "January", "February", "March", "April", "May", "June", "July", "August",
+                                      "September", "October", "November", "December" };
+static const char* const weekdays[] = { "Thursday", "Friday", "Saturday", "Sunday", "Monday", "Tuesday", "Wednesday" };
+
+// Our snapshots are named "2026-12-27 18.30 Before the update", in local time. Others get their creation date.
+static void name_snapshot(boot_option* opt, const EFI_SUBVOL_INFO* info, int64_t today, uint64_t* sort) {
+    static const char pattern[] = "0000-00-00 00.00", previous[] = "Previous Windows";
+    const char* n = info->name;
+    unsigned int v[5] = {}, field = 0;
+    char s[80], *p = s;
+    bool ours = true;
+    int64_t days;
+    int year;
+    unsigned int month, day;
+
+    // The top of the disk has no name and no date. It only gets here once a snapshot has replaced that Windows.
+    if (!n[0]) {
+        *sort = UINT64_MAX;
+        opt->name = copy_string(previous, sizeof(previous) - 1);
+        return;
+    }
+
+    for (unsigned int i = 0; i < sizeof(pattern) - 1 && ours; i++) {
+        if (pattern[i] == '0') {
+            ours = n[i] >= '0' && n[i] <= '9';
+            v[field] = (v[field] * 10) + n[i] - '0';
+        } else {
+            ours = n[i] == pattern[i];
+            field++;
+        }
+    }
+
+    if (ours && v[1] >= 1 && v[1] <= 12 && (n[16] == 0 || n[16] == ' ')) {
+        days = days_from_date(v[0], v[1], v[2]);
+        opt->detail = n[16] == ' ' ? copy_string(&n[17], strlen(&n[17])) : nullptr;
+    } else {
+        days = info->created / 86400;
+        v[3] = info->created / 3600 % 24;
+        v[4] = info->created / 60 % 60;
+        opt->detail = copy_string(n, strlen(n));
+    }
+
+    date_from_days(days, &year, &month, &day);
+    *sort = (((days * 24) + v[3]) * 60) + v[4];
+
+    if (days == today)
+        p = stpcpy(p, "Today");
+    else if (days == today - 1)
+        p = stpcpy(p, "Yesterday");
+    else if (days < today && days > today - 7)
+        p = stpcpy(p, weekdays[days % 7]);
+    else {
+        p = dec_to_str(p, day);
+        p = stpcpy(p, " ");
+        p = stpcpy(p, months[month - 1]);
+
+        int this_year;
+
+        date_from_days(today, &this_year, &month, &day);
+
+        if (year != this_year) {
+            p = stpcpy(p, " ");
+            p = dec_to_str(p, year);
+        }
+    }
+
+    p = stpcpy(p, v[3] < 10 ? ", 0" : ", ");
+    p = dec_to_str(p, v[3]);
+    p = stpcpy(p, v[4] < 10 ? ":0" : ":");
+    p = dec_to_str(p, v[4]);
+
+    opt->name = copy_string(s, p - s);
+
+    if (!gop_console && !EFI_ERROR(systable->BootServices->AllocatePool(EfiLoaderData, (p - s + 3) * sizeof(wchar_t), (void**)&opt->namew))) {
+        wchar_t* w = opt->namew;
+
+        *w++ = ' ';
+        *w++ = ' ';
+
+        for (char* c = s; c < p; c++) {
+            *w++ = *c;
+        }
+
+        *w = 0;
+    }
+}
+
+// Fills out with the snapshots of one Windows that can start, newest first. Returns how many.
+static unsigned int find_snapshots(const boot_option* opt, boot_option* out, unsigned int max) {
+    EFI_BOOT_SERVICES* bs = systable->BootServices;
+    EFI_GUID list_guid = EFI_LIST_SUBVOLS_GUID, open_guid = EFI_OPEN_SUBVOL_GUID;
+    EFI_LIST_SUBVOLS_PROTOCOL* list;
+    EFI_OPEN_SUBVOL_PROTOCOL* open;
+    EFI_FILE_IO_INTERFACE* fs;
+    EFI_HANDLE handle = nullptr;
+    EFI_SUBVOL_INFO* infos;
+    EFI_TIME now;
+    char *arc_name, *path;
+    wchar_t kernel[MAX_PATH];
+    unsigned int num = 0, len;
+    UINTN count = 0;
+    int64_t today = 0;
+
+    static uint64_t sort[256];
+
+    if (!opt->system_path || strnicmp(opt->system_path, "btrfs(", 6))
+        return 0;
+
+    if (EFI_ERROR(parse_arc_name(bs, opt->system_path, &fs, &arc_name, &path, &handle)))
+        return 0;
+
+    if (EFI_ERROR(bs->HandleProtocol(handle, &list_guid, (void**)&list)) || EFI_ERROR(bs->HandleProtocol(handle, &open_guid, (void**)&open)))
+        return 0;
+
+    if (list->ListSubvols(list, &count, nullptr) != EFI_BUFFER_TOO_SMALL)
+        return 0;
+
+    if (EFI_ERROR(bs->AllocatePool(EfiLoaderData, count * sizeof(EFI_SUBVOL_INFO), (void**)&infos)))
+        return 0;
+
+    if (EFI_ERROR(list->ListSubvols(list, &count, infos)))
+        return 0;
+
+    if (!EFI_ERROR(systable->RuntimeServices->GetTime(&now, nullptr)))
+        today = days_from_date(now.Year, now.Month, now.Day);
+
+    static const wchar_t file[] = L"\\System32\\ntoskrnl.exe";
+
+    if (EFI_ERROR(utf8_to_utf16(kernel, sizeof(kernel) - sizeof(file), &len, path, strlen(path))))
+        return 0;
+
+    memcpy(&kernel[len / sizeof(wchar_t)], file, sizeof(file));
+
+    for (UINTN i = 0; i < count && num < max && num < 256; i++) {
+        EFI_FILE_HANDLE top, h;
+        boot_option snap = {};
+        uint64_t when;
+        unsigned int at;
+        char s[40], *p;
+
+        // Read-only ones are fine: the Windows driver runs a copy of them.
+        if (infos[i].is_default)
+            continue;
+
+        if (EFI_ERROR(open->OpenSubvol(open, infos[i].id, &top)))
+            continue;
+
+        bool windows = !EFI_ERROR(open_file(top, &h, kernel));
+
+        if (windows)
+            h->Close(h);
+
+        top->Close(top);
+
+        if (!windows)
+            continue;
+
+        name_snapshot(&snap, &infos[i], today, &when);
+        snap.snapshot = true;
+        snap.system_path = opt->system_path;
+
+        p = stpcpy(s, "/SUBVOL=");
+        p = hex_to_str(p, infos[i].id);
+        len = opt->options ? strlen(opt->options) : 0;
+
+        if (EFI_ERROR(bs->AllocatePool(EfiLoaderData, len + (p - s) + 1, (void**)&snap.options)))
+            break;
+
+        memcpy(snap.options, opt->options, len);
+        memcpy(&snap.options[len], s, p - s + 1);
+
+        for (at = num; at > 0 && sort[at - 1] < when; at--) {
+            sort[at] = sort[at - 1];
+            out[at] = out[at - 1];
+        }
+
+        sort[at] = when;
+        out[at] = snap;
+        num++;
+    }
+
+    bs->FreePool(infos);
+
+    return num;
+}
+
+static void add_snapshots() {
+    static constexpr unsigned int MAX = 100;
+    boot_option* all;
+    unsigned int num = 0, new_selected = 0;
+
+    if (EFI_ERROR(systable->BootServices->AllocatePool(EfiLoaderData, sizeof(boot_option) * num_options * (MAX + 1), (void**)&all)))
+        return;
+
+    for (unsigned int i = 0; i < num_options; i++) {
+        if (i == selected_option)
+            new_selected = num;
+
+        all[num++] = options[i];
+        num += find_snapshots(&options[i], &all[num], MAX);
+    }
+
+    options = all;
+    num_options = num;
+    selected_option = new_selected;
 }
 
 static EFI_STATUS draw_box(EFI_SIMPLE_TEXT_OUT_PROTOCOL* con, unsigned int x, unsigned int y,
@@ -763,7 +1008,14 @@ EFI_STATUS show_menu(EFI_SYSTEM_TABLE* systable, boot_option** ret) {
         return EFI_ABORTED;
     }
 
-    if (timer > 0) {
+    if (timer > 0)
+        add_snapshots();
+
+    if (timer > 0 && gop_console) {
+        Status = run_picker(options, num_options, &selected_option, timer);
+        if (EFI_ERROR(Status))
+            return Status;
+    } else if (timer > 0) {
         unsigned int timer_pos;
 
         if (gop_console) {

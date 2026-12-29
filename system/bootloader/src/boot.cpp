@@ -5545,7 +5545,7 @@ static bool parse_arc_partition_name(const char* arc_name, unsigned int arc_name
     return true;
 }
 
-static EFI_STATUS parse_arc_name(EFI_BOOT_SERVICES* bs, char* system_path, EFI_FILE_IO_INTERFACE** fs,
+EFI_STATUS parse_arc_name(EFI_BOOT_SERVICES* bs, char* system_path, EFI_FILE_IO_INTERFACE** fs,
                                  char** arc_name, char** path, EFI_HANDLE* fs_handle) {
     EFI_STATUS Status;
     EFI_GUID guid = SIMPLE_FILE_SYSTEM_PROTOCOL;
