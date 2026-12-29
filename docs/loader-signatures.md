@@ -79,7 +79,7 @@ The loader blanks every other word, and says so on the screen.
   `SAFEBOOT:NETWORK`, `SOS`, and `SUBVOL=` followed by a snapshot's number.
 - **What is lost:** a harmless option that is not on the list is ignored too, such as `NOEXECUTE=OPTIN`.
   Quibble's own `KERNEL=`, `HAL=` and `DEBUGPORT=` are ignored as well. To allow one more option, add it
-  to `safe_options` in `system/bootloader/sigcheck.cpp`.
+  to `safe_options` in `system/bootloader/src/sigcheck.cpp`.
 
 ## What the screen says after a refusal
 
@@ -98,7 +98,7 @@ rules above. Hashes, RSA and certificate chains are the library's.
 - **Why this one:** it has a certificate checker with rules we can set, and a parser for the signature
   format's building blocks. It is widely used in small devices, and it builds without an operating
   system. Its licence is Apache 2.0, which can be combined with the LGPL 3 of Quibble.
-- **What is built:** 17 of its files, chosen in `system/bootloader/mbedtls-config.h`. No network code, no
+- **What is built:** 17 of its files, chosen in `system/bootloader/src/mbedtls-config.h`. No network code, no
   random numbers, no clock. The loader grows by 155 KB.
 - **BearSSL** is smaller. From memory, not checked again: it does not show a certificate's issuer and
   number, and it wants a date. We would have written more of the checks ourselves.
@@ -157,10 +157,10 @@ the VM test reads it.
 
 ## Where it lives
 
-- **`system/bootloader/sigcheck.cpp`:** the check itself. It makes no firmware calls, so it also runs on Linux.
-- **`system/bootloader/sigload.cpp`:** the firmware side: is Secure Boot on, the catalogs folder, the messages.
-- **`system/bootloader/patches/verify-signatures.patch`:** the few lines that call them from Quibble.
-- **`system/bootloader/patches/long-names.patch`:** Quibble built each message in 255 bytes, without a length
+- **`system/bootloader/src/sigcheck.cpp`:** the check itself. It makes no firmware calls, so it also runs on Linux.
+- **`system/bootloader/src/sigload.cpp`:** the firmware side: is Secure Boot on, the catalogs folder, the messages.
+- **The calls:** `git log --grep 'Former patch: verify-signatures'` finds the commit that calls them from Quibble.
+- **Long names:** Quibble built each message in 255 bytes, without a length
   check on the names in it. A name from the registry could write past that. A message now keeps the
   first 100 bytes of each name.
 - **`tests/loader-signatures/test.sh DISK`:** runs the check on Linux, on the real files of a VM's disk and

@@ -1,29 +1,40 @@
-cmake_minimum_required(VERSION 3.14)
-
-project(quibble VERSION 20230328)
+# The boot loader (quibble.efi) and its btrfs reader (btrfs.efi). build.sh passes the places of the libraries:
+# FREETYPE_DIR, HARFBUZZ_DIR, MBEDTLS_DIR, GNU_EFI_DIR and FONT_DIR.
+cmake_minimum_required(VERSION 3.22)
+project(quibble VERSION 20230328 LANGUAGES C CXX ASM)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
-configure_file(${CMAKE_CURRENT_SOURCE_DIR}/src/config.h.in ${CMAKE_CURRENT_BINARY_DIR}/config.h)
+# The firmware has no stack guard page and no C runtime.
+add_compile_options(-fno-stack-check -fno-stack-protector -mno-stack-arg-probe)
+include_directories(SYSTEM ${GNU_EFI_DIR}/inc ${GNU_EFI_DIR}/inc/x86_64)
 
-if(MSVC)
-    set(CMAKE_EXE_LINKER_FLAGS "${CMAKE_EXE_LINKER_FLAGS} /ENTRY:efi_main")
-    add_compile_options("/GS-")
-    string(REGEX REPLACE "/RTC(su|[1su])" "" CMAKE_C_FLAGS "${CMAKE_C_FLAGS}")
-    string(REGEX REPLACE "/RTC(su|[1su])" "" CMAKE_C_FLAGS_DEBUG "${CMAKE_C_FLAGS_DEBUG}")
+# FreeType draws the letters of the menu, and HarfBuzz places them.
+set(CMAKE_POLICY_DEFAULT_CMP0077 NEW)
+foreach(part BZIP2 HARFBUZZ PNG ZLIB BROTLI)
+    set(FT_DISABLE_${part} TRUE)
+endforeach()
+add_compile_definitions(FT_CONFIG_OPTION_DISABLE_STREAM_SUPPORT)
+add_subdirectory(${FREETYPE_DIR} freetype EXCLUDE_FROM_ALL)
+add_subdirectory(${HARFBUZZ_DIR} harfbuzz EXCLUDE_FROM_ALL)
+target_compile_definitions(harfbuzz PRIVATE HB_TINY hb_malloc_impl=hb_malloc_impl2 hb_calloc_impl=hb_calloc_impl2
+    hb_realloc_impl=hb_realloc_impl2 hb_free_impl=hb_free_impl2)
+target_compile_options(harfbuzz PRIVATE -Wa,-mbig-obj)
 
-    # work around bug in Visual Studio
-    if (${MSVC_CXX_ARCHITECTURE_ID} STREQUAL "X86")
-        set(CMAKE_SYSTEM_PROCESSOR "X86")
-    endif()
-else()
-    add_compile_options(-fno-stack-check -fno-stack-protector -mno-stack-arg-probe)
-endif()
+# Mbed TLS does the cryptography of the signature check: RSA, SHA-2 and X.509 only.
+set(MBEDTLS_FILES asn1parse asn1write bignum bignum_core constant_time md oid pk pk_wrap pkparse platform_util
+    rsa rsa_alt_helpers sha256 sha512 x509 x509_crt)
+list(TRANSFORM MBEDTLS_FILES PREPEND ${MBEDTLS_DIR}/library/)
+list(TRANSFORM MBEDTLS_FILES APPEND .c)
+add_library(mbedcrypto STATIC ${MBEDTLS_FILES})
+target_include_directories(mbedcrypto PUBLIC ${MBEDTLS_DIR}/include)
+target_compile_definitions(mbedcrypto PUBLIC MBEDTLS_CONFIG_FILE="${CMAKE_SOURCE_DIR}/src/mbedtls-config.h")
+target_compile_options(mbedcrypto PRIVATE -ffreestanding -fno-builtin)
 
-enable_language(ASM)
+configure_file(src/config.h.in config.h)
 
-set(SRC_FILES src/apiset.cpp
+add_executable(quibble src/apiset.cpp
     src/boot.cpp
     src/debug.cpp
     src/funcoverride.cpp
@@ -36,99 +47,40 @@ set(SRC_FILES src/apiset.cpp
     src/peload.cpp
     src/reg.cpp
     src/sigcheck.cpp
-    src/sigkeys.cpp
+    ${CMAKE_BINARY_DIR}/sigkeys.cpp
     src/sigload.cpp
     src/tinymt32.cpp
     src/print.cpp
     src/font.s)
+target_include_directories(quibble PRIVATE src ${CMAKE_BINARY_DIR})
+target_compile_definitions(quibble PRIVATE __x86_64__)
+target_compile_options(quibble PRIVATE -ffreestanding -fno-exceptions -Wall -Wextra -Wno-address-of-packed-member
+    -Werror=pointer-arith -Wno-dangling-reference)
+set_property(SOURCE src/font.s APPEND PROPERTY COMPILE_OPTIONS -Wa,-I${FONT_DIR})
+target_link_options(quibble PRIVATE -nostartfiles -shared -Wl,--subsystem,10 -eefi_main)
+target_link_libraries(quibble freetype harfbuzz mbedcrypto)
 
-if(MSVC)
-    enable_language(ASM_MASM)
-    set(SRC_FILES ${SRC_FILES} src/quibble.asm)
-endif()
+add_executable(btrfs btrfs/src/btrfs.c
+    btrfs/src/crc32c.c
+    btrfs/src/misc.c
+    btrfs/src/zlib/adler32.c
+    btrfs/src/zlib/deflate.c
+    btrfs/src/zlib/inffast.c
+    btrfs/src/zlib/inflate.c
+    btrfs/src/zlib/inftrees.c
+    btrfs/src/zlib/trees.c
+    btrfs/src/zlib/zutil.c
+    btrfs/src/lzo.c
+    btrfs/src/xxhash.c
+    btrfs/src/zstd/entropy_common.c
+    btrfs/src/zstd/error_private.c
+    btrfs/src/zstd/fse_decompress.c
+    btrfs/src/zstd/huf_decompress.c
+    btrfs/src/zstd/zstd_common.c
+    btrfs/src/zstd/zstd_ddict.c
+    btrfs/src/zstd/zstd_decompress.c
+    btrfs/src/zstd/zstd_decompress_block.c)
+target_compile_options(btrfs PRIVATE -ffreestanding -Werror-implicit-function-declaration)
+target_link_options(btrfs PRIVATE -nostartfiles -shared -Wl,--subsystem,11 -eefi_main)
 
-set(CMAKE_POLICY_DEFAULT_CMP0077 NEW)
-
-add_executable(quibble ${SRC_FILES})
-
-set(FT_DISABLE_BZIP2 TRUE)
-set(FT_DISABLE_HARFBUZZ TRUE)
-set(FT_DISABLE_PNG TRUE)
-set(FT_DISABLE_ZLIB TRUE)
-set(FT_DISABLE_BROTLI TRUE)
-add_definitions(-DFT_CONFIG_OPTION_DISABLE_STREAM_SUPPORT)
-add_subdirectory(freetype)
-
-add_subdirectory(harfbuzz EXCLUDE_FROM_ALL)
-target_compile_definitions(harfbuzz PRIVATE -Dhb_malloc_impl=hb_malloc_impl2 -Dhb_calloc_impl=hb_calloc_impl2 -Dhb_realloc_impl=hb_realloc_impl2 -Dhb_free_impl=hb_free_impl2)
-target_compile_definitions(harfbuzz PRIVATE -DHB_TINY)
-target_compile_options(harfbuzz PRIVATE "-Wa,-mbig-obj")
-
-add_subdirectory(ntfs)
-add_subdirectory(btrfs)
-
-include_directories(${CMAKE_CURRENT_BINARY_DIR})
-include_directories(freetype/include)
-target_include_directories(quibble PUBLIC src)
-
-set_target_properties(quibble PROPERTIES SUFFIX ".efi")
-
-include_directories(/usr/include/efi)
-if (${CMAKE_SYSTEM_PROCESSOR} STREQUAL "AMD64" OR ${CMAKE_SYSTEM_PROCESSOR} STREQUAL "x86_64")
-    include_directories(/usr/include/efi/x86_64)
-elseif (${CMAKE_SYSTEM_PROCESSOR} STREQUAL "X86")
-    include_directories(/usr/include/efi/ia32)
-endif()
-
-target_compile_options(quibble PRIVATE
-     $<$<OR:$<CXX_COMPILER_ID:Clang>,$<CXX_COMPILER_ID:AppleClang>,$<CXX_COMPILER_ID:GNU>>:
-          -Wall -Wextra -Wno-address-of-packed-member -Werror=pointer-arith -fno-exceptions -Wno-dangling-reference>
-     $<$<CXX_COMPILER_ID:MSVC>:
-          /W4 /Oi->)
-
-if (${CMAKE_SYSTEM_PROCESSOR} STREQUAL "AMD64" OR ${CMAKE_SYSTEM_PROCESSOR} STREQUAL "x86_64")
-    add_definitions(-D__x86_64__)
-elseif (${CMAKE_SYSTEM_PROCESSOR} STREQUAL "X86")
-    add_definitions(-D_X86_)
-endif()
-
-target_compile_definitions(quibble PUBLIC "$<$<CONFIG:DEBUG>:DEBUG>")
-
-if(${CMAKE_C_COMPILER_ID} STREQUAL "GNU" OR ${CMAKE_C_COMPILER_ID} STREQUAL "Clang")
-target_compile_options(quibble PRIVATE "-ffreestanding")
-target_compile_options(quibble PRIVATE "-fno-stack-protector")
-target_compile_options(quibble PRIVATE "-fno-stack-check")
-target_compile_options(quibble PRIVATE "-mno-stack-arg-probe")
-
-target_link_options(quibble PRIVATE "-nostartfiles")
-target_link_options(quibble PRIVATE "-shared")
-
-if(${CMAKE_C_COMPILER_ID} STREQUAL "Clang")
-    target_link_options(quibble PRIVATE "-Wl,--subsystem,efi_application")
-else()
-    target_link_options(quibble PRIVATE "-Wl,--subsystem,10")
-endif()
-
-if (${CMAKE_SYSTEM_PROCESSOR} STREQUAL "X86")
-target_link_options(quibble PRIVATE "-e_efi_main")
-else()
-target_link_options(quibble PRIVATE "-eefi_main")
-endif()
-
-elseif(MSVC)
-target_link_options(quibble PRIVATE "/SUBSYSTEM:EFI_APPLICATION")
-endif()
-
-target_link_libraries(quibble freetype)
-target_link_libraries(quibble harfbuzz)
-
-# Mbed TLS does the cryptography of the signature check: RSA, SHA-2 and X.509 only.
-set(MBEDTLS_FILES asn1parse asn1write bignum bignum_core constant_time md oid pk pk_wrap pkparse platform_util
-    rsa rsa_alt_helpers sha256 sha512 x509 x509_crt)
-list(TRANSFORM MBEDTLS_FILES PREPEND ${MBEDTLS_DIR}/library/)
-list(TRANSFORM MBEDTLS_FILES APPEND .c)
-add_library(mbedcrypto STATIC ${MBEDTLS_FILES})
-target_include_directories(mbedcrypto PUBLIC ${MBEDTLS_DIR}/include)
-target_compile_definitions(mbedcrypto PUBLIC MBEDTLS_CONFIG_FILE="${CMAKE_CURRENT_SOURCE_DIR}/src/mbedtls-config.h")
-target_compile_options(mbedcrypto PRIVATE -ffreestanding -fno-builtin)
-target_link_libraries(quibble mbedcrypto)
+set_target_properties(quibble btrfs PROPERTIES SUFFIX .efi)

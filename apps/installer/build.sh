@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Make the USB stick that installs Windows on btrfs, as a disk image.
-# Usage: apps/installer/build.sh [ISO]     (needs system/driver/build.sh and system/bootloader/build.sh pr144 first)
+# Usage: apps/installer/build.sh [ISO]     (needs system/driver/build.sh and system/bootloader/build.sh first)
 #   ISO: a Windows install disc, .lab/iso/win11.iso by default
 # The stick's wob folder may also hold unattend.xml, extra/ (copied to the new C:), and start.cmd (what the stick runs),
 # and policy/ (made by system/driver/policy/make.sh, for a PC with Secure Boot on).
@@ -12,9 +12,9 @@ ISO="$(realpath "${1:-$LAB/iso/win11.iso}")"
 OUT="$LAB/installer"
 CACHE="$LAB/cache/installer"
 DRIVER="$LAB/winbtrfs${BUILD:+-$BUILD}/btrfs.sys"
-LOADER="$LAB/quibble/pr144${BUILD:+-$BUILD}"
+LOADER="$LAB/bootloader${BUILD:+-$BUILD}"
 [ -f "$DRIVER" ] || die "run system/driver/build.sh first"
-[ -f "$LOADER/quibble.efi" ] || die "run system/bootloader/build.sh pr144 first"
+[ -f "$LOADER/quibble.efi" ] || die "run system/bootloader/build.sh first"
 mkdir -p "$OUT" "$CACHE/cargo"
 WORK="$(mktemp -d -p "$OUT" build.XXXX)"
 trap 'rm -rf "$WORK"' EXIT

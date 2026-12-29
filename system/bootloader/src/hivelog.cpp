@@ -261,3 +261,5 @@ void hive_log_apply(uint8_t* hive, const hive_log logs[2], const hive_log_plan& 
     put(hive + BOOT_RECOVER, 1);
     put(hive + CHECKSUM, hive_checksum(hive));
 }
+
+// SPDX-License-Identifier: LGPL-3.0-or-later

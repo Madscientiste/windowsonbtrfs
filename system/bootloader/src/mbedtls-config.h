@@ -38,3 +38,5 @@ int sig_no_snprintf(char* s, size_t n, const char* format, ...);
 #define MBEDTLS_PLATFORM_FPRINTF_MACRO(...) 0
 #define MBEDTLS_PLATFORM_VSNPRINTF_MACRO(...) 0
 #define MBEDTLS_PLATFORM_SETBUF_MACRO(...) do {} while (0)
+
+// SPDX-License-Identifier: LGPL-3.0-or-later

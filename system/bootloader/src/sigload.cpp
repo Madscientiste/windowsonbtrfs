@@ -281,3 +281,5 @@ void sig_report() {
     forget_catalogs();
     system_dir = nullptr;
 }
+
+// SPDX-License-Identifier: LGPL-3.0-or-later
