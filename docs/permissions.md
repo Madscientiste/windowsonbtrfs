@@ -61,7 +61,8 @@ Windows programs can change them with requests of the driver, or with the attrib
 administrator, or one with SeRestorePrivilege switched on. So root in WSL 2 makes files of uid 0 when an
 administrator started WSL. WSL 1 runs in the kernel and keeps its own rules.
 
-- **The mode:** the file's owner may change it, as with `chmod`. A handle with WRITE_DAC may too.
+- **The mode:** the file's owner may change it, as with `chmod`, on a handle with write attributes. A handle with
+  WRITE_DAC may too.
 - **The owner:** only root gives a file to another user. Anybody else may only keep it or take the user that
   their own account is linked to.
 - **The group:** one of the caller's own groups, from `GroupMappings`, or the group with the number of its user.
@@ -71,6 +72,8 @@ administrator started WSL. WSL 1 runs in the kernel and keeps its own rules.
   attributes. POSIX ACLs (`system.posix_acl_*`) are for the file's owner, as in Linux.
 - **A snapshot:** only the owner of the subvolume, or root, takes one, as in Linux. A snapshot copies every file,
   with the rights it has now. `snapshot.exe` runs as administrator for this.
+- **A borrowed identity:** Windows lets any program get a token that only names another account, without its
+  password. With such a token, the caller is nobody: the driver answers `0xC00000A5` ("bad impersonation level").
 - **Refused:** the driver answers "Access is denied". It never pretends that the change worked.
 
 **Example:** the account linked to user 1000 may set mode `600` on its own file. It may not give that file to user 0
