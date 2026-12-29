@@ -779,6 +779,20 @@ void remove_dir_child_from_hash_lists(fcb* fcb, dir_child* dc) {
     RemoveEntryList(&dc->list_entry_hash_uc);
 }
 
+// The xattrs that hold what the driver keeps for itself. A stream may not take one of these names.
+static bool reserved_xattr(ANSI_STRING* name) {
+    static const char* const names[] = { EA_DOSATTRIB, EA_EA, EA_REPARSE, EA_CASE_SENSITIVE };
+
+    for (unsigned int i = 0; i < sizeof(names) / sizeof(names[0]); i++) {
+        USHORT len = (USHORT)strlen(names[i]);
+
+        if (name->Length == len && RtlCompareMemory(name->Buffer, names[i], len) == len)
+            return true;
+    }
+
+    return false;
+}
+
 NTSTATUS create_directory_fcb(device_extension* Vcb, root* r, fcb* parfcb, fcb** pfcb) {
     NTSTATUS Status;
     fcb* fcb;
@@ -2046,10 +2060,7 @@ static NTSTATUS rename_stream(device_extension* Vcb, file_ref* fileref, ccb* ccb
 
     // don't allow if it's one of our reserved names
 
-    if ((adsxattr.Length == sizeof(EA_DOSATTRIB) - sizeof(WCHAR) && RtlCompareMemory(adsxattr.Buffer, EA_DOSATTRIB, adsxattr.Length) == adsxattr.Length) ||
-        (adsxattr.Length == sizeof(EA_EA) - sizeof(WCHAR) && RtlCompareMemory(adsxattr.Buffer, EA_EA, adsxattr.Length) == adsxattr.Length) ||
-        (adsxattr.Length == sizeof(EA_REPARSE) - sizeof(WCHAR) && RtlCompareMemory(adsxattr.Buffer, EA_REPARSE, adsxattr.Length) == adsxattr.Length) ||
-        (adsxattr.Length == sizeof(EA_CASE_SENSITIVE) - sizeof(WCHAR) && RtlCompareMemory(adsxattr.Buffer, EA_CASE_SENSITIVE, adsxattr.Length) == adsxattr.Length)) {
+    if (reserved_xattr(&adsxattr)) {
         Status = STATUS_OBJECT_NAME_INVALID;
         ExFreePool(utf8.Buffer);
         ExFreePool(adsxattr.Buffer);
@@ -2293,10 +2304,7 @@ static NTSTATUS rename_file_to_stream(device_extension* Vcb, file_ref* fileref, 
 
     // don't allow if it's one of our reserved names
 
-    if ((adsxattr.Length == sizeof(EA_DOSATTRIB) - sizeof(WCHAR) && RtlCompareMemory(adsxattr.Buffer, EA_DOSATTRIB, adsxattr.Length) == adsxattr.Length) ||
-        (adsxattr.Length == sizeof(EA_EA) - sizeof(WCHAR) && RtlCompareMemory(adsxattr.Buffer, EA_EA, adsxattr.Length) == adsxattr.Length) ||
-        (adsxattr.Length == sizeof(EA_REPARSE) - sizeof(WCHAR) && RtlCompareMemory(adsxattr.Buffer, EA_REPARSE, adsxattr.Length) == adsxattr.Length) ||
-        (adsxattr.Length == sizeof(EA_CASE_SENSITIVE) - sizeof(WCHAR) && RtlCompareMemory(adsxattr.Buffer, EA_CASE_SENSITIVE, adsxattr.Length) == adsxattr.Length)) {
+    if (reserved_xattr(&adsxattr)) {
         Status = STATUS_OBJECT_NAME_INVALID;
         ExFreePool(utf8.Buffer);
         ExFreePool(adsxattr.Buffer);

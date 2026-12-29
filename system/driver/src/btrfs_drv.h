@@ -1483,6 +1483,7 @@ NTSTATUS __stdcall drv_directory_control(IN PDEVICE_OBJECT DeviceObject, IN PIRP
 
 ULONG get_reparse_tag(device_extension* Vcb, root* subvol, uint64_t inode, uint8_t type, ULONG atts, bool lxss, PIRP Irp);
 ULONG get_reparse_tag_fcb(fcb* fcb);
+bool reparse_in_data(fcb* fcb);
 
 // in security.c
 

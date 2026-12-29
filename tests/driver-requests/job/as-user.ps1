@@ -487,6 +487,8 @@ public static class T {
     [StructLayout(LayoutKind.Sequential)] struct OATTR { public int Length; public IntPtr RootDirectory; public IntPtr ObjectName; public uint Attributes; public IntPtr SecurityDescriptor; public IntPtr Qos; }
     [DllImport("ntdll.dll")] static extern int NtCreateFile(out IntPtr h, uint access, ref OATTR oa, out IOSB iosb, IntPtr alloc, uint attrs, uint share, uint disp, uint options, IntPtr ea, uint ealen);
     [DllImport("kernel32.dll")] static extern IntPtr VirtualAlloc(IntPtr a, UIntPtr size, uint type, uint prot);
+    [DllImport("kernel32.dll", SetLastError = true)] static extern bool WriteFile(IntPtr h, byte[] buf, uint n, out uint written, IntPtr ov);
+    [DllImport("kernel32.dll", SetLastError = true)] static extern bool FlushFileBuffers(IntPtr h);
     [DllImport("advapi32.dll", SetLastError = true)] static extern bool SetThreadToken(IntPtr thread, IntPtr token);
     [DllImport("advapi32.dll", SetLastError = true)] static extern bool RevertToSelf();
     [StructLayout(LayoutKind.Sequential)] struct LSA_STRING { public ushort Length; public ushort MaximumLength; public IntPtr Buffer; }
@@ -570,6 +572,64 @@ public static class T {
         return r;
     }
 
+    static byte[] LinkData(string target, ushort claim) {
+        byte[] sub = Encoding.Unicode.GetBytes(@"\??\" + target), pr = Encoding.Unicode.GetBytes(target);
+        byte[] b = new byte[20 + sub.Length + pr.Length];
+        BitConverter.GetBytes(0xA000000Cu).CopyTo(b, 0);
+        BitConverter.GetBytes(claim != 0 ? claim : (ushort)(12 + sub.Length + pr.Length)).CopyTo(b, 4);
+        BitConverter.GetBytes((ushort)sub.Length).CopyTo(b, 10); BitConverter.GetBytes((ushort)sub.Length).CopyTo(b, 12);
+        BitConverter.GetBytes((ushort)pr.Length).CopyTo(b, 14);
+        sub.CopyTo(b, 20); pr.CopyTo(b, 20 + sub.Length);
+        return b;
+    }
+    static string Read(string f) {
+        try { return "reads " + File.ReadAllText(f).Trim(); } catch (Exception e) { return e.GetType().Name; }
+    }
+    // Another kind of reparse point on the user's own file, then a symbolic link written into its data.
+    public static string Rewrite(bool broken) {
+        string target = Dir + @"\rw-target.txt", f = Dir + (broken ? @"\rw-broken.txt" : @"\rw-link.txt");
+        File.WriteAllText(target, "the target");
+        File.WriteAllText(f, "own text");
+        IntPtr h = CreateFileW(f, 0x40000000, 7, IntPtr.Zero, OPEN_EXISTING, REPARSE, IntPtr.Zero);
+        byte[] other = new byte[24];
+        BitConverter.GetBytes(0x8000001Bu).CopyTo(other, 0); BitConverter.GetBytes((ushort)16).CopyTo(other, 4);
+        IntPtr i = Mem(24, 0); Marshal.Copy(other, 0, i, 24);
+        string r = "reparse point " + St(Fsctl(h, 0x900A4, i, 24, IntPtr.Zero, 0));
+        CloseHandle(h);
+        h = CreateFileW(f, 0x40000000, 7, IntPtr.Zero, OPEN_EXISTING, REPARSE, IntPtr.Zero);
+        if (h == Bad) return r + ", open for writing refused " + Marshal.GetLastWin32Error();
+        byte[] b = LinkData(target, broken ? (ushort)0xFFF0 : (ushort)0);
+        if (broken) Array.Resize(ref b, 24);
+        uint w; bool ok = WriteFile(h, b, (uint)b.Length, out w, IntPtr.Zero);
+        FlushFileBuffers(h); CloseHandle(h);
+        return r + ", link written as data " + (ok ? "yes" : "refused " + Marshal.GetLastWin32Error()) + ", opened " + Read(f);
+    }
+    // A stream renamed to one of the names that the driver keeps for itself.
+    public static string StreamRename() {
+        string f = Dir + @"\sr.txt", r = "";
+        File.WriteAllText(f, "x");
+        foreach (string to in new string[] { ":DOSATTRIB", ":reparse" }) {
+            IntPtr s = CreateFileW(f + ":x", 0xC0110000, 7, IntPtr.Zero, CREATE_ALWAYS, 0, IntPtr.Zero);
+            byte[] nb = Encoding.Unicode.GetBytes(to);
+            IntPtr i = Mem(20 + nb.Length, 0);
+            Marshal.WriteByte(i, 0, 1); Marshal.WriteInt32(i, 16, nb.Length); Marshal.Copy(nb, 0, IntPtr.Add(i, 20), nb.Length);
+            IOSB io;
+            r += (r.Length > 0 ? ", " : "") + to.Substring(1) + " " + St(NtSetInformationFile(s, out io, i, (uint)(20 + nb.Length), 10));
+            CloseHandle(s);
+        }
+        return r;
+    }
+    static long Size(string f) { return new FileInfo(f).Length; }
+    // FSCTL_DELETE_REPARSE_POINT on a file without one. NTFS answers 0xC0000275 and keeps the file.
+    public static string DeleteReparse() {
+        string f = Dir + @"\plain.txt";
+        File.WriteAllText(f, "plain text");
+        IntPtr h = CreateFileW(f, 0x40000100, 7, IntPtr.Zero, OPEN_EXISTING, REPARSE, IntPtr.Zero);
+        IntPtr i = Mem(8, 0); Marshal.WriteInt32(i, 0, unchecked((int)0x8000001B));
+        string r = "plain file " + St(Fsctl(h, 0x900AC, i, 8, IntPtr.Zero, 0));
+        CloseHandle(h);
+        return r + ", size " + Size(f);
+    }
     // One thread asks for the disk usage while another writes a huge count into the answer.
     public static volatile bool Stop;
     public static string UsageRace(int seconds) {
@@ -642,6 +702,10 @@ switch ($Step) {
     'review3' {
         Run 'overwrite' { [T]::Overwrite() }
         Run 'identify' { [T]::Identify() }
+        Run 'reparse-rewrite' { [T]::Rewrite($false) }
+        Run 'reparse-broken' { [T]::Rewrite($true) }
+        Run 'stream-rename' { [T]::StreamRename() }
+        Run 'delete-reparse' { [T]::DeleteReparse() }
     }
     'usage' { Run 'race' { [T]::UsageRace(90) } }
     'admin3' {

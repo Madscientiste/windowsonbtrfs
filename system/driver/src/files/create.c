@@ -3604,10 +3604,18 @@ static __inline void debug_create_options(ULONG RequestedOptions) {
     }
 }
 
+// Windows reads the header of the buffer, then as many bytes as ReparseDataLength says.
+static NTSTATUS valid_reparse_block(ULONG len, REPARSE_DATA_BUFFER* rdb) {
+    if (len < REPARSE_DATA_BUFFER_HEADER_SIZE || REPARSE_DATA_BUFFER_HEADER_SIZE + (ULONG)rdb->ReparseDataLength > len)
+        return STATUS_IO_REPARSE_DATA_INVALID;
+
+    return fFsRtlValidateReparsePointBuffer(len, rdb);
+}
+
 static NTSTATUS get_reparse_block(fcb* fcb, uint8_t** data) {
     NTSTATUS Status;
 
-    if (fcb->type == BTRFS_FT_REG_FILE || fcb->type == BTRFS_FT_SYMLINK) {
+    if (reparse_in_data(fcb) || fcb->type == BTRFS_FT_SYMLINK) {
         ULONG size, bytes_read, i;
 
         if (fcb->type == BTRFS_FT_REG_FILE && fcb->inode_item.size < sizeof(ULONG)) {
@@ -3691,14 +3699,14 @@ static NTSTATUS get_reparse_block(fcb* fcb, uint8_t** data) {
 
             *data = (uint8_t*)rdb;
         } else {
-            Status = fFsRtlValidateReparsePointBuffer(bytes_read, (REPARSE_DATA_BUFFER*)*data);
+            Status = valid_reparse_block(bytes_read, (REPARSE_DATA_BUFFER*)*data);
             if (!NT_SUCCESS(Status)) {
                 ERR("FsRtlValidateReparsePointBuffer returned %08lx\n", Status);
                 ExFreePool(*data);
                 return Status;
             }
         }
-    } else if (fcb->type == BTRFS_FT_DIR) {
+    } else if (fcb->type == BTRFS_FT_DIR || fcb->type == BTRFS_FT_REG_FILE) {
         if (!fcb->reparse_xattr.Buffer || fcb->reparse_xattr.Length == 0)
             return STATUS_INTERNAL_ERROR;
 
@@ -3707,7 +3715,7 @@ static NTSTATUS get_reparse_block(fcb* fcb, uint8_t** data) {
             return STATUS_INTERNAL_ERROR;
         }
 
-        Status = fFsRtlValidateReparsePointBuffer(fcb->reparse_xattr.Length, (REPARSE_DATA_BUFFER*)fcb->reparse_xattr.Buffer);
+        Status = valid_reparse_block(fcb->reparse_xattr.Length, (REPARSE_DATA_BUFFER*)fcb->reparse_xattr.Buffer);
         if (!NT_SUCCESS(Status)) {
             ERR("FsRtlValidateReparsePointBuffer returned %08lx\n", Status);
             return Status;
@@ -4329,6 +4337,18 @@ static NTSTATUS open_file2(device_extension* Vcb, ULONG RequestedDisposition, fi
 
         if (RequestedDisposition == FILE_OVERWRITE || RequestedDisposition == FILE_OVERWRITE_IF) {
             WARN("cannot overwrite readonly file\n");
+            Status = STATUS_ACCESS_DENIED;
+            goto end;
+        }
+    }
+
+    // There the data is the reparse point, and writing it could make a symbolic link.
+    if (reparse_in_data(fileref->fcb) && *granted_access & (FILE_WRITE_DATA | FILE_APPEND_DATA) &&
+        !may_make_symlink(IrpSp->Flags & SL_FORCE_ACCESS_CHECK ? UserMode : Irp->RequestorMode)) {
+        if (IrpSp->Parameters.Create.SecurityContext->DesiredAccess & MAXIMUM_ALLOWED) {
+            *granted_access &= ~(FILE_WRITE_DATA | FILE_APPEND_DATA);
+            IrpSp->Parameters.Create.SecurityContext->AccessState->PreviouslyGrantedAccess &= ~(FILE_WRITE_DATA | FILE_APPEND_DATA);
+        } else {
             Status = STATUS_ACCESS_DENIED;
             goto end;
         }
