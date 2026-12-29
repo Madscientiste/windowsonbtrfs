@@ -793,10 +793,10 @@ static bool reserved_xattr(ANSI_STRING* name) {
     return false;
 }
 
-NTSTATUS create_directory_fcb(device_extension* Vcb, root* r, fcb* parfcb, fcb** pfcb) {
+// subjcont is the caller, captured before the work that this folder is part of.
+NTSTATUS create_directory_fcb(device_extension* Vcb, root* r, fcb* parfcb, PSECURITY_SUBJECT_CONTEXT subjcont, fcb** pfcb) {
     NTSTATUS Status;
     fcb* fcb;
-    SECURITY_SUBJECT_CONTEXT subjcont;
     PSID owner;
     BOOLEAN defaulted;
     LARGE_INTEGER time;
@@ -827,23 +827,15 @@ NTSTATUS create_directory_fcb(device_extension* Vcb, root* r, fcb* parfcb, fcb**
 
     fcb->atts = get_file_attributes(Vcb, fcb->subvol, fcb->inode, fcb->type, false, true, NULL);
 
-    Status = capture_caller(&subjcont);
-    if (!NT_SUCCESS(Status)) {
-        reap_fcb(fcb);
-        return Status;
-    }
-
-    Status = SeAssignSecurity(parfcb->sd, NULL, (void**)&fcb->sd, true, &subjcont, IoGetFileObjectGenericMapping(), PagedPool);
+    Status = SeAssignSecurity(parfcb->sd, NULL, (void**)&fcb->sd, true, subjcont, IoGetFileObjectGenericMapping(), PagedPool);
 
     if (!NT_SUCCESS(Status)) {
-        SeReleaseSubjectContext(&subjcont);
         reap_fcb(fcb);
         ERR("SeAssignSecurity returned %08lx\n", Status);
         return Status;
     }
 
     if (!fcb->sd) {
-        SeReleaseSubjectContext(&subjcont);
         reap_fcb(fcb);
         ERR("SeAssignSecurity returned NULL security descriptor\n");
         return STATUS_INTERNAL_ERROR;
@@ -859,9 +851,7 @@ NTSTATUS create_directory_fcb(device_extension* Vcb, root* r, fcb* parfcb, fcb**
         fcb->sd_dirty = fcb->inode_item.uid == UID_NOBODY;
     }
 
-    find_gid(fcb, parfcb, &subjcont);
-
-    SeReleaseSubjectContext(&subjcont);
+    find_gid(fcb, parfcb, subjcont);
 
     fcb->inode_item_changed = true;
 
@@ -978,8 +968,15 @@ static NTSTATUS move_across_subvols(file_ref* fileref, ccb* ccb, file_ref* destd
     LARGE_INTEGER time;
     struct btrfs_timespec now;
     file_ref* origparent;
+    SECURITY_SUBJECT_CONTEXT subjcont;
 
     // FIXME - make sure me->dummyfileref and me->dummyfcb get freed properly
+
+    // A placeholder becomes a folder of the caller. A failure after the first change sets C: read-only, so the
+    // token is captured once, before.
+    Status = capture_caller(&subjcont);
+    if (!NT_SUCCESS(Status))
+        return Status;
 
     InitializeListHead(&move_list);
 
@@ -993,6 +990,7 @@ static NTSTATUS move_across_subvols(file_ref* fileref, ccb* ccb, file_ref* destd
     if (!me) {
         ERR("out of memory\n");
         release_fcb_lock(fileref->fcb->Vcb);
+        SeReleaseSubjectContext(&subjcont);
         return STATUS_INSUFFICIENT_RESOURCES;
     }
 
@@ -1035,6 +1033,7 @@ static NTSTATUS move_across_subvols(file_ref* fileref, ccb* ccb, file_ref* destd
                 }
 
                 release_fcb_lock(fileref->fcb->Vcb);
+                SeReleaseSubjectContext(&subjcont);
 
                 return Status;
             }
@@ -1233,7 +1232,7 @@ static NTSTATUS move_across_subvols(file_ref* fileref, ccb* ccb, file_ref* destd
         if (me->fileref->fcb == me->fileref->fcb->Vcb->dummy_fcb) {
             root* r = me->parent ? me->parent->fileref->fcb->subvol : destdir->fcb->subvol;
 
-            Status = create_directory_fcb(me->fileref->fcb->Vcb, r, me->fileref->parent->fcb, &me->fileref->fcb);
+            Status = create_directory_fcb(me->fileref->fcb->Vcb, r, me->fileref->parent->fcb, &subjcont, &me->fileref->fcb);
             if (!NT_SUCCESS(Status)) {
                 ERR("create_directory_fcb returned %08lx\n", Status);
                 goto end;
@@ -1520,6 +1519,7 @@ end:
     fileref->fcb->subvol->fcbs_version++;
 
     release_fcb_lock(fileref->fcb->Vcb);
+    SeReleaseSubjectContext(&subjcont);
 
     if (!NT_SUCCESS(Status)) {
         ERR("move_across_subvols returned %08lx, dropping into readonly mode\n",

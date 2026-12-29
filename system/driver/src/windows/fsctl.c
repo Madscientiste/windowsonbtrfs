@@ -1145,6 +1145,7 @@ static NTSTATUS create_subvol(device_extension* Vcb, PFILE_OBJECT FileObject, vo
     uint64_t* root_num;
     file_ref *fr = NULL, *fr2;
     dir_child* dc = NULL;
+    bool captured = false;
 
     fcb = FileObject->FsContext;
     if (!fcb) {
@@ -1192,11 +1193,6 @@ static NTSTATUS create_subvol(device_extension* Vcb, PFILE_OBJECT FileObject, vo
     if (!data || datalen < sizeof(btrfs_create_subvol))
         return STATUS_INVALID_PARAMETER;
 
-    // A failure further down sets C: read-only.
-    Status = caller_may_act();
-    if (!NT_SUCCESS(Status))
-        return Status;
-
     bcs = (btrfs_create_subvol*)data;
 
     if (offsetof(btrfs_create_subvol, name[0]) + bcs->namelen > datalen)
@@ -1243,6 +1239,13 @@ static NTSTATUS create_subvol(device_extension* Vcb, PFILE_OBJECT FileObject, vo
         ERR("utf16_to_utf8 failed with error %08lx\n", Status);
         goto end2;
     }
+
+    // A failure further down sets C: read-only, so the token is captured once, before any change.
+    Status = capture_caller(&subjcont);
+    if (!NT_SUCCESS(Status))
+        goto end2;
+
+    captured = true;
 
     ExAcquireResourceExclusiveLite(&Vcb->tree_lock, true);
 
@@ -1366,11 +1369,6 @@ static NTSTATUS create_subvol(device_extension* Vcb, PFILE_OBJECT FileObject, vo
     if (r->root_item.flags & BTRFS_ROOT_SUBVOL_RDONLY)
         rootfcb->atts |= FILE_ATTRIBUTE_READONLY;
 
-    // Checked at the start too, so that only a caller that changes its token meanwhile ends here.
-    Status = capture_caller(&subjcont);
-    if (!NT_SUCCESS(Status))
-        goto end;
-
     ExAcquireResourceSharedLite(fcb->Header.Resource, true);
 
     Status = SeAssignSecurity(fcb->sd, NULL, (void**)&rootfcb->sd, true, &subjcont, IoGetFileObjectGenericMapping(), PagedPool);
@@ -1379,14 +1377,12 @@ static NTSTATUS create_subvol(device_extension* Vcb, PFILE_OBJECT FileObject, vo
 
     if (!NT_SUCCESS(Status)) {
         ERR("SeAssignSecurity returned %08lx\n", Status);
-        SeReleaseSubjectContext(&subjcont);
         goto end;
     }
 
     if (!rootfcb->sd) {
         ERR("SeAssignSecurity returned NULL security descriptor\n");
         Status = STATUS_INTERNAL_ERROR;
-        SeReleaseSubjectContext(&subjcont);
         goto end;
     }
 
@@ -1401,8 +1397,6 @@ static NTSTATUS create_subvol(device_extension* Vcb, PFILE_OBJECT FileObject, vo
     }
 
     find_gid(rootfcb, fileref->fcb, &subjcont);
-
-    SeReleaseSubjectContext(&subjcont);
 
     rootfcb->inode_item_changed = true;
 
@@ -1551,6 +1545,9 @@ end:
     }
 
 end2:
+    if (captured)
+        SeReleaseSubjectContext(&subjcont);
+
     if (fr)
         free_fileref(fr);
 
