@@ -4214,6 +4214,17 @@ NTSTATUS get_device_pnp_name(_In_ PDEVICE_OBJECT DeviceObject, _Out_ PUNICODE_ST
     return STATUS_NOT_FOUND;
 }
 
+// Whether this is a partition that Windows' own volume manager announces to us.
+static bool is_announced(PDEVICE_OBJECT DeviceObject) {
+    UNICODE_STRING volmgr = RTL_CONSTANT_STRING(L"\\Driver\\volmgr");
+    PDEVICE_OBJECT base = IoGetDeviceAttachmentBaseRef(DeviceObject);
+    bool ret = RtlEqualUnicodeString(&base->DriverObject->DriverName, &volmgr, true);
+
+    ObDereferenceObject(base);
+
+    return ret;
+}
+
 _Success_(return>=0)
 static NTSTATUS check_mount_device(_In_ PDEVICE_OBJECT DeviceObject,
                                    _Out_ bool* direct_mount) {
@@ -4246,6 +4257,13 @@ static NTSTATUS check_mount_device(_In_ PDEVICE_OBJECT DeviceObject,
 
     if (should_ignore_volume_arrival(DeviceObject)) {
         *direct_mount = true;
+        Status = STATUS_SUCCESS;
+        goto end;
+    }
+
+    // Such a partition has no name for a moment while it arrives, and is mounted as part of its btrfs soon after. A
+    // second mount would write to the same disk with its own idea of what is free.
+    if (is_announced(DeviceObject)) {
         Status = STATUS_SUCCESS;
         goto end;
     }
