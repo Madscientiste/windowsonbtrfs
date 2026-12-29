@@ -5,6 +5,8 @@ $ErrorActionPreference = 'Stop'
     "secure boot: $(try { Confirm-SecureBootUEFI } catch { 'none' })"
     "start options: $((Get-ItemProperty HKLM:\SYSTEM\CurrentControlSet\Control).SystemStartOptions)"
     "fast startup: $(Get-Content C:\lab\fast-startup.txt)"
+    $links = Get-Item HKLM:\SYSTEM\CurrentControlSet\Services\btrfs\Mappings
+    foreach ($sid in $links.Property) { "linux user $($links.GetValue($sid)): $((Get-LocalUser -SID $sid).Name)" }
 } | Out-File -Encoding ascii "$Out\start.txt"
 $linux = @(Get-CimInstance Win32_Volume | Where-Object { $_.Label -eq 'arch' -and $_.FileSystem -ne 'FAT32' })
 Get-CimInstance Win32_Volume | Format-Table DriveLetter, Label, FileSystem, DeviceID | Out-File -Encoding ascii "$Out\volumes.txt"
