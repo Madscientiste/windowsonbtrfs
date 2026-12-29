@@ -380,7 +380,8 @@ static EFI_STATUS initialize_loader_block(EFI_BOOT_SERVICES* bs, loader_store* s
     loader_block.ArcBootDeviceName = str;
 
     str = &str[strlen(str) + 1];
-    strcpy(str, arc_name);
+    if (!find_own_partition(bs, image_handle, str))
+        strcpy(str, arc_name);
     loader_block.ArcHalDeviceName = str;
 
     str = &str[strlen(str) + 1];
