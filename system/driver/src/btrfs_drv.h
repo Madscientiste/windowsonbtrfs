@@ -1383,7 +1383,7 @@ NTSTATUS load_kernel_eas(fcb* fcb, const uint8_t* data, USHORT len);
 bool kernel_eas_need_save(fcb* fcb);
 NTSTATUS split_kernel_eas(fcb* fcb, ANSI_STRING* user, bool* own_user, ANSI_STRING* kernel);
 
-// As on NTFS, only the kernel may set a $KERNEL. mark. A program is told nothing.
+// As on NTFS, only the kernel may set a $KERNEL. mark. A program or a remote user is told nothing.
 static __inline bool ignore_ea(const ANSI_STRING* name, bool from_kernel) {
     return !from_kernel && ea_kind(name->Buffer, name->Length) != EA_USER;
 }

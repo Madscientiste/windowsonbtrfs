@@ -5772,7 +5772,8 @@ NTSTATUS __stdcall drv_set_ea(IN PDEVICE_OBJECT DeviceObject, IN PIRP Irp) {
         s.Buffer = ea->EaName;
 
         RtlUpperString(&s, &s);
-        found = ignore_ea(&s, Irp->RequestorMode == KernelMode);
+        // FsRtlSetKernelEaFile marks its request so. The SMB server also sends kernel mode requests, for remote users.
+        found = ignore_ea(&s, Irp->RequestorMode == KernelMode && IrpSp->MinorFunction == IRP_MN_KERNEL_CALL);
 
         le = ealist.Flink;
         while (!found && le != &ealist) {
