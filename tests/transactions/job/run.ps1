@@ -34,7 +34,12 @@ function Add-SecondVolume($job, $Out) {
     pnputil /add-driver "$job\winbtrfs\btrfs-vol.inf" /install | Out-File -Encoding ascii "$Out\second-volume.txt"
     cmd /c "reg import `"$Out\service.reg`" 2>&1" | Out-Null
     for ($i = 0; $i -lt 30; $i++) {
-        if ([System.IO.DriveInfo]::GetDrives() | Where-Object { $_.IsReady -and $_.VolumeLabel -eq 'TXFDATA' }) { return }
+        $drive = [System.IO.DriveInfo]::GetDrives() | Where-Object { $_.IsReady -and $_.VolumeLabel -eq 'TXFDATA' } | Select-Object -First 1
+        if ($drive) {
+            # Windows may have mounted it before it had its key, and the driver reads the key at the mount.
+            fsutil volume dismount $drive.Name.TrimEnd('\') | Out-Null
+            return
+        }
         Start-Sleep 2
     }
 }

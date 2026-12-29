@@ -5576,6 +5576,11 @@ NTSTATUS __stdcall drv_write(IN PDEVICE_OBJECT DeviceObject, IN PIRP Irp) {
             goto end;
         }
 
+        if (Vcb->readonly) {
+            Status = STATUS_MEDIA_WRITE_PROTECTED;
+            goto end;
+        }
+
         TRACE("writing directly to volume\n");
 
         IoSkipCurrentIrpStackLocation(Irp);

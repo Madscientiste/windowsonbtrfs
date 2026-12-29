@@ -56,20 +56,24 @@ static NTSTATUS pnp_remove_device(PDEVICE_OBJECT DeviceObject) {
     NTSTATUS Status;
 
     if (DeviceObject->Vpb->Flags & VPB_MOUNTED) {
+        ObReferenceObject(DeviceObject); // the last close may tear the volume down first
         Status = FsRtlNotifyVolumeEvent(Vcb->root_file, FSRTL_VOLUME_DISMOUNT);
         if (!NT_SUCCESS(Status)) {
             WARN("FsRtlNotifyVolumeEvent returned %08lx\n", Status);
         }
 
+        ExAcquireResourceExclusiveLite(&Vcb->tree_lock, true);
+
         if (Vcb->vde)
             Vcb->vde->mounted_device = NULL;
 
-        ExAcquireResourceExclusiveLite(&Vcb->tree_lock, true);
         Vcb->removing = true;
         ExReleaseResourceLite(&Vcb->tree_lock);
 
         if (Vcb->open_files == 0)
             uninit(Vcb);
+
+        ObDereferenceObject(DeviceObject);
     }
 
     return STATUS_SUCCESS;
@@ -83,6 +87,7 @@ NTSTATUS pnp_surprise_removal(PDEVICE_OBJECT DeviceObject, PIRP Irp) {
     UNUSED(Irp);
 
     if (DeviceObject->Vpb->Flags & VPB_MOUNTED) {
+        ObReferenceObject(DeviceObject); // the last close may tear the volume down first
         ExAcquireResourceExclusiveLite(&Vcb->tree_lock, true);
 
         if (Vcb->vde)
@@ -94,6 +99,8 @@ NTSTATUS pnp_surprise_removal(PDEVICE_OBJECT DeviceObject, PIRP Irp) {
 
         if (Vcb->open_files == 0)
             uninit(Vcb);
+
+        ObDereferenceObject(DeviceObject);
     }
 
     return STATUS_SUCCESS;
@@ -124,7 +131,7 @@ static NTSTATUS bus_query_device_relations(PIRP Irp) {
     while (le != &pdo_list) {
         pdo_device_extension* pdode = CONTAINING_RECORD(le, pdo_device_extension, list_entry);
 
-        if (!pdode->dont_report)
+        if (!pdode->dont_report && (!pdode->volume_is_pdo || pdode->vde))
             num_children++;
 
         le = le->Flink;
@@ -146,7 +153,7 @@ static NTSTATUS bus_query_device_relations(PIRP Irp) {
     while (le != &pdo_list) {
         pdo_device_extension* pdode = CONTAINING_RECORD(le, pdo_device_extension, list_entry);
 
-        if (!pdode->dont_report) {
+        if (!pdode->dont_report && (!pdode->volume_is_pdo || pdode->vde)) {
             dr->Objects[i] = pdode->volume_is_pdo ? pdode->vde->device : pdode->pdo;
             ObReferenceObject(dr->Objects[i]);
             i++;
@@ -242,10 +249,16 @@ static NTSTATUS pdo_query_device_id(pdo_device_extension* pdode, PIRP Irp) {
     int i;
 
     static const WCHAR pref[] = L"Btrfs\\";
+    static const WCHAR data_pref[] = L"Btrfs\\Data-";
 
-    RtlCopyMemory(name, pref, sizeof(pref) - sizeof(WCHAR));
+    // Windows remembers that it found no INF for such a volume from an older driver, under the old id, and would
+    // try again at each start with problem code 28. A raw device with a new id needs no setup.
+    const WCHAR* p = pdode->volume_is_pdo && !pdode->boot ? data_pref : pref;
+    size_t len = pdode->volume_is_pdo && !pdode->boot ? sizeof(data_pref) : sizeof(pref);
 
-    noff = &name[(sizeof(pref) / sizeof(WCHAR)) - 1];
+    RtlCopyMemory(name, p, len - sizeof(WCHAR));
+
+    noff = &name[(len / sizeof(WCHAR)) - 1];
     for (i = 0; i < 16; i++) {
         *noff = hex_digit(pdode->uuid[i] >> 4); noff++;
         *noff = hex_digit(pdode->uuid[i] & 0xf); noff++;
@@ -273,13 +286,15 @@ static NTSTATUS pdo_query_device_id(pdo_device_extension* pdode, PIRP Irp) {
 static NTSTATUS pdo_query_hardware_ids(pdo_device_extension* pdode, PIRP Irp) {
     WCHAR* out;
 
-    // The boot volume needs no driver above it, so it has an id that no INF knows. With "BtrfsVolume", Windows would
-    // install btrfs-vol.inf for it, which sets the driver's service up again and wants to restart the device.
+    // A volume that Plug and Play knows itself needs no driver above it, so it has an id that no INF knows. With
+    // "BtrfsVolume", Windows would install btrfs-vol.inf for it, which sets the driver's service up again and wants to
+    // restart the device.
     static const WCHAR ids[] = L"BtrfsVolume\0";
     static const WCHAR boot_ids[] = L"BtrfsBootVolume\0";
+    static const WCHAR data_ids[] = L"BtrfsDataVolume\0";
 
-    const WCHAR* list = pdode->volume_is_pdo ? boot_ids : ids;
-    ULONG size = pdode->volume_is_pdo ? sizeof(boot_ids) : sizeof(ids);
+    const WCHAR* list = !pdode->volume_is_pdo ? ids : pdode->boot ? boot_ids : data_ids;
+    ULONG size = !pdode->volume_is_pdo ? sizeof(ids) : pdode->boot ? sizeof(boot_ids) : sizeof(data_ids);
 
     out = ExAllocatePoolWithTag(PagedPool, size, ALLOC_TAG);
     if (!out) {
@@ -288,6 +303,26 @@ static NTSTATUS pdo_query_hardware_ids(pdo_device_extension* pdode, PIRP Irp) {
     }
 
     RtlCopyMemory(out, list, size);
+
+    Irp->IoStatus.Information = (ULONG_PTR)out;
+
+    return STATUS_SUCCESS;
+}
+
+// Plug and Play must not see two devices with one id: the old one is still there until its last file is closed.
+static NTSTATUS pdo_query_instance_id(ULONG instance, PIRP Irp) {
+    WCHAR* out = ExAllocatePoolWithTag(PagedPool, 9 * sizeof(WCHAR), ALLOC_TAG);
+
+    if (!out) {
+        ERR("out of memory\n");
+        return STATUS_INSUFFICIENT_RESOURCES;
+    }
+
+    for (int i = 0; i < 8; i++) {
+        out[i] = hex_digit((instance >> (28 - (4 * i))) & 0xf);
+    }
+
+    out[8] = 0;
 
     Irp->IoStatus.Information = (ULONG_PTR)out;
 
@@ -305,6 +340,12 @@ static NTSTATUS pdo_query_id(pdo_device_extension* pdode, PIRP Irp) {
         case BusQueryHardwareIDs:
             TRACE("BusQueryHardwareIDs\n");
             return pdo_query_hardware_ids(pdode, Irp);
+
+        case BusQueryInstanceID:
+            if (pdode->volume_is_pdo && pdode->vde && pdode->vde->instance != 0)
+                return pdo_query_instance_id(pdode->vde->instance, Irp);
+
+            break;
 
         default:
             break;
@@ -419,22 +460,26 @@ static NTSTATUS pdo_query_device_relations(PDEVICE_OBJECT pdo, PIRP Irp) {
 }
 
 // Without this, Device Manager shows a device that has no INF as "Unknown device".
-static NTSTATUS volume_query_device_text(PIRP Irp) {
+static NTSTATUS volume_query_device_text(pdo_device_extension* pdode, PIRP Irp) {
     PIO_STACK_LOCATION IrpSp = IoGetCurrentIrpStackLocation(Irp);
     WCHAR* out;
 
-    static const WCHAR text[] = L"Btrfs boot volume";
+    static const WCHAR boot_text[] = L"Btrfs boot volume";
+    static const WCHAR text[] = L"Btrfs volume";
+
+    const WCHAR* name = pdode->boot ? boot_text : text;
+    ULONG size = pdode->boot ? sizeof(boot_text) : sizeof(text);
 
     if (IrpSp->Parameters.QueryDeviceText.DeviceTextType != DeviceTextDescription)
         return Irp->IoStatus.Status;
 
-    out = ExAllocatePoolWithTag(PagedPool, sizeof(text), ALLOC_TAG);
+    out = ExAllocatePoolWithTag(PagedPool, size, ALLOC_TAG);
     if (!out) {
         ERR("out of memory\n");
         return STATUS_INSUFFICIENT_RESOURCES;
     }
 
-    RtlCopyMemory(out, text, sizeof(text));
+    RtlCopyMemory(out, name, size);
 
     Irp->IoStatus.Information = (ULONG_PTR)out;
 
@@ -452,7 +497,7 @@ static NTSTATUS volume_query_capabilities(PIRP Irp) {
     return STATUS_SUCCESS;
 }
 
-// pdo is the device that Plug and Play knows: the volume device for the boot volume, else the one below it.
+// pdo is the device that Plug and Play knows: the volume device itself, or the hidden one below it.
 static NTSTATUS pdo_pnp(PDEVICE_OBJECT pdo, pdo_device_extension* pdode, PIRP Irp) {
     PIO_STACK_LOCATION IrpSp = IoGetCurrentIrpStackLocation(Irp);
 
@@ -468,13 +513,13 @@ static NTSTATUS pdo_pnp(PDEVICE_OBJECT pdo, pdo_device_extension* pdode, PIRP Ir
 
         case IRP_MN_START_DEVICE:
             if (pdode->volume_is_pdo)
-                volume_enable_interface(pdode->vde);
+                volume_start(pdode->vde);
 
             return STATUS_SUCCESS;
 
         case IRP_MN_QUERY_DEVICE_TEXT:
             if (pdode->volume_is_pdo)
-                return volume_query_device_text(Irp);
+                return volume_query_device_text(pdode, Irp);
 
             break;
 
@@ -486,13 +531,20 @@ static NTSTATUS pdo_pnp(PDEVICE_OBJECT pdo, pdo_device_extension* pdode, PIRP Ir
             KeSetEvent(&pdode->pnp_started, 0, false);
 
             // Windows runs from this device, so Device Manager must not offer to disable it.
-            Irp->IoStatus.Information |= PNP_DEVICE_NOT_DISABLEABLE;
+            if (pdode->boot)
+                Irp->IoStatus.Information |= PNP_DEVICE_NOT_DISABLEABLE;
+
+            return STATUS_SUCCESS;
+
+        case IRP_MN_REMOVE_DEVICE:
+            // pdode may be freed after this.
+            if (pdode->volume_is_pdo && !pdode->boot)
+                volume_remove(pdode->vde);
 
             return STATUS_SUCCESS;
 
         case IRP_MN_CANCEL_REMOVE_DEVICE:
         case IRP_MN_SURPRISE_REMOVAL:
-        case IRP_MN_REMOVE_DEVICE:
             return STATUS_SUCCESS;
 
         case IRP_MN_QUERY_REMOVE_DEVICE:

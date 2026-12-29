@@ -1,0 +1,3 @@
+summary = "Linux changes its own disk while Windows hibernates, and Windows goes on and reads it again"
+layer = "damage"
+args = ["{vm}"]

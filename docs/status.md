@@ -58,6 +58,14 @@ know the layout of the data that the loader passes.
 - **The boot volume is a device:** Windows now has C: in its list of devices, like its own volumes.
   SysMain, the service that preloads programs, finds C: there and runs. Before, it stopped with
   "Element not found". The original WinBtrfs has that gap.
+- **The disks of a Linux:** Windows shows a Linux btrfs as one drive, with its label and its top folders. It
+  reads the files there, and refuses every write. Only a setting for that one disk can allow writes. The disk stays
+  the same byte for byte. This also works for a btrfs on two partitions, and no setup file (INF) is needed. A private file of
+  Linux stays private, as in [permissions.md](permissions.md). The test takes the disk away twice while Windows
+  runs, once with a file open: the drive comes back each time.
+- **Linux changes its disk while Windows hibernates:** Windows keeps its open programs, and shows the changes. A
+  file of that disk that was open must be opened again. One gap is left: a program that maps such a file into its
+  memory after waking up can still see old parts of it.
 - **File features:** most work as on NTFS. The failures are listed below.
 - **Installing Windows parts:** Telnet and WSL install and stay on after a reboot.
 - **Real programs:** Chrome, VS Code and VLC install from the internet, work, and still work after a restart.
@@ -90,6 +98,13 @@ know the layout of the data that the loader passes.
 - **Hiding a transaction:** other programs see the changes of a file transaction before it is
   confirmed. NTFS hides them until then.
 
+- **A Linux disk on USB:** Windows counts a USB disk, or one in a hot-plug slot, as a hot-plug disk. The driver
+  then mounts each partition alone, and a btrfs on two partitions can't be mounted so. Windows shows no drive
+  for it. A btrfs on a single partition is not tested yet.
+- **The last writes of a Linux that crashed:** Linux keeps them in a small log. Windows does not replay it on a
+  disk it may not write, so it does not show those files. Linux finds them at its next start.
+- **Names that Windows refuses:** a Linux file named `a:b` or `what?` shows in a folder, but no program can open
+  it. Of two names that differ only in case, such as `README` and `Readme`, Windows opens the first.
 - **Crash dumps:** when Windows crashes, it can't save its memory for later study (event 46, "not supported").
   Windows itself works without it.
 - **Very old scheduled tasks:** the part that reads the task format from before Windows Vista does not
