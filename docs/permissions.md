@@ -47,6 +47,24 @@ mode of the old one. It never takes the two bits that let a program run as its f
 setgid). The driver also remembers the owner, group and mode for 15 seconds after a delete or a rename, for programs
 that remove the old file first.
 
+## Who may change a Linux owner, group or mode
+
+Windows programs can change them with requests of the driver, or with the attributes `$LXUID`, `$LXGID` and
+`$LXMOD` that WSL uses. The driver follows the rules of Linux. Root of Linux is an enabled SeRestorePrivilege in
+Windows. WSL 1 runs in the kernel and keeps its own rules.
+
+- **The mode:** the file's owner may change it, as with `chmod`. A handle with WRITE_DAC may too.
+- **The owner:** only root gives a file to another user. Anybody else may only keep it or take the user that
+  their own account is linked to.
+- **The group:** one of the caller's own groups, from `GroupMappings`, or the group with the number of its user.
+  Most Linux systems give each user such a group.
+- **setuid and setgid:** only for the caller's own user and groups, unless the caller is root.
+- **Devices, and the attributes `security.*` and `trusted.*`:** only root makes them.
+- **Refused:** the driver answers "Access is denied". It never pretends that the change worked.
+
+**Example:** the account linked to user 1000 may set mode `600` on its own file. It may not give that file to user 0
+(root): the driver answers "Access is denied", and the owner stays 1000.
+
 ## Limits
 
 - **`chmod` in Linux on a file with Windows permissions:** Windows keeps its own list. A `chmod 600` closes the file in
@@ -59,3 +77,9 @@ that remove the old file first.
 - **A copy is a new file:** it gets the rights of its new folder.
 - **`cp -p` and `mv` in Linux** can make a new file, which has no Windows permissions any more.
 - **Files of the group Administrators** have no user in Linux, so they belong to `nobody` (65534).
+- **`chown` in WSL 2:** WSL 2 reaches a Windows disk through a program that runs as the Windows account of its user.
+  So a `sudo chown` to another user is refused, like any program of that account. An account with no link can't
+  make files with WSL's `metadata` option either: WSL gives them its own user, who is not linked to the account.
+  Link the account to fix that.
+- **Not proven:** WSL 2 was not tried with these rules. That it runs as the user's account, and that its `chmod`
+  comes from the file's owner, are guesses from Microsoft's public pages.
