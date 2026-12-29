@@ -93,6 +93,7 @@ set(SRC_FILES src/disk/balance.c
     src/disk/extent-tree.c
     src/files/fastio.c
     src/files/fileinfo.c
+    src/files/kernel-marks.c
     src/disk/flushthread.c
     src/disk/retry.c
     src/disk/free-space.c

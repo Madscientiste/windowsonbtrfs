@@ -2485,6 +2485,7 @@ static NTSTATUS set_zero_data(device_extension* Vcb, PFILE_OBJECT FileObject, vo
     KeQuerySystemTime(&time);
     win_time_to_unix(time, &now);
 
+    purge_kernel_eas(fcb);
     fcb->inode_item.transid = Vcb->superblock.generation;
     fcb->inode_item.sequence++;
 
@@ -4284,6 +4285,7 @@ static NTSTATUS duplicate_extents(device_extension* Vcb, PFILE_OBJECT FileObject
         ccb->fileref->parent->fcb->inode_item_changed = true;
         mark_fcb_dirty(ccb->fileref->parent->fcb);
     } else {
+        purge_kernel_eas(fcb);
         fcb->inode_item.nbytes += nbytes;
         fcb->inode_item.sequence++;
 
@@ -4986,6 +4988,10 @@ static NTSTATUS fsctl_set_xattr(device_extension* Vcb, PFILE_OBJECT FileObject, 
     if (bsxa->namelen >= sizeof(txf_prefix) - 1 && RtlCompareMemory(bsxa->data, txf_prefix, sizeof(txf_prefix) - 1) == sizeof(txf_prefix) - 1)
         return STATUS_ACCESS_DENIED;
 
+    // Windows trusts these marks, so only the kernel sets them.
+    if (bsxa->namelen == sizeof(EA_KERNEL) - 1 && RtlCompareMemory(bsxa->data, EA_KERNEL, sizeof(EA_KERNEL) - 1) == sizeof(EA_KERNEL) - 1)
+        return STATUS_ACCESS_DENIED;
+
     is_ntacl = bsxa->namelen == sizeof(EA_NTACL) - 1 &&
                RtlCompareMemory(bsxa->data, EA_NTACL, sizeof(EA_NTACL) - 1) == sizeof(EA_NTACL) - 1;
 
@@ -5131,6 +5137,13 @@ static NTSTATUS fsctl_set_xattr(device_extension* Vcb, PFILE_OBJECT FileObject, 
             goto end;
         }
 
+        ANSI_STRING marks;
+
+        // The value's own kernel marks go, and the file keeps those it has.
+        Status = ea_join(&marks, &fcb->ea_xattr, EA_KEPT | EA_PURGE, NULL, 0);
+        if (!NT_SUCCESS(Status))
+            goto end;
+
         if (fcb->ea_xattr.Buffer) {
             ExFreePool(fcb->ea_xattr.Buffer);
             fcb->ea_xattr.Length = fcb->ea_xattr.MaximumLength = 0;
@@ -5152,6 +5165,10 @@ static NTSTATUS fsctl_set_xattr(device_extension* Vcb, PFILE_OBJECT FileObject, 
                 fcb->ea_xattr.Buffer = ExAllocatePoolWithTag(PagedPool, bsxa->valuelen, ALLOC_TAG);
                 if (!fcb->ea_xattr.Buffer) {
                     ERR("out of memory\n");
+
+                    if (marks.Buffer)
+                        ExFreePool(marks.Buffer);
+
                     Status = STATUS_INSUFFICIENT_RESOURCES;
                     goto end;
                 }
@@ -5174,6 +5191,18 @@ static NTSTATUS fsctl_set_xattr(device_extension* Vcb, PFILE_OBJECT FileObject, 
                 } while (true);
             }
         }
+
+        ANSI_STRING joined;
+
+        Status = ea_join(&joined, &fcb->ea_xattr, EA_USER, &marks, EA_KEPT | EA_PURGE);
+
+        if (marks.Buffer)
+            ExFreePool(marks.Buffer);
+
+        if (!NT_SUCCESS(Status))
+            goto end;
+
+        ea_replace(fcb, &joined);
 
         fcb->ea_changed = true;
         mark_fcb_dirty(fcb);
