@@ -62,6 +62,7 @@ holds base-one changed
 
 ln -s "$LAB" "$TMP/link"
 ! LAB="$TMP/link" BUILD=one update || fail "it missed the VM on top, with another path to the lab"
+grep -q "top is made from base-one" "$TMP/log" || fail "it stopped for another reason"
 
 build -four fourth
 ! FASTER=base-four BUILD=four update || fail "it took a VM that another run had just made"
@@ -80,4 +81,8 @@ build -three third
 touch "$LAB/break-loader"
 ! BUILD=three update || fail "it worked although the boot loader was not installed"
 [ ! -e "$LAB/vms/base-three" ] || fail "it left an unfinished VM"
+rm -rf "$LAB/vms/top"
+build -one again
+! BUILD=one update || fail "it worked although the boot loader was not installed"
+holds base-one changed
 echo "PASS: each build has its own VM"
