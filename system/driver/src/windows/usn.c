@@ -18,7 +18,7 @@
 // The three requests of the change journal that the app service asks on each file of a package. They take
 // what btrfs already has: each subvolume is a journal, and a file's number grows with its sequence, which
 // Linux raises too. No records are kept, so the journal is always empty: its first number is its next.
-// A volume handle still hears that there is no journal, so programs that read records don't try.
+// Programs that read records ask on the volume or a folder: those still hear that there is no journal.
 
 #include "btrfs_drv.h"
 
@@ -177,6 +177,9 @@ NTSTATUS usn_request(PIRP Irp, uint32_t code) {
         fileref = fileref->parent;
         fcb = fileref->fcb;
     }
+
+    if (code == FSCTL_QUERY_USN_JOURNAL && fcb->type == BTRFS_FT_DIR)
+        return STATUS_INVALID_DEVICE_REQUEST;
 
     ExAcquireResourceSharedLite(fcb->Header.Resource, true);
 
