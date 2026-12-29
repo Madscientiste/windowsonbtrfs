@@ -23,9 +23,10 @@ The first account that signs in is linked to the first user of a Linux: see
 It has its own boot partition, so it never changes the system files of another Windows or of a Linux. One file may
 change: each Windows keeps a copy of the computer's boot entries in `BCD`, and refreshes it when it starts.
 
-The new Windows does not show the btrfs disks of a Linux yet, because the driver's setup file is still missing (see
-`btrfs.inf` below). The installer already sets the rule for later: Windows may read such a disk, but not write to it.
-To allow one, set `Readonly` to 0 in `HKLM\SYSTEM\CurrentControlSet\Services\btrfs\<id of that disk>`.
+The new Windows shows the btrfs disks of a Linux, and needs no setup file for them. Windows may read such a disk,
+but not write to it. To allow writes on one disk, set `Readonly` to 0 in
+`HKLM\SYSTEM\CurrentControlSet\Services\btrfs\<id of that disk>`, then restart Windows. The id is the one that
+`btrfs filesystem show` prints in Linux.
 
 ## Make a stick
 
@@ -114,8 +115,6 @@ From a Linux, `sgdisk --load-backup=FILE /dev/DISK` does the same, without these
 - **`crates/disk/src/gpt.rs`:** checks the partition table that Windows wrote. On a disk made with Linux, Windows writes a
   wrong place in it, and this corrects it.
 - **`firmware.rs`:** builds the entry for the computer's boot list.
-- **`btrfs.inf`:** the driver's setup file. With it, Windows shows other btrfs disks and USB sticks. The
-  installer does not use it yet: DISM can't start its helper process in the small Windows.
 - **[`screens/`](screens/README.md):** the pages a person sees on the stick.
 - **`build.sh`:** makes the stick. **`start.cmd`** is what the small Windows runs first.
 

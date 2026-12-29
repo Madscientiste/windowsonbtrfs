@@ -83,7 +83,6 @@ uint32_t mount_no_barrier = 0;
 uint32_t mount_no_trim = 0;
 uint32_t mount_clear_cache = 0;
 uint32_t mount_allow_degraded = 0;
-uint32_t mount_readonly = 0;
 uint32_t mount_no_root_dir = 0;
 uint32_t mount_nodatacow = 0;
 uint32_t no_pnp = 0;
@@ -1794,7 +1793,8 @@ static NTSTATUS close_file(_In_ PFILE_OBJECT FileObject, _In_ PIRP Irp) {
     fcb* fcb;
     ccb* ccb;
     file_ref* fileref = NULL;
-    LONG open_files;
+    device_extension* Vcb;
+    PDEVICE_OBJECT devobj;
 
     UNUSED(Irp);
 
@@ -1806,7 +1806,11 @@ static NTSTATUS close_file(_In_ PFILE_OBJECT FileObject, _In_ PIRP Irp) {
         return STATUS_SUCCESS;
     }
 
-    open_files = InterlockedDecrement(&fcb->Vcb->open_files);
+    Vcb = fcb->Vcb;
+    devobj = Vcb->devobj;
+
+    // Somebody else may tear the volume down as soon as open_files is 0. This keeps Vcb itself until we have looked.
+    ObReferenceObject(devobj);
 
     ccb = FileObject->FsContext2;
 
@@ -1855,18 +1859,17 @@ static NTSTATUS close_file(_In_ PFILE_OBJECT FileObject, _In_ PIRP Irp) {
 
     CcUninitializeCacheMap(FileObject, NULL, NULL);
 
-    if (open_files == 0 && fcb->Vcb->removing) {
-        uninit(fcb->Vcb);
-        return STATUS_SUCCESS;
+    if (Vcb->Vpb->Flags & VPB_MOUNTED) {
+        if (fileref)
+            free_fileref(fileref);
+        else
+            free_fcb(fcb);
     }
 
-    if (!(fcb->Vcb->Vpb->Flags & VPB_MOUNTED))
-        return STATUS_SUCCESS;
+    if (InterlockedDecrement(&Vcb->open_files) == 0 && Vcb->removing)
+        uninit(Vcb);
 
-    if (fileref)
-        free_fileref(fileref);
-    else
-        free_fcb(fcb);
+    ObDereferenceObject(devobj);
 
     return STATUS_SUCCESS;
 }
@@ -1878,6 +1881,9 @@ void uninit(_In_ device_extension* Vcb) {
     LIST_ENTRY* le;
     LARGE_INTEGER time;
     bool disk_owns_vpb;
+
+    if (InterlockedExchange(&Vcb->uninit_started, 1))
+        return;
 
     if (!Vcb->removing) {
         ExAcquireResourceExclusiveLite(&Vcb->tree_lock, true);
@@ -5275,6 +5281,7 @@ static NTSTATUS verify_volume(_In_ PDEVICE_OBJECT devobj) {
 
     Status = STATUS_SUCCESS;
 
+    ObReferenceObject(devobj);
     InterlockedIncrement(&Vcb->open_files); // so pnp_surprise_removal doesn't uninit the device while we're still using it
 
     le = Vcb->devices.Flink;
@@ -5300,10 +5307,13 @@ static NTSTATUS verify_volume(_In_ PDEVICE_OBJECT devobj) {
     if (locked)
         ExReleaseResourceLite(&Vcb->tree_lock);
 
-    if (remove) {
+    if (remove)
         uninit(Vcb);
+
+    ObDereferenceObject(devobj);
+
+    if (remove)
         return Status;
-    }
 
     if (failed_devices == 0 || (Vcb->options.allow_degraded && failed_devices < Vcb->superblock.num_devices)) {
         Vcb->Vpb->RealDevice->Flags &= ~DO_VERIFY_VOLUME;
@@ -6061,23 +6071,6 @@ static void __stdcall degraded_wait_thread(_In_ void* context) {
     PsTerminateSystemThread(STATUS_SUCCESS);
 }
 
-// For a volume device that Plug and Play knows itself, once it is started.
-void volume_enable_interface(volume_device_extension* vde) {
-    NTSTATUS Status;
-
-    if (!vde->bus_name.Buffer) {
-        Status = IoRegisterDeviceInterface(vde->device, &GUID_DEVINTERFACE_VOLUME, NULL, &vde->bus_name);
-        if (!NT_SUCCESS(Status)) {
-            ERR("IoRegisterDeviceInterface returned %08lx\n", Status);
-            return;
-        }
-    }
-
-    Status = IoSetDeviceInterfaceState(&vde->bus_name, true);
-    if (!NT_SUCCESS(Status))
-        ERR("IoSetDeviceInterfaceState returned %08lx\n", Status);
-}
-
 _Function_class_(DRIVER_ADD_DEVICE)
 NTSTATUS __stdcall AddDevice(PDRIVER_OBJECT DriverObject, PDEVICE_OBJECT PhysicalDeviceObject) {
     LIST_ENTRY* le;
@@ -6090,6 +6083,7 @@ NTSTATUS __stdcall AddDevice(PDRIVER_OBJECT DriverObject, PDEVICE_OBJECT Physica
     volume_device_extension* vde;
     UNICODE_STRING arc_name_us;
     WCHAR* anp;
+    ULONG instance = 0;
 
     static const WCHAR arc_name_prefix[] = L"\\ArcName\\btrfs(";
 
@@ -6126,7 +6120,8 @@ NTSTATUS __stdcall AddDevice(PDRIVER_OBJECT DriverObject, PDEVICE_OBJECT Physica
         goto end2;
     }
 
-    volname.Length = volname.MaximumLength = (sizeof(BTRFS_VOLUME_PREFIX) - sizeof(WCHAR)) + ((36 + 1) * sizeof(WCHAR));
+    volname.Length = (sizeof(BTRFS_VOLUME_PREFIX) - sizeof(WCHAR)) + ((36 + 1) * sizeof(WCHAR));
+    volname.MaximumLength = volname.Length + (9 * sizeof(WCHAR));
     volname.Buffer = ExAllocatePoolWithTag(PagedPool, volname.MaximumLength, ALLOC_TAG); // FIXME - when do we free this?
 
     if (!volname.Buffer) {
@@ -6162,6 +6157,25 @@ NTSTATUS __stdcall AddDevice(PDRIVER_OBJECT DriverObject, PDEVICE_OBJECT Physica
 
     Status = IoCreateDevice(drvobj, sizeof(volume_device_extension), &volname, FILE_DEVICE_DISK,
                             is_windows_8 ? FILE_DEVICE_ALLOW_APPCONTAINER_TRAVERSAL : 0, false, &voldev);
+
+    // The device of an unplugged disk stays until its last file is closed, so the disk may come back before that.
+    if (Status == STATUS_OBJECT_NAME_COLLISION && !pdode->boot) {
+        static LONG instances = 0;
+
+        instance = (ULONG)InterlockedIncrement(&instances);
+
+        volname.Buffer[volname.Length / sizeof(WCHAR)] = '#';
+        volname.Length += sizeof(WCHAR);
+
+        for (int shift = 28; shift >= 0; shift -= 4) {
+            volname.Buffer[volname.Length / sizeof(WCHAR)] = hex_digit((instance >> shift) & 0xf);
+            volname.Length += sizeof(WCHAR);
+        }
+
+        Status = IoCreateDevice(drvobj, sizeof(volume_device_extension), &volname, FILE_DEVICE_DISK,
+                                is_windows_8 ? FILE_DEVICE_ALLOW_APPCONTAINER_TRAVERSAL : 0, false, &voldev);
+    }
+
     if (!NT_SUCCESS(Status)) {
         ERR("IoCreateDevice returned %08lx\n", Status);
         goto end2;
@@ -6171,7 +6185,9 @@ NTSTATUS __stdcall AddDevice(PDRIVER_OBJECT DriverObject, PDEVICE_OBJECT Physica
     arc_name_us.Length = arc_name_us.MaximumLength = sizeof(arc_name);
 
     // boot_add_device gives the boot volume its ARC name, once Plug and Play has started it.
-    if (!pdode->volume_is_pdo) {
+    if (!pdode->volume_is_pdo || !pdode->boot) {
+        IoDeleteSymbolicLink(&arc_name_us);
+
         Status = IoCreateSymbolicLink(&arc_name_us, &volname);
         if (!NT_SUCCESS(Status))
             WARN("IoCreateSymbolicLink returned %08lx\n", Status);
@@ -6190,10 +6206,11 @@ NTSTATUS __stdcall AddDevice(PDRIVER_OBJECT DriverObject, PDEVICE_OBJECT Physica
     vde->removing = false;
     vde->dead = false;
     vde->open_count = 0;
+    vde->instance = instance;
 
     // A device interface's link leads to the device that Plug and Play knows. Programs like SysMain compare that
-    // name with the one behind C:, so for the boot volume it has to be this device, as it is in Windows' own volume
-    // manager. It gets its interface when Plug and Play starts it.
+    // name with the one behind C:, so it has to be this device, as it is in Windows' own volume manager. It gets its
+    // interface when Plug and Play starts it.
     if (pdode->volume_is_pdo)
         voldev->Flags |= DO_BUS_ENUMERATED_DEVICE;
     else {

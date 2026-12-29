@@ -61,6 +61,9 @@ void free_vol(volume_device_extension* vde) {
     if (vde->name.Buffer)
         ExFreePool(vde->name.Buffer);
 
+    if (vde->bus_name.Buffer)
+        RtlFreeUnicodeString(&vde->bus_name);
+
     ExDeleteResourceLite(&vde->pdode->child_lock);
 
     if (vde->pdo->AttachedDevice)
@@ -112,7 +115,8 @@ NTSTATUS vol_close(IN PDEVICE_OBJECT DeviceObject, IN PIRP Irp) {
 
     ExAcquireResourceSharedLite(&pdode->child_lock, true);
 
-    if (InterlockedDecrement(&vde->open_count) == 0 && vde->removing) {
+    // Plug and Play deletes a device that it knows itself, in volume_remove.
+    if (InterlockedDecrement(&vde->open_count) == 0 && vde->removing && !pdode->volume_is_pdo) {
         ExReleaseResourceLite(&pdode->child_lock);
 
         free_vol(vde);
@@ -1137,6 +1141,76 @@ static void __stdcall drive_letter_callback(pdo_device_extension* pdode) {
     ObDereferenceObject(mountmgrfo);
 }
 
+static bool volume_complete(pdo_device_extension* pdode) {
+    return pdode->children_loaded == pdode->num_children || (pdode->children_loaded > 0 && allow_degraded_mount(pdode->uuid));
+}
+
+// Plug and Play has started a volume device that it knows itself. Windows looks for a file system on a volume once
+// its interface is on, so that waits for every partition of the btrfs. The boot volume does not wait, as before.
+void volume_start(volume_device_extension* vde) {
+    pdo_device_extension* pdode = vde->pdode;
+    NTSTATUS Status;
+
+    ExAcquireResourceExclusiveLite(&pdode->child_lock, true);
+
+    pdode->started = true;
+
+    if (!vde->bus_name.Buffer) {
+        Status = IoRegisterDeviceInterface(vde->device, &GUID_DEVINTERFACE_VOLUME, NULL, &vde->bus_name);
+        if (!NT_SUCCESS(Status))
+            ERR("IoRegisterDeviceInterface returned %08lx\n", Status);
+    }
+
+    if (vde->bus_name.Buffer && (pdode->boot || volume_complete(pdode))) {
+        Status = IoSetDeviceInterfaceState(&vde->bus_name, true);
+        if (!NT_SUCCESS(Status))
+            ERR("IoSetDeviceInterfaceState returned %08lx\n", Status);
+    }
+
+    ExReleaseResourceLite(&pdode->child_lock);
+}
+
+// Plug and Play removes a volume device that it knows itself. It only does so once the last handle to the device is
+// closed. When the btrfs is gone, this is the one place that deletes the device. Otherwise it may start it again.
+void volume_remove(volume_device_extension* vde) {
+    pdo_device_extension* pdode = vde->pdode;
+
+    ExAcquireResourceExclusiveLite(&pdo_list_lock, true);
+
+    if (vde->dead) {
+        ExReleaseResourceLite(&pdo_list_lock);
+        return;
+    }
+
+    if (vde->removing)
+        free_vol(vde);
+    else {
+        ExAcquireResourceExclusiveLite(&pdode->child_lock, true);
+
+        pdode->started = false;
+
+        if (vde->bus_name.Buffer)
+            IoSetDeviceInterfaceState(&vde->bus_name, false);
+
+        ExReleaseResourceLite(&pdode->child_lock);
+    }
+
+    ExReleaseResourceLite(&pdo_list_lock);
+}
+
+// Plug and Play knows the volume device itself, as for the boot volume, so it needs no setup file (INF).
+static void report_volume(pdo_device_extension* pdode) {
+    bus_device_extension* bde = busobj->DeviceExtension;
+
+    AddDevice(drvobj, pdode->pdo);
+
+    if (!pdode->vde)
+        return;
+
+    pdode->dont_report = false;
+    IoInvalidateDeviceRelations(bde->buspdo, BusRelations);
+}
+
 void add_volume_device(struct btrfs_super_block* sb, PUNICODE_STRING devpath, uint64_t length, ULONG disk_num, ULONG part_num) {
     NTSTATUS Status;
     LIST_ENTRY* le;
@@ -1246,8 +1320,10 @@ void add_volume_device(struct btrfs_super_block* sb, PUNICODE_STRING devpath, ui
         pdode->pdo = pdo;
         memcpy(pdode->uuid, sb->fsid, BTRFS_UUID_SIZE);
 
-        // Nothing is reported for the boot volume until boot_add_device has made its volume device.
-        if (!no_pnp && RtlCompareMemory(&sb->fsid, &boot_uuid, BTRFS_UUID_SIZE) == BTRFS_UUID_SIZE) {
+        pdode->boot = RtlCompareMemory(&sb->fsid, &boot_uuid, BTRFS_UUID_SIZE) == BTRFS_UUID_SIZE;
+
+        // Nothing is reported until the volume device exists.
+        if (!no_pnp) {
             pdode->volume_is_pdo = pdode->dont_report = true;
             KeInitializeEvent(&pdode->pnp_started, NotificationEvent, false);
         }
@@ -1288,7 +1364,7 @@ void add_volume_device(struct btrfs_super_block* sb, PUNICODE_STRING devpath, ui
     vc->devid = sb->dev_item.devid;
     vc->generation = sb->generation;
     vc->notification_entry = NULL;
-    vc->boot_volume = false;
+    vc->boot_volume = pdode->boot;
 
     Status = IoRegisterPlugPlayNotification(EventCategoryTargetDeviceChange, 0, FileObject,
                                             drvobj, pnp_removal, pdode, &vc->notification_entry);
@@ -1356,7 +1432,8 @@ void add_volume_device(struct btrfs_super_block* sb, PUNICODE_STRING devpath, ui
     }
 
     if (pdode->num_children == pdode->children_loaded || (pdode->children_loaded == 1 && allow_degraded_mount(sb->fsid))) {
-        if ((!new_pdo || !no_pnp) && pdode->vde) {
+        // A volume device that Plug and Play knows gets its interface once it is started.
+        if ((!new_pdo || !no_pnp) && pdode->vde && pdode->vde->bus_name.Buffer) {
             Status = IoSetDeviceInterfaceState(&pdode->vde->bus_name, true);
             if (!NT_SUCCESS(Status))
                 WARN("IoSetDeviceInterfaceState returned %08lx\n", Status);
@@ -1376,14 +1453,12 @@ void add_volume_device(struct btrfs_super_block* sb, PUNICODE_STRING devpath, ui
         drive_letter_callback(pdode);
 
     if (new_pdo) {
-        if (RtlCompareMemory(&sb->fsid, &boot_uuid, BTRFS_UUID_SIZE) == BTRFS_UUID_SIZE)
+        if (pdode->boot)
             boot_add_device(pdo);
         else if (no_pnp)
             AddDevice(drvobj, pdo);
-        else {
-            bus_device_extension* bde = busobj->DeviceExtension;
-            IoInvalidateDeviceRelations(bde->buspdo, BusRelations);
-        }
+        else
+            report_volume(pdode);
     }
 
     return;

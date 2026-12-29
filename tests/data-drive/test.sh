@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
-# Data-drive test: Linux makes a btrfs disk, a Windows VM with WinBtrfs reads it and writes
-# to it, then Linux checks the disk and every file's hash.
-# Usage: tests/data-drive/test.sh [VM]   (VM defaults to win11)
+# Data-drive test: Linux makes a btrfs disk, a Windows VM reads it and writes to it, then Linux checks the disk and
+# every file's hash.
+# Usage: tests/data-drive/test.sh VM   (a VM on btrfs uses its own driver, one on NTFS gets the original WinBtrfs 1.10)
 # Result: .lab/runs/<time>-<VM>-data-drive/report.md
 set -euo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 . "$HERE/../../tools/lab/env.sh"
-VM="${1:-win11}"
+VM="${1:?usage: test.sh VM}"
 RUN="${RUN_DIR:-$LAB/runs/$(date +%Y%m%d-%H%M%S)-$VM-data-drive}"
 use_btrfs_progs
 mkdir -p "$RUN/root" "$RUN/job"
@@ -20,6 +20,7 @@ btrfs inspect-internal dump-tree -t 5 "$RUN/btrfs.img" | grep -c 'compression [1
 
 echo "[2/4] Packing the job"
 cp "$HERE/job/run.ps1" "$RUN/job/"
+btrfs inspect-internal dump-super "$RUN/btrfs.img" | awk '$1 == "fsid" { print $2 }' >"$RUN/job/uuid.txt"
 pack_winbtrfs "$RUN/job/winbtrfs"
 
 echo "[3/4] Running it in the $VM VM"
