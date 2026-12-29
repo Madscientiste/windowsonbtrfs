@@ -19,7 +19,8 @@ RUN_DIR="$RUN/vm" "$ROOT/tools/lab/vm.sh" run "$VM" "$RUN/job" >"$RUN/vm.log" 2>
 
 # start ROUND: starts Windows on NVMe, and waits until it has saved a few files.
 start() {
-    mdel -i "$RUN/vm/job.img@@1M" ::/job/done # or Windows skips the job
+    # Windows skips the job when this file exists. After a power cut it does not.
+    ! mdir -i "$RUN/vm/job.img@@1M" ::/job/done >/dev/null 2>&1 || mdel -i "$RUN/vm/job.img@@1M" ::/job/done
     echo "$1" | mcopy -o -i "$RUN/vm/job.img@@1M" - ::/job/round.txt
     : >"$serial"
     DISK_BUS=nvme FAILABLE=1 "$ROOT/tools/lab/vm.sh" again "$RUN/vm" >>"$RUN/vm.log" 2>&1 &
