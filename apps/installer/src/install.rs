@@ -74,7 +74,7 @@ pub fn run(options: &Install, reporter: &Reporter) -> Result<()> {
 }
 
 impl Job<'_> {
-    /// One of our files. Nobody can add a file to an ISO, so the `wob` folder beside it goes first.
+    /// A file or folder that a person may bring. Nobody can add one to an ISO, so a Ventoy stick's `wob` goes first.
     fn file(&self, name: &str) -> PathBuf {
         let own = self.saves.join(name);
         if own.exists() { own } else { self.files.join(name) }
@@ -87,16 +87,21 @@ impl Job<'_> {
             .into_iter()
             .find(|path| path.is_file())
             .context("the stick has no Windows install file")?;
+        // Both parts of the loader come from one folder, so a signed one never gets an unsigned one beside it.
+        let loader = self.file("loader");
         for file in [
-            r"driver\btrfs.sys",
-            r"system32\ubtrfs.dll",
-            r"loader\quibble.efi",
-            r"loader\btrfs.efi",
+            self.files.join(r"driver\btrfs.sys"),
+            self.files.join(r"system32\ubtrfs.dll"),
+            loader.join("quibble.efi"),
+            loader.join("btrfs.efi"),
         ] {
-            ensure!(
-                self.file(file).is_file(),
-                "the stick misses wob\\{file}"
-            );
+            ensure!(file.is_file(), "the stick misses {}", file.display());
+        }
+        for name in ["loader", "policy", "unattend.xml", "extra"] {
+            let path = self.file(name);
+            if path.exists() {
+                writeln!(self.log, "using {}", path.display())?;
+            }
         }
 
         self.step("partitions");
@@ -380,9 +385,9 @@ impl Job<'_> {
             (efi.join("WindowsOnBtrfs"), "loader.efi"),
         ] {
             fs::create_dir_all(folder.join("drivers"))?;
-            windows::copy(self.file(r"loader\quibble.efi"), folder.join(name))?;
+            windows::copy(self.file("loader").join("quibble.efi"), folder.join(name))?;
             windows::copy(
-                self.file(r"loader\btrfs.efi"),
+                self.file("loader").join("btrfs.efi"),
                 folder.join(r"drivers\btrfs.efi"),
             )?;
             fs::write(folder.join("freeldr.ini"), &settings)?;

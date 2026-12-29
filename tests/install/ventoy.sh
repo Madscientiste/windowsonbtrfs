@@ -35,7 +35,7 @@ I
     cat "$LINUX/base.cpio" "$TMP/top.cpio" >"$TMP/initrd"
     timeout 10m qemu-system-x86_64 -name lab-ventoy -machine q35,accel=kvm -cpu host -smp 2 -m 1G -display none -no-reboot \
         -kernel "$LINUX/vmlinuz" -initrd "$TMP/initrd" -append "console=ttyS0 loglevel=4 panic=-1" \
-        -serial stdio -monitor none -nic none "${@:3}" </dev/null | tr -d '\r' >"$TMP/text"
+        -serial stdio -monitor none -nic none "${@:3}" </dev/null | tr -d '\r' >"$TMP/text" || true
     grep -q '^WORKED' "$TMP/text" || { cat "$TMP/text"; die "the small Linux could not use the stick"; }
 }
 
@@ -47,7 +47,8 @@ make)
         curl -fsSL -o "$TMP/ventoy.tar.gz" \
             "https://github.com/ventoy/Ventoy/releases/download/v$VERSION/ventoy-$VERSION-linux.tar.gz"
         echo "$SHA256  $TMP/ventoy.tar.gz" | sha256sum --check --quiet
-        tar xzf "$TMP/ventoy.tar.gz" -C "$CACHE"
+        tar xzf "$TMP/ventoy.tar.gz" -C "$TMP"
+        mv "$TMP/ventoy-$VERSION" "$CACHE/"
     fi
     ventoy="$CACHE/ventoy-$VERSION"
     small=65536 # the sectors of Ventoy's own partition

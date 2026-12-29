@@ -66,7 +66,7 @@ fn new_guid() -> Result<GUID> {
     Ok(guid)
 }
 
-/// The top folder of the USB stick. This program is in its `wob` folder.
+/// The top folder of the USB stick or the ISO. This program is in its `wob` folder.
 pub fn stick() -> Result<PathBuf> {
     let program = std::env::current_exe()?;
     let root = program
@@ -104,15 +104,19 @@ pub fn writable() -> Result<PathBuf> {
     let places: Vec<_> = disks()?
         .iter()
         .filter(|disk| disk.is_stick)
-        .flat_map(|disk| {
-            let files = disk.partitions.iter().filter(|p| p.label != VENTOY);
-            files.map(|p| (disk.number, p.number))
-        })
+        .map(|disk| (disk.number, 1)) // Ventoy keeps the files on its first partition.
         .collect();
-    ('C'..='Z')
+    let mut roots = ('C'..='Z')
         .map(|letter| PathBuf::from(format!(r"{letter}:\")))
-        .find(|root| place_of_root(root).is_some_and(|place| places.contains(&place)))
-        .context("there is no Ventoy stick to keep the copy of the partition table on")
+        .filter(|root| place_of_root(root).is_some_and(|place| places.contains(&place)));
+    let root = roots
+        .next()
+        .context("there is no Ventoy stick to keep the copy of the partition table on")?;
+    ensure!(
+        roots.next().is_none(),
+        "there are two Ventoy sticks, so unplug the other one"
+    );
+    Ok(root)
 }
 
 pub fn disks() -> Result<Vec<Disk>> {
