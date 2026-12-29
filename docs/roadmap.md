@@ -2,6 +2,15 @@
 
 What we want later, and why it waits. What works today is in [status.md](status.md).
 
+## How much of NTFS we copy
+
+Shaade's rule (2026-12-29): we stay a btrfs. We add an NTFS feature only when Windows or a program doesn't work
+without it, and then in its smallest honest form. For example, Store apps ask the change journal three questions about
+each file, so the driver answers those, and it keeps no records.
+
+- **A full change journal, to reconsider:** it keeps a record of each change. Search tools such as Everything and
+  Windows Search read it instead of scanning the whole disk. Without one, such tools have to scan.
+
 ## When `C:` becomes read-only
 
 Our driver stops writing when it can't be sure that a save reached the disk. The disk stays sound, but programs can't
