@@ -16,7 +16,7 @@
  * along with WinBtrfs.  If not, see <http://www.gnu.org/licenses/>. */
 
 #include "btrfs_drv.h"
-#include "crc32c.h"
+#include "disk/checksums/crc32c.h"
 
 // not currently in mingw
 #ifndef _MSC_VER

@@ -16,7 +16,7 @@
  * along with WinBtrfs.  If not, see <http://www.gnu.org/licenses/>. */
 
 #include "btrfs_drv.h"
-#include "crc32c.h"
+#include "disk/checksums/crc32c.h"
 
 uint64_t get_extent_data_ref_hash2(uint64_t root, uint64_t objid, uint64_t offset) {
     uint32_t high_crc = 0xffffffff, low_crc = 0xffffffff;

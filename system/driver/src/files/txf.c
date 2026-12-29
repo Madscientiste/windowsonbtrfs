@@ -6,7 +6,7 @@
 // files are moved there, and changed files get a copy there that shares their data.
 
 #include "btrfs_drv.h"
-#include "crc32c.h"
+#include "disk/checksums/crc32c.h"
 
 #define NOTE_PREFIX "trusted.txf."
 #define NOTE_DONE "trusted.txf.done"     // on an undo folder: its transaction was committed
