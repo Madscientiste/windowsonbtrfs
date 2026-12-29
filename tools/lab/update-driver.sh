@@ -12,9 +12,10 @@ NEW_VM="$VM-${BUILD:-patched}"
 DST="$LAB/vms/$NEW_VM"
 SYS="$LAB/winbtrfs${BUILD:+-$BUILD}/btrfs.sys"
 [ -f "$BASE/freeldr.ini" ] || die "$VM has no freeldr.ini, so it does not start from btrfs"
-[ -f "$SYS" ] || die "run system/driver/build.sh first"
-[ -f "$LAB/bootloader${BUILD:+-$BUILD}/quibble.efi" ] || die "run system/bootloader/build.sh first"
-make_room "$NEW_VM"
+[ -f "$SYS" ] || die "no driver at $SYS: run ${BUILD:+BUILD=$BUILD }system/driver/build.sh first"
+LOADER="$LAB/bootloader${BUILD:+-$BUILD}/quibble.efi"
+[ -f "$LOADER" ] || die "no boot loader at $LOADER: run ${BUILD:+BUILD=$BUILD }system/bootloader/build.sh first"
+can_replace "$NEW_VM"
 
 TMP="$(mktemp -d -p "$LAB" patch-driver.XXXX)"
 trap 'rm -rf "$TMP"' EXIT
@@ -56,6 +57,7 @@ else
     # The backup entry stays on our own loader.
     sed '/^Options=\/TESTSIGNING/d; /^\[Backup\]/,$ s|^SystemPath=.*|&\nOptions=/TESTSIGNING|; t; /^SystemPath=/a Options=/TESTSIGNING /MSLOADER' "$BASE/freeldr.ini" >"$TMP/new/freeldr.ini"
 fi
+[ -z "${BUILD:-}" ] || make_room "$NEW_VM"
 mv -T "$TMP/new" "$DST"
 # A VM without os.txt is not finished.
 trap 'rm -rf "$TMP"; [ -f "$DST/os.txt" ] || rm -rf "$DST"' EXIT

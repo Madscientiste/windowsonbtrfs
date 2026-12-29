@@ -2,6 +2,7 @@
 # Make a base VM where Windows watches our btrfs driver (Microsoft's Driver Verifier). Windows then stops
 # at once when the driver uses memory that isn't its own, or leaks some. Run any test on that VM.
 # Usage: tools/lab/verify-driver.sh VM     (a VM from tools/lab/update-driver.sh)
+# BUILD=NAME replaces the VM that the same BUILD made before.
 # Output: base VM named VM-verify. It is slower, and only stores its difference with VM, so keep both.
 set -euo pipefail
 . "$(dirname "$0")/env.sh"
@@ -9,7 +10,7 @@ VM="${1:?usage: verify-driver.sh VM}"
 BASE="$LAB/vms/$VM"
 DST="$BASE-verify"
 [ -f "$BASE/freeldr.ini" ] || die "$VM was not made by tools/lab/update-driver.sh"
-[ ! -e "$DST" ] || die "$DST already exists"
+can_replace "$VM-verify"
 
 TMP="$(mktemp -d -p "$LAB" verify-driver.XXXX)"
 trap 'rm -rf "$TMP"' EXIT
@@ -28,6 +29,7 @@ tr -d '\0' <"$TMP/run/out/status.txt" | grep -q exit-ok || die "the setting was 
 
 mv "$TMP/run/disk.qcow2" "$TMP/run/vars.fd" "$TMP/run/tpm" "$TMP/new/"
 cp "$BASE/os.txt" "$BASE/freeldr.ini" "$TMP/new/"
-mv "$TMP/new" "$DST"
+[ -z "${BUILD:-}" ] || { echo "$BUILD" >"$TMP/new/build" && make_room "$VM-verify"; }
+mv -T "$TMP/new" "$DST"
 chmod a-w "$DST/disk.qcow2" "$DST/vars.fd"
 echo "Base VM ready: $DST"
