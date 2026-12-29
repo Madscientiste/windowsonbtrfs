@@ -3404,6 +3404,14 @@ NTSTATUS do_read(PIRP Irp, bool wait, ULONG* bytes_read) {
         return Status;
     }
 
+    // The cache copies into a program's buffer under its own guard. Anything else writes there while another thread of
+    // the program may take the memory away, so the pages are locked first, as FAT does.
+    if (Irp->RequestorMode == UserMode && (Irp->Flags & IRP_NOCACHE || start + length > (uint64_t)fcb->Header.ValidDataLength.QuadPart)) {
+        NTSTATUS Status = lock_user_buffer(Irp, IrpSp->Parameters.Read.Length, IoWriteAccess);
+        if (!NT_SUCCESS(Status))
+            return Status;
+    }
+
     data = map_user_buffer(Irp, fcb->Header.Flags2 & FSRTL_FLAG2_IS_PAGING_FILE ? HighPagePriority : NormalPagePriority);
 
     if (Irp->MdlAddress && !data) {

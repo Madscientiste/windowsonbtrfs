@@ -247,7 +247,8 @@ static NTSTATUS set_basic_information(device_extension* Vcb, PIRP Irp, PFILE_OBJ
         LARGE_INTEGER time;
         struct btrfs_timespec now;
 
-        fbi->FileAttributes &= ~FILE_ATTRIBUTE_NORMAL;
+        // Only the file system decides these two, as in NTFS. A reparse point comes from FSCTL_SET_REPARSE_POINT.
+        fbi->FileAttributes &= ~(FILE_ATTRIBUTE_NORMAL | FILE_ATTRIBUTE_REPARSE_POINT | FILE_ATTRIBUTE_DIRECTORY);
 
         defda = get_file_attributes(Vcb, fcb->subvol, fcb->inode, fcb->type, fileref && fileref->dc && fileref->dc->name.Length >= sizeof(WCHAR) && fileref->dc->name.Buffer[0] == '.',
                                     true, Irp);
@@ -778,10 +779,24 @@ void remove_dir_child_from_hash_lists(fcb* fcb, dir_child* dc) {
     RemoveEntryList(&dc->list_entry_hash_uc);
 }
 
-NTSTATUS create_directory_fcb(device_extension* Vcb, root* r, fcb* parfcb, fcb** pfcb) {
+// The xattrs that hold what the driver keeps for itself. A stream may not take one of these names.
+static bool reserved_xattr(ANSI_STRING* name) {
+    static const char* const names[] = { EA_DOSATTRIB, EA_EA, EA_REPARSE, EA_CASE_SENSITIVE };
+
+    for (unsigned int i = 0; i < sizeof(names) / sizeof(names[0]); i++) {
+        USHORT len = (USHORT)strlen(names[i]);
+
+        if (name->Length == len && RtlCompareMemory(name->Buffer, names[i], len) == len)
+            return true;
+    }
+
+    return false;
+}
+
+// subjcont is the caller, captured before the work that this folder is part of.
+NTSTATUS create_directory_fcb(device_extension* Vcb, root* r, fcb* parfcb, PSECURITY_SUBJECT_CONTEXT subjcont, fcb** pfcb) {
     NTSTATUS Status;
     fcb* fcb;
-    SECURITY_SUBJECT_CONTEXT subjcont;
     PSID owner;
     BOOLEAN defaulted;
     LARGE_INTEGER time;
@@ -812,9 +827,7 @@ NTSTATUS create_directory_fcb(device_extension* Vcb, root* r, fcb* parfcb, fcb**
 
     fcb->atts = get_file_attributes(Vcb, fcb->subvol, fcb->inode, fcb->type, false, true, NULL);
 
-    SeCaptureSubjectContext(&subjcont);
-
-    Status = SeAssignSecurity(parfcb->sd, NULL, (void**)&fcb->sd, true, &subjcont, IoGetFileObjectGenericMapping(), PagedPool);
+    Status = SeAssignSecurity(parfcb->sd, NULL, (void**)&fcb->sd, true, subjcont, IoGetFileObjectGenericMapping(), PagedPool);
 
     if (!NT_SUCCESS(Status)) {
         reap_fcb(fcb);
@@ -828,6 +841,11 @@ NTSTATUS create_directory_fcb(device_extension* Vcb, root* r, fcb* parfcb, fcb**
         return STATUS_INTERNAL_ERROR;
     }
 
+    if (!sd_fits(Vcb, fcb->sd)) {
+        reap_fcb(fcb);
+        return STATUS_INVALID_SECURITY_DESCR;
+    }
+
     Status = RtlGetOwnerSecurityDescriptor(fcb->sd, &owner, &defaulted);
     if (!NT_SUCCESS(Status)) {
         ERR("RtlGetOwnerSecurityDescriptor returned %08lx\n", Status);
@@ -838,7 +856,7 @@ NTSTATUS create_directory_fcb(device_extension* Vcb, root* r, fcb* parfcb, fcb**
         fcb->sd_dirty = fcb->inode_item.uid == UID_NOBODY;
     }
 
-    find_gid(fcb, parfcb, &subjcont);
+    find_gid(fcb, parfcb, subjcont);
 
     fcb->inode_item_changed = true;
 
@@ -955,8 +973,15 @@ static NTSTATUS move_across_subvols(file_ref* fileref, ccb* ccb, file_ref* destd
     LARGE_INTEGER time;
     struct btrfs_timespec now;
     file_ref* origparent;
+    SECURITY_SUBJECT_CONTEXT subjcont;
 
     // FIXME - make sure me->dummyfileref and me->dummyfcb get freed properly
+
+    // A placeholder becomes a folder of the caller. A failure after the first change sets C: read-only, so the
+    // token is captured once, before.
+    Status = capture_caller(&subjcont);
+    if (!NT_SUCCESS(Status))
+        return Status;
 
     InitializeListHead(&move_list);
 
@@ -970,6 +995,7 @@ static NTSTATUS move_across_subvols(file_ref* fileref, ccb* ccb, file_ref* destd
     if (!me) {
         ERR("out of memory\n");
         release_fcb_lock(fileref->fcb->Vcb);
+        SeReleaseSubjectContext(&subjcont);
         return STATUS_INSUFFICIENT_RESOURCES;
     }
 
@@ -996,30 +1022,34 @@ static NTSTATUS move_across_subvols(file_ref* fileref, ccb* ccb, file_ref* destd
                 ERR("add_children_to_move_list returned %08lx\n", Status);
                 ExReleaseResourceLite(me->fileref->fcb->Header.Resource);
 
-                while (!IsListEmpty(&move_list)) {
-                    le = RemoveHeadList(&move_list);
-                    me = CONTAINING_RECORD(le, move_entry, list_entry);
-
-                    if (me->dummyfcb)
-                        free_fcb(me->dummyfcb);
-
-                    if (me->dummyfileref)
-                        free_fileref(me->dummyfileref);
-
-                    free_fileref(me->fileref);
-
-                    ExFreePool(me);
-                }
-
-                release_fcb_lock(fileref->fcb->Vcb);
-
-                return Status;
+                goto refused;
             }
         }
 
         ExReleaseResourceLite(me->fileref->fcb->Header.Resource);
 
         le = le->Flink;
+    }
+
+    // A placeholder becomes a folder with rules from its folder. They must fit before the first change.
+    for (le = move_list.Flink; le != &move_list; le = le->Flink) {
+        SECURITY_DESCRIPTOR* sd = NULL;
+
+        me = CONTAINING_RECORD(le, move_entry, list_entry);
+
+        if (me->fileref->fcb != fileref->fcb->Vcb->dummy_fcb)
+            continue;
+
+        Status = SeAssignSecurity(me->fileref->parent->fcb->sd, NULL, (void**)&sd, true, &subjcont, IoGetFileObjectGenericMapping(), PagedPool);
+
+        if (NT_SUCCESS(Status) && (!sd || !sd_fits(fileref->fcb->Vcb, sd)))
+            Status = STATUS_INVALID_SECURITY_DESCR;
+
+        if (sd)
+            ExFreePool(sd);
+
+        if (!NT_SUCCESS(Status))
+            goto refused;
     }
 
     send_notification_fileref(fileref, fileref->fcb->type == BTRFS_FT_DIR ? FILE_NOTIFY_CHANGE_DIR_NAME : FILE_NOTIFY_CHANGE_FILE_NAME, FILE_ACTION_REMOVED, NULL);
@@ -1210,7 +1240,7 @@ static NTSTATUS move_across_subvols(file_ref* fileref, ccb* ccb, file_ref* destd
         if (me->fileref->fcb == me->fileref->fcb->Vcb->dummy_fcb) {
             root* r = me->parent ? me->parent->fileref->fcb->subvol : destdir->fcb->subvol;
 
-            Status = create_directory_fcb(me->fileref->fcb->Vcb, r, me->fileref->parent->fcb, &me->fileref->fcb);
+            Status = create_directory_fcb(me->fileref->fcb->Vcb, r, me->fileref->parent->fcb, &subjcont, &me->fileref->fcb);
             if (!NT_SUCCESS(Status)) {
                 ERR("create_directory_fcb returned %08lx\n", Status);
                 goto end;
@@ -1497,6 +1527,7 @@ end:
     fileref->fcb->subvol->fcbs_version++;
 
     release_fcb_lock(fileref->fcb->Vcb);
+    SeReleaseSubjectContext(&subjcont);
 
     if (!NT_SUCCESS(Status)) {
         ERR("move_across_subvols returned %08lx, dropping into readonly mode\n",
@@ -1506,6 +1537,27 @@ end:
         FsRtlNotifyVolumeEvent(fileref->fcb->Vcb->root_file,
                                FSRTL_VOLUME_FORCED_CLOSED);
     }
+
+    return Status;
+
+refused:
+    while (!IsListEmpty(&move_list)) {
+        le = RemoveHeadList(&move_list);
+        me = CONTAINING_RECORD(le, move_entry, list_entry);
+
+        if (me->dummyfcb)
+            free_fcb(me->dummyfcb);
+
+        if (me->dummyfileref)
+            free_fileref(me->dummyfileref);
+
+        free_fileref(me->fileref);
+
+        ExFreePool(me);
+    }
+
+    release_fcb_lock(fileref->fcb->Vcb);
+    SeReleaseSubjectContext(&subjcont);
 
     return Status;
 }
@@ -1598,312 +1650,6 @@ void insert_dir_child_into_hash_lists(fcb* fcb, dir_child* dc) {
     }
 }
 
-static NTSTATUS rename_stream_to_file(device_extension* Vcb, file_ref* fileref, ccb* ccb, ULONG flags,
-                                      PIRP Irp, LIST_ENTRY* rollback) {
-    NTSTATUS Status;
-    file_ref* ofr;
-    ANSI_STRING adsdata;
-    dir_child* dc;
-    fcb* dummyfcb;
-
-    if (fileref->fcb->type != BTRFS_FT_REG_FILE)
-        return STATUS_INVALID_PARAMETER;
-
-    if (!(flags & FILE_RENAME_IGNORE_READONLY_ATTRIBUTE) && fileref->parent->fcb->atts & FILE_ATTRIBUTE_READONLY) {
-        WARN("trying to rename stream on readonly file\n");
-        return STATUS_ACCESS_DENIED;
-    }
-
-    if (Irp->RequestorMode == UserMode && ccb && !(ccb->access & DELETE)) {
-        WARN("insufficient permissions\n");
-        return STATUS_ACCESS_DENIED;
-    }
-
-    if (!(flags & FILE_RENAME_REPLACE_IF_EXISTS)) // file will always exist
-        return STATUS_OBJECT_NAME_COLLISION;
-
-    // FIXME - POSIX overwrites of stream?
-
-    ofr = fileref->parent;
-
-    if (ofr->open_count > 0) {
-        WARN("trying to overwrite open file\n");
-        return STATUS_ACCESS_DENIED;
-    }
-
-    if (ofr->fcb->inode_item.size > 0) {
-        WARN("can only overwrite existing stream if it is zero-length\n");
-        return STATUS_INVALID_PARAMETER;
-    }
-
-    Status = excise_extents(Vcb, ofr->fcb, 0, WHOLE_FILE, Irp, rollback);
-    if (!NT_SUCCESS(Status)) {
-        ERR("excise_extents returned %08lx\n", Status);
-        return Status;
-    }
-
-    dummyfcb = create_fcb(Vcb, PagedPool);
-    if (!dummyfcb) {
-        ERR("out of memory\n");
-        return STATUS_INSUFFICIENT_RESOURCES;
-    }
-
-    // copy parent fcb onto this one
-
-    fileref->fcb->subvol = ofr->fcb->subvol;
-    fileref->fcb->inode = ofr->fcb->inode;
-    fileref->fcb->hash = ofr->fcb->hash;
-    fileref->fcb->type = ofr->fcb->type;
-    fileref->fcb->inode_item = ofr->fcb->inode_item;
-
-    fileref->fcb->sd = ofr->fcb->sd;
-    ofr->fcb->sd = NULL;
-
-    fileref->fcb->deleted = ofr->fcb->deleted;
-    fileref->fcb->atts = ofr->fcb->atts;
-
-    fileref->fcb->reparse_xattr = ofr->fcb->reparse_xattr;
-    ofr->fcb->reparse_xattr.Buffer = NULL;
-    ofr->fcb->reparse_xattr.Length = ofr->fcb->reparse_xattr.MaximumLength = 0;
-
-    fileref->fcb->ea_xattr = ofr->fcb->ea_xattr;
-    ofr->fcb->ea_xattr.Buffer = NULL;
-    ofr->fcb->ea_xattr.Length = ofr->fcb->ea_xattr.MaximumLength = 0;
-
-    fileref->fcb->ealen = ofr->fcb->ealen;
-
-    while (!IsListEmpty(&ofr->fcb->hardlinks)) {
-        InsertTailList(&fileref->fcb->hardlinks, RemoveHeadList(&ofr->fcb->hardlinks));
-    }
-
-    fileref->fcb->inode_item_changed = true;
-    fileref->fcb->prop_compression = ofr->fcb->prop_compression;
-
-    while (!IsListEmpty(&ofr->fcb->xattrs)) {
-        InsertTailList(&fileref->fcb->xattrs, RemoveHeadList(&ofr->fcb->xattrs));
-    }
-
-    fileref->fcb->marked_as_orphan = ofr->fcb->marked_as_orphan;
-    fileref->fcb->case_sensitive = ofr->fcb->case_sensitive;
-    fileref->fcb->case_sensitive_set = ofr->fcb->case_sensitive_set;
-
-    while (!IsListEmpty(&ofr->fcb->dir_children_index)) {
-        InsertTailList(&fileref->fcb->dir_children_index, RemoveHeadList(&ofr->fcb->dir_children_index));
-    }
-
-    while (!IsListEmpty(&ofr->fcb->dir_children_hash)) {
-        InsertTailList(&fileref->fcb->dir_children_hash, RemoveHeadList(&ofr->fcb->dir_children_hash));
-    }
-
-    while (!IsListEmpty(&ofr->fcb->dir_children_hash_uc)) {
-        InsertTailList(&fileref->fcb->dir_children_hash_uc, RemoveHeadList(&ofr->fcb->dir_children_hash_uc));
-    }
-
-    fileref->fcb->hash_ptrs = ofr->fcb->hash_ptrs;
-    fileref->fcb->hash_ptrs_uc = ofr->fcb->hash_ptrs_uc;
-
-    ofr->fcb->hash_ptrs = NULL;
-    ofr->fcb->hash_ptrs_uc = NULL;
-
-    fileref->fcb->sd_dirty = ofr->fcb->sd_dirty;
-    fileref->fcb->sd_deleted = ofr->fcb->sd_deleted;
-    fileref->fcb->sd_linux = ofr->fcb->sd_linux;
-    fileref->fcb->atts_changed = ofr->fcb->atts_changed;
-    fileref->fcb->atts_deleted = ofr->fcb->atts_deleted;
-    fileref->fcb->extents_changed = true;
-    fileref->fcb->rewrite_extents = true;
-    fileref->fcb->reparse_xattr_changed = ofr->fcb->reparse_xattr_changed;
-    fileref->fcb->ea_changed = ofr->fcb->ea_changed;
-    fileref->fcb->prop_compression_changed = ofr->fcb->prop_compression_changed;
-    fileref->fcb->xattrs_changed = ofr->fcb->xattrs_changed;
-    fileref->fcb->created = ofr->fcb->created;
-    fileref->fcb->ads = false;
-
-    if (fileref->fcb->adsxattr.Buffer) {
-        ExFreePool(fileref->fcb->adsxattr.Buffer);
-        fileref->fcb->adsxattr.Length = fileref->fcb->adsxattr.MaximumLength = 0;
-        fileref->fcb->adsxattr.Buffer = NULL;
-    }
-
-    adsdata = fileref->fcb->adsdata;
-
-    fileref->fcb->adsdata.Buffer = NULL;
-    fileref->fcb->adsdata.Length = fileref->fcb->adsdata.MaximumLength = 0;
-
-    acquire_fcb_lock_exclusive(Vcb);
-
-    RemoveEntryList(&fileref->fcb->list_entry);
-    InsertHeadList(ofr->fcb->list_entry.Blink, &fileref->fcb->list_entry);
-
-    if (fileref->fcb->subvol->fcbs_ptrs[fileref->fcb->hash >> 24] == &ofr->fcb->list_entry)
-        fileref->fcb->subvol->fcbs_ptrs[fileref->fcb->hash >> 24] = &fileref->fcb->list_entry;
-
-    RemoveEntryList(&ofr->fcb->list_entry);
-
-    release_fcb_lock(Vcb);
-
-    ofr->fcb->list_entry.Flink = ofr->fcb->list_entry.Blink = NULL;
-
-    mark_fcb_dirty(fileref->fcb);
-
-    // mark old parent fcb so it gets ignored by flush_fcb
-    ofr->fcb->created = true;
-    ofr->fcb->deleted = true;
-
-    mark_fcb_dirty(ofr->fcb);
-
-    // copy parent fileref onto this one
-
-    fileref->oldutf8 = ofr->oldutf8;
-    ofr->oldutf8.Buffer = NULL;
-    ofr->oldutf8.Length = ofr->oldutf8.MaximumLength = 0;
-
-    fileref->oldindex = ofr->oldindex;
-    fileref->delete_on_close = ofr->delete_on_close;
-    fileref->posix_delete = ofr->posix_delete;
-    fileref->deleted = ofr->deleted;
-    fileref->created = ofr->created;
-
-    fileref->parent = ofr->parent;
-
-    RemoveEntryList(&fileref->list_entry);
-    InsertHeadList(ofr->list_entry.Blink, &fileref->list_entry);
-    RemoveEntryList(&ofr->list_entry);
-    ofr->list_entry.Flink = ofr->list_entry.Blink = NULL;
-
-    while (!IsListEmpty(&ofr->children)) {
-        file_ref* fr = CONTAINING_RECORD(RemoveHeadList(&ofr->children), file_ref, list_entry);
-
-        free_fileref(fr->parent);
-
-        fr->parent = fileref;
-        InterlockedIncrement(&fileref->refcount);
-
-        InsertTailList(&fileref->children, &fr->list_entry);
-    }
-
-    dc = fileref->dc;
-
-    fileref->dc = ofr->dc;
-    fileref->dc->fileref = fileref;
-
-    mark_fileref_dirty(fileref);
-
-    // mark old parent fileref so it gets ignored by flush_fileref
-    ofr->created = true;
-    ofr->deleted = true;
-
-    // write file data
-
-    fileref->fcb->inode_item.size = adsdata.Length;
-
-    if (adsdata.Length > 0) {
-        bool make_inline = adsdata.Length <= Vcb->options.max_inline;
-
-        if (make_inline) {
-            struct btrfs_file_extent_item* ed = ExAllocatePoolWithTag(PagedPool, (uint16_t)(offsetof(struct btrfs_file_extent_item, disk_bytenr) + adsdata.Length), ALLOC_TAG);
-            if (!ed) {
-                ERR("out of memory\n");
-                ExFreePool(adsdata.Buffer);
-                reap_fcb(dummyfcb);
-                return STATUS_INSUFFICIENT_RESOURCES;
-            }
-
-            ed->generation = Vcb->superblock.generation;
-            ed->ram_bytes = adsdata.Length;
-            ed->compression = BTRFS_COMPRESS_NONE;
-            ed->encryption = 0;
-            ed->other_encoding = 0;
-            ed->type = BTRFS_FILE_EXTENT_INLINE;
-
-            RtlCopyMemory(&ed->disk_bytenr, adsdata.Buffer, adsdata.Length);
-
-            ExFreePool(adsdata.Buffer);
-
-            Status = add_extent_to_fcb(fileref->fcb, 0, ed, (uint16_t)(offsetof(struct btrfs_file_extent_item, disk_bytenr) + adsdata.Length), false, NULL, rollback);
-            if (!NT_SUCCESS(Status)) {
-                ERR("add_extent_to_fcb returned %08lx\n", Status);
-                ExFreePool(ed);
-                reap_fcb(dummyfcb);
-                return Status;
-            }
-
-            ExFreePool(ed);
-        } else if (adsdata.Length & (Vcb->superblock.sectorsize - 1)) {
-            char* newbuf = ExAllocatePoolWithTag(PagedPool, (uint16_t)sector_align(adsdata.Length, Vcb->superblock.sectorsize), ALLOC_TAG);
-            if (!newbuf) {
-                ERR("out of memory\n");
-                ExFreePool(adsdata.Buffer);
-                reap_fcb(dummyfcb);
-                return STATUS_INSUFFICIENT_RESOURCES;
-            }
-
-            RtlCopyMemory(newbuf, adsdata.Buffer, adsdata.Length);
-            RtlZeroMemory(newbuf + adsdata.Length, (uint16_t)(sector_align(adsdata.Length, Vcb->superblock.sectorsize) - adsdata.Length));
-
-            ExFreePool(adsdata.Buffer);
-
-            adsdata.Buffer = newbuf;
-            adsdata.Length = adsdata.MaximumLength = (uint16_t)sector_align(adsdata.Length, Vcb->superblock.sectorsize);
-        }
-
-        if (!make_inline) {
-            Status = do_write_file(fileref->fcb, 0, adsdata.Length, adsdata.Buffer, Irp, false, 0, rollback);
-            if (!NT_SUCCESS(Status)) {
-                ERR("do_write_file returned %08lx\n", Status);
-                ExFreePool(adsdata.Buffer);
-                reap_fcb(dummyfcb);
-                return Status;
-            }
-
-            ExFreePool(adsdata.Buffer);
-        }
-
-        fileref->fcb->inode_item.nbytes = adsdata.Length;
-        fileref->fcb->inode_item_changed = true;
-    }
-
-    RemoveEntryList(&dc->list_entry_index);
-
-    if (dc->utf8.Buffer)
-        ExFreePool(dc->utf8.Buffer);
-
-    if (dc->name.Buffer)
-        ExFreePool(dc->name.Buffer);
-
-    if (dc->name_uc.Buffer)
-        ExFreePool(dc->name_uc.Buffer);
-
-    ExFreePool(dc);
-
-    // FIXME - csums?
-
-    // add dummy deleted xattr with old name
-
-    dummyfcb->Vcb = Vcb;
-    dummyfcb->subvol = fileref->fcb->subvol;
-    dummyfcb->inode = fileref->fcb->inode;
-    dummyfcb->hash = fileref->fcb->hash;
-    dummyfcb->adsxattr = fileref->fcb->adsxattr;
-    dummyfcb->adshash = fileref->fcb->adshash;
-    dummyfcb->ads = true;
-    dummyfcb->deleted = true;
-
-    acquire_fcb_lock_exclusive(Vcb);
-    add_fcb_to_subvol(dummyfcb);
-    InsertTailList(&Vcb->all_fcbs, &dummyfcb->list_entry_all);
-    dummyfcb->subvol->fcbs_version++;
-    release_fcb_lock(Vcb);
-
-    // FIXME - dummyfileref as well?
-
-    mark_fcb_dirty(dummyfcb);
-
-    free_fcb(dummyfcb);
-
-    return STATUS_SUCCESS;
-}
-
 static NTSTATUS rename_stream(device_extension* Vcb, file_ref* fileref, ccb* ccb, FILE_RENAME_INFORMATION_EX* fri,
                               ULONG flags, PIRP Irp, LIST_ENTRY* rollback) {
     NTSTATUS Status;
@@ -1953,8 +1699,9 @@ static NTSTATUS rename_stream(device_extension* Vcb, file_ref* fileref, ccb* ccb
         RtlCompareMemory(&fn.Buffer[(fn.Length - sizeof(datasuf) + sizeof(WCHAR))/sizeof(WCHAR)], datasuf, sizeof(datasuf) - sizeof(WCHAR)) == sizeof(datasuf) - sizeof(WCHAR))
         fn.Length -= sizeof(datasuf) - sizeof(WCHAR);
 
+    // A stream can't become the file's data, nor the reverse: other names and open handles would keep the old fcb.
     if (fn.Length == 0)
-        return rename_stream_to_file(Vcb, fileref, ccb, flags, Irp, rollback);
+        return STATUS_NOT_SUPPORTED;
 
     Status = check_file_name_valid(&fn, false, true);
     if (!NT_SUCCESS(Status)) {
@@ -2037,10 +1784,7 @@ static NTSTATUS rename_stream(device_extension* Vcb, file_ref* fileref, ccb* ccb
 
     // don't allow if it's one of our reserved names
 
-    if ((adsxattr.Length == sizeof(EA_DOSATTRIB) - sizeof(WCHAR) && RtlCompareMemory(adsxattr.Buffer, EA_DOSATTRIB, adsxattr.Length) == adsxattr.Length) ||
-        (adsxattr.Length == sizeof(EA_EA) - sizeof(WCHAR) && RtlCompareMemory(adsxattr.Buffer, EA_EA, adsxattr.Length) == adsxattr.Length) ||
-        (adsxattr.Length == sizeof(EA_REPARSE) - sizeof(WCHAR) && RtlCompareMemory(adsxattr.Buffer, EA_REPARSE, adsxattr.Length) == adsxattr.Length) ||
-        (adsxattr.Length == sizeof(EA_CASE_SENSITIVE) - sizeof(WCHAR) && RtlCompareMemory(adsxattr.Buffer, EA_CASE_SENSITIVE, adsxattr.Length) == adsxattr.Length)) {
+    if (reserved_xattr(&adsxattr)) {
         Status = STATUS_OBJECT_NAME_INVALID;
         ExFreePool(utf8.Buffer);
         ExFreePool(adsxattr.Buffer);
@@ -2134,434 +1878,6 @@ static NTSTATUS rename_stream(device_extension* Vcb, file_ref* fileref, ccb* ccb
     fileref->fcb->adsxattr = adsxattr;
     fileref->fcb->adshash = crc32;
     fileref->fcb->adsmaxlen = newmaxlen;
-
-    fileref->fcb->created = true;
-
-    mark_fcb_dirty(fileref->fcb);
-
-    Status = STATUS_SUCCESS;
-
-end:
-    if (sf)
-        free_fileref(sf);
-
-    return Status;
-}
-
-static NTSTATUS rename_file_to_stream(device_extension* Vcb, file_ref* fileref, ccb* ccb, FILE_RENAME_INFORMATION_EX* fri,
-                                      ULONG flags, PIRP Irp, LIST_ENTRY* rollback) {
-    NTSTATUS Status;
-    UNICODE_STRING fn;
-    file_ref* sf = NULL;
-    uint16_t newmaxlen;
-    ULONG utf8len;
-    ANSI_STRING utf8;
-    UNICODE_STRING utf16, utf16uc;
-    ANSI_STRING adsxattr, adsdata;
-    uint32_t crc32;
-    fcb* dummyfcb;
-    file_ref* dummyfileref;
-    dir_child* dc;
-    LIST_ENTRY* le;
-
-    static const WCHAR datasuf[] = L":$DATA";
-    static const char xapref[] = "user.";
-
-    if (!fileref) {
-        ERR("fileref not set\n");
-        return STATUS_INVALID_PARAMETER;
-    }
-
-    if (fri->FileNameLength < sizeof(WCHAR)) {
-        WARN("filename too short\n");
-        return STATUS_OBJECT_NAME_INVALID;
-    }
-
-    if (fri->FileName[0] != ':') {
-        WARN("destination filename must begin with a colon\n");
-        return STATUS_INVALID_PARAMETER;
-    }
-
-    if (Irp->RequestorMode == UserMode && ccb && !(ccb->access & DELETE)) {
-        WARN("insufficient permissions\n");
-        return STATUS_ACCESS_DENIED;
-    }
-
-    if (fileref->fcb->type != BTRFS_FT_REG_FILE)
-        return STATUS_INVALID_PARAMETER;
-
-    fn.Buffer = &fri->FileName[1];
-    fn.Length = fn.MaximumLength = (USHORT)(fri->FileNameLength - sizeof(WCHAR));
-
-    // remove :$DATA suffix
-    if (fn.Length >= sizeof(datasuf) - sizeof(WCHAR) &&
-        RtlCompareMemory(&fn.Buffer[(fn.Length - sizeof(datasuf) + sizeof(WCHAR))/sizeof(WCHAR)], datasuf, sizeof(datasuf) - sizeof(WCHAR)) == sizeof(datasuf) - sizeof(WCHAR))
-        fn.Length -= sizeof(datasuf) - sizeof(WCHAR);
-
-    if (fn.Length == 0) {
-        WARN("not allowing overwriting file with itself\n");
-        return STATUS_INVALID_PARAMETER;
-    }
-
-    Status = check_file_name_valid(&fn, false, true);
-    if (!NT_SUCCESS(Status)) {
-        WARN("invalid stream name %.*S\n", (int)(fn.Length / sizeof(WCHAR)), fn.Buffer);
-        return Status;
-    }
-
-    if (!(flags & FILE_RENAME_IGNORE_READONLY_ATTRIBUTE) && fileref->fcb->atts & FILE_ATTRIBUTE_READONLY) {
-        WARN("trying to rename stream on readonly file\n");
-        return STATUS_ACCESS_DENIED;
-    }
-
-    Status = open_fileref_child(Vcb, fileref, &fn, fileref->fcb->case_sensitive, true, true, PagedPool, &sf, Irp);
-    if (Status != STATUS_OBJECT_NAME_NOT_FOUND) {
-        if (Status == STATUS_SUCCESS) {
-            if (fileref == sf || sf->deleted) {
-                free_fileref(sf);
-                sf = NULL;
-            } else {
-                if (!(flags & FILE_RENAME_REPLACE_IF_EXISTS)) {
-                    Status = STATUS_OBJECT_NAME_COLLISION;
-                    goto end;
-                }
-
-                // FIXME - POSIX overwrites of stream?
-
-                if (sf->open_count > 0) {
-                    WARN("trying to overwrite open file\n");
-                    Status = STATUS_ACCESS_DENIED;
-                    goto end;
-                }
-
-                if (sf->fcb->adsdata.Length > 0) {
-                    WARN("can only overwrite existing stream if it is zero-length\n");
-                    Status = STATUS_INVALID_PARAMETER;
-                    goto end;
-                }
-
-                Status = delete_fileref(sf, false, Irp, rollback);
-                if (!NT_SUCCESS(Status)) {
-                    ERR("delete_fileref returned %08lx\n", Status);
-                    goto end;
-                }
-            }
-        } else {
-            ERR("open_fileref_child returned %08lx\n", Status);
-            goto end;
-        }
-    }
-
-    Status = utf16_to_utf8(NULL, 0, &utf8len, fn.Buffer, fn.Length);
-    if (!NT_SUCCESS(Status))
-        goto end;
-
-    utf8.MaximumLength = utf8.Length = (uint16_t)utf8len;
-    utf8.Buffer = ExAllocatePoolWithTag(PagedPool, utf8.MaximumLength, ALLOC_TAG);
-    if (!utf8.Buffer) {
-        ERR("out of memory\n");
-        Status = STATUS_INSUFFICIENT_RESOURCES;
-        goto end;
-    }
-
-    Status = utf16_to_utf8(utf8.Buffer, utf8len, &utf8len, fn.Buffer, fn.Length);
-    if (!NT_SUCCESS(Status)) {
-        ExFreePool(utf8.Buffer);
-        goto end;
-    }
-
-    adsxattr.Length = adsxattr.MaximumLength = sizeof(xapref) - 1 + utf8.Length;
-    adsxattr.Buffer = ExAllocatePoolWithTag(PagedPool, adsxattr.MaximumLength, ALLOC_TAG);
-    if (!adsxattr.Buffer) {
-        ERR("out of memory\n");
-        Status = STATUS_INSUFFICIENT_RESOURCES;
-        ExFreePool(utf8.Buffer);
-        goto end;
-    }
-
-    RtlCopyMemory(adsxattr.Buffer, xapref, sizeof(xapref) - 1);
-    RtlCopyMemory(&adsxattr.Buffer[sizeof(xapref) - 1], utf8.Buffer, utf8.Length);
-
-    // don't allow if it's one of our reserved names
-
-    if ((adsxattr.Length == sizeof(EA_DOSATTRIB) - sizeof(WCHAR) && RtlCompareMemory(adsxattr.Buffer, EA_DOSATTRIB, adsxattr.Length) == adsxattr.Length) ||
-        (adsxattr.Length == sizeof(EA_EA) - sizeof(WCHAR) && RtlCompareMemory(adsxattr.Buffer, EA_EA, adsxattr.Length) == adsxattr.Length) ||
-        (adsxattr.Length == sizeof(EA_REPARSE) - sizeof(WCHAR) && RtlCompareMemory(adsxattr.Buffer, EA_REPARSE, adsxattr.Length) == adsxattr.Length) ||
-        (adsxattr.Length == sizeof(EA_CASE_SENSITIVE) - sizeof(WCHAR) && RtlCompareMemory(adsxattr.Buffer, EA_CASE_SENSITIVE, adsxattr.Length) == adsxattr.Length)) {
-        Status = STATUS_OBJECT_NAME_INVALID;
-        ExFreePool(utf8.Buffer);
-        ExFreePool(adsxattr.Buffer);
-        goto end;
-    }
-
-    utf16.Length = utf16.MaximumLength = fn.Length;
-    utf16.Buffer = ExAllocatePoolWithTag(PagedPool, utf16.MaximumLength, ALLOC_TAG);
-    if (!utf16.Buffer) {
-        ERR("out of memory\n");
-        Status = STATUS_INSUFFICIENT_RESOURCES;
-        ExFreePool(utf8.Buffer);
-        ExFreePool(adsxattr.Buffer);
-        goto end;
-    }
-
-    RtlCopyMemory(utf16.Buffer, fn.Buffer, fn.Length);
-
-    newmaxlen = Vcb->superblock.nodesize - sizeof(struct btrfs_header) - sizeof(struct btrfs_item) -
-                sizeof(struct btrfs_dir_item);
-
-    if (newmaxlen < adsxattr.Length) {
-        WARN("cannot rename as data too long\n");
-        Status = STATUS_INVALID_PARAMETER;
-        ExFreePool(utf8.Buffer);
-        ExFreePool(utf16.Buffer);
-        ExFreePool(adsxattr.Buffer);
-        goto end;
-    }
-
-    newmaxlen -= adsxattr.Length;
-
-    if (newmaxlen < fileref->fcb->inode_item.size) {
-        WARN("cannot rename as data too long\n");
-        Status = STATUS_INVALID_PARAMETER;
-        ExFreePool(utf8.Buffer);
-        ExFreePool(utf16.Buffer);
-        ExFreePool(adsxattr.Buffer);
-        goto end;
-    }
-
-    Status = RtlUpcaseUnicodeString(&utf16uc, &fn, true);
-    if (!NT_SUCCESS(Status)) {
-        ERR("RtlUpcaseUnicodeString returned %08lx\n", Status);
-        ExFreePool(utf8.Buffer);
-        ExFreePool(utf16.Buffer);
-        ExFreePool(adsxattr.Buffer);
-        goto end;
-    }
-
-    // read existing file data
-
-    if (fileref->fcb->inode_item.size > 0) {
-        ULONG bytes_read;
-
-        adsdata.Length = adsdata.MaximumLength = (uint16_t)fileref->fcb->inode_item.size;
-
-        adsdata.Buffer = ExAllocatePoolWithTag(PagedPool, adsdata.MaximumLength, ALLOC_TAG);
-        if (!adsdata.Buffer) {
-            ERR("out of memory\n");
-            Status = STATUS_INSUFFICIENT_RESOURCES;
-            ExFreePool(utf8.Buffer);
-            ExFreePool(utf16.Buffer);
-            ExFreePool(utf16uc.Buffer);
-            ExFreePool(adsxattr.Buffer);
-            goto end;
-        }
-
-        Status = read_file(fileref->fcb, (uint8_t*)adsdata.Buffer, 0, adsdata.Length, &bytes_read, Irp);
-        if (!NT_SUCCESS(Status)) {
-            ERR("out of memory\n");
-            Status = STATUS_INSUFFICIENT_RESOURCES;
-            ExFreePool(utf8.Buffer);
-            ExFreePool(utf16.Buffer);
-            ExFreePool(utf16uc.Buffer);
-            ExFreePool(adsxattr.Buffer);
-            ExFreePool(adsdata.Buffer);
-            goto end;
-        }
-
-        if (bytes_read < fileref->fcb->inode_item.size) {
-            ERR("short read\n");
-            Status = STATUS_INTERNAL_ERROR;
-            ExFreePool(utf8.Buffer);
-            ExFreePool(utf16.Buffer);
-            ExFreePool(utf16uc.Buffer);
-            ExFreePool(adsxattr.Buffer);
-            ExFreePool(adsdata.Buffer);
-            goto end;
-        }
-    } else
-        adsdata.Buffer = NULL;
-
-    dc = ExAllocatePoolWithTag(PagedPool, sizeof(dir_child), ALLOC_TAG);
-    if (!dc) {
-        ERR("out of memory\n");
-        Status = STATUS_INSUFFICIENT_RESOURCES;;
-        ExFreePool(utf8.Buffer);
-        ExFreePool(utf16.Buffer);
-        ExFreePool(utf16uc.Buffer);
-        ExFreePool(adsxattr.Buffer);
-
-        if (adsdata.Buffer)
-            ExFreePool(adsdata.Buffer);
-
-        goto end;
-    }
-
-    // add dummy deleted fcb with old name
-
-    Status = duplicate_fcb(fileref->fcb, &dummyfcb);
-    if (!NT_SUCCESS(Status)) {
-        ERR("duplicate_fcb returned %08lx\n", Status);
-        ExFreePool(utf8.Buffer);
-        ExFreePool(utf16.Buffer);
-        ExFreePool(utf16uc.Buffer);
-        ExFreePool(adsxattr.Buffer);
-
-        if (adsdata.Buffer)
-            ExFreePool(adsdata.Buffer);
-
-        ExFreePool(dc);
-
-        goto end;
-    }
-
-    dummyfileref = create_fileref(Vcb);
-    if (!dummyfileref) {
-        ERR("out of memory\n");
-        Status = STATUS_INSUFFICIENT_RESOURCES;
-        ExFreePool(utf8.Buffer);
-        ExFreePool(utf16.Buffer);
-        ExFreePool(utf16uc.Buffer);
-        ExFreePool(adsxattr.Buffer);
-
-        if (adsdata.Buffer)
-            ExFreePool(adsdata.Buffer);
-
-        ExFreePool(dc);
-
-        reap_fcb(dummyfcb);
-
-        goto end;
-    }
-
-    dummyfileref->fcb = dummyfcb;
-
-    dummyfcb->Vcb = Vcb;
-    dummyfcb->subvol = fileref->fcb->subvol;
-    dummyfcb->inode = fileref->fcb->inode;
-    dummyfcb->hash = fileref->fcb->hash;
-
-    if (fileref->fcb->type != BTRFS_FT_DIR) {
-        Status = excise_extents(Vcb, dummyfcb, 0, WHOLE_FILE, Irp, rollback);
-        if (!NT_SUCCESS(Status)) {
-            ERR("excise_extents returned %08lx\n", Status);
-            ExFreePool(utf8.Buffer);
-            ExFreePool(utf16.Buffer);
-            ExFreePool(utf16uc.Buffer);
-            ExFreePool(adsxattr.Buffer);
-            ExFreePool(adsdata.Buffer);
-            ExFreePool(dc);
-
-            reap_fileref(Vcb, dummyfileref);
-            reap_fcb(dummyfcb);
-
-            goto end;
-        }
-
-        dummyfcb->inode_item.size = 0;
-        dummyfcb->Header.AllocationSize.QuadPart = 0;
-        dummyfcb->Header.FileSize.QuadPart = 0;
-        dummyfcb->Header.ValidDataLength.QuadPart = 0;
-    }
-
-    dummyfcb->hash_ptrs = fileref->fcb->hash_ptrs;
-    dummyfcb->hash_ptrs_uc = fileref->fcb->hash_ptrs_uc;
-    dummyfcb->created = fileref->fcb->created;
-
-    le = fileref->fcb->extents.Flink;
-    while (le != &fileref->fcb->extents) {
-        extent* ext = CONTAINING_RECORD(le, extent, list_entry);
-
-        ext->ignore = true;
-
-        le = le->Flink;
-    }
-
-    fileref->fcb->rewrite_extents = true;
-
-    while (!IsListEmpty(&fileref->fcb->dir_children_index)) {
-        InsertTailList(&dummyfcb->dir_children_index, RemoveHeadList(&fileref->fcb->dir_children_index));
-    }
-
-    while (!IsListEmpty(&fileref->fcb->dir_children_hash)) {
-        InsertTailList(&dummyfcb->dir_children_hash, RemoveHeadList(&fileref->fcb->dir_children_hash));
-    }
-
-    while (!IsListEmpty(&fileref->fcb->dir_children_hash_uc)) {
-        InsertTailList(&dummyfcb->dir_children_hash_uc, RemoveHeadList(&fileref->fcb->dir_children_hash_uc));
-    }
-
-    InsertTailList(&Vcb->all_fcbs, &dummyfcb->list_entry_all);
-
-    InsertHeadList(fileref->fcb->list_entry.Blink, &dummyfcb->list_entry);
-
-    if (fileref->fcb->subvol->fcbs_ptrs[dummyfcb->hash >> 24] == &fileref->fcb->list_entry)
-        fileref->fcb->subvol->fcbs_ptrs[dummyfcb->hash >> 24] = &dummyfcb->list_entry;
-
-    RemoveEntryList(&fileref->fcb->list_entry);
-    fileref->fcb->list_entry.Flink = fileref->fcb->list_entry.Blink = NULL;
-
-    mark_fcb_dirty(dummyfcb);
-
-    // create dummy fileref
-
-    dummyfileref->oldutf8 = fileref->oldutf8;
-    dummyfileref->oldindex = fileref->oldindex;
-    dummyfileref->delete_on_close = fileref->delete_on_close;
-    dummyfileref->posix_delete = fileref->posix_delete;
-    dummyfileref->deleted = fileref->deleted;
-    dummyfileref->created = fileref->created;
-    dummyfileref->parent = fileref->parent;
-
-    while (!IsListEmpty(&fileref->children)) {
-        file_ref* fr = CONTAINING_RECORD(RemoveHeadList(&fileref->children), file_ref, list_entry);
-
-        free_fileref(fr->parent);
-
-        fr->parent = dummyfileref;
-        InterlockedIncrement(&dummyfileref->refcount);
-
-        InsertTailList(&dummyfileref->children, &fr->list_entry);
-    }
-
-    InsertTailList(fileref->list_entry.Blink, &dummyfileref->list_entry);
-
-    RemoveEntryList(&fileref->list_entry);
-    InsertTailList(&dummyfileref->children, &fileref->list_entry);
-
-    dummyfileref->dc = fileref->dc;
-    dummyfileref->dc->fileref = dummyfileref;
-
-    mark_fileref_dirty(dummyfileref);
-
-    // change fcb values
-
-    fileref->fcb->hash_ptrs = NULL;
-    fileref->fcb->hash_ptrs_uc = NULL;
-
-    fileref->fcb->ads = true;
-
-    fileref->oldutf8.Length = fileref->oldutf8.MaximumLength = 0;
-    fileref->oldutf8.Buffer = NULL;
-
-    RtlZeroMemory(dc, sizeof(dir_child));
-
-    dc->utf8 = utf8;
-    dc->name = utf16;
-    dc->hash = calc_crc32c(0xffffffff, (uint8_t*)dc->name.Buffer, dc->name.Length);
-    dc->name_uc = utf16uc;
-    dc->hash_uc = calc_crc32c(0xffffffff, (uint8_t*)dc->name_uc.Buffer, dc->name_uc.Length);
-    dc->fileref = fileref;
-    InsertTailList(&dummyfcb->dir_children_index, &dc->list_entry_index);
-
-    fileref->dc = dc;
-    fileref->parent = dummyfileref;
-
-    crc32 = calc_crc32c(0xfffffffe, (uint8_t*)adsxattr.Buffer, adsxattr.Length);
-
-    fileref->fcb->adsxattr = adsxattr;
-    fileref->fcb->adshash = crc32;
-    fileref->fcb->adsmaxlen = newmaxlen;
-    fileref->fcb->adsdata = adsdata;
 
     fileref->fcb->created = true;
 
@@ -3162,18 +2478,7 @@ static NTSTATUS set_rename_information(device_extension* Vcb, PIRP Irp, PFILE_OB
         Status = rename_stream(Vcb, fileref, ccb, fri, flags, Irp, &rollback);
         goto end;
     } else if (fnlen >= 1 && fn[0] == ':') {
-        if (FileObject->SectionObjectPointer && FileObject->SectionObjectPointer->DataSectionObject) {
-            IO_STATUS_BLOCK iosb;
-
-            CcFlushCache(FileObject->SectionObjectPointer, NULL, 0, &iosb);
-            if (!NT_SUCCESS(iosb.Status)) {
-                ERR("CcFlushCache returned %08lx\n", iosb.Status);
-                Status = iosb.Status;
-                goto end;
-            }
-        }
-
-        Status = rename_file_to_stream(Vcb, fileref, ccb, fri, flags, Irp, &rollback);
+        Status = STATUS_NOT_SUPPORTED;
         goto end;
     }
 
@@ -3352,7 +2657,7 @@ static NTSTATUS set_rename_information(device_extension* Vcb, PIRP Irp, PFILE_OB
     // A transaction can be undone, and this could not.
     if (!t) {
         remember_identity(fileref);
-        inherit_identity(fcb, related->fcb, &fnus, oldfileref ? oldfileref->fcb : NULL, false);
+        inherit_identity(fcb, related->fcb, &fnus, oldfileref ? oldfileref->fcb : NULL, false, Irp->RequestorMode);
     }
 
     if (fileref->parent->fcb->subvol != related->fcb->subvol && (fileref->fcb->subvol == fileref->parent->fcb->subvol || fileref->fcb == Vcb->dummy_fcb))
@@ -4382,6 +3687,12 @@ static NTSTATUS set_case_sensitive_information(PIRP Irp) {
     return STATUS_SUCCESS;
 }
 
+// The rights of a file under Linux's rules come from its folder too, so a new name in an open folder would give more.
+// As fs.protected_hardlinks in Linux: only who may change the file gives it a new name. NTFS asks for nothing.
+static bool may_link(fcb* fcb, ccb* ccb, PIRP Irp) {
+    return Irp->RequestorMode == KernelMode || !fcb->sd_linux || ccb->access & FILE_WRITE_ATTRIBUTES;
+}
+
 _Dispatch_type_(IRP_MJ_SET_INFORMATION)
 _Function_class_(DRIVER_DISPATCH)
 NTSTATUS __stdcall drv_set_information(IN PDEVICE_OBJECT DeviceObject, IN PIRP Irp) {
@@ -4427,6 +3738,28 @@ NTSTATUS __stdcall drv_set_information(IN PDEVICE_OBJECT DeviceObject, IN PIRP I
         ERR("no ccb\n");
         Status = STATUS_INVALID_PARAMETER;
         goto end;
+    }
+
+    // A handle on the volume itself has no file to change.
+    if (fcb == Vcb->volume_fcb) {
+        Status = STATUS_INVALID_PARAMETER;
+        goto end;
+    }
+
+    // The folder that stands for a subvolume inside a snapshot is one object for all of them. It may only move or go.
+    if (fcb == Vcb->dummy_fcb) {
+        switch ((int)IrpSp->Parameters.SetFile.FileInformationClass) {
+            case FilePositionInformation:
+            case FileRenameInformation:
+            case FileRenameInformationEx:
+            case FileDispositionInformation:
+            case FileDispositionInformationEx:
+                break;
+
+            default:
+                Status = STATUS_ACCESS_DENIED;
+                goto end;
+        }
     }
 
     if (fcb != Vcb->dummy_fcb && is_subvol_readonly(fcb->subvol, Irp) && IrpSp->Parameters.SetFile.FileInformationClass != FilePositionInformation &&
@@ -4522,6 +3855,12 @@ NTSTATUS __stdcall drv_set_information(IN PDEVICE_OBJECT DeviceObject, IN PIRP I
 
         case FileLinkInformation:
             TRACE("FileLinkInformation\n");
+
+            if (!may_link(fcb, ccb, Irp)) {
+                Status = STATUS_ACCESS_DENIED;
+                break;
+            }
+
             Status = set_link_information(Vcb, Irp, IrpSp->FileObject, IrpSp->Parameters.SetFile.FileObject, false);
             break;
 
@@ -4576,6 +3915,12 @@ NTSTATUS __stdcall drv_set_information(IN PDEVICE_OBJECT DeviceObject, IN PIRP I
 
         case FileLinkInformationEx:
             TRACE("FileLinkInformationEx\n");
+
+            if (!may_link(fcb, ccb, Irp)) {
+                Status = STATUS_ACCESS_DENIED;
+                break;
+            }
+
             Status = set_link_information(Vcb, Irp, IrpSp->FileObject, IrpSp->Parameters.SetFile.FileObject, true);
             break;
 
@@ -4858,16 +4203,20 @@ static NTSTATUS fill_in_file_name_information(FILE_NAME_INFORMATION* fni, fcb* f
         return STATUS_INVALID_PARAMETER;
     }
 
+    // In FileAllInformation, the name gets what the others left.
+    if (*length < (LONG)offsetof(FILE_NAME_INFORMATION, FileName[0])) {
+        *length = -1;
+        return STATUS_BUFFER_OVERFLOW;
+    }
+
     *length -= (LONG)offsetof(FILE_NAME_INFORMATION, FileName[0]);
 
     TRACE("maximum length is %li\n", *length);
     fni->FileNameLength = 0;
 
-    fni->FileName[0] = 0;
-
     fn.Buffer = fni->FileName;
     fn.Length = 0;
-    fn.MaximumLength = (uint16_t)*length;
+    fn.MaximumLength = (uint16_t)min(*length, 0xfffe) & ~1;
 
     Status = fileref_get_filename(fileref, &fn, NULL, &reqlen);
     if (!NT_SUCCESS(Status) && Status != STATUS_BUFFER_OVERFLOW) {
@@ -5549,6 +4898,37 @@ static NTSTATUS fill_in_file_compression_information(FILE_COMPRESSION_INFORMATIO
     return STATUS_SUCCESS;
 }
 
+// The smallest answer of each class, as the I/O manager asks of a program. A driver above may send less.
+static ULONG query_min_length(FILE_INFORMATION_CLASS c) {
+    switch ((int)c) {
+        case FileAllInformation:
+            return offsetof(FILE_ALL_INFORMATION, NameInformation.FileName);
+        case FileAttributeTagInformation:
+            return sizeof(FILE_ATTRIBUTE_TAG_INFORMATION);
+        case FileBasicInformation:
+            return sizeof(FILE_BASIC_INFORMATION);
+        case FileCompressionInformation:
+            return sizeof(FILE_COMPRESSION_INFORMATION);
+        case FileEaInformation:
+            return sizeof(FILE_EA_INFORMATION);
+        case FileInternalInformation:
+            return sizeof(FILE_INTERNAL_INFORMATION);
+        case FileNameInformation:
+        case FileNormalizedNameInformation:
+            return offsetof(FILE_NAME_INFORMATION, FileName);
+        case FileNetworkOpenInformation:
+            return sizeof(FILE_NETWORK_OPEN_INFORMATION);
+        case FilePositionInformation:
+            return sizeof(FILE_POSITION_INFORMATION);
+        case FileStandardInformation:
+            return sizeof(FILE_STANDARD_INFORMATION);
+        case FileStandardLinkInformation:
+            return sizeof(FILE_STANDARD_LINK_INFORMATION);
+        default:
+            return 0;
+    }
+}
+
 static NTSTATUS query_info(device_extension* Vcb, PFILE_OBJECT FileObject, PIRP Irp) {
     PIO_STACK_LOCATION IrpSp = IoGetCurrentIrpStackLocation(Irp);
     LONG length = IrpSp->Parameters.QueryFile.Length;
@@ -5567,6 +4947,9 @@ static NTSTATUS query_info(device_extension* Vcb, PFILE_OBJECT FileObject, PIRP 
         ERR("ccb is NULL\n");
         return STATUS_INVALID_PARAMETER;
     }
+
+    if (IrpSp->Parameters.QueryFile.Length < query_min_length(IrpSp->Parameters.QueryFile.FileInformationClass))
+        return STATUS_INFO_LENGTH_MISMATCH;
 
     switch (IrpSp->Parameters.QueryFile.FileInformationClass) {
         case FileAllInformation:
@@ -5991,6 +5374,133 @@ end:
 
 _Dispatch_type_(IRP_MJ_QUERY_EA)
 _Function_class_(DRIVER_DISPATCH)
+// Writes the next entry of a query after the ones in out, which take *retlen bytes.
+static FILE_FULL_EA_INFORMATION* next_ea(FILE_FULL_EA_INFORMATION* out, FILE_FULL_EA_INFORMATION* prev, ULONG length, ULONG* retlen,
+                                         UCHAR namelen, USHORT valuelen) {
+    ULONG padding = prev ? (4 - (*retlen % 4)) % 4 : 0;
+    uint64_t size = offsetof(FILE_FULL_EA_INFORMATION, EaName[0]) + namelen + 1 + valuelen;
+
+    if ((uint64_t)*retlen + padding + size > length)
+        return NULL;
+
+    if (prev)
+        prev->NextEntryOffset = (ULONG)((uint8_t*)out + *retlen + padding - (uint8_t*)prev);
+
+    *retlen += padding;
+    out = (FILE_FULL_EA_INFORMATION*)((uint8_t*)out + *retlen);
+    *retlen += (ULONG)size;
+
+    out->NextEntryOffset = 0;
+    out->EaNameLength = namelen;
+    out->EaValueLength = valuelen;
+
+    return out;
+}
+
+// out can be the caller's own memory, so the caller of this guards against a fault.
+static NTSTATUS fill_ea_query(fcb* fcb, ccb* ccb, PIO_STACK_LOCATION IrpSp, FILE_FULL_EA_INFORMATION* ffei, ULONG* retlen) {
+    ULONG length = IrpSp->Parameters.QueryEa.Length;
+    FILE_FULL_EA_INFORMATION *ea, *out = NULL;
+
+    if (IrpSp->Parameters.QueryEa.EaList) {
+        FILE_GET_EA_INFORMATION* in = IrpSp->Parameters.QueryEa.EaList;
+
+        do {
+            FILE_FULL_EA_INFORMATION* found = NULL;
+            FILE_FULL_EA_INFORMATION* next;
+            STRING s;
+
+            s.Length = s.MaximumLength = in->EaNameLength;
+            s.Buffer = in->EaName;
+
+            RtlUpperString(&s, &s);
+
+            ea = (FILE_FULL_EA_INFORMATION*)fcb->ea_xattr.Buffer;
+
+            do {
+                if (ea->EaNameLength == in->EaNameLength &&
+                    RtlCompareMemory(ea->EaName, in->EaName, ea->EaNameLength) == ea->EaNameLength) {
+                    found = ea;
+                    break;
+                }
+
+                if (ea->NextEntryOffset == 0)
+                    break;
+
+                ea = (FILE_FULL_EA_INFORMATION*)(((uint8_t*)ea) + ea->NextEntryOffset);
+            } while (true);
+
+            next = next_ea(ffei, out, length, retlen, in->EaNameLength, found ? found->EaValueLength : 0);
+            if (!next) {
+                *retlen = 0;
+                return STATUS_BUFFER_OVERFLOW;
+            }
+
+            out = next;
+
+            if (found) {
+                out->Flags = found->Flags;
+                RtlCopyMemory(out->EaName, found->EaName, found->EaNameLength + found->EaValueLength + 1);
+            } else {
+                out->Flags = 0;
+                RtlCopyMemory(out->EaName, in->EaName, in->EaNameLength);
+                out->EaName[in->EaNameLength] = 0;
+            }
+
+            if (IrpSp->Flags & SL_RETURN_SINGLE_ENTRY)
+                break;
+
+            if (in->NextEntryOffset == 0)
+                break;
+
+            in = (FILE_GET_EA_INFORMATION*)(((uint8_t*)in) + in->NextEntryOffset);
+        } while (true);
+    } else {
+        ULONG index;
+
+        if (IrpSp->Flags & SL_INDEX_SPECIFIED) {
+            // The index is 1-based
+            if (IrpSp->Parameters.QueryEa.EaIndex == 0)
+                return STATUS_NONEXISTENT_EA_ENTRY;
+            else
+                index = IrpSp->Parameters.QueryEa.EaIndex - 1;
+        } else if (IrpSp->Flags & SL_RESTART_SCAN)
+            index = ccb->ea_index = 0;
+        else
+            index = ccb->ea_index;
+
+        ea = (FILE_FULL_EA_INFORMATION*)fcb->ea_xattr.Buffer;
+
+        for (ULONG i = 0; i < index; i++) {
+            if (ea->NextEntryOffset == 0) // last item
+                return STATUS_NO_MORE_EAS;
+
+            ea = (FILE_FULL_EA_INFORMATION*)(((uint8_t*)ea) + ea->NextEntryOffset);
+        }
+
+        do {
+            FILE_FULL_EA_INFORMATION* next = next_ea(ffei, out, length, retlen, ea->EaNameLength, ea->EaValueLength);
+
+            if (!next)
+                return *retlen == 0 ? STATUS_BUFFER_TOO_SMALL : STATUS_BUFFER_OVERFLOW;
+
+            out = next;
+            out->Flags = ea->Flags;
+            RtlCopyMemory(out->EaName, ea->EaName, ea->EaNameLength + ea->EaValueLength + 1);
+
+            if (!(IrpSp->Flags & SL_INDEX_SPECIFIED))
+                ccb->ea_index++;
+
+            if (ea->NextEntryOffset == 0 || IrpSp->Flags & SL_RETURN_SINGLE_ENTRY)
+                break;
+
+            ea = (FILE_FULL_EA_INFORMATION*)(((uint8_t*)ea) + ea->NextEntryOffset);
+        } while (true);
+    }
+
+    return STATUS_SUCCESS;
+}
+
 NTSTATUS __stdcall drv_query_ea(IN PDEVICE_OBJECT DeviceObject, IN PIRP Irp) {
     NTSTATUS Status;
     bool top_level;
@@ -6015,6 +5525,10 @@ NTSTATUS __stdcall drv_query_ea(IN PDEVICE_OBJECT DeviceObject, IN PIRP Irp) {
         Status = STATUS_INVALID_PARAMETER;
         goto end;
     }
+
+    Status = lock_user_buffer(Irp, IrpSp->Parameters.QueryEa.Length, IoWriteAccess);
+    if (!NT_SUCCESS(Status))
+        goto end;
 
     ffei = map_user_buffer(Irp, NormalPagePriority);
     if (!ffei) {
@@ -6066,144 +5580,11 @@ NTSTATUS __stdcall drv_query_ea(IN PDEVICE_OBJECT DeviceObject, IN PIRP Irp) {
         goto end2;
     }
 
-    Status = STATUS_SUCCESS;
-
-    if (IrpSp->Parameters.QueryEa.EaList) {
-        FILE_FULL_EA_INFORMATION *ea, *out;
-        FILE_GET_EA_INFORMATION* in;
-        uint8_t padding = retlen % 4 > 0 ? (4 - (retlen % 4)) : 0;
-
-        in = IrpSp->Parameters.QueryEa.EaList;
-        out = NULL;
-
-        do {
-            bool found = false;
-            STRING s;
-
-            s.Length = s.MaximumLength = in->EaNameLength;
-            s.Buffer = in->EaName;
-
-            RtlUpperString(&s, &s);
-
-            ea = (FILE_FULL_EA_INFORMATION*)fcb->ea_xattr.Buffer;
-
-            do {
-                if (ea->EaNameLength == in->EaNameLength &&
-                    RtlCompareMemory(ea->EaName, in->EaName, ea->EaNameLength) == ea->EaNameLength) {
-                    found = true;
-                    break;
-                }
-
-                if (ea->NextEntryOffset == 0)
-                    break;
-
-                ea = (FILE_FULL_EA_INFORMATION*)(((uint8_t*)ea) + ea->NextEntryOffset);
-            } while (true);
-
-            if (offsetof(FILE_FULL_EA_INFORMATION, EaName[0]) + ea->EaNameLength + 1 + ea->EaValueLength > IrpSp->Parameters.QueryEa.Length - retlen - padding) {
-                Status = STATUS_BUFFER_OVERFLOW;
-                retlen = 0;
-                goto end2;
-            }
-
-            retlen += padding;
-
-            if (out) {
-                out->NextEntryOffset = (ULONG)offsetof(FILE_FULL_EA_INFORMATION, EaName[0]) + out->EaNameLength + 1 + out->EaValueLength + padding;
-                out = (FILE_FULL_EA_INFORMATION*)(((uint8_t*)out) + out->NextEntryOffset);
-            } else
-                out = ffei;
-
-            out->NextEntryOffset = 0;
-
-            if (found) {
-                out->Flags = ea->Flags;
-                out->EaNameLength = ea->EaNameLength;
-                out->EaValueLength = ea->EaValueLength;
-                RtlCopyMemory(out->EaName, ea->EaName, ea->EaNameLength + ea->EaValueLength + 1);
-            } else {
-                out->Flags = 0;
-                out->EaNameLength = in->EaNameLength;
-                out->EaValueLength = 0;
-                RtlCopyMemory(out->EaName, in->EaName, in->EaNameLength);
-                out->EaName[in->EaNameLength] = 0;
-            }
-
-            retlen += (ULONG)offsetof(FILE_FULL_EA_INFORMATION, EaName[0]) + out->EaNameLength + 1 + out->EaValueLength;
-
-            if (IrpSp->Flags & SL_RETURN_SINGLE_ENTRY)
-                break;
-
-            if (in->NextEntryOffset == 0)
-                break;
-
-            in = (FILE_GET_EA_INFORMATION*)(((uint8_t*)in) + in->NextEntryOffset);
-        } while (true);
-    } else {
-        FILE_FULL_EA_INFORMATION *ea, *out;
-        ULONG index;
-
-        if (IrpSp->Flags & SL_INDEX_SPECIFIED) {
-            // The index is 1-based
-            if (IrpSp->Parameters.QueryEa.EaIndex == 0) {
-                Status = STATUS_NONEXISTENT_EA_ENTRY;
-                goto end2;
-            } else
-                index = IrpSp->Parameters.QueryEa.EaIndex - 1;
-        } else if (IrpSp->Flags & SL_RESTART_SCAN)
-            index = ccb->ea_index = 0;
-        else
-            index = ccb->ea_index;
-
-        ea = (FILE_FULL_EA_INFORMATION*)fcb->ea_xattr.Buffer;
-
-        if (index > 0) {
-            ULONG i;
-
-            for (i = 0; i < index; i++) {
-                if (ea->NextEntryOffset == 0) { // last item
-                    Status = STATUS_NO_MORE_EAS;
-                    goto end2;
-                }
-
-                ea = (FILE_FULL_EA_INFORMATION*)(((uint8_t*)ea) + ea->NextEntryOffset);
-            }
-        }
-
-        out = NULL;
-
-        do {
-            uint8_t padding = retlen % 4 > 0 ? (4 - (retlen % 4)) : 0;
-
-            if (offsetof(FILE_FULL_EA_INFORMATION, EaName[0]) + ea->EaNameLength + 1 + ea->EaValueLength > IrpSp->Parameters.QueryEa.Length - retlen - padding) {
-                Status = retlen == 0 ? STATUS_BUFFER_TOO_SMALL : STATUS_BUFFER_OVERFLOW;
-                goto end2;
-            }
-
-            retlen += padding;
-
-            if (out) {
-                out->NextEntryOffset = (ULONG)offsetof(FILE_FULL_EA_INFORMATION, EaName[0]) + out->EaNameLength + 1 + out->EaValueLength + padding;
-                out = (FILE_FULL_EA_INFORMATION*)(((uint8_t*)out) + out->NextEntryOffset);
-            } else
-                out = ffei;
-
-            out->NextEntryOffset = 0;
-            out->Flags = ea->Flags;
-            out->EaNameLength = ea->EaNameLength;
-            out->EaValueLength = ea->EaValueLength;
-            RtlCopyMemory(out->EaName, ea->EaName, ea->EaNameLength + ea->EaValueLength + 1);
-
-            retlen += (ULONG)offsetof(FILE_FULL_EA_INFORMATION, EaName[0]) + ea->EaNameLength + 1 + ea->EaValueLength;
-
-            if (!(IrpSp->Flags & SL_INDEX_SPECIFIED))
-                ccb->ea_index++;
-
-            if (ea->NextEntryOffset == 0 || IrpSp->Flags & SL_RETURN_SINGLE_ENTRY)
-                break;
-
-            ea = (FILE_FULL_EA_INFORMATION*)(((uint8_t*)ea) + ea->NextEntryOffset);
-        } while (true);
+    try {
+        Status = fill_ea_query(fcb, ccb, IrpSp, ffei, &retlen);
+    } except (EXCEPTION_EXECUTE_HANDLER) {
+        Status = GetExceptionCode();
+        retlen = 0;
     }
 
 end2:
@@ -6236,7 +5617,8 @@ NTSTATUS __stdcall drv_set_ea(IN PDEVICE_OBJECT DeviceObject, IN PIRP Irp) {
     fcb* fcb;
     ccb* ccb;
     file_ref* fileref;
-    FILE_FULL_EA_INFORMATION* ffei;
+    FILE_FULL_EA_INFORMATION* ffei = NULL;
+    ULONG ealen = IrpSp->Parameters.SetEa.Length;
     ULONG offset;
     LIST_ENTRY ealist;
     ea_item* item;
@@ -6265,14 +5647,17 @@ NTSTATUS __stdcall drv_set_ea(IN PDEVICE_OBJECT DeviceObject, IN PIRP Irp) {
         goto end;
     }
 
-    ffei = map_user_buffer(Irp, NormalPagePriority);
-    if (!ffei) {
-        ERR("could not get output buffer\n");
-        Status = STATUS_INVALID_PARAMETER;
+    // The caller could change its buffer while we read it, so we work on a copy.
+    if (ealen > 2 * 0x10000) {
+        Status = STATUS_EA_TOO_LARGE;
         goto end;
     }
 
-    Status = IoCheckEaBufferValidity(ffei, IrpSp->Parameters.SetEa.Length, &offset);
+    Status = capture_buffer(Irp, map_user_buffer(Irp, NormalPagePriority), ealen, !Irp->MdlAddress, (void**)&ffei);
+    if (!NT_SUCCESS(Status))
+        goto end;
+
+    Status = IoCheckEaBufferValidity(ffei, ealen, &offset);
     if (!NT_SUCCESS(Status)) {
         ERR("IoCheckEaBufferValidity returned %08lx (error at offset %lu)\n", Status, offset);
         goto end;
@@ -6298,6 +5683,11 @@ NTSTATUS __stdcall drv_set_ea(IN PDEVICE_OBJECT DeviceObject, IN PIRP Irp) {
 
     if (fcb == fcb->Vcb->volume_fcb) {
         Status = STATUS_INVALID_PARAMETER;
+        goto end;
+    }
+
+    if (fcb == fcb->Vcb->dummy_fcb) {
+        Status = STATUS_ACCESS_DENIED;
         goto end;
     }
 
@@ -6421,59 +5811,40 @@ NTSTATUS __stdcall drv_set_ea(IN PDEVICE_OBJECT DeviceObject, IN PIRP Irp) {
         le = le2;
     }
 
-    // handle LXSS values
+    // The values of WSL. All of them are checked before one counts.
+    uint32_t uid = fcb->inode_item.uid, gid = fcb->inode_item.gid, mode = fcb->inode_item.mode;
+    bool lx = false;
+
     le = ealist.Flink;
     while (le != &ealist) {
         LIST_ENTRY* le2 = le->Flink;
+        uint32_t* to = NULL;
 
         item = CONTAINING_RECORD(le, ea_item, list_entry);
 
-        if (item->name.Length == sizeof(lxuid) - 1 && RtlCompareMemory(item->name.Buffer, lxuid, item->name.Length) == item->name.Length) {
-            if (item->value.Length < sizeof(uint32_t)) {
-                ERR("uid value was shorter than expected\n");
-                Status = STATUS_INVALID_PARAMETER;
-                goto end2;
-            }
+        if (item->name.Length == sizeof(lxuid) - 1 && RtlCompareMemory(item->name.Buffer, lxuid, item->name.Length) == item->name.Length)
+            to = &uid;
+        else if (item->name.Length == sizeof(lxgid) - 1 && RtlCompareMemory(item->name.Buffer, lxgid, item->name.Length) == item->name.Length)
+            to = &gid;
+        else if (item->name.Length == sizeof(lxmod) - 1 && RtlCompareMemory(item->name.Buffer, lxmod, item->name.Length) == item->name.Length)
+            to = &mode;
 
-            if (Irp->RequestorMode == KernelMode || ccb->access & FILE_WRITE_ATTRIBUTES) {
-                RtlCopyMemory(&fcb->inode_item.uid, item->value.Buffer, sizeof(uint32_t));
-
-                if (!fcb->sd_linux) {
-                    fcb->sd_dirty = true;
-                    fcb->sd_deleted = false;
-                }
-            }
-
+        // A value that was already stored is not a request.
+        if (to && ((uint8_t*)item->value.Buffer < (uint8_t*)ffei || (uint8_t*)item->value.Buffer >= (uint8_t*)ffei + ealen)) {
             RemoveEntryList(&item->list_entry);
             ExFreePool(item);
-        } else if (item->name.Length == sizeof(lxgid) - 1 && RtlCompareMemory(item->name.Buffer, lxgid, item->name.Length) == item->name.Length) {
+        } else if (to) {
+            uint32_t val;
+
             if (item->value.Length < sizeof(uint32_t)) {
-                ERR("gid value was shorter than expected\n");
+                ERR("value of %.*s was shorter than expected\n", item->name.Length, item->name.Buffer);
                 Status = STATUS_INVALID_PARAMETER;
                 goto end2;
             }
 
-            if (Irp->RequestorMode == KernelMode || ccb->access & FILE_WRITE_ATTRIBUTES)
-                RtlCopyMemory(&fcb->inode_item.gid, item->value.Buffer, sizeof(uint32_t));
-
-            RemoveEntryList(&item->list_entry);
-            ExFreePool(item);
-        } else if (item->name.Length == sizeof(lxmod) - 1 && RtlCompareMemory(item->name.Buffer, lxmod, item->name.Length) == item->name.Length) {
-            if (item->value.Length < sizeof(uint32_t)) {
-                ERR("mode value was shorter than expected\n");
-                Status = STATUS_INVALID_PARAMETER;
-                goto end2;
-            }
-
-            if (Irp->RequestorMode == KernelMode || ccb->access & FILE_WRITE_ATTRIBUTES) {
-                uint32_t allowed = S_IRUSR | S_IWUSR | S_IXUSR | S_IRGRP | S_IWGRP | S_IXGRP | S_IROTH | S_IWOTH | S_IXOTH | S_ISGID | S_ISVTX | S_ISUID;
-                uint32_t val;
-
-                RtlCopyMemory(&val, item->value.Buffer, sizeof(uint32_t));
-
-                fcb->inode_item.mode &= ~allowed;
-                fcb->inode_item.mode |= val & allowed;
-            }
+            RtlCopyMemory(&val, item->value.Buffer, sizeof(uint32_t));
+            *to = to == &mode ? (mode & ~07777) | (val & 07777) : val;
+            lx = true;
 
             RemoveEntryList(&item->list_entry);
             ExFreePool(item);
@@ -6482,8 +5853,16 @@ NTSTATUS __stdcall drv_set_ea(IN PDEVICE_OBJECT DeviceObject, IN PIRP Irp) {
         le = le2;
     }
 
-    if (fcb->sd_linux)
-        linux_rules_changed(fcb); // the owner, the group or the mode may be new
+    if (lx) {
+        if (Irp->RequestorMode == UserMode && !(ccb->access & FILE_WRITE_ATTRIBUTES)) {
+            Status = STATUS_ACCESS_DENIED;
+            goto end2;
+        }
+
+        Status = linux_change_allowed(fcb, ccb->access, Irp->RequestorMode, uid, gid, mode);
+        if (!NT_SUCCESS(Status))
+            goto end2;
+    }
 
     if (IsListEmpty(&ealist)) {
         fcb->ealen = 0;
@@ -6509,7 +5888,7 @@ NTSTATUS __stdcall drv_set_ea(IN PDEVICE_OBJECT DeviceObject, IN PIRP Irp) {
             le = le->Flink;
         }
 
-        if (size > 0xffff) {
+        if (!xattr_fits(Vcb, sizeof(EA_EA) - 1, size)) {
             Status = STATUS_EA_TOO_LARGE;
             goto end2;
         }
@@ -6561,6 +5940,20 @@ NTSTATUS __stdcall drv_set_ea(IN PDEVICE_OBJECT DeviceObject, IN PIRP Irp) {
             ExFreePool(oldbuf);
     }
 
+    if (lx) {
+        if (uid != fcb->inode_item.uid && !fcb->sd_linux) {
+            fcb->sd_dirty = true;
+            fcb->sd_deleted = false;
+        }
+
+        fcb->inode_item.uid = uid;
+        fcb->inode_item.gid = gid;
+        fcb->inode_item.mode = mode;
+
+        if (fcb->sd_linux)
+            linux_rules_changed(fcb);
+    }
+
     fcb->ea_changed = true;
 
     KeQuerySystemTime(&time);
@@ -6592,6 +5985,9 @@ end2:
 
 end:
     TRACE("returning %08lx\n", Status);
+
+    if (ffei)
+        ExFreePool(ffei);
 
     Irp->IoStatus.Status = Status;
     Irp->IoStatus.Information = 0;

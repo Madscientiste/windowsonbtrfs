@@ -2032,7 +2032,7 @@ uint32_t inherit_mode(fcb* parfcb, bool is_dir) {
     return mode;
 }
 
-static NTSTATUS file_create_parse_ea(fcb* fcb, FILE_FULL_EA_INFORMATION* ea, KPROCESSOR_MODE mode, bool new_file) {
+static NTSTATUS file_create_parse_ea(fcb* fcb, FILE_FULL_EA_INFORMATION* ea, KPROCESSOR_MODE mode, ACCESS_MASK access, bool new_file) {
     NTSTATUS Status;
     LIST_ENTRY ealist, *le;
     uint32_t size = 0;
@@ -2090,95 +2090,92 @@ static NTSTATUS file_create_parse_ea(fcb* fcb, FILE_FULL_EA_INFORMATION* ea, KPR
         ea = (FILE_FULL_EA_INFORMATION*)(((uint8_t*)ea) + ea->NextEntryOffset);
     } while (true);
 
-    // handle LXSS values
+    // The values of WSL. All of them are checked before one counts.
+    uint32_t uid = fcb->inode_item.uid, gid = fcb->inode_item.gid, lxmode = fcb->inode_item.mode, type = fcb->type;
+    uint64_t rdev = fcb->inode_item.rdev;
+    bool lx = false;
+
     le = ealist.Flink;
     while (le != &ealist) {
         LIST_ENTRY* le2 = le->Flink;
         ea_item* item = CONTAINING_RECORD(le, ea_item, list_entry);
+        bool dev = item->name.Length == sizeof(lxdev) - 1 && RtlCompareMemory(item->name.Buffer, lxdev, item->name.Length) == item->name.Length;
+        uint32_t* to = NULL;
 
-        if (item->name.Length == sizeof(lxuid) - 1 && RtlCompareMemory(item->name.Buffer, lxuid, item->name.Length) == item->name.Length) {
-            if (item->value.Length < sizeof(uint32_t)) {
-                ERR("uid value was shorter than expected\n");
-                Status = STATUS_INVALID_PARAMETER;
-                goto end;
-            }
+        if (item->name.Length == sizeof(lxuid) - 1 && RtlCompareMemory(item->name.Buffer, lxuid, item->name.Length) == item->name.Length)
+            to = &uid;
+        else if (item->name.Length == sizeof(lxgid) - 1 && RtlCompareMemory(item->name.Buffer, lxgid, item->name.Length) == item->name.Length)
+            to = &gid;
+        else if (item->name.Length == sizeof(lxmod) - 1 && RtlCompareMemory(item->name.Buffer, lxmod, item->name.Length) == item->name.Length)
+            to = &lxmode;
 
-            RtlCopyMemory(&fcb->inode_item.uid, item->value.Buffer, sizeof(uint32_t));
-
-            if (!fcb->sd_linux) {
-                fcb->sd_dirty = true;
-                fcb->sd_deleted = false;
-            }
-
-            RemoveEntryList(&item->list_entry);
-            ExFreePool(item);
-        } else if (item->name.Length == sizeof(lxgid) - 1 && RtlCompareMemory(item->name.Buffer, lxgid, item->name.Length) == item->name.Length) {
-            if (item->value.Length < sizeof(uint32_t)) {
-                ERR("gid value was shorter than expected\n");
-                Status = STATUS_INVALID_PARAMETER;
-                goto end;
-            }
-
-            RtlCopyMemory(&fcb->inode_item.gid, item->value.Buffer, sizeof(uint32_t));
-
-            RemoveEntryList(&item->list_entry);
-            ExFreePool(item);
-        } else if (item->name.Length == sizeof(lxmod) - 1 && RtlCompareMemory(item->name.Buffer, lxmod, item->name.Length) == item->name.Length) {
-            uint32_t allowed = S_IRUSR | S_IWUSR | S_IXUSR | S_IRGRP | S_IWGRP | S_IXGRP | S_IROTH | S_IWOTH | S_IXOTH | S_ISGID | S_ISVTX | S_ISUID;
-            uint32_t val;
-
-            if (item->value.Length < sizeof(uint32_t)) {
-                ERR("mode value was shorter than expected\n");
-                Status = STATUS_INVALID_PARAMETER;
-                goto end;
-            }
-
-            val = *(uint32_t*)item->value.Buffer;
-
-            fcb->inode_item.mode &= ~allowed;
-            fcb->inode_item.mode |= val & allowed;
-
-            if (new_file && fcb->type != BTRFS_FT_DIR) {
-                if (__S_ISTYPE(val, __S_IFCHR)) {
-                    fcb->type = BTRFS_FT_CHRDEV;
-                    fcb->inode_item.mode &= ~__S_IFMT;
-                    fcb->inode_item.mode |= __S_IFCHR;
-                } else if (__S_ISTYPE(val, __S_IFBLK)) {
-                    fcb->type = BTRFS_FT_BLKDEV;
-                    fcb->inode_item.mode &= ~__S_IFMT;
-                    fcb->inode_item.mode |= __S_IFBLK;
-                } else if (__S_ISTYPE(val, __S_IFIFO)) {
-                    fcb->type = BTRFS_FT_FIFO;
-                    fcb->inode_item.mode &= ~__S_IFMT;
-                    fcb->inode_item.mode |= __S_IFIFO;
-                } else if (__S_ISTYPE(val, __S_IFSOCK)) {
-                    fcb->type = BTRFS_FT_SOCK;
-                    fcb->inode_item.mode &= ~__S_IFMT;
-                    fcb->inode_item.mode |= __S_IFSOCK;
-                }
-            }
-
-            RemoveEntryList(&item->list_entry);
-            ExFreePool(item);
-        } else if (item->name.Length == sizeof(lxdev) - 1 && RtlCompareMemory(item->name.Buffer, lxdev, item->name.Length) == item->name.Length) {
-            uint32_t major, minor;
-
-            if (item->value.Length < sizeof(uint64_t)) {
-                ERR("dev value was shorter than expected\n");
-                Status = STATUS_INVALID_PARAMETER;
-                goto end;
-            }
-
-            major = *(uint32_t*)item->value.Buffer;
-            minor = *(uint32_t*)&item->value.Buffer[sizeof(uint32_t)];
-
-            fcb->inode_item.rdev = (minor & 0xFFFFF) | ((major & 0xFFFFFFFFFFF) << 20);
-
-            RemoveEntryList(&item->list_entry);
-            ExFreePool(item);
+        if (!to && !dev) {
+            le = le2;
+            continue;
         }
 
+        if (item->value.Length < (dev ? sizeof(uint64_t) : sizeof(uint32_t))) {
+            ERR("value of %.*s was shorter than expected\n", item->name.Length, item->name.Buffer);
+            Status = STATUS_INVALID_PARAMETER;
+            goto end;
+        }
+
+        if (dev) {
+            uint32_t major = *(uint32_t*)item->value.Buffer, minor = *(uint32_t*)&item->value.Buffer[sizeof(uint32_t)];
+
+            rdev = (minor & 0xFFFFF) | ((major & 0xFFFFFFFFFFF) << 20);
+        } else if (to == &lxmode) {
+            uint32_t val = *(uint32_t*)item->value.Buffer;
+
+            lxmode = (lxmode & ~07777) | (val & 07777);
+
+            if (new_file && fcb->type != BTRFS_FT_DIR) {
+                if (__S_ISTYPE(val, __S_IFCHR))
+                    type = BTRFS_FT_CHRDEV;
+                else if (__S_ISTYPE(val, __S_IFBLK))
+                    type = BTRFS_FT_BLKDEV;
+                else if (__S_ISTYPE(val, __S_IFIFO))
+                    type = BTRFS_FT_FIFO;
+                else if (__S_ISTYPE(val, __S_IFSOCK))
+                    type = BTRFS_FT_SOCK;
+            }
+        } else
+            *to = *(uint32_t*)item->value.Buffer;
+
+        lx = true;
+
+        RemoveEntryList(&item->list_entry);
+        ExFreePool(item);
+
         le = le2;
+    }
+
+    if (lx) {
+        // Whoever makes a file may choose its mode, as with open in Linux.
+        Status = linux_change_allowed(fcb, new_file ? WRITE_DAC : access, mode, uid, gid, lxmode);
+        if (NT_SUCCESS(Status) && (type == BTRFS_FT_CHRDEV || type == BTRFS_FT_BLKDEV) && type != fcb->type && !linux_root(mode))
+            Status = STATUS_ACCESS_DENIED;
+
+        if (!NT_SUCCESS(Status))
+            goto end;
+
+        if (uid != fcb->inode_item.uid && !fcb->sd_linux) {
+            fcb->sd_dirty = true;
+            fcb->sd_deleted = false;
+        }
+
+        fcb->inode_item.uid = uid;
+        fcb->inode_item.gid = gid;
+        fcb->inode_item.mode = lxmode;
+        fcb->inode_item.rdev = rdev;
+
+        if (type != fcb->type) {
+            static const uint32_t ifmt[] = { [BTRFS_FT_CHRDEV] = __S_IFCHR, [BTRFS_FT_BLKDEV] = __S_IFBLK, [BTRFS_FT_FIFO] = __S_IFIFO,
+                                             [BTRFS_FT_SOCK] = __S_IFSOCK };
+
+            fcb->type = (uint8_t)type;
+            fcb->inode_item.mode = (fcb->inode_item.mode & ~__S_IFMT) | ifmt[type];
+        }
     }
 
     if (fcb->sd_linux)
@@ -2202,7 +2199,7 @@ static NTSTATUS file_create_parse_ea(fcb* fcb, FILE_FULL_EA_INFORMATION* ea, KPR
         le = le->Flink;
     }
 
-    if (size > 0xffff) {
+    if (!xattr_fits(fcb->Vcb, sizeof(EA_EA) - 1, size)) {
         Status = STATUS_EA_TOO_LARGE;
         goto end;
     }
@@ -2518,10 +2515,10 @@ static NTSTATUS file_create2(_In_ PIRP Irp, _In_opt_ PFILE_OBJECT FileObject, _R
 
     // A program that brings its own Windows permissions keeps them.
     inherit_identity(fcb, parfileref->fcb, fpus, NULL,
-                     !!IrpSp->Parameters.Create.SecurityContext->AccessState->SecurityDescriptor);
+                     !!IrpSp->Parameters.Create.SecurityContext->AccessState->SecurityDescriptor, Irp->RequestorMode);
 
     if (ea && ealen > 0) {
-        Status = file_create_parse_ea(fcb, ea, Irp->RequestorMode, true);
+        Status = file_create_parse_ea(fcb, ea, Irp->RequestorMode, 0, true);
         if (!NT_SUCCESS(Status)) {
             ERR("file_create_parse_ea returned %08lx\n", Status);
             free_fcb(fcb);
@@ -3407,7 +3404,7 @@ static NTSTATUS file_create_inner(PIRP Irp, _Requires_lock_held_(_Curr_->tree_lo
             fileref->fcb->type == BTRFS_FT_CHRDEV || fileref->fcb->type == BTRFS_FT_BLKDEV) {
             // NOP. If called from LXSS, humour it - we hardcode the values elsewhere.
         } else {
-            Status = set_reparse_point2(fileref->fcb, acec->ReparseBuffer, acec->ReparseBufferLength, NULL, NULL, Irp, rollback);
+            Status = set_reparse_point2(fileref->fcb, acec->ReparseBuffer, acec->ReparseBufferLength, NULL, NULL, Irp, rollback, true);
             if (!NT_SUCCESS(Status)) {
                 ERR("set_reparse_point2 returned %08lx\n", Status);
                 fileref->deleted = true;
@@ -3607,10 +3604,18 @@ static __inline void debug_create_options(ULONG RequestedOptions) {
     }
 }
 
+// Windows reads the header of the buffer, then as many bytes as ReparseDataLength says.
+static NTSTATUS valid_reparse_block(ULONG len, REPARSE_DATA_BUFFER* rdb) {
+    if (len < REPARSE_DATA_BUFFER_HEADER_SIZE || REPARSE_DATA_BUFFER_HEADER_SIZE + (ULONG)rdb->ReparseDataLength > len)
+        return STATUS_IO_REPARSE_DATA_INVALID;
+
+    return fFsRtlValidateReparsePointBuffer(len, rdb);
+}
+
 static NTSTATUS get_reparse_block(fcb* fcb, uint8_t** data) {
     NTSTATUS Status;
 
-    if (fcb->type == BTRFS_FT_REG_FILE || fcb->type == BTRFS_FT_SYMLINK) {
+    if (reparse_in_data(fcb) || fcb->type == BTRFS_FT_SYMLINK) {
         ULONG size, bytes_read, i;
 
         if (fcb->type == BTRFS_FT_REG_FILE && fcb->inode_item.size < sizeof(ULONG)) {
@@ -3694,14 +3699,14 @@ static NTSTATUS get_reparse_block(fcb* fcb, uint8_t** data) {
 
             *data = (uint8_t*)rdb;
         } else {
-            Status = fFsRtlValidateReparsePointBuffer(bytes_read, (REPARSE_DATA_BUFFER*)*data);
+            Status = valid_reparse_block(bytes_read, (REPARSE_DATA_BUFFER*)*data);
             if (!NT_SUCCESS(Status)) {
                 ERR("FsRtlValidateReparsePointBuffer returned %08lx\n", Status);
                 ExFreePool(*data);
                 return Status;
             }
         }
-    } else if (fcb->type == BTRFS_FT_DIR) {
+    } else if (fcb->type == BTRFS_FT_DIR || fcb->type == BTRFS_FT_REG_FILE) {
         if (!fcb->reparse_xattr.Buffer || fcb->reparse_xattr.Length == 0)
             return STATUS_INTERNAL_ERROR;
 
@@ -3710,7 +3715,7 @@ static NTSTATUS get_reparse_block(fcb* fcb, uint8_t** data) {
             return STATUS_INTERNAL_ERROR;
         }
 
-        Status = fFsRtlValidateReparsePointBuffer(fcb->reparse_xattr.Length, (REPARSE_DATA_BUFFER*)fcb->reparse_xattr.Buffer);
+        Status = valid_reparse_block(fcb->reparse_xattr.Length, (REPARSE_DATA_BUFFER*)fcb->reparse_xattr.Buffer);
         if (!NT_SUCCESS(Status)) {
             ERR("FsRtlValidateReparsePointBuffer returned %08lx\n", Status);
             return Status;
@@ -3850,7 +3855,8 @@ static NTSTATUS open_file3_inner(device_extension* Vcb, PIRP Irp, ACCESS_MASK gr
             }
 
             if (Irp->AssociatedIrp.SystemBuffer && IrpSp->Parameters.Create.EaLength > 0) {
-                Status = file_create_parse_ea(fileref->fcb, Irp->AssociatedIrp.SystemBuffer, Irp->RequestorMode, false);
+                Status = file_create_parse_ea(fileref->fcb, Irp->AssociatedIrp.SystemBuffer, Irp->RequestorMode,
+                                              IrpSp->Parameters.Create.SecurityContext->AccessState->PreviouslyGrantedAccess, false);
                 if (!NT_SUCCESS(Status)) {
                     ERR("file_create_parse_ea returned %08lx\n", Status);
                     return Status;
@@ -4200,6 +4206,7 @@ static NTSTATUS open_file2(device_extension* Vcb, ULONG RequestedDisposition, fi
     file_ref* sf;
     bool readonly;
     PIO_STACK_LOCATION IrpSp = IoGetCurrentIrpStackLocation(Irp);
+    ACCESS_MASK implied = 0;
 
     if (RequestedDisposition == FILE_SUPERSEDE || RequestedDisposition == FILE_OVERWRITE || RequestedDisposition == FILE_OVERWRITE_IF) {
         LARGE_INTEGER zero;
@@ -4221,13 +4228,20 @@ static NTSTATUS open_file2(device_extension* Vcb, ULONG RequestedDisposition, fi
         }
     }
 
-    if (IrpSp->Parameters.Create.SecurityContext->DesiredAccess != 0) {
+    // As on NTFS, emptying a file needs the right to write it, and replacing it the right to delete it. The handle
+    // does not get these rights.
+    if (RequestedDisposition == FILE_SUPERSEDE)
+        implied = DELETE & ~IrpSp->Parameters.Create.SecurityContext->DesiredAccess;
+    else if (RequestedDisposition == FILE_OVERWRITE || RequestedDisposition == FILE_OVERWRITE_IF)
+        implied = FILE_WRITE_DATA & ~IrpSp->Parameters.Create.SecurityContext->DesiredAccess;
+
+    if (IrpSp->Parameters.Create.SecurityContext->DesiredAccess != 0 || implied != 0) {
         file_ref* sd_fileref = (fileref->fcb->ads || fileref->fcb == Vcb->dummy_fcb) ? fileref->parent : fileref;
         fcb* sd_fcb = sd_fileref->fcb;
         PSECURITY_SUBJECT_CONTEXT subjcont = &IrpSp->Parameters.Create.SecurityContext->AccessState->SubjectSecurityContext;
 
         KPROCESSOR_MODE mode = IrpSp->Flags & SL_FORCE_ACCESS_CHECK ? UserMode : Irp->RequestorMode;
-        ACCESS_MASK desired = IrpSp->Parameters.Create.SecurityContext->DesiredAccess, already = 0;
+        ACCESS_MASK desired = IrpSp->Parameters.Create.SecurityContext->DesiredAccess | implied, already = 0;
         BOOLEAN allowed;
 
         Status = current_linux_rules(sd_fileref, Irp);
@@ -4263,6 +4277,9 @@ static NTSTATUS open_file2(device_extension* Vcb, ULONG RequestedDisposition, fi
         }
 
         SeUnlockSubjectContext(subjcont);
+
+        if (!(desired & MAXIMUM_ALLOWED))
+            *granted_access &= ~implied;
     } else
         *granted_access = 0;
 
@@ -4320,6 +4337,18 @@ static NTSTATUS open_file2(device_extension* Vcb, ULONG RequestedDisposition, fi
 
         if (RequestedDisposition == FILE_OVERWRITE || RequestedDisposition == FILE_OVERWRITE_IF) {
             WARN("cannot overwrite readonly file\n");
+            Status = STATUS_ACCESS_DENIED;
+            goto end;
+        }
+    }
+
+    // There the data is the reparse point, and writing it could make a symbolic link.
+    if (reparse_in_data(fileref->fcb) && *granted_access & (FILE_WRITE_DATA | FILE_APPEND_DATA) &&
+        !may_make_symlink(IrpSp->Flags & SL_FORCE_ACCESS_CHECK ? UserMode : Irp->RequestorMode)) {
+        if (IrpSp->Parameters.Create.SecurityContext->DesiredAccess & MAXIMUM_ALLOWED) {
+            *granted_access &= ~(FILE_WRITE_DATA | FILE_APPEND_DATA);
+            IrpSp->Parameters.Create.SecurityContext->AccessState->PreviouslyGrantedAccess &= ~(FILE_WRITE_DATA | FILE_APPEND_DATA);
+        } else {
             Status = STATUS_ACCESS_DENIED;
             goto end;
         }
@@ -4808,7 +4837,7 @@ static NTSTATUS open_file(PDEVICE_OBJECT DeviceObject, _Requires_lock_held_(_Cur
     file_ref *related, *fileref = NULL;
     POOL_TYPE pool_type = IrpSp->Flags & SL_OPEN_PAGING_FILE ? NonPagedPool : PagedPool;
     ACCESS_MASK granted_access;
-    bool loaded_related = false, reparse_list = false;
+    bool loaded_related = false, reparse_list = false, must_be_dir = false;
     unsigned int tries = 0;
     UNICODE_STRING fn;
 
@@ -4952,11 +4981,16 @@ static NTSTATUS open_file(PDEVICE_OBJECT DeviceObject, _Requires_lock_held_(_Cur
         goto exit;
     }
 
+    // As on NTFS, a name that ends in a backslash must be a folder. Store app aliases rely on it.
+    must_be_dir = !(IrpSp->Flags & SL_OPEN_TARGET_DIRECTORY) && fn.Length > sizeof(WCHAR) &&
+                  fn.Buffer[(fn.Length / sizeof(WCHAR)) - 1] == '\\';
+
     if (RequestedDisposition == FILE_OPEN && !(IrpSp->Flags & SL_OPEN_TARGET_DIRECTORY) && (!related || related == Vcb->root_fileref) &&
         is_reparse_list_name(&fn)) {
         // It shows the whole disk, so NTFS keeps it for administrators.
         if (Irp->RequestorMode == UserMode &&
-            !SeTokenIsAdmin(SeQuerySubjectContextToken(&IrpSp->Parameters.Create.SecurityContext->AccessState->SubjectSecurityContext))) {
+            (!may_act_as(&IrpSp->Parameters.Create.SecurityContext->AccessState->SubjectSecurityContext) ||
+             !SeTokenIsAdmin(SeQuerySubjectContextToken(&IrpSp->Parameters.Create.SecurityContext->AccessState->SubjectSecurityContext)))) {
             Status = STATUS_ACCESS_DENIED;
             goto exit;
         }
@@ -5030,6 +5064,16 @@ loaded:
     if (NT_SUCCESS(Status) && fileref->deleted)
         Status = STATUS_OBJECT_NAME_NOT_FOUND;
 
+    // A Linux symbolic link can point to a folder, so its target decides.
+    if (NT_SUCCESS(Status) && must_be_dir &&
+        (fileref->fcb->ads || (fileref->fcb->type != BTRFS_FT_DIR && fileref->fcb->type != BTRFS_FT_SYMLINK))) {
+        Status = STATUS_NOT_A_DIRECTORY;
+
+        free_fileref(fileref);
+
+        goto exit;
+    }
+
     if (NT_SUCCESS(Status)) {
         if (RequestedDisposition == FILE_CREATE) {
             TRACE("file already exists, returning STATUS_OBJECT_NAME_COLLISION\n");
@@ -5058,6 +5102,8 @@ loaded:
 
         if (NT_SUCCESS(Status) && reparse_list)
             ((struct _ccb*)FileObject->FsContext2)->reparse_list = true;
+    } else if (must_be_dir && !(options & FILE_DIRECTORY_FILE)) {
+        Status = STATUS_NOT_A_DIRECTORY;
     } else {
         Status = file_create(Irp, Vcb, FileObject, related, loaded_related, &fn, RequestedDisposition, options, rollback);
 
@@ -5176,7 +5222,12 @@ static bool has_manage_volume_privilege(ACCESS_STATE* access_state, KPROCESSOR_M
     privset.Privilege[0].Luid = RtlConvertLongToLuid(SE_MANAGE_VOLUME_PRIVILEGE);
     privset.Privilege[0].Attributes = 0;
 
-    return SePrivilegeCheck(&privset, &access_state->SubjectSecurityContext, processor_mode) ? true : false;
+    if (SePrivilegeCheck(&privset, &access_state->SubjectSecurityContext, processor_mode))
+        return true;
+
+    // As in FAT, whose source Microsoft publishes, an administrator may lock or dismount with any handle.
+    return processor_mode == UserMode && may_act_as(&access_state->SubjectSecurityContext) &&
+           SeTokenIsAdmin(SeQuerySubjectContextToken(&access_state->SubjectSecurityContext));
 }
 
 _Dispatch_type_(IRP_MJ_CREATE)
