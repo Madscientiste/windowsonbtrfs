@@ -1621,7 +1621,8 @@ static EFI_STATUS load_drivers(EFI_BOOT_SERVICES* bs, EFI_REGISTRY_HIVE* hive, H
 
         Status = hive->QueryValue(hive, key, L"Type", &type, &length, &reg_type);
 
-        if (EFI_ERROR(Status) || reg_type != REG_DWORD || (type != SERVICE_KERNEL_DRIVER && type != SERVICE_FILE_SYSTEM_DRIVER)) {
+        if (EFI_ERROR(Status) || reg_type != REG_DWORD || (type != SERVICE_KERNEL_DRIVER && type != SERVICE_FILE_SYSTEM_DRIVER &&
+                                                              type != SERVICE_RECOGNIZER_DRIVER)) {
             i++;
             continue;
         }
