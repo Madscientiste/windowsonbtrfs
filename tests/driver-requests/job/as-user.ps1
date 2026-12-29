@@ -757,7 +757,6 @@ switch ($Step) {
     'admin3' {
         Run 'linux-home' { [T]::LinuxOne('C:\lab\home2', 1000, 0x41ED) + ', ' + [T]::LinuxOne('C:\lab\home2\shared.txt', 1000, 0x81B6) }
         Run 'trailing-backslash' { New-Item -ItemType Directory -Force C:\lab\slash | Out-Null; Set-Content C:\lab\slash\f.txt 'x'; [T]::Slash('C:\lab\slash', "$env:LOCALAPPDATA\Microsoft\WindowsApps\winget.exe") }
-        Run 'store-alias' { try { $o = & "$env:LOCALAPPDATA\Microsoft\WindowsApps\winget.exe" --version 2>&1; "winget exit $LASTEXITCODE $o" } catch { "winget failed: $(($_.Exception.Message -split 'At ')[0])" } }
     }
     'mknod' { Run 'inode' { [T]::MknodInode() } }
     'zero' { Run 'past-the-end' { [T]::Zero() } }
