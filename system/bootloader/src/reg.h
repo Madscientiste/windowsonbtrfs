@@ -47,6 +47,9 @@ typedef struct _EFI_REGISTRY_HIVE EFI_REGISTRY_HIVE;
 
 typedef EFI_STATUS (EFIAPI* EFI_REGISTRY_OPEN_HIVE) (
     IN EFI_FILE_HANDLE File,
+    IN EFI_FILE_HANDLE LogDir,
+    IN const wchar_t* const* LogNames, // two of them, read when the hive needs repair
+    OUT uint32_t* RecoveryInfo,        // LOADER_HIVE_RECOVERY_INFO
     OUT EFI_REGISTRY_HIVE** Hive
 );
 
