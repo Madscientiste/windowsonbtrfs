@@ -1,6 +1,6 @@
 # Licences
 
-Copyright (c) 2026 Shaade and contributors.
+Copyright (c) 2026 Shaade Souza and contributors.
 
 This project is under the GNU Lesser General Public License (LGPL), version 3 or any later version. Its text is
 in [`LICENSE`](../LICENSE). It adds permissions to the GNU General Public License (GPL), version 3, so
@@ -11,7 +11,7 @@ The software comes without any warranty.
 ## Parts from other people
 
 These parts keep the licence of the project they come from. Our changes to them are under the same licence,
-Copyright (c) 2026 Shaade and contributors.
+Copyright (c) 2026 Shaade Souza and contributors.
 
 | Part | Comes from | Licence |
 | --- | --- | --- |
