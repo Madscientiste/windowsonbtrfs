@@ -2,6 +2,7 @@
 # Hard power cut test: a real disk may lose, or save in any order, every write that was not flushed yet. This
 # records all writes of a VM once, then cuts that recording at many moments and throws such writes away.
 # After each cut the btrfs disk has to be sound, and Linux has to find every write that Windows had called safe.
+# At the end Windows itself starts from one more cut, and has to find them too.
 # Usage: tests/hard-cut/test.sh VM [CUTS]
 # SEED=N repeats the same choice of moments. RECORDING=RUNDIR cuts an older recording again.
 set -euo pipefail
@@ -40,12 +41,17 @@ record() {
     wait "$watch" || true
 }
 
-# try ENTRY NAME: cuts there. Prints what is wrong, or nothing.
+# safe_at ENTRY: the writes that Windows had called safe by then.
+safe_at() {
+    awk -v at="$1" '$1 <= at && $3 == "START" { from[$2] = $4 } $1 <= at && $3 == "ACK" { to[$2] = $4 }
+        END { for (f in to) print f, from[f], to[f] }' "$FROM/safe-at.txt"
+}
+
+# try ENTRY NAME [SAFE]: cuts there. Prints what is wrong, or nothing. SAFE: expect what was safe at that entry.
 try() {
     local entry="$1" dir="$RUN/$2" disk
     mkdir -p "$dir"
-    awk -v at="$entry" '$1 <= at && $3 == "START" { from[$2] = $4 } $1 <= at && $3 == "ACK" { to[$2] = $4 }
-        END { for (f in to) print f, from[f], to[f] }' "$FROM/safe-at.txt" >"$dir/safe.txt"
+    safe_at "${3:-$entry}" >"$dir/safe.txt"
     disk="$FROM/vm/cut-$entry.qcow2"
     "$ROOT/tools/lab/lose-writes.sh" "$FROM/vm" "$entry" "$entry" >"$dir/lost.txt" 2>&1 || { echo "the cut itself failed, see $dir/lost.txt"; return; }
     if ! "$ROOT/tools/lab/check-disk.sh" "$disk" >"$dir/check.txt" 2>&1; then
@@ -65,10 +71,14 @@ last="$(awk 'END { print $1 }' "$FROM/safe-at.txt")"
 first="$(awk '$3 == "ACK" { print $1; exit }' "$FROM/safe-at.txt")"
 [ "$last" -gt "$first" ] || die "Windows called nothing safe"
 
-# A disk that ignores flushes has to fail, or this test sees nothing.
-wrong="$(FORGET=300 try "$last" ignored-flushes)"
-[ -n "$wrong" ] || die "FAIL: the test did not notice a disk that ignores flushes"
-echo "A disk that ignores flushes is noticed: ${wrong%%,*}"
+# Both of these have to fail, or this test sees nothing: a disk that ignores flushes, and a cut that is far too
+# early for the writes that are expected on it.
+FORGET=300 try "$last" ignored-flushes >"$RUN/trap-1.txt" &
+try "$first" too-early "$last" >"$RUN/trap-2.txt" &
+wait
+grep -q 'btrfs check found' "$RUN/trap-1.txt" || die "FAIL: the test did not notice a disk that ignores flushes"
+grep -q 'safe writes were lost' "$RUN/trap-2.txt" || die "FAIL: the test did not notice that safe writes were missing"
+echo "Both traps are noticed: a disk that ignores flushes, and missing safe writes"
 
 failed=0
 logs=0
@@ -88,4 +98,16 @@ for ((i = 1; i <= CUTS; i += 3)); do
     done
 done
 [ "$failed" = 0 ] || die "FAIL: $failed of $CUTS cuts lost or damaged something"
-echo "PASS: $CUTS cuts, $logs with a log on the disk"
+
+entry=$((first + (RANDOM * 32768 + RANDOM) % (last - first + 1)))
+"$ROOT/tools/lab/lose-writes.sh" "$FROM/vm" "$entry" "$entry"
+mv "$FROM/vm/cut-$entry.qcow2" "$FROM/vm/disk.qcow2"
+safe_at "$entry" >"$RUN/windows-safe.txt"
+for file in round.txt last.txt; do echo 1 | mcopy -o -i "$FROM/vm/job.img@@1M" - "::/job/$file"; done
+mcopy -o -i "$FROM/vm/job.img@@1M" "$RUN/windows-safe.txt" ::/job/safe.txt
+"$ROOT/tools/lab/vm.sh" again "$FROM/vm" >"$RUN/windows.log" 2>&1 || die "FAIL: Windows did not finish, see $RUN/windows.log"
+tr -d '\r' <"$FROM/vm/serial.log" >"$RUN/windows-serial.log"
+grep -aq '^CHECK-DONE' "$RUN/windows-serial.log" || die "FAIL: Windows did not check its files, see $RUN/windows-serial.log"
+! grep -aE '^(BAD|ERROR)' "$RUN/windows-serial.log" || die "FAIL: Windows lost or damaged a safe write"
+"$ROOT/tools/lab/check-disk.sh" "$FROM/vm/disk.qcow2" >"$RUN/windows-check.txt" 2>&1 || die "FAIL: btrfs check after Windows, see $RUN/windows-check.txt"
+echo "PASS: $CUTS cuts, $logs with a log on the disk, and Windows started after one more"

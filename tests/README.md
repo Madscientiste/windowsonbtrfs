@@ -63,7 +63,13 @@ with `KEEP=1` to look at the disks. A test makes small disks on top of a base VM
 - **`features/job`:** tries the file features that Windows programs use, then Windows'
   own repair and install tools. Run it on the NTFS VM too, to know which failures are normal.
 - **`power-cut/test.sh VM [CUTS]`:** stops the VM dead while it writes, starts it again, and
-  checks that no file Windows had called safe is lost.
+  checks that no file Windows had called safe is lost. It is milder than a real power cut: writes that the
+  disk still had in its own memory are kept.
+- **`hard-cut/test.sh VM [CUTS]`:** the real thing. It records every write of a VM once, then cuts that recording
+  at 12 moments. After each cut it throws away a random part of the writes that were not flushed, as a real disk
+  can. The btrfs disk must be sound, and Linux must find every write that Windows had called safe. At the
+  end, Windows itself starts from one more cut. The test also checks itself: it must notice a disk that ignores
+  flushes, and safe writes that are missing. It takes about 10 minutes.
 - **`registry-cut/test.sh VM [CUTS]`:** the same for a value in Windows' registry. With `WAIT=40`
   the cut lands while Windows copies the registry, so the boot loader has to repair it.
 - **`hive-log/test.sh DISK`:** runs the boot loader's registry repair on Linux. It uses the disk
