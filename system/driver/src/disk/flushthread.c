@@ -5838,7 +5838,7 @@ NTSTATUS flush_fcb(fcb* fcb, bool cache, LIST_ENTRY* batchlist, PIRP Irp) {
         if (NT_SUCCESS(Status) && kernel.Length > 0)
             Status = set_xattr(fcb->Vcb, batchlist, fcb->subvol, fcb->inode, EA_KERNEL, sizeof(EA_KERNEL) - 1,
                                EA_KERNEL_HASH, (uint8_t*)kernel.Buffer, (uint16_t)kernel.Length);
-        else if (NT_SUCCESS(Status) && (fcb->kernel_ea_on_disk || (fcb->ea_changed && !fcb->created)))
+        else if (NT_SUCCESS(Status) && fcb->kernel_ea_on_disk)
             Status = delete_xattr(fcb->Vcb, batchlist, fcb->subvol, fcb->inode, EA_KERNEL, sizeof(EA_KERNEL) - 1, EA_KERNEL_HASH);
 
         if (own_user && user.Buffer)
