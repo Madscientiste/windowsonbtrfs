@@ -1583,7 +1583,7 @@ static NTSTATUS get_inode_info(PFILE_OBJECT FileObject, void* data, ULONG length
 static NTSTATUS set_inode_info(PFILE_OBJECT FileObject, void* data, ULONG length, PIRP Irp) {
     btrfs_set_inode_info* bsii = data;
     NTSTATUS Status;
-    fcb *fcb, *parent = NULL;
+    fcb* fcb;
     ccb* ccb;
 
     if (length < sizeof(btrfs_set_inode_info))
@@ -1627,13 +1627,6 @@ static NTSTATUS set_inode_info(PFILE_OBJECT FileObject, void* data, ULONG length
     if (bsii->flags_changed && bsii->flags & BTRFS_INODE_NODATACOW && bsii->flags & BTRFS_INODE_COMPRESS)
         return STATUS_INVALID_PARAMETER;
 
-    if (ccb->fileref && ccb->fileref->fcb == fcb && ccb->fileref->parent)
-        parent = ccb->fileref->parent->fcb;
-
-    // refresh_linux_rules needs the folder too, and a folder is locked before its files
-    if (parent)
-        ExAcquireResourceSharedLite(parent->Header.Resource, true);
-
     ExAcquireResourceExclusiveLite(fcb->Header.Resource, true);
 
     if (bsii->flags_changed) {
@@ -1675,12 +1668,8 @@ static NTSTATUS set_inode_info(PFILE_OBJECT FileObject, void* data, ULONG length
     if (bsii->gid_changed)
         fcb->inode_item.gid = bsii->gid;
 
-    if (fcb->sd_linux && (bsii->mode_changed || bsii->uid_changed || bsii->gid_changed)) {
-        Status = refresh_linux_rules(fcb, parent, Irp);
-
-        if (!NT_SUCCESS(Status))
-            ERR("refresh_linux_rules returned %08lx\n", Status);
-    }
+    if (fcb->sd_linux && (bsii->mode_changed || bsii->uid_changed || bsii->gid_changed))
+        linux_rules_changed(fcb);
 
     if (bsii->compression_type_changed) {
         switch (bsii->compression_type) {
@@ -1713,9 +1702,6 @@ static NTSTATUS set_inode_info(PFILE_OBJECT FileObject, void* data, ULONG length
 
 end:
     ExReleaseResourceLite(fcb->Header.Resource);
-
-    if (parent)
-        ExReleaseResourceLite(parent->Header.Resource);
 
     return Status;
 }
@@ -4755,7 +4741,7 @@ static NTSTATUS fsctl_set_xattr(device_extension* Vcb, PFILE_OBJECT FileObject, 
         fcb->sd_dirty = true;
 
         if (!fcb->sd) {
-            Status = fcb_get_sd(fcb, ccb->fileref->parent ? ccb->fileref->parent->fcb : NULL,
+            Status = fcb_get_sd(fcb, ccb->fileref->parent ? ccb->fileref->parent->fcb->sd : NULL,
                                 false, Irp);
 
             fcb->sd_deleted = true;

@@ -7,6 +7,7 @@ LINUX shared/overwrite.txt 1000:1001 600 new
 LINUX shared/rename.txt 1000:1001 600 new
 LINUX shared/replace.txt 1000:1001 600 new
 WINDOWS admin private.txt mine
+WINDOWS linked by-number inside
 WINDOWS linked group.txt rw
 WINDOWS linked list-private-folder 2
 WINDOWS linked new-file made
@@ -15,6 +16,7 @@ WINDOWS linked private-folder\public\deep.txt rw
 WINDOWS linked private.txt rw
 WINDOWS linked public.txt rw
 WINDOWS linked root-only.txt --
+WINDOWS stranger by-number refused
 WINDOWS stranger group.txt --
 WINDOWS stranger list-private-folder refused
 WINDOWS stranger new-file refused
@@ -23,3 +25,12 @@ WINDOWS stranger private-folder\public\deep.txt --
 WINDOWS stranger private.txt --
 WINDOWS stranger public.txt r-
 WINDOWS stranger root-only.txt --
+WINDOWS stranger-later by-number refused
+WINDOWS stranger-later group.txt --
+WINDOWS stranger-later list-private-folder refused
+WINDOWS stranger-later new-file refused
+WINDOWS stranger-later private-folder\inside.txt --
+WINDOWS stranger-later private-folder\public\deep.txt --
+WINDOWS stranger-later private.txt --
+WINDOWS stranger-later public.txt r-
+WINDOWS stranger-later root-only.txt --
