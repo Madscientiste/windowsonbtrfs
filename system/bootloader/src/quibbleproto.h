@@ -61,3 +61,20 @@ typedef void (EFIAPI* EFI_QUIBBLE_INFO_PRINT) (
 typedef struct _EFI_QUIBBLE_INFO_PROTOCOL {
     EFI_QUIBBLE_INFO_PRINT Print;
 } EFI_QUIBBLE_INFO_PROTOCOL;
+
+/* Not part of upstream Quibble: calls back when anybody opens a file with this name. */
+#define EFI_WATCH_FILE_GUID { 0x6e0b1a3c, 0x41d7, 0x4f0e, {0xa2, 0x58, 0x0c, 0x93, 0x7d, 0x1b, 0x64, 0xe5 } }
+
+typedef struct _EFI_WATCH_FILE_PROTOCOL EFI_WATCH_FILE_PROTOCOL;
+
+typedef void (EFIAPI* EFI_WATCH_FILE_CALLBACK) (void);
+
+typedef EFI_STATUS (EFIAPI* EFI_WATCH_FILE_FUNC) (
+    IN EFI_WATCH_FILE_PROTOCOL* This,
+    IN const CHAR16* Name,
+    IN EFI_WATCH_FILE_CALLBACK Callback
+);
+
+typedef struct _EFI_WATCH_FILE_PROTOCOL {
+    EFI_WATCH_FILE_FUNC WatchFile;
+} EFI_WATCH_FILE_PROTOCOL;
