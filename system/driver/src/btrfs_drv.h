@@ -339,6 +339,8 @@ typedef struct _fcb {
 
     bool dirty;
     bool sd_dirty, sd_deleted;
+    bool sd_linux; // the file has no Windows permissions, so sd comes from its folder and its Linux mode
+    LONG rules_version; // sd is right while this is the volume's rules_version, see current_linux_rules
     bool atts_changed, atts_deleted;
     bool extents_changed;
     bool reparse_xattr_changed;
@@ -492,6 +494,7 @@ typedef struct {
 typedef struct _root {
     uint64_t id;
     LONGLONG lastinode; // signed so we can use InterlockedIncrement64
+    uint64_t first_new_inode; // files from here on were made since the disk was mounted
     tree_holder treeholder;
     root_nonpaged* nonpaged;
     struct btrfs_root_item root_item;
@@ -862,6 +865,8 @@ typedef struct _device_extension {
         uint8_t chunk_tree_uuid[BTRFS_UUID_SIZE];
     } log;
 
+    TUNNEL old_names; // see remember_identity
+    LONG rules_version; // goes up when the rules of a folder change
     PNOTIFY_SYNC NotifySync;
     LIST_ENTRY DirNotifyList;
     bool need_write;
@@ -1484,12 +1489,13 @@ _Dispatch_type_(IRP_MJ_SET_SECURITY)
 _Function_class_(DRIVER_DISPATCH)
 NTSTATUS __stdcall drv_set_security(IN PDEVICE_OBJECT DeviceObject, IN PIRP Irp);
 
-NTSTATUS fcb_get_sd(fcb* fcb, struct _fcb* parent, bool look_for_xattr, PIRP Irp);
+NTSTATUS fcb_get_sd(fcb* fcb, SECURITY_DESCRIPTOR* folder, bool look_for_xattr, PIRP Irp);
 void add_user_mapping(WCHAR* sidstring, ULONG sidstringlength, uint32_t uid);
 void add_group_mapping(WCHAR* sidstring, ULONG sidstringlength, uint32_t gid);
 uint32_t sid_to_uid(PSID sid);
 NTSTATUS uid_to_sid(uint32_t uid, PSID* sid);
 NTSTATUS fcb_get_new_sd(fcb* fcb, file_ref* parfileref, ACCESS_STATE* as);
+bool gid_has_sid(uint32_t gid, PSID sid);
 void find_gid(struct _fcb* fcb, struct _fcb* parfcb, PSECURITY_SUBJECT_CONTEXT subjcont);
 
 // in fileinfo.c
@@ -1534,10 +1540,10 @@ _Dispatch_type_(IRP_MJ_CREATE)
 _Function_class_(DRIVER_DISPATCH)
 NTSTATUS __stdcall drv_create(IN PDEVICE_OBJECT DeviceObject, IN PIRP Irp);
 
-ACCESS_MASK folder_access(file_ref* fileref, PSECURITY_SUBJECT_CONTEXT subjcont, bool subjcont_locked, KPROCESSOR_MODE processor_mode);
+ACCESS_MASK folder_access(file_ref* fileref, PSECURITY_SUBJECT_CONTEXT subjcont, bool subjcont_locked, KPROCESSOR_MODE processor_mode, PIRP Irp);
 
-bool may_add_to(fcb* dir, PSECURITY_SUBJECT_CONTEXT subjcont, bool subjcont_locked, ACCESS_MASK want, bool for_backup,
-                KPROCESSOR_MODE processor_mode, NTSTATUS* Status);
+bool may_add_to(file_ref* dir, PSECURITY_SUBJECT_CONTEXT subjcont, bool subjcont_locked, ACCESS_MASK want, bool for_backup,
+                KPROCESSOR_MODE processor_mode, PIRP Irp, NTSTATUS* Status);
 void remove_share_access(PFILE_OBJECT FileObject, fcb* fcb);
 NTSTATUS open_fileref(_Requires_lock_held_(_Curr_->tree_lock) _Requires_exclusive_lock_held_(_Curr_->fcb_lock) _In_ device_extension* Vcb, _Out_ file_ref** pfr,
                       _In_ PUNICODE_STRING fnus, _In_opt_ file_ref* related, _In_ bool parent, _Out_opt_ USHORT* parsed, _Out_opt_ ULONG* fn_offset, _In_ POOL_TYPE pooltype,
@@ -1555,6 +1561,14 @@ NTSTATUS open_fileref_child(_Requires_lock_held_(_Curr_->tree_lock) _Requires_ex
 fcb* create_fcb(device_extension* Vcb, POOL_TYPE pool_type);
 NTSTATUS find_file_in_dir(PUNICODE_STRING filename, fcb* fcb, root** subvol, uint64_t* inode, dir_child** pdc, bool case_sensitive);
 uint32_t inherit_mode(fcb* parfcb, bool is_dir);
+
+// in linux-rules.c
+NTSTATUS linux_rules_acl(fcb* fcb, ACL* dacl, PSID owner, PSID group, ACL** out);
+void linux_rules_changed(fcb* fcb);
+NTSTATUS copy_folder_rules(file_ref* fileref, SECURITY_DESCRIPTOR** out) __attribute__((nonnull(1,2)));
+NTSTATUS current_linux_rules(file_ref* fileref, PIRP Irp);
+void remember_identity(file_ref* fileref);
+void inherit_identity(fcb* fcb, struct _fcb* parent, PUNICODE_STRING name, struct _fcb* replaced, bool keep_sd);
 file_ref* create_fileref(device_extension* Vcb);
 NTSTATUS open_fileref_by_inode(_Requires_exclusive_lock_held_(_Curr_->fcb_lock) device_extension* Vcb, root* subvol, uint64_t inode, file_ref** pfr, PIRP Irp);
 NTSTATUS fcb_load_csums(_Requires_lock_held_(_Curr_->tree_lock) device_extension* Vcb, fcb* fcb, PIRP Irp);

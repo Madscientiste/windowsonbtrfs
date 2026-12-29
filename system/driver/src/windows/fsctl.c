@@ -274,6 +274,7 @@ static NTSTATUS copy_subvol(device_extension* Vcb, root* subvol, bool readonly, 
     }
 
     r->lastinode = subvol->lastinode;
+    r->first_new_inode = r->lastinode + 1;
 
     if (!Vcb->uuid_root) {
         root* uuid_root;
@@ -1291,6 +1292,7 @@ static NTSTATUS create_subvol(device_extension* Vcb, PFILE_OBJECT FileObject, vo
     rootfcb->prop_compression_changed = rootfcb->prop_compression != PropCompression_None;
 
     r->lastinode = rootfcb->inode;
+    r->first_new_inode = r->lastinode + 1;
 
     // add INODE_REF
 
@@ -1657,12 +1659,17 @@ static NTSTATUS set_inode_info(PFILE_OBJECT FileObject, void* data, ULONG length
     if (bsii->uid_changed && fcb->inode_item.uid != bsii->uid) {
         fcb->inode_item.uid = bsii->uid;
 
-        fcb->sd_dirty = true;
-        fcb->sd_deleted = false;
+        if (!fcb->sd_linux) {
+            fcb->sd_dirty = true;
+            fcb->sd_deleted = false;
+        }
     }
 
     if (bsii->gid_changed)
         fcb->inode_item.gid = bsii->gid;
+
+    if (fcb->sd_linux && (bsii->mode_changed || bsii->uid_changed || bsii->gid_changed))
+        linux_rules_changed(fcb);
 
     if (bsii->compression_type_changed) {
         switch (bsii->compression_type) {
@@ -4656,6 +4663,7 @@ static NTSTATUS fsctl_set_xattr(device_extension* Vcb, PFILE_OBJECT FileObject, 
     ccb* ccb;
     LIST_ENTRY* le;
     bool is_ntacl;
+    SECURITY_DESCRIPTOR* folder = NULL;
 
     static const char stream_pref[] = "user.";
     static const char txf_prefix[] = "trusted.txf.";
@@ -4699,8 +4707,16 @@ static NTSTATUS fsctl_set_xattr(device_extension* Vcb, PFILE_OBJECT FileObject, 
 
     ExAcquireResourceSharedLite(&Vcb->tree_lock, true);
 
-    if (is_ntacl && ccb->fileref->parent)
-        ExAcquireResourceSharedLite(ccb->fileref->parent->fcb->Header.Resource, true); // for SD
+    if (is_ntacl) {
+        ExAcquireResourceSharedLite(&Vcb->fileref_lock, true);
+        Status = copy_folder_rules(ccb->fileref, &folder);
+        ExReleaseResourceLite(&Vcb->fileref_lock);
+
+        if (!NT_SUCCESS(Status)) {
+            ExReleaseResourceLite(&Vcb->tree_lock);
+            return Status;
+        }
+    }
 
     ExAcquireResourceExclusiveLite(fcb->Header.Resource, true);
 
@@ -4716,33 +4732,43 @@ static NTSTATUS fsctl_set_xattr(device_extension* Vcb, PFILE_OBJECT FileObject, 
             goto end;
         }
 
-        if (fcb->sd)
-            ExFreePool(fcb->sd);
+        SECURITY_DESCRIPTOR* old = fcb->sd;
 
         if (bsxa->valuelen > 0 && RtlValidRelativeSecurityDescriptor(bsxa->data + bsxa->namelen, bsxa->valuelen, 0)) {
             fcb->sd = ExAllocatePoolWithTag(PagedPool, bsxa->valuelen, ALLOC_TAG);
             if (!fcb->sd) {
                 ERR("out of memory\n");
+                fcb->sd = old;
                 Status = STATUS_INSUFFICIENT_RESOURCES;
                 goto end;
             }
 
             RtlCopyMemory(fcb->sd, bsxa->data + bsxa->namelen, bsxa->valuelen);
-        } else if (fcb->sd)
+            fcb->sd_linux = false;
+            fcb->sd_deleted = false;
+        } else {
+            bool was_linux = fcb->sd_linux;
+
             fcb->sd = NULL;
+            Status = fcb_get_sd(fcb, folder, false, Irp);
 
-        fcb->sd_dirty = true;
+            if (!NT_SUCCESS(Status)) {
+                if (fcb->sd)
+                    ExFreePool(fcb->sd);
 
-        if (!fcb->sd) {
-            Status = fcb_get_sd(fcb, ccb->fileref->parent ? ccb->fileref->parent->fcb : NULL,
-                                false, Irp);
+                fcb->sd = old;
+                fcb->sd_linux = was_linux;
+                goto end;
+            }
 
             fcb->sd_deleted = true;
-
-            if (!NT_SUCCESS(Status))
-                goto end;
         }
 
+        if (old)
+            ExFreePool(old);
+
+        fcb->sd_dirty = true;
+        linux_rules_changed(fcb);
         mark_fcb_dirty(fcb);
 
         Status = STATUS_SUCCESS;
@@ -4931,8 +4957,8 @@ static NTSTATUS fsctl_set_xattr(device_extension* Vcb, PFILE_OBJECT FileObject, 
 end:
     ExReleaseResourceLite(fcb->Header.Resource);
 
-    if (is_ntacl && ccb->fileref->parent)
-        ExReleaseResourceLite(ccb->fileref->parent->fcb->Header.Resource);
+    if (folder)
+        ExFreePool(folder);
 
     ExReleaseResourceLite(&Vcb->tree_lock);
 

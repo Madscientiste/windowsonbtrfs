@@ -22,6 +22,10 @@ const BOOT: &str = "S:";
 const WINDOWS: &str = "W:";
 const LOG: &str = r"X:\wob-install.log";
 const NAME: &str = "Windows on btrfs";
+/// Where a registry file of the new Windows is while we change it.
+const HIVE: &str = r"HKLM\WOB";
+/// The number that Linux gives to the first account it makes.
+const FIRST_LINUX_USER: u32 = 1000;
 /// Our loader on the new boot partition. Not in the place of Microsoft's, which Windows replaces when it updates it.
 const LOADER: &str = r"\EFI\WindowsOnBtrfs\loader.efi";
 
@@ -149,6 +153,7 @@ impl Job<'_> {
         )?;
         copy_folder(&self.files.join("system32"), Path::new(&system32))?;
         self.add_service(&system32, &id)?;
+        self.link_account(&system32)?;
 
         self.step("boot loader");
         // Without /nofirmwaresync, it would change the boot entry of a Windows that is already there.
@@ -260,16 +265,11 @@ impl Job<'_> {
 
     /// Adds our driver to the new Windows, which is not running yet.
     fn add_service(&mut self, system32: &str, btrfs: &str) -> Result<()> {
-        const HIVE: &str = r"HKLM\WOB";
-        self.run_tool(
-            "reg.exe",
-            &["load", HIVE, &format!(r"{system32}\config\SYSTEM")],
-        )?;
         let key = format!(r"{HIVE}\ControlSet001\Services\btrfs");
         let ours = format!(r"{key}\{btrfs}");
         let pnp = format!(r"{HIVE}\ControlSet001\Control\Pnp");
         let power = format!(r"{HIVE}\ControlSet001\Control\Session Manager\Power");
-        let values = [
+        self.set_values(&format!(r"{system32}\config\SYSTEM"), &[
             (&key, "Type", "REG_DWORD", "1"),
             // Microsoft's loader only loads the drivers with start type 0.
             (&key, "Start", "REG_DWORD", "0"),
@@ -289,7 +289,27 @@ impl Job<'_> {
             (&pnp, "PollBootPartitionTimeout", "REG_DWORD", "30000"),
             // Fast Startup makes each shutdown a hibernation, and Linux could change the disk under it.
             (&power, "HiberbootEnabled", "REG_DWORD", "0"),
-        ];
+        ])
+    }
+
+    /// The first person who signs in gets the files of Linux's first user, and Linux gets theirs. Their account does
+    /// not exist yet, so Windows does this at that first sign-in.
+    fn link_account(&mut self, system32: &str) -> Result<()> {
+        let key = format!(r"{HIVE}\Microsoft\Windows\CurrentVersion\RunOnce");
+        let command = format!(
+            "powershell.exe -NoProfile -WindowStyle Hidden -Command Set-ItemProperty \
+             HKLM:\\SYSTEM\\CurrentControlSet\\Services\\btrfs\\Mappings \
+             ([Security.Principal.WindowsIdentity]::GetCurrent().User.Value) {FIRST_LINUX_USER} -Type DWord"
+        );
+        self.set_values(
+            &format!(r"{system32}\config\SOFTWARE"),
+            &[(&key, "WindowsOnBtrfsAccount", "REG_SZ", &command)],
+        )
+    }
+
+    /// Sets values in a registry file of the new Windows. Their keys start with HIVE.
+    fn set_values(&mut self, file: &str, values: &[(&String, &str, &str, &str)]) -> Result<()> {
+        self.run_tool("reg.exe", &["load", HIVE, file])?;
         let result = values.iter().try_for_each(|(key, name, kind, value)| {
             self.run_tool(
                 "reg.exe",

@@ -76,29 +76,30 @@ static NTSTATUS send(device* dev, PMDL mdl, void* buf, uint64_t offset, uint32_t
 // Waiting does not help with these.
 static bool is_final(NTSTATUS Status) {
     return is_gone(Status) || Status == STATUS_MEDIA_WRITE_PROTECTED || Status == STATUS_INVALID_PARAMETER ||
-           Status == STATUS_INVALID_DEVICE_REQUEST;
+           Status == STATUS_INVALID_DEVICE_REQUEST || Status == STATUS_VERIFY_REQUIRED || Status == STATUS_WRONG_VOLUME;
 }
 
 // Sends one failed write again. buf is only needed without an MDL, and for the first superblock.
-// All writes to a volume share the same minute, so a dead disk does not cost a minute for each of them.
+// Each write gets a minute, also when the others work, or one bad sector would block every save for ever.
+// On a dead disk all writes share that minute, so it does not cost a minute for each of them.
 NTSTATUS retry_write(device_extension* Vcb, device* dev, PMDL mdl, void* buf, uint64_t offset, uint32_t length,
                      bool first_superblock, NTSTATUS Status) {
     LONG wait = FIRST_WAIT_MS;
-    LONGLONG now = KeQueryUnbiasedInterruptTime();
+    LONGLONG start = KeQueryUnbiasedInterruptTime();
 
-    InterlockedCompareExchange64(&Vcb->writes_fail_since, now, 0);
+    InterlockedCompareExchange64(&Vcb->writes_fail_since, start, 0);
 
     WARN("a write failed with %08lx, trying again\n", Status);
-    log_device_error(Vcb, dev, BTRFS_DEV_STAT_WRITE_ERRS);
+    if (Status != STATUS_CANCELLED) // our own doing, after an error in another copy
+        log_device_error(Vcb, dev, BTRFS_DEV_STAT_WRITE_ERRS);
 
     while (!is_final(Status)) {
         LARGE_INTEGER delay;
         LONGLONG since = InterlockedCompareExchange64(&Vcb->writes_fail_since, 0, 0);
-
-        now = KeQueryUnbiasedInterruptTime();
+        LONGLONG now = KeQueryUnbiasedInterruptTime();
 
         // since is 0 when another write has just reached the disk
-        if (since && now - since > PATIENCE)
+        if (now - start > PATIENCE || (since && now - since > PATIENCE))
             break;
 
         delay.QuadPart = (LONGLONG)wait * -10000;
