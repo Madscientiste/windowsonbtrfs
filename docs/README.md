@@ -11,6 +11,7 @@ Start with the [README](../README.md) of the project. These pages go further.
 
 ## Work on it
 
+- **[Contributing](../CONTRIBUTING.md):** how to send a change, and the rules for using AI.
 - **[Test lab](../tools/lab/README.md):** make and run the Windows virtual machines.
 - **[Tests](../tests/README.md):** how a test is made, and how to run one.
 - **[Roadmap](roadmap.md):** what comes later, and why it waits.
