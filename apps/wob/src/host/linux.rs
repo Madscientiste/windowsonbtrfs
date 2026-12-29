@@ -74,7 +74,7 @@ fn kvm() -> Check {
     }
 }
 
-/// Ubuntu has no package for it.
+/// Apart from the list of packages: Ubuntu only has one for it from 26.10 on.
 fn uv() -> Check {
     match which::which("uvx") {
         Ok(_) => Check::ok("uv", "installed"),
