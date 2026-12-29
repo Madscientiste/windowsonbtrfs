@@ -1,4 +1,3 @@
-readonly rule: 1
 volumes named linuxdata: 1
 partitions: 2, with a drive letter: 0
 devices: 2, status: OK OK

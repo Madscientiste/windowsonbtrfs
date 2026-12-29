@@ -46,7 +46,7 @@ with `KEEP=1` to look at the disks. A test makes small disks on top of a base VM
   and the older Windows must still start.
 - **`data-drive/test.sh VM`:** Linux makes an 8 GiB btrfs disk with zstd compression
   and 212 seed files. Windows reads the seed files, then writes, renames, deletes, links and
-  snapshots files. Our driver first gets `Readonly` 0 for this disk, because our installer allows writes to
+  snapshots files. Our driver first gets `Readonly` 0 for this disk, because the driver allows writes to
   Windows' own btrfs only. A VM on btrfs does this with our driver, one on NTFS with the original WinBtrfs 1.10. Linux then runs `btrfs check` with data
   checksums and reads every file back with `btrfs restore`. The report is `report.md` in
   the run folder.
@@ -54,11 +54,11 @@ with `KEEP=1` to look at the disks. A test makes small disks on top of a base VM
   owners and modes, and the subvolumes `root` and `home`. It also has names that Windows refuses, a link to a full
   path, and a log left by a crash. Windows must show it as one drive, and no drive letter for its partitions. It must read
   the files, refuse 12 kinds of writes, and keep private files private. The disk must be the same byte for byte afterwards, and
-  Linux must still replay its log. Needs a VM made by our installer.
+  Linux must still replay its log.
 - **`linux-disk-asleep/test.sh VM`:** Windows hibernates, then a real Linux changes files on its own disk, and Windows
   wakes up. The session must go on, because Windows only reads that disk, and the changes must show. A file that was
   open during sleep must give an error, not old data. The test also writes to the bare disk as an administrator, and
-  takes away the driver's general `Readonly` rule. Windows must still not change one byte.
+  takes away a general `Readonly` rule, which older versions of the driver followed. Windows must still not change one byte.
 - **`unplug/test.sh VM [HOW]`:** the disk of `linux-disks` goes away and comes back twice while Windows runs:
   first with a file open on it, then with nothing open. Windows must not crash and must show the drive again.
   By default Windows takes the disk offline. With `usb` or `nvme`, QEMU pulls it out, and the result records that
