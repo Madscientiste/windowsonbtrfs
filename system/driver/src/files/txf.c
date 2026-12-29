@@ -1486,14 +1486,19 @@ static bool hold_volume(device_extension* Vcb) {
 // Gives back a count on the volume. As when the last handle closes, this frees a volume that was
 // removed in the meantime. Call it without locks.
 void txf_drop_volume(device_extension* Vcb) {
-    // Read first: once the count is given back, another close can free the volume.
-    bool removing = Vcb->removing;
-    LONG left = InterlockedDecrement(&Vcb->open_files);
+    // Once the count is given back, another close can free the volume. This keeps Vcb itself until we have looked.
+    PDEVICE_OBJECT devobj = Vcb->devobj;
+    LONG left;
+
+    ObReferenceObject(devobj);
+    left = InterlockedDecrement(&Vcb->open_files);
 
     if (left == 0 && Vcb->removing)
         uninit(Vcb);
-    else if (removing)
+    else if (Vcb->removing)
         TXF_LOG("\r\nTXF volume kept: %ld files open\r\n", left);
+
+    ObDereferenceObject(devobj);
 }
 
 // The transaction this open belongs to, or NULL. Joins it at the first open. Call it without locks.

@@ -662,7 +662,8 @@ void remove_volume_child(_Inout_ _Requires_exclusive_lock_held_(_Curr_->child_lo
         if (vde->pdo->AttachedDevice)
             IoDetachDevice(vde->pdo);
 
-        if (vde->open_count == 0)
+        // Plug and Play deletes a device that it knows itself, in volume_remove.
+        if (vde->open_count == 0 && !pdode->volume_is_pdo)
             remove = true;
 
         ExReleaseResourceLite(&pdode->child_lock);
@@ -832,6 +833,13 @@ void volume_removal(PUNICODE_STRING devpath) {
 
     TRACE("%.*S\n", (int)(devpath->Length / sizeof(WCHAR)), devpath->Buffer);
 
+#ifdef SLOW_REMOVAL
+    // For tests: makes a removal overtaken by the arrival that follows it, as on a busy computer.
+    LARGE_INTEGER delay;
+    delay.QuadPart = -10000ll * SLOW_REMOVAL;
+    KeDelayExecutionThread(KernelMode, false, &delay);
+#endif
+
     devpath2 = *devpath;
 
     if (devpath->Length > 4 * sizeof(WCHAR) && devpath->Buffer[0] == '\\' && (devpath->Buffer[1] == '\\' || devpath->Buffer[1] == '?') &&
@@ -860,6 +868,7 @@ void volume_removal(PUNICODE_STRING devpath) {
                 if (vc->pnp_name.Length == devpath2.Length && RtlCompareMemory(vc->pnp_name.Buffer, devpath2.Buffer, devpath2.Length) == devpath2.Length) {
                     TRACE("removing device\n");
 
+                    // Windows runs from it. It only leaves when boot_partition_needs_rearrival asks, and is back at once.
                     if (!vc->boot_volume) {
                         remove_volume_child(pdode->vde, vc, false);
                         changed = true;
@@ -884,65 +893,81 @@ void volume_removal(PUNICODE_STRING devpath) {
 }
 
 typedef struct {
-    UNICODE_STRING name;
-    pnp_callback func;
+    LIST_ENTRY list_entry;
     PIO_WORKITEM work_item;
+    pnp_callback func;
+    UNICODE_STRING name;
+    WCHAR buf[1];
 } pnp_callback_context;
+
+// Windows' worker threads run callbacks in any order. When a partition leaves and arrives again at once, a removal that
+// comes last would take away the volume that the arrival just made. So callbacks for one name wait for each other.
+// Other names don't wait: a slow disk must not hold back the one Windows starts from.
+static LIST_ENTRY pnp_callback_list = { &pnp_callback_list, &pnp_callback_list };
+static KSPIN_LOCK pnp_callback_lock; // zero means free
+
+static pnp_callback_context* find_pnp_callback(PUNICODE_STRING name) {
+    for (LIST_ENTRY* le = pnp_callback_list.Flink; le != &pnp_callback_list; le = le->Flink) {
+        pnp_callback_context* context = CONTAINING_RECORD(le, pnp_callback_context, list_entry);
+
+        if (context->name.Length == name->Length && RtlCompareMemory(context->name.Buffer, name->Buffer, name->Length) == name->Length)
+            return context;
+    }
+
+    return NULL;
+}
 
 _Function_class_(IO_WORKITEM_ROUTINE)
 static void __stdcall do_pnp_callback(PDEVICE_OBJECT DeviceObject, PVOID con) {
-    pnp_callback_context* context = con;
+    pnp_callback_context *context = con, *next;
+    KIRQL irql;
 
     UNUSED(DeviceObject);
 
     context->func(&context->name);
 
-    if (context->name.Buffer)
-        ExFreePool(context->name.Buffer);
+    KeAcquireSpinLock(&pnp_callback_lock, &irql);
+    RemoveEntryList(&context->list_entry);
+    next = find_pnp_callback(&context->name);
+    KeReleaseSpinLock(&pnp_callback_lock, irql);
+
+    if (next)
+        IoQueueWorkItem(next->work_item, do_pnp_callback, DelayedWorkQueue, next);
 
     IoFreeWorkItem(context->work_item);
-
     ExFreePool(context);
 }
 
 static void enqueue_pnp_callback(PUNICODE_STRING name, pnp_callback func) {
-    PIO_WORKITEM work_item;
     pnp_callback_context* context;
+    bool first;
+    KIRQL irql;
 
-    work_item = IoAllocateWorkItem(master_devobj);
-    if (!work_item) {
-        ERR("out of memory\n");
-        return;
-    }
-
-    context = ExAllocatePoolWithTag(PagedPool, sizeof(pnp_callback_context), ALLOC_TAG);
-
+    context = ExAllocatePoolWithTag(NonPagedPool, offsetof(pnp_callback_context, buf) + name->Length, ALLOC_TAG);
     if (!context) {
         ERR("out of memory\n");
-        IoFreeWorkItem(work_item);
         return;
     }
 
-    if (name->Length > 0) {
-        context->name.Buffer = ExAllocatePoolWithTag(PagedPool, name->Length, ALLOC_TAG);
-        if (!context->name.Buffer) {
-            ERR("out of memory\n");
-            ExFreePool(context);
-            IoFreeWorkItem(work_item);
-            return;
-        }
-
-        RtlCopyMemory(context->name.Buffer, name->Buffer, name->Length);
-        context->name.Length = context->name.MaximumLength = name->Length;
-    } else {
-        context->name.Length = context->name.MaximumLength = 0;
-        context->name.Buffer = NULL;
+    context->work_item = IoAllocateWorkItem(master_devobj);
+    if (!context->work_item) {
+        ERR("out of memory\n");
+        ExFreePool(context);
+        return;
     }
 
     context->func = func;
-    context->work_item = work_item;
+    context->name.Buffer = context->buf;
+    context->name.Length = context->name.MaximumLength = name->Length;
+    RtlCopyMemory(context->buf, name->Buffer, name->Length);
 
-    IoQueueWorkItem(work_item, do_pnp_callback, DelayedWorkQueue, context);
+    KeAcquireSpinLock(&pnp_callback_lock, &irql);
+    first = !find_pnp_callback(&context->name);
+    InsertTailList(&pnp_callback_list, &context->list_entry);
+    KeReleaseSpinLock(&pnp_callback_lock, irql);
+
+    if (first)
+        IoQueueWorkItem(context->work_item, do_pnp_callback, DelayedWorkQueue, context);
 }
 
 _Function_class_(DRIVER_NOTIFICATION_CALLBACK_ROUTINE)

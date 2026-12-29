@@ -7,6 +7,7 @@ Usage:
   qmp.py SOCKET fail-writes on|off   make the disk of a VM with FAILABLE=1 refuse all writes
   qmp.py SOCKET fail-writes on N     the same, but only for writes that touch sector N (of 512 bytes)
   qmp.py SOCKET ping                 exit 0 if the VM is running
+  qmp.py SOCKET cmd NAME [JSON]      run any QMP command, such as device_del '{"id": "x"}', and print its answer
 """
 import json
 import os
@@ -82,6 +83,8 @@ def main():
         cmd(f, "blockdev-reopen", options=[{"driver": "raw", "node-name": "sys", "file": below}])
     elif action == "ping":
         pass  # connecting was the test
+    elif action == "cmd":
+        print(json.dumps(cmd(f, sys.argv[3], **json.loads(sys.argv[4] if len(sys.argv) > 4 else "{}"))))
     else:
         sys.exit(f"unknown action: {action}")
 

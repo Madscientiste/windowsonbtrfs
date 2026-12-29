@@ -502,8 +502,7 @@ pub fn start_driver(driver: &Path, id: &str) -> Result<()> {
         }
         // The small Windows can't set up new devices, so the driver has to make its volumes itself.
         set_driver_option("", "NoPNP", 1)?;
-        // A Linux on this computer may use btrfs too.
-        set_driver_option("", "Readonly", 1)?;
+        // The driver only reads the other btrfs disks, such as the one of a Linux.
         set_driver_option(id, "Readonly", 0)?;
         let started = StartServiceW(service, 0, null());
         if started == 0 && GetLastError() != ERROR_SERVICE_ALREADY_RUNNING {

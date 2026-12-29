@@ -139,10 +139,40 @@ static bool same_as_before(PDEVICE_OBJECT devobj, device* dev) {
     return false;
 }
 
+// Windows only reads such a volume, so it has nothing to lose: it can read the disk again.
+static bool can_drop(device_extension* Vcb) {
+    return Vcb->options.readonly && !Vcb->disallow_dismount && Vcb->page_file_count == 0;
+}
+
+// Until the volume is gone, its trees in memory describe the disk as it was before sleep.
+static void drop_stale(device_extension* Vcb) {
+    PDEVICE_OBJECT devobj = Vcb->devobj;
+    NTSTATUS Status;
+
+    // When it is already going, its last close does the rest.
+    if (Vcb->removing)
+        ExFreePool(Vcb->stale_vpb);
+    else {
+        Status = FsRtlNotifyVolumeEvent(Vcb->root_file, FSRTL_VOLUME_DISMOUNT);
+        if (!NT_SUCCESS(Status))
+            WARN("FsRtlNotifyVolumeEvent returned %08lx\n", Status);
+
+        Status = drop_volume(Vcb, Vcb->stale_vpb, NULL);
+        if (!NT_SUCCESS(Status))
+            ERR("drop_volume returned %08lx\n", Status);
+    }
+
+    if (InterlockedDecrement(&Vcb->open_files) == 0 && Vcb->removing)
+        uninit(Vcb);
+
+    ObDereferenceObject(devobj);
+}
+
 // Takes no locks: their owners may be waiting for this to finish. The lists of volumes and disks only
 // change between begin_disk_write and end_disk_write, so they stay the same during the check.
 _Function_class_(IO_WORKITEM_ROUTINE)
 static void __stdcall check_disks(PDEVICE_OBJECT DeviceObject, PVOID con) {
+    device_extension* stale = NULL;
     bool done;
 
     UNUSED(DeviceObject);
@@ -155,6 +185,9 @@ static void __stdcall check_disks(PDEVICE_OBJECT DeviceObject, PVOID con) {
         for (LIST_ENTRY* le = VcbList.Flink; le != &VcbList; le = le->Flink) {
             device_extension* Vcb = CONTAINING_RECORD(le, device_extension, list_entry);
 
+            if (Vcb->stale)
+                continue;
+
             for (LIST_ENTRY* le2 = Vcb->devices.Flink; le2 != &Vcb->devices; le2 = le2->Flink) {
                 device* dev = CONTAINING_RECORD(le2, device, list_entry);
                 PDEVICE_OBJECT devobj = dev->devobj; // becomes NULL when somebody unplugs the disk
@@ -166,6 +199,19 @@ static void __stdcall check_disks(PDEVICE_OBJECT DeviceObject, PVOID con) {
                 ObReferenceObject(devobj);
                 same = same_as_before(devobj, dev);
                 ObDereferenceObject(devobj);
+
+                if (!same && can_drop(Vcb))
+                    Vcb->stale_vpb = ExAllocatePoolWithTag(NonPagedPool, sizeof(VPB), ALLOC_TAG);
+
+                if (!same && Vcb->stale_vpb) {
+                    ERR("another system changed a read-only disk during sleep, reading it again\n");
+                    ObReferenceObject(Vcb->devobj);
+                    InterlockedIncrement(&Vcb->open_files); // so that nobody else tears it down
+                    Vcb->stale = true;
+                    Vcb->next_stale = stale;
+                    stale = Vcb;
+                    break;
+                }
 
                 if (!same) {
                     ERR("another system changed the disk during sleep, restarting\n");
@@ -190,6 +236,18 @@ static void __stdcall check_disks(PDEVICE_OBJECT DeviceObject, PVOID con) {
 
         KeReleaseSpinLock(&sleep_lock, irql);
     } while (!done);
+
+    // This takes locks, so it has to come after the check.
+    FsRtlEnterFileSystem();
+
+    while (stale) {
+        device_extension* next = stale->next_stale;
+
+        drop_stale(stale);
+        stale = next;
+    }
+
+    FsRtlExitFileSystem();
 }
 
 static void close_gate(void) {
@@ -311,12 +369,40 @@ static NTSTATUS watcher_dispatch(PDEVICE_OBJECT DeviceObject, PIRP Irp) {
     return Status;
 }
 
+// What a stale volume still does: let go of its files, and answer Windows about the volume itself.
+static bool works_when_stale(PIO_STACK_LOCATION IrpSp) {
+    switch (IrpSp->MajorFunction) {
+        case IRP_MJ_READ:
+            return IrpSp->MinorFunction & IRP_MN_COMPLETE; // gives memory back
+        case IRP_MJ_FILE_SYSTEM_CONTROL:
+            return IrpSp->MinorFunction == IRP_MN_VERIFY_VOLUME;
+        case IRP_MJ_CREATE:
+        case IRP_MJ_WRITE:
+        case IRP_MJ_QUERY_INFORMATION:
+        case IRP_MJ_SET_INFORMATION:
+        case IRP_MJ_QUERY_EA:
+        case IRP_MJ_DIRECTORY_CONTROL:
+        case IRP_MJ_QUERY_VOLUME_INFORMATION:
+        case IRP_MJ_QUERY_SECURITY:
+            return false;
+        default:
+            return true;
+    }
+}
+
 _Function_class_(DRIVER_DISPATCH)
 static NTSTATUS __stdcall dispatch(PDEVICE_OBJECT DeviceObject, PIRP Irp) {
     uint32_t* type = DeviceObject->DeviceExtension;
 
     if (type && *type == VCB_TYPE_WATCHER)
         return watcher_dispatch(DeviceObject, Irp);
+
+    if (type && *type == VCB_TYPE_FS && ((device_extension*)type)->stale && !works_when_stale(IoGetCurrentIrpStackLocation(Irp))) {
+        Irp->IoStatus.Status = STATUS_VOLUME_DISMOUNTED;
+        Irp->IoStatus.Information = 0;
+        IoCompleteRequest(Irp, IO_NO_INCREMENT);
+        return STATUS_VOLUME_DISMOUNTED;
+    }
 
     return real_dispatch[IoGetCurrentIrpStackLocation(Irp)->MajorFunction](DeviceObject, Irp);
 }

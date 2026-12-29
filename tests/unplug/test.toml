@@ -1,0 +1,3 @@
+summary = "A Linux disk leaves and comes back while Windows runs, with a file open on it and without"
+layer = "features"
+args = ["{vm}"]

@@ -51,7 +51,6 @@ mkdir -p "$wob/driver" "$wob/system32" "$wob/loader"
 pack_winbtrfs "$WORK/winbtrfs"
 cp "$WORK"/winbtrfs/amd64/{mkbtrfs.exe,ubtrfs.dll,shellbtrfs.dll} "$wob/system32/"
 cp "$DRIVER" "$wob/driver/"
-sed 's/$/\r/' "$ROOT/apps/installer/btrfs.inf" >"$wob/driver/btrfs.inf"
 cp "$LOADER"/{quibble,btrfs}.efi "$wob/loader/"
 cp "$ROOT/target/x86_64-pc-windows-gnu/release/wob-install.exe" "$wob/"
 # Real sizes: a compressed or shared file takes less room here than on the stick.

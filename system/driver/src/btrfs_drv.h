@@ -831,6 +831,10 @@ typedef struct _device_extension {
     unsigned int csum_size;
     bool readonly;
     bool removing;
+    bool stale; // Linux changed this read-only volume while Windows slept
+    struct _device_extension* next_stale;
+    PVPB stale_vpb; // for its next mount
+    LONG uninit_started; // a close and a removal can both see the last file go
     bool locked;
     bool lock_paused_balance;
     bool disallow_dismount;
@@ -974,6 +978,7 @@ typedef struct _volume_device_extension {
     bool removing;
     bool dead;
     LONG open_count;
+    ULONG instance; // not 0 when a device of the same btrfs was still there, see AddDevice
 } volume_device_extension;
 
 typedef struct pdo_device_extension {
@@ -983,7 +988,9 @@ typedef struct pdo_device_extension {
     PDEVICE_OBJECT pdo;
     bool removable;
     bool dont_report;
-    bool volume_is_pdo; // the boot volume: Plug and Play knows the volume device itself, not this one
+    bool volume_is_pdo; // Plug and Play knows the volume device itself, not this one
+    bool boot;
+    bool started; // volume_is_pdo: Plug and Play has started the volume device
     KEVENT pnp_started;
 
     uint64_t num_children;
@@ -1200,7 +1207,6 @@ NTSTATUS find_chunk_usage(_In_ _Requires_lock_held_(_Curr_->tree_lock) device_ex
 
 _Function_class_(DRIVER_ADD_DEVICE)
 NTSTATUS __stdcall AddDevice(PDRIVER_OBJECT DriverObject, PDEVICE_OBJECT PhysicalDeviceObject);
-void volume_enable_interface(volume_device_extension* vde);
 
 void reap_fcb(fcb* fcb);
 void reap_fcbs(device_extension* Vcb);
@@ -1241,7 +1247,6 @@ extern uint32_t mount_no_barrier;
 extern uint32_t mount_no_trim;
 extern uint32_t mount_clear_cache;
 extern uint32_t mount_allow_degraded;
-extern uint32_t mount_readonly;
 extern uint32_t mount_no_root_dir;
 extern uint32_t mount_nodatacow;
 extern uint32_t no_pnp;
@@ -1601,6 +1606,7 @@ NTSTATUS return_buffer(PIRP Irp, void* to, const void* from, ULONG len, bool pro
 NTSTATUS lock_user_buffer(PIRP Irp, ULONG len, LOCK_OPERATION op);
 NTSTATUS answer_start(ULONG* len, void** buf);
 NTSTATUS answer_end(PIRP Irp, void* buf, ULONG len, NTSTATUS Status);
+NTSTATUS drop_volume(device_extension* Vcb, PVPB newvpb, PIRP Irp);
 
 // in flushthread.c
 
@@ -1812,6 +1818,8 @@ _Function_class_(DRIVER_NOTIFICATION_CALLBACK_ROUTINE)
 NTSTATUS __stdcall pnp_removal(PVOID NotificationStructure, PVOID Context);
 
 void free_vol(volume_device_extension* vde);
+void volume_start(volume_device_extension* vde);
+void volume_remove(volume_device_extension* vde);
 
 // in scrub.c
 NTSTATUS start_scrub(device_extension* Vcb, KPROCESSOR_MODE processor_mode);

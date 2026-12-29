@@ -9,7 +9,7 @@
 #                                      boot a throwaway copy of the base VM, run
 #                                      JOBDIR/run.ps1 inside it, copy its out/ back.
 #                                      Each DISK (a raw image) is attached as an extra drive.
-#   tools/lab/vm.sh again RUNDIR             boot a VM that "run" made once more, with its disk as it is
+#   tools/lab/vm.sh again RUNDIR [DISK]...   boot a VM that "run" made once more, with its disk as it is
 #   tools/lab/vm.sh shot DIR OUT.png         screenshot of the VM running from DIR
 #
 # Watch any running VM with a VNC viewer on 127.0.0.1:5900+VNC (default VNC=1, port 5901).
@@ -20,7 +20,7 @@
 # BOOT_DISK2=1 starts the second disk's default loader. "run" writes to FILE itself, not to a copy.
 # RECORD=1 keeps every write and flush of the system disk in DIR/writes.raw, for tools/lab/lose-writes.sh.
 # FAILABLE=1 lets "qmp.py SOCKET fail-writes on" make the system disk refuse every write, until "off".
-# SOUND=FILE.wav adds a sound card, and records what Windows plays.
+# SOUND=FILE.wav adds a sound card, and records what Windows plays. QEMU_ARGS adds QEMU arguments, split at spaces.
 set -euo pipefail
 
 . "$(dirname "$0")/env.sh"
@@ -79,6 +79,8 @@ base_args() {
         -display none -vnc "127.0.0.1:$VNC" \
         -qmp "unix:$dir/qmp.sock,server=on,wait=off" \
         -serial "file:$dir/serial.log"
+    # shellcheck disable=SC2086  # split at spaces on purpose
+    [ -z "${QEMU_ARGS:-}" ] || printf '%s\n' $QEMU_ARGS
     [ -z "${SOUND:-}" ] || printf '%s\n' -audiodev "wav,id=sound,path=$SOUND" -device ich9-intel-hda -device hda-output,audiodev=sound
     [ -z "${DISK2:-}" ] || printf '%s\n' \
         -drive "if=none,id=sys2,file=$DISK2,format=qcow2,discard=unmap,detect-zeroes=unmap" \
@@ -213,7 +215,7 @@ case "${1:-}" in
     install) shift; find_ovmf; cmd_install "$@" ;;
     resume) shift; find_ovmf; cmd_resume "$@" ;;
     run) shift; find_ovmf; cmd_run "$@" ;;
-    again) shift; find_ovmf; boot_run "$(realpath "${1:?rundir}")" ;;
+    again) shift; find_ovmf; boot_run "$@" ;;
     shot) shift; cmd_shot "$@" ;;
     *) sed -n '2,17p' "$0"; exit 1 ;;
 esac
