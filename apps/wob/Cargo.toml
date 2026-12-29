@@ -3,6 +3,7 @@ name = "wob"
 version = "0.1.0"
 edition = "2024"
 description = "Set up, build and test Windows on btrfs"
+license = "LGPL-3.0-or-later"
 publish = false
 
 [dependencies]
