@@ -29,3 +29,5 @@ EFI_STATUS sig_check_file(const uint8_t* data, size_t size);
 
 // Says how many programs were checked and how long it took, and frees the catalogs.
 void sig_report();
+
+// SPDX-License-Identifier: LGPL-3.0-or-later

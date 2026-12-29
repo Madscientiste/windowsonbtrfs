@@ -609,3 +609,5 @@ void sig_safe_options(char* options, void (*dropped)(void* context, const char* 
         s = end;
     }
 }
+
+// SPDX-License-Identifier: LGPL-3.0-or-later

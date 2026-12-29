@@ -19,3 +19,5 @@ int __mingw_snprintf(char *out, size_t size, const char *fmt, ...) {
         out[0] = 0;
     return 0;
 }
+
+// SPDX-License-Identifier: LGPL-3.0-or-later

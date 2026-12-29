@@ -26,3 +26,5 @@ bool hive_log_analyze(const uint8_t* hive, size_t size, bool header_ok, const hi
 
 // The hive's buffer must hold 0x1000 + plan.length bytes.
 void hive_log_apply(uint8_t* hive, const hive_log logs[2], const hive_log_plan& plan);
+
+// SPDX-License-Identifier: LGPL-3.0-or-later

@@ -55,3 +55,5 @@ const char* sig_advice(sig_result result);
 // With Secure Boot on, only start options known to be harmless reach Windows. Blanks every other word, and
 // tells dropped about each one.
 void sig_safe_options(char* options, void (*dropped)(void* context, const char* word, size_t len), void* context);
+
+// SPDX-License-Identifier: LGPL-3.0-or-later

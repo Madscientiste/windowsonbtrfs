@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Make a base VM that boots Windows from btrfs through Quibble, from an NTFS base VM.
-# Usage: tools/lab/to-btrfs.sh VM master|pr144
-# Output: a new base VM named VM-btrfs-<quibble version>, for tools/lab/vm.sh run
+# Usage: tools/lab/to-btrfs.sh VM
+# Output: a new base VM named VM-btrfs-converted, for tools/lab/vm.sh run
 #
 # Needs system/bootloader/build.sh and tools/converter/build.sh first. Needs no root: every step
 # works on disk image files.
@@ -10,13 +10,13 @@ set -euo pipefail
 use_btrfs_progs
 find_ovmf
 
-SRC="${1:?usage: to-btrfs.sh VM master|pr144}"
-QUIBBLE="${2:?usage: to-btrfs.sh VM master|pr144}"
+SRC="${1:?usage: to-btrfs.sh VM}"
+QUIBBLE="$LAB/bootloader"
 BASE="$LAB/vms/$SRC"
-DST="$LAB/vms/$SRC-btrfs-$QUIBBLE"
+DST="$LAB/vms/$SRC-btrfs-converted"
 N2B="$LAB/tools/ntfs2btrfs/ntfs2btrfs"
 [ -f "$BASE/os.txt" ] || die "no finished base VM named $SRC"
-[ -f "$LAB/quibble/$QUIBBLE/quibble.efi" ] || die "run system/bootloader/build.sh $QUIBBLE first"
+[ -f "$QUIBBLE/quibble.efi" ] || die "run system/bootloader/build.sh first"
 [ -x "$N2B" ] || die "run tools/converter/build.sh first"
 [ ! -e "$DST" ] || die "$DST already exists"
 
@@ -69,7 +69,7 @@ python3 -I "$ROOT/tools/lab/check-signatures.py" "$TMP/files/Windows/System32/nt
     "$TMP"/files/Windows/System32/drivers/*.sys || die "the conversion damaged system files"
 UUID="$(btrfs inspect-internal dump-super "$TMP/windows.raw" | awk '$1 == "fsid" { print $2 }')"
 
-echo "[4/5] Building the new disk with Quibble $QUIBBLE"
+echo "[4/5] Building the new disk with our boot loader"
 truncate -s "$SIZE" "$TMP/disk.raw"
 sfdisk --quiet "$TMP/disk.raw" <"$TMP/table.txt"
 # On a btrfs host the new disk shares the partition's blocks, which takes no extra space.
@@ -91,7 +91,7 @@ Windows="Windows ${SRC#win}"
 [Windows]
 SystemPath=btrfs($UUID)\\Windows
 INI
-put_quibble "$TMP/disk.raw@@$((ESP * 512))" "$LAB/quibble/$QUIBBLE" "$NEW/freeldr.ini"
+put_quibble "$TMP/disk.raw@@$((ESP * 512))" "$QUIBBLE" "$NEW/freeldr.ini"
 
 echo "[5/5] Saving it as $(basename "$DST")"
 qemu-img convert -c -m 8 -W -o compression_type=zstd -O qcow2 "$TMP/disk.raw" "$NEW/disk.qcow2"
