@@ -169,7 +169,8 @@ stops if `win11-btrfs-patched` already exists.
 ## Open your Linux files
 
 Windows shows the btrfs disks of a Linux as drives, and needs no setup for them. It can read them, but not write to
-them. [The installer's page](../apps/installer/README.md#what-happens-on-the-stick) says how to allow writes on one disk.
+them. [The installer's page](../apps/installer/README.md#what-happens-on-the-stick) says how to allow
+writes on one disk. Make a backup of that disk first.
 
 A private file of Linux stays private. The first account of a new Windows is linked to the first user of the Linux, so
 it can open that user's files. [This page](permissions.md) has all the rules.

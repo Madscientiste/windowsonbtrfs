@@ -32,16 +32,20 @@ causes it, stopping is safe enough for now, and the items below come later.
 ## Installing and updating
 
 - **A real computer:** the first test puts a second Windows in free space, beside the systems that are there.
-- **More choices in the installer:** replace an old Windows, load a driver, and pick the Windows edition.
+- **More choices in the installer:** its screens can't replace an old Windows, load a driver, or pick the Windows edition
+  yet.
+- **Secure Boot on during the installation:** today it must be off until the first start.
 - **Updates of our driver and boot loader:** a small Windows program that finds a new version, takes a snapshot and asks
-  before it installs.
+  before it installs. It keeps the old version, for when Windows doesn't start with the new one.
 
 ## Bigger projects
 
 - **Speed of small writes and of many small files:** the numbers are in [status.md](status.md#speed).
-- **Signing by Microsoft:** so that Windows trusts the driver without our own policy file.
+- **Signing by Microsoft:** so that Windows trusts the driver without a file signed with your own key.
 - **Our own driver and boot loader in Rust:** they must pass every test that today's pass. The
   [tool survey](research/toolchain-survey.md) and the [notes on how Windows 11 starts](research/win11-boot-handoff.md)
   are the preparation.
+- **One command that checks the code:** `wob check` will check the format of every language and run the tests that need no
+  VM. A commit hook will run it too.
 - **BitLocker:** disk encryption for a Windows on btrfs.
 - **Hidden file transactions:** other programs see the changes only once they are confirmed, as on NTFS.

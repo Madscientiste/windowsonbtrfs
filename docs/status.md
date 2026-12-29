@@ -10,7 +10,8 @@ All of this was tested on Windows 11, in [virtual machines](#test-machines). Not
 
 - **Installer:** a USB stick installs Windows 11 in the free space of a disk, beside a Linux or another Windows. Both
   still start. The copy takes about 8 minutes.
-- **Boot menu:** it starts Windows, one of its snapshots, or the backup start.
+- **Boot menu:** it starts Windows or one of its snapshots. A "backup start" uses only our boot loader, for when the
+  normal start fails.
 - **Secure Boot:** Windows starts with it on, with your own keys. The [guide](guide.md#use-secure-boot) says how.
 - **Memory integrity and Hyper-V:** both run in the normal start.
 - **NVMe and SATA disks:** Windows starts from both.
@@ -18,20 +19,24 @@ All of this was tested on Windows 11, in [virtual machines](#test-machines). Not
 **Keep your files safe**
 
 - **Snapshots:** a broken Windows starts again from an older state.
-- **Power cuts:** no write that Windows had called safe was lost, in 20 cuts of the VM. Nor in 36 harder ones, which
-  also drop what a disk still had in its own memory.
-- **A disk that stops answering:** programs wait for up to a minute, then `C:` becomes read-only. A failed flush does
-  that at once.
-- **A damaged index:** btrfs keeps two copies, and Windows starts with either one. A file's own data has only one copy.
-- **A full disk:** Windows says so, keeps the older files, and works again after a delete.
+- **Power cuts:** no write that Windows had called safe was lost in 20 cuts of the VM. The same holds for 36 harder
+  cuts, which also lose what the disk still had in its own memory.
+- **A disk that stops answering:** programs wait for up to a minute, then `C:` becomes read-only. When the disk can't
+  confirm that it kept what it was sent, that happens at once.
+- **A damaged index:** btrfs keeps two copies of its index, and Windows starts when the first one is damaged. On a SATA
+  SSD, there is only one copy. A file's own data always has only one.
+- **A full disk:** Windows says so when about 1.3 GB is left, keeps the older files, and works again after a delete.
 - **Hibernation:** Windows goes on where it was. If Linux changed the Windows disk in between, Windows starts fresh.
+- **File transactions:** these are groups of file changes that all happen, or none does. A cancelled one is undone, also
+  after a power cut.
 
 **Daily use**
 
 - **Windows Update:** the December 2026 update (KB5143899) installs.
 - **Programs:** Chrome, VS Code, VLC and FL Studio.
-- **WSL 2:** Ubuntu runs, and its files are whole after two restarts.
-- **Windows' own parts:** Store apps, Windows Search, and optional features such as Telnet.
+- **WSL 2 and Docker Desktop:** Ubuntu and Docker run, and their files are whole after two restarts.
+- **Windows' own parts:** built-in apps such as Notepad, Windows Search, and optional features such as Telnet.
+- **Low memory:** Windows works through a long shortage, with its page file on btrfs.
 - **Resizing `C:`:** [`wob-resize`](../apps/resize/README.md) shrinks and grows it.
 
 **Share with Linux**
@@ -55,22 +60,23 @@ All of this was tested on Windows 11, in [virtual machines](#test-machines). Not
   [This page](alternatives.md) says what to use instead.
 - **Resizing with Windows' own tools:** use `wob-resize`.
 - **Crash dumps:** when Windows crashes, it can't save its memory for later study.
-- **Hiding a file transaction:** other programs see its changes before they are confirmed.
+- **Hiding a file transaction:** other programs see the changes before the whole group is confirmed.
 - **Tasks from before Windows Vista:** the part that reads their old format doesn't start. Normal scheduled tasks work.
 - **Long names:** a name can have 255 bytes. That is about 85 Japanese characters, against 255 on NTFS.
 - **A warning when `C:` becomes read-only:** programs get an error, but Windows shows no message. A restart ends it.
 
 **Programs**
 
-- **Docker Desktop:** its service can fail at the second start after its installation. Later starts work.
+- **Docker Desktop, right after its installation:** when the network doesn't answer, its service can be too late at the
+  second start. Later starts work.
 - **Windows Defender:** it used three times more processor time than on NTFS in one measured start. We don't know why.
 
 **Linux disks in Windows**
 
 - **USB and hot-plug disks:** Windows shows no drive for a btrfs on two partitions there.
 - **After a crash of Linux:** Windows doesn't show the last files that Linux saved, until Linux has started once.
-- **Names that Windows refuses:** a file named `a:b` or `what?` shows in its folder, but doesn't open. Of `README` and
-  `Readme` in one folder, Windows opens only the first.
+- **Names that Windows refuses:** a file named `a:b` or `what?` shows in its folder, but doesn't open. When a
+  folder holds both `README` and `Readme`, Windows opens only the first.
 - **Files open during hibernation:** if Linux changed one, open it again. A program that maps such a file into its
   memory after waking up can still see old parts of it.
 
@@ -78,6 +84,7 @@ All of this was tested on Windows 11, in [virtual machines](#test-machines). Not
 
 - A real computer.
 - A yearly Windows version upgrade.
+- Installing an app from the Microsoft Store.
 - A power cut on a real disk.
 - The light sleep of recent laptops (Modern Standby).
 - A Linux btrfs on a single partition of a USB disk.
