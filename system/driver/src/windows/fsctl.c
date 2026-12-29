@@ -2739,8 +2739,6 @@ NTSTATUS drop_volume(device_extension* Vcb, PVPB newvpb, PIRP Irp) {
 
     flush_fcb_caches(Vcb);
 
-    ExReleaseResourceLite(&Vcb->tree_lock);
-
     // The volume device belongs to the next mount. This one may stay much longer, for its open files.
     if (Vcb->vde) {
         if (Vcb->vde->mounted_device == voldev)
@@ -2748,6 +2746,8 @@ NTSTATUS drop_volume(device_extension* Vcb, PVPB newvpb, PIRP Irp) {
 
         Vcb->vde = NULL;
     }
+
+    ExReleaseResourceLite(&Vcb->tree_lock);
 
     IoAcquireVpbSpinLock(&irql);
 
@@ -3281,6 +3281,12 @@ static NTSTATUS add_device(device_extension* Vcb, PIRP Irp, KPROCESSOR_MODE proc
 
     if (!NT_SUCCESS(Status)) {
         ERR("do_write returned %08lx\n", Status);
+        goto end;
+    }
+
+    // The volume can be dropped while the new disk was looked at.
+    if (!Vcb->vde) {
+        Status = STATUS_VOLUME_DISMOUNTED;
         goto end;
     }
 

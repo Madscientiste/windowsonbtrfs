@@ -64,7 +64,8 @@ know the layout of the data that the loader passes.
   Linux stays private, as in [permissions.md](permissions.md). The test takes the disk away twice while Windows
   runs, once with a file open: the drive comes back each time.
 - **Linux changes its disk while Windows hibernates:** Windows keeps its open programs, and shows the changes. A
-  file of that disk that was open must be opened again.
+  file of that disk that was open must be opened again. One gap is left: a program that maps such a file into its
+  memory after waking up can still see old parts of it.
 - **File features:** most work as on NTFS. The failures are listed below.
 - **Installing Windows parts:** Telnet and WSL install and stay on after a reboot.
 - **Real programs:** Chrome, VS Code and VLC install from the internet, work, and still work after a restart.
