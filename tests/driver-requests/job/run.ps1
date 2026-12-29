@@ -32,6 +32,21 @@ Set-Content C:\lab\tmp\other.txt 'anybody may write'
 Set-Content C:\lab\results\root-owned.txt 'root'
 & C:\lab\as-user.ps1 admin
 Step review2
+# For the third review: files that a user may only read.
+New-Item -ItemType Directory -Force C:\lab\ow | Out-Null
+foreach ($n in 'readable1', 'readable2', 'readable3', 'readable4') {
+    $f = "C:\lab\ow\$n.txt"
+    Set-Content $f "text of $n"
+    $acl = New-Object Security.AccessControl.FileSecurity
+    $acl.SetAccessRuleProtection($true, $false)
+    foreach ($sid in 'S-1-5-32-544', 'S-1-5-18') { $acl.AddAccessRule((New-Object Security.AccessControl.FileSystemAccessRule((New-Object Security.Principal.SecurityIdentifier $sid), 'FullControl', 'Allow'))) }
+    $acl.AddAccessRule((New-Object Security.AccessControl.FileSystemAccessRule((New-Object Security.Principal.SecurityIdentifier 'S-1-5-32-545'), 'ReadAndExecute', 'Allow')))
+    [IO.File]::SetAccessControl($f, $acl)
+}
+Set-Content C:\lab\ow\readable4.txt -Stream s 'text of the stream'
+Step review3
+$sizes = Get-ChildItem C:\lab\ow | ForEach-Object { "$($_.Name) $($_.Length)" }
+Say "WINDOWS review3 sizes $($sizes -join ', '), stream $((Get-Item C:\lab\ow\readable4.txt -Stream s).Length)"
 Step mknod
 Start-Sleep -Seconds 40
 Writable 'mknod'

@@ -483,7 +483,36 @@ public static class T {
         return St(s);
     }
     // ---- third review ----
+    [StructLayout(LayoutKind.Sequential)] struct USTR { public ushort Length; public ushort MaximumLength; public IntPtr Buffer; }
+    [StructLayout(LayoutKind.Sequential)] struct OATTR { public int Length; public IntPtr RootDirectory; public IntPtr ObjectName; public uint Attributes; public IntPtr SecurityDescriptor; public IntPtr Qos; }
+    [DllImport("ntdll.dll")] static extern int NtCreateFile(out IntPtr h, uint access, ref OATTR oa, out IOSB iosb, IntPtr alloc, uint attrs, uint share, uint disp, uint options, IntPtr ea, uint ealen);
     [DllImport("kernel32.dll")] static extern IntPtr VirtualAlloc(IntPtr a, UIntPtr size, uint type, uint prot);
+    const uint SYNC = 0x100000;
+
+    // disp: 0 supersede, 1 open, 4 overwrite
+    static int NtOpen(string path, uint access, uint disp, out IntPtr h) {
+        USTR us = new USTR();
+        us.Length = (ushort)(path.Length * 2); us.MaximumLength = (ushort)(path.Length * 2 + 2); us.Buffer = Marshal.StringToHGlobalUni(path);
+        IntPtr pus = Marshal.AllocHGlobal(16); Marshal.StructureToPtr(us, pus, false);
+        OATTR oa = new OATTR(); oa.Length = 48; oa.ObjectName = pus; oa.Attributes = 0x40;
+        IOSB io;
+        return NtCreateFile(out h, access, ref oa, out io, IntPtr.Zero, 0x80, 7, disp, 0x60, IntPtr.Zero, 0);
+    }
+    static string OpenTry(string path, uint access, uint disp) {
+        IntPtr h;
+        int s = NtOpen(@"\??\" + path, access, disp, out h);
+        if (s == 0) CloseHandle(h);
+        return St(s);
+    }
+    // Files of the administrator that a user may read, opened with "overwrite" or "supersede" and asking for no write.
+    public static string Overwrite() {
+        string d = @"C:\lab\ow";
+        IntPtr h = CreateFileW(d + @"\readable2.txt", 0x80000000, 7, IntPtr.Zero, CREATE_ALWAYS, 0, IntPtr.Zero);
+        string r = "create-always for reading " + (h == Bad ? "refused " + Marshal.GetLastWin32Error() : "allowed");
+        if (h != Bad) CloseHandle(h);
+        return r + ", overwrite " + OpenTry(d + @"\readable1.txt", 0x80 | SYNC, 4) + ", supersede " + OpenTry(d + @"\readable3.txt", 0x80 | SYNC, 0) +
+               ", overwrite of a stream " + OpenTry(d + @"\readable4.txt:s", 0x80 | SYNC, 4);
+    }
 
     // One thread asks for the disk usage while another writes a huge count into the answer.
     public static volatile bool Stop;
@@ -554,7 +583,14 @@ switch ($Step) {
         Run 'hard-link-private' { [T]::HardLink() }
         Run 'sticky-delete' { [T]::Sticky() }
     }
+    'review3' {
+        Run 'overwrite' { [T]::Overwrite() }
+    }
     'usage' { Run 'race' { [T]::UsageRace(90) } }
+    'admin3' {
+        Run 'linux-home' { [T]::LinuxOne('C:\lab\home2', 1000, 0x41ED) + ', ' + [T]::LinuxOne('C:\lab\home2\shared.txt', 1000, 0x81B6) }
+        Run 'store-alias' { try { $o = & "$env:LOCALAPPDATA\Microsoft\WindowsApps\winget.exe" --version 2>&1; "winget exit $LASTEXITCODE $o" } catch { "winget failed: $(($_.Exception.Message -split 'At ')[0])" } }
+    }
     'mknod' { Run 'inode' { [T]::MknodInode() } }
     'zero' { Run 'past-the-end' { [T]::Zero() } }
     'csum' { Run 'reserved-space' { [T]::Csum() } }
