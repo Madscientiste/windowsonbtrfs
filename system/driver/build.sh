@@ -3,7 +3,7 @@
 # Usage: system/driver/build.sh
 # Output: .lab/winbtrfs/btrfs.sys
 # BUILD=NAME keeps a build apart, in .lab/winbtrfs-NAME/, so two people can build at once.
-# DEFINE=NAME builds with that macro set, such as TXF_TEST: see docs/transactions.md.
+# DEFINE=NAME builds with that macro set, such as TXF_TEST (docs/transactions.md) or SLOW_REMOVAL=10 (tests/README.md).
 set -euo pipefail
 . "$(dirname "$0")/../../tools/lab/env.sh"
 OUT="$LAB/winbtrfs${BUILD:+-$BUILD}"

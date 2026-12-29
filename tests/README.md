@@ -70,6 +70,9 @@ with `KEEP=1` to look at the disks. A test makes small disks on top of a base VM
   that Windows knows which partition it was started from. Windows must also use AVX, the wide
   registers of the processor. It then writes a 50 MB file, reboots, and checks
   that the file is intact.
+  Run it with a driver from `DEFINE=SLOW_REMOVAL=10 system/driver/build.sh` too. When that driver hears that a
+  partition left, it waits 10 ms first. On a busy computer that happens by itself, in about 1 start of 90.
+  Windows must still find its disk.
 - **`start-features/test.sh VM`:** asks Windows what its boot loader gave it: processor fixes, a new kernel
   address at each start, the TPM's record of the start. It then turns on Hyper-V and memory integrity. Both
   must run after a restart. Run it on the NTFS VM too: Microsoft's own loader passes.
