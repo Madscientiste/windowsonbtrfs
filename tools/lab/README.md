@@ -71,7 +71,8 @@ They are in [../../tests](../../tests/README.md).
 3. `tools/lab/update-driver.sh win11-btrfs` makes the base VM `win11-btrfs-patched`, with the driver from
    `system/driver/build.sh`. Tests run on `win11-btrfs`; give them `--vm win11-btrfs-patched` to try a new driver.
 
-After a new Quibble build, `tools/lab/update-bootloader.sh win11-btrfs` puts it in that VM without installing again.
+After a new Quibble build, `tools/lab/update-bootloader.sh win11-btrfs-patched` puts it in that VM without installing
+again. It writes into the VM itself, so only give it a VM that you made.
 
 `tools/lab/to-btrfs.sh win11` converts an NTFS base VM instead, into `win11-btrfs-converted`.
 
