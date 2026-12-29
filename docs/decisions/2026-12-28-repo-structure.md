@@ -1,6 +1,6 @@
 # How the repository is organized
 
-Shaade agreed to this on 2026-12-28. The folders move after everything is merged into `main`.
+Why the folders are the way they are.
 
 ## The folders
 
@@ -40,11 +40,3 @@ docs/            only what covers several parts
 - **No checks on GitHub for now:** `wob check` and a commit hook run on the developer's machine.
 - **Quality rules live in `wob check`:** format and lint every language, run the tests that need no VM, a reason
   for each `unsafe` block, and a warning for files over about 400 lines.
-
-## The order
-
-1. Merge everything into `main`.
-2. Move the folders without changing code.
-3. Bring in the boot menu design, then replace the driver patches with real code, then the boot loader's.
-4. Add `wob check` and the commit hook.
-5. Write the docs on the final structure.

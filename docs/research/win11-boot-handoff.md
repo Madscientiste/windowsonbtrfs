@@ -1,6 +1,6 @@
 # Windows 11 boot handoff: what a winload replacement must change
 
-Written on 2026-12-26 for step 5 of [the plan](../plan.md). Research only: no VM was run.
+Written on 2026-12-26, for a [boot loader of our own in Rust](../roadmap.md#bigger-projects). Research only: no VM was run.
 
 Quibble was read at commit `7402412` (2024-06-23), the latest on its default branch.
 Line numbers below refer to that commit.

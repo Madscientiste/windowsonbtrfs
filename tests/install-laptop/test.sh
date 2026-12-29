@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Installs Windows on btrfs on a computer with two disks, laid out like Shaade's laptop:
+# Installs Windows on btrfs on a laptop with two disks and two systems:
 #   disk 0: free space where an NTFS partition was, and the current Windows on NTFS
 #   disk 1: an Arch Linux on one btrfs over two partitions, swap, and the only boot partition, which both systems share
 # The new Windows must reach the desktop from its own boot entry. The Linux must not change, and the old Windows must start.

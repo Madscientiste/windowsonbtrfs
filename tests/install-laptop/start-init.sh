@@ -1,5 +1,5 @@
 #!/bin/busybox sh
-# The first program of the Linux that Limine starts. Like the laptop's, it lives on one btrfs over two partitions.
+# The first program of the Linux that Limine starts. It lives on one btrfs over two partitions.
 /bin/busybox --install -s /bin
 export PATH=/bin
 mount -t proc proc /proc

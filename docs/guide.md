@@ -9,6 +9,10 @@ Boot. The last part says what to do [when Windows doesn't start](#when-windows-d
 
 ## Install
 
+> [!WARNING]
+> We don't recommend converting an existing Windows from NTFS to btrfs. It mostly works, but it may cause unknown
+> issues or leave Windows in a bad state. Install a new Windows, as below.
+
 These steps install Windows on btrfs in a virtual machine named `win11-btrfs`, on your Linux computer.
 
 **You need:** Linux with KVM, [Docker](https://docs.docker.com/get-docker/), [Rust](https://rustup.rs) and
@@ -160,6 +164,14 @@ tools/lab/update-driver.sh win11-btrfs
 
 It starts from the Windows you installed. What you changed in `my-windows` is not in it. The script
 stops if `win11-btrfs-patched` already exists.
+
+## Open your Linux files
+
+Windows shows the btrfs disks of a Linux as drives, and needs no setup for them. It can read them, but not write to
+them. [The installer's page](../apps/installer/README.md#what-happens-on-the-stick) says how to allow writes on one disk.
+
+A private file of Linux stays private. The first account of a new Windows is linked to the first user of the Linux, so
+it can open that user's files. [This page](permissions.md) has all the rules.
 
 ## Resize C:
 
