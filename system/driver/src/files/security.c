@@ -1084,8 +1084,9 @@ NTSTATUS fcb_get_new_sd(fcb* fcb, file_ref* parfileref, ACCESS_STATE* as) {
 
     ExAcquireResourceSharedLite(parfileref->fcb->Header.Resource, true);
 
+    // As NTFS: what comes from the folder is marked inherited, so that icacls /inheritance:r can take it away.
     Status = SeAssignSecurityEx(parfileref->fcb->sd, as->SecurityDescriptor, (void**)&fcb->sd, NULL, fcb->type == BTRFS_FT_DIR,
-                                SEF_SACL_AUTO_INHERIT, &as->SubjectSecurityContext, IoGetFileObjectGenericMapping(), PagedPool);
+                                SEF_DACL_AUTO_INHERIT | SEF_SACL_AUTO_INHERIT, &as->SubjectSecurityContext, IoGetFileObjectGenericMapping(), PagedPool);
 
     ExReleaseResourceLite(parfileref->fcb->Header.Resource);
 
