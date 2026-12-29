@@ -1,6 +1,6 @@
 # Contributing
 
-Thank you for helping. This page says how to report a problem, send a change, and the rules for using AI.
+Thank you for helping. This page says how to report a problem and how to send a change. It also has the rules for using AI.
 
 ## Report a bug or suggest an idea
 
@@ -45,7 +45,7 @@ You may use AI, under strict rules. A pull request that breaks one of them is cl
 - Gemini 4 Neon
 - GPT-6 Astra
 
-To use another model, ask first, with the form for ideas. Any model may review a change.
+To use another model, ask first, with the "Ask for a feature" form. Any model may review a change.
 
 **The rules:**
 
