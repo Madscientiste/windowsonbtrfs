@@ -407,6 +407,8 @@ static EFI_STATUS initialize_loader_block(EFI_BOOT_SERVICES* bs, loader_store* s
     else
         *str = 0;
 
+    strcpy(&str[strlen(str)], " NOGUIBOOT");
+
     loader_block.LoadOptions = str;
 
     *va = (uint8_t*)*va + (STACK_SIZE * EFI_PAGE_SIZE);
