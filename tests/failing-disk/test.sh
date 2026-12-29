@@ -2,6 +2,7 @@
 # Failing disk test: an NVMe disk refuses every write for a while, as after a loose contact or a reset.
 # 1. The disk comes back after 15 seconds. Programs wait, no save fails, and C: stays writable.
 # 2. The disk stays away. A program must get an error for its save, and nothing that was called safe may be lost.
+# 3. One sector stays bad, and every other write works. A program must still get an error, instead of waiting for ever.
 # Windows itself waits long enough for a SATA disk, so the test uses NVMe, where it gives up at once.
 # Usage: tests/failing-disk/test.sh VM   (a VM on btrfs)
 set -euo pipefail
@@ -49,15 +50,22 @@ grep -aq '^END failed=0' "$serial" ||
     die "FAIL: saves failed while the disk was away for 15 seconds: $(grep -a '^FAILED\|^END' "$serial" | tr -d '\r')"
 check 1
 
-start 2
-qmp fail-writes on
-for ((t = 0; t < 120; t++)); do
-    sleep 1
-    ! grep -aq '^FAILED' "$serial" || break
-done
-sleep 5
-qmp quit
-wait "$pid" || true
-grep -aq '^FAILED' "$serial" || die "FAIL: Windows never told the program that its save failed"
-check 2
-echo "PASS: a short failure costs nothing, and safe files survive a long one."
+# refused ROUND [SECTOR]: refuses writes until a program gets an error, then cuts the power.
+refused() {
+    start "$1"
+    qmp fail-writes on "${@:2}"
+    for ((t = 0; t < 120; t++)); do
+        sleep 1
+        ! grep -aq '^FAILED' "$serial" || break
+    done
+    sleep 5
+    qmp quit
+    wait "$pid" || true
+    grep -aq '^FAILED' "$serial" || die "FAIL: round $1: Windows never told the program that its save failed"
+    check "$1"
+}
+
+refused 2
+partition="$(sed -n 's/^.*STARTS AT \([0-9]*\).*$/\1/p' "$RUN/linux-2.log")"
+refused 3 "$((partition + 64 * 2048))" # btrfs keeps its spare superblock at 64 MB
+echo "PASS: a short failure costs nothing, and safe files survive a long one and a bad sector."

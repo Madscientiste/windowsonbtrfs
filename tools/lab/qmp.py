@@ -5,6 +5,7 @@ Usage:
   qmp.py SOCKET screenshot OUT.png   save what the VM's screen shows
   qmp.py SOCKET quit                 stop the VM at once
   qmp.py SOCKET fail-writes on|off   make the disk of a VM with FAILABLE=1 refuse all writes
+  qmp.py SOCKET fail-writes on N     the same, but only for writes that touch sector N (of 512 bytes)
   qmp.py SOCKET ping                 exit 0 if the VM is running
 """
 import json
@@ -68,12 +69,16 @@ def main():
     elif action == "fail-writes":
         below = "disk"
         if sys.argv[3] == "on":
-            below = "refuse"
+            sector = sys.argv[4:5]
+            below = "-".join(["refuse", *sector])
+            error = {"event": "none", "iotype": "write", "errno": 5, "once": False}
+            if sector:
+                error["sector"] = int(sector[0])
             # QEMU keeps the layer after "off", so it may be there already.
             if not any(n["node-name"] == below for n in cmd(f, "query-named-block-nodes")):
                 cmd(f, "blockdev-add", **{
                     "driver": "blkdebug", "node-name": below, "image": "disk",
-                    "inject-error": [{"event": "none", "iotype": "write", "errno": 5, "once": False}]})
+                    "inject-error": [error]})
         cmd(f, "blockdev-reopen", options=[{"driver": "raw", "node-name": "sys", "file": below}])
     elif action == "ping":
         pass  # connecting was the test
