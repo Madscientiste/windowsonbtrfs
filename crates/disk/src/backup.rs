@@ -5,7 +5,7 @@ use std::io::{Read, Seek, SeekFrom, Write};
 
 use anyhow::{Context, Result, ensure};
 
-use crate::gpt::{self, Header};
+use crate::gpt::{self, Header, Partition};
 
 const PART: usize = 512;
 
@@ -91,8 +91,8 @@ fn current(disk: &mut (impl Read + Seek), sector: u64, size: u64) -> Result<Opti
     Ok(None)
 }
 
-/// Puts a copy back. `size` is the size of the disk in bytes. Without `replace`, it refuses to lose a partition that the
-/// copy does not have, and a disk that it can't recognise. `sync` makes the disk keep what was written so far.
+/// Puts a copy back. `size` is the size of the disk in bytes. Without `replace`, it refuses to lose or move a partition,
+/// and a disk that it can't recognise. `sync` makes the disk keep what was written so far.
 pub fn restore<D: Read + Write + Seek>(
     disk: &mut D,
     sector: u64,
@@ -118,12 +118,19 @@ pub fn restore<D: Read + Write + Seek>(
         let lost: Vec<_> = now
             .partitions(&list)
             .into_iter()
-            .filter(|(id, _)| kept.iter().all(|(other, _)| other != id))
-            .map(|(_, name)| format!("\"{name}\""))
+            .filter(|now| {
+                let same = |old: &Partition| (old.id, old.first, old.last) == (now.id, now.first, now.last);
+                !kept.iter().any(same)
+            })
+            .map(|now| {
+                let size = now.last.saturating_sub(now.first).saturating_add(1).saturating_mul(sector) >> 20;
+                format!("\"{}\" ({size} MiB)", now.name)
+            })
             .collect();
         ensure!(
             lost.is_empty(),
-            "these partitions are newer than the copy, and would be lost: {}. Add --replace if you are sure",
+            "these partitions were made, moved or resized after the copy, and it would undo that: {}. \
+             Add --replace if you are sure",
             lost.join(", ")
         );
     }
@@ -249,6 +256,18 @@ mod tests {
         assert!(error.to_string().contains("\"music\""));
         put_back(&mut newer, 512, &copy, true).unwrap();
         assert!(newer == disk(512));
+    }
+
+    #[test]
+    fn a_resized_partition_is_not_put_back_silently() {
+        let copy = save(&mut Cursor::new(disk(512)), 512).unwrap();
+        let mut entries = list(&[(1, "Windows"), (2, "arch")]);
+        entries[128 + 40] = 9;
+        let mut resized = disk_with(512, &entries);
+        let error = put_back(&mut resized, 512, &copy, false).unwrap_err();
+        assert!(error.to_string().contains("\"arch\"") && !error.to_string().contains("\"Windows\""));
+        put_back(&mut resized, 512, &copy, true).unwrap();
+        assert!(resized == disk(512));
     }
 
     #[test]
