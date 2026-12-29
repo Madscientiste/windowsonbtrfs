@@ -1,0 +1,26 @@
+name: Ask for a feature
+description: Something Windows on btrfs should support.
+labels: [enhancement]
+body:
+  - type: textarea
+    id: goal
+    attributes:
+      label: What do you want to do?
+      description: Tell what you need it for, with one real example.
+      placeholder: I want to open the photos of my Linux from Windows, without a restart.
+    validations:
+      required: true
+  - type: textarea
+    id: today
+    attributes:
+      label: What do you do today instead?
+      placeholder: I copy them to a USB stick.
+  - type: dropdown
+    id: need
+    attributes:
+      label: How much do you need it?
+      options:
+        - I can't use the project without it
+        - It would be nice to have
+    validations:
+      required: true
