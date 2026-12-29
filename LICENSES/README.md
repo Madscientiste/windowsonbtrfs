@@ -20,16 +20,17 @@ These parts keep the licence of the project they come from:
 | The driver's `blake2b-ref.c` and `blake2-impl.h` | [BLAKE2](https://github.com/BLAKE2/BLAKE2), by Samuel Neves | CC0, OpenSSL or Apache 2.0 |
 | The driver's `sha256.c` | [sha-2](https://github.com/amosnier/sha-2) | public domain |
 | The LZO code in the driver's `compress.c` | LZO, by Markus Oberhumer, and Reimar Doeffinger | LGPL 3 or later, as the file says |
-| The driver's `fsrtl.c` | [ReactOS](https://github.com/reactos/reactos) | LGPL 2.1 or later |
-| `system/bootloader/` | [Quibble](https://github.com/maharmstone/quibble) and [btrfs-efi](https://github.com/maharmstone/btrfs-efi), by Mark Harmstone | LGPL 3 or later |
+| The driver's `fsrtl.c`, and a few definitions in `ubtrfs.c` | [ReactOS](https://github.com/reactos/reactos) | LGPL 2.1 or later |
+| A few lines in the driver's `shellext/main.cpp` | [Wine](https://github.com/wine-mirror/wine) | LGPL 2.1 or later |
+| `system/bootloader/` | [Quibble](https://github.com/maharmstone/quibble) and [btrfs-efi](https://github.com/maharmstone/btrfs-efi), by Mark Harmstone. [Windows 11 support](https://github.com/maharmstone/quibble/pull/144) by Jorgen Lundman and others | LGPL 3 or later |
 | The boot loader's `libs/xxhash.c` and `xxhash.h` | [xxHash](https://github.com/Cyan4973/xxHash), by Yann Collet | BSD 2-clause |
 | The boot loader's `libs/tinymt32.cpp` and `tinymt32.h` | [TinyMT](https://github.com/MersenneTwister-Lab/TinyMT), by Mutsuo Saito and Makoto Matsumoto | BSD 3-clause |
-| The boot loader's `src/btrfs/lzo.c` | LZO 0.22, by Markus Oberhumer | LGPL, as the file says |
+| The boot loader's `src/btrfs/lzo.c` | LZO 0.22, by Markus Oberhumer | LGPL 2 or later |
 | The `btrfs.h` file of the driver and of the boot loader | WinBtrfs, by Mark Harmstone | public domain |
 | `tools/converter/patches/` | [Ntfs2btrfs](https://github.com/maharmstone/ntfs2btrfs), by Mark Harmstone | [GPL 2](GPL-2.0.txt) or later |
 | `tools/lab/btrfs-progs/patches/` | [btrfs-progs](https://github.com/kdave/btrfs-progs) | [GPL 2](GPL-2.0.txt) only |
 | `apps/installer/screens/src/icons.blood` | [Fluent System Icons](https://github.com/microsoft/fluentui-system-icons), by Microsoft | [MIT](MIT-fluent-icons.txt) |
-| `tools/lab/fetch-windows.sh` | [quickemu](https://github.com/quickemu-project/quickemu) | [MIT](MIT-quickemu.txt) |
+| The catalogue lookup in `tools/lab/fetch-windows.sh` | [quickemu](https://github.com/quickemu-project/quickemu) | [MIT](MIT-quickemu.txt) |
 
 ## Not covered
 
@@ -55,7 +56,11 @@ The build scripts also download code and fonts. These parts end up inside the bo
 | [gnu-efi](https://github.com/ncroxon/gnu-efi) 4.0.4, only its header files | BSD 3-clause |
 | [Selawik](https://github.com/microsoft/Selawik) 1.01, a font by Microsoft | SIL Open Font License 1.1 |
 
-The installer's screens hold Selawik too. The Rust programs hold the libraries listed in `Cargo.lock`.
+The installer's screens, `stick.exe`, hold the standard library of [Blood](https://github.com/anomalyco/blood)
+0.0.25, under the MIT licence. Two Selawik font files lie beside them. The Rust programs hold the libraries listed
+in `Cargo.lock`, and Rust's own standard library. Programs built with GCC also hold small parts of GCC and
+mingw-w64.
+
 The USB stick also holds three ready-made files of WinBtrfs 1.10: `mkbtrfs.exe`, `ubtrfs.dll` and
 `shellbtrfs.dll`.
 

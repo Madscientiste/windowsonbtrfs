@@ -189,7 +189,8 @@ This project stands on three programs by **Mark Harmstone**:
 - **[WinBtrfs](https://github.com/maharmstone/btrfs):** the btrfs driver for Windows. Our driver is
   WinBtrfs with our fixes.
 - **[Quibble](https://github.com/maharmstone/quibble):** the boot loader that starts Windows from btrfs.
-  Ours is Quibble with our fixes.
+  Ours is Quibble with [Windows 11 support](https://github.com/maharmstone/quibble/pull/144)
+  by Jorgen Lundman and others, and our fixes.
 - **[Ntfs2btrfs](https://github.com/maharmstone/ntfs2btrfs):** turns an NTFS disk into btrfs. Our
   converter is Ntfs2btrfs with our fixes.
 
