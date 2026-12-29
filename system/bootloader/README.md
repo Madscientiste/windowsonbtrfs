@@ -30,15 +30,52 @@ that entry has no `/MSLOADER`.
 **Two disks with the same btrfs ID**, such as a copy made with `dd`, are not supported. Our loader, Microsoft's
 loader and the driver could each pick another one. Unplug the copy before you start Windows.
 
-## The files
+## Where things are
 
-- **`picker.cpp`:** the boot menu, with each Windows and its snapshots.
-- **`hivelog.cpp`:** repairs the Windows registry after a power cut.
-- **`sigcheck.cpp`:** checks the signature of each program the loader loads, when Secure Boot is on.
-  `sigload.cpp` is its firmware side. The design is in [../../docs/loader-signatures.md](../../docs/loader-signatures.md).
-- **`keys/`:** the certificates that the check trusts. `build.sh` adds the one of our btrfs driver.
-- **`mbedtls-config.h`:** the parts of the Mbed TLS library that the check needs.
-- **`patches/`:** our changes to Quibble's own files.
-- **`build.sh`:** downloads Quibble, applies the patches and builds it.
+`git blame` on a line leads to the commit that says why it is there. For the time before the folders, use
+`git log --follow FILE`.
 
-`cargo wob build bootloader` writes to `.lab/quibble/`. Then `tools/lab/update-bootloader.sh VM` puts it in a VM.
+**`src/start/`:** what happens after a choice in the menu.
+
+- `boot.cpp`: the start itself. It hands over to Microsoft's loader, or loads Windows by itself.
+- `peload.cpp`: loads the kernel and the drivers. `apiset.cpp` loads the table that names Windows' libraries.
+- `funcoverride.cpp`: picks the version of some kernel functions that fits the processor.
+- `reg.cpp`: reads the Windows registry. `hivelog.cpp` repairs it after a power cut.
+- `hw.cpp`: finds the disks and the rest of the hardware. `mem.cpp`: memory.
+- `debug.cpp`: for a kernel debugger over the network.
+
+**`src/menu/`:** what a person sees.
+
+- `picker.cpp`: the boot menu, with each Windows and its snapshots.
+- `menu.cpp`: reads `freeldr.ini`, the list of menu entries, and finds the snapshots of each Windows. It also
+  draws the simple text menu. `print.cpp` draws text.
+
+**`src/signatures/`:** checks each program that our loader loads, when Secure Boot is on.
+
+- `sigcheck.cpp`: the check. `sigload.cpp`: its firmware side.
+  [This page](../../docs/loader-signatures.md) has the design.
+- `keys/`: the certificates that the check trusts. `build.sh` adds the one of our btrfs driver.
+  One script there checks that certificate, and one turns all of them into code.
+- `mbedtls-config.h`: the parts of the Mbed TLS library that the check needs.
+
+**`src/btrfs/`:** the btrfs reader, `btrfs.efi`. It gives the firmware access to a btrfs disk. It only writes
+to `hiberfil.sys`.
+
+**In `src/` itself:** what the parts share. `win.h` describes what Windows expects from a loader.
+`quibbleproto.h` is how the loader talks to the btrfs reader. `src/btrfs/` has a copy, so change both.
+
+**`libs/`:** small libraries from others: zlib, zstd, xxHash and a random number generator (TinyMT). The large ones
+are downloaded by `build.sh`, each pinned to one version.
+
+`cargo wob build bootloader` writes to `.lab/bootloader/`. Then `tools/lab/update-bootloader.sh VM` puts it in a VM.
+
+## Where it comes from
+
+Quibble is by Mark Harmstone (https://github.com/maharmstone/quibble, commit c830ce7), with Windows 11 support by
+Jorgen Lundman and others. The btrfs reader is https://github.com/maharmstone/btrfs-efi, commit 75d1593. A fix from
+a newer version does not come in by itself. Bring in what we want by hand, one commit per fix.
+
+**Licence:** all of it, our changes from December 2026 included, is under the LGPL, version 3 or later. Its text is
+in [LICENCE](LICENCE). It builds on the GPL, whose text is in [LICENCE.GPL](LICENCE.GPL). The code in `libs/` has its
+own licence, at the top of its files or beside them. `src/btrfs/lzo.c` comes from LZO 0.22 by Markus Oberhumer,
+from 1996, which was under the LGPL. The downloaded libraries have their own licences too.

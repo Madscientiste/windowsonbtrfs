@@ -582,7 +582,7 @@ in the driver.
 
 ### Which name a program gets
 
-`system/driver/src/name-policy.c` holds the rules, in this order:
+`system/driver/src/windows/name-policy.c` holds the rules, in this order:
 
 1. **Drivers and Windows' kernel:** "Btrfs".
 2. **32-bit programs:** "NTFS". The driver can't see which file asks in them.

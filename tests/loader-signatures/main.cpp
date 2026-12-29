@@ -18,7 +18,7 @@
 #include <random>
 #include <string>
 #include <vector>
-#include "../../system/bootloader/sigcheck.h"
+#include "../../system/bootloader/src/signatures/sigcheck.h"
 
 using bytes = std::vector<uint8_t>;
 namespace fs = std::filesystem;
