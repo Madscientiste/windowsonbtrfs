@@ -45,9 +45,9 @@ with `KEEP=1` to look at the disks. A test makes small disks on top of a base VM
   an older Windows on NTFS and a free space. The second disk holds an Arch Linux and the only boot
   partition, which all systems share. The new Windows must reach the desktop, the Linux must not change,
   and the older Windows must still start.
-- **`data-drive/test.sh`:** Linux makes an 8 GiB btrfs disk with zstd compression
-  and 212 seed files. Windows installs WinBtrfs 1.10, reads the seed files, then writes,
-  renames, deletes, links and snapshots files. Linux then runs `btrfs check` with data
+- **`data-drive/test.sh VM`:** Linux makes an 8 GiB btrfs disk with zstd compression
+  and 212 seed files. Windows reads the seed files, then writes, renames, deletes, links and
+  snapshots files. A VM on btrfs does this with our driver, one on NTFS with the original WinBtrfs 1.10. Linux then runs `btrfs check` with data
   checksums and reads every file back with `btrfs restore`. The report is `report.md` in
   the run folder.
 - **`reserved-space/test.sh VM`:** a program can reserve space for a file before it writes. The test makes 90

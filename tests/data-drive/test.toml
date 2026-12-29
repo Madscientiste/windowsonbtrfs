@@ -1,3 +1,3 @@
 summary = "Windows and Linux share a btrfs data disk"
 layer = "features"
-args = ["win11"]
+args = ["{vm}"]
