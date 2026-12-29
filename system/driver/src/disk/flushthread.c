@@ -8432,10 +8432,6 @@ static void write_failed(device_extension* Vcb, NTSTATUS Status) {
     ERR("write failed with %08lx, dropping into readonly mode\n", Status);
     Vcb->readonly = true;
     FsRtlNotifyVolumeEvent(Vcb->root_file, FSRTL_VOLUME_FORCED_CLOSED);
-
-    // Without this message, the user would only see programs fail to save.
-    UNICODE_STRING name = RTL_CONSTANT_STRING(L"C:");
-    IoRaiseInformationalHardError(STATUS_LOST_WRITEBEHIND_DATA, Vcb->boot_volume ? &name : NULL, NULL);
 }
 
 NTSTATUS do_write(device_extension* Vcb, PIRP Irp) {

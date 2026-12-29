@@ -87,7 +87,7 @@ with `KEEP=1` to look at the disks. A test makes small disks on top of a base VM
   give an error, never wrong data. It then reads disks with made-up contents, to catch crashes. It takes about
   20 seconds, and needs the boot loader's sources from one build.
 - **`failing-disk/test.sh VM`:** an NVMe disk refuses every write. When it comes back after 15 seconds, no save may
-  have failed. When it stays away, Windows must say it, and Linux must find every file that Windows called safe.
+  have failed. When it stays away, the program must get an error, and Linux must find every file that Windows called safe.
 - **`damaged-copies/test.sh VM`:** the same with a real Windows. It damages the first copy of every index block of
   the disk, then the first superblock (the block that the rest is found from). Each time, Windows must start and
   find its files as they were.

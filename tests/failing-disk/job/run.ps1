@@ -27,7 +27,9 @@ for ($i = 0; $clock.Elapsed.TotalSeconds -lt $seconds; $i++) {
         $port.Write("`nSAFE $i`n")
     } catch {
         $failed++
-        if ($failed -eq 1) { $port.Write("`nFAILED $i $($_.Exception.InnerException.Message)`n") }
+        $why = $_.Exception.InnerException.Message
+        if ($why -ne $last) { $port.Write("`nFAILED $i after $([int]$clock.Elapsed.TotalSeconds) s: $why`n") }
+        $last = $why
     }
     Start-Sleep -Milliseconds 200
 }
