@@ -1856,6 +1856,9 @@ NTSTATUS do_tree_writes(device_extension* Vcb, LIST_ENTRY* tree_writes, bool no_
 
     ExFreePool(wtc);
 
+    if (!NT_SUCCESS(Status))
+        return Status;
+
     if (raid56) {
         c = NULL;
 
@@ -2508,7 +2511,6 @@ static NTSTATUS prepare_superblocks(device_extension* Vcb, write_superblocks_con
 
 static NTSTATUS write_superblocks(device_extension* Vcb, write_superblocks_context* context) {
     LIST_ENTRY* le;
-    NTSTATUS Status = STATUS_SUCCESS;
 
     begin_disk_write();
 
@@ -2544,10 +2546,10 @@ static NTSTATUS write_superblocks(device_extension* Vcb, write_superblocks_conte
         }
 
         if (!NT_SUCCESS(stripe->Status))
-            Status = stripe->Status;
+            return stripe->Status;
     }
 
-    return Status;
+    return STATUS_SUCCESS;
 }
 
 static NTSTATUS flush_changed_extent(device_extension* Vcb, chunk* c, changed_extent* ce,
