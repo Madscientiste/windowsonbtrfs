@@ -1775,6 +1775,8 @@ static NTSTATUS rename_stream_to_file(device_extension* Vcb, file_ref* fileref, 
     fileref->fcb->rewrite_extents = true;
     fileref->fcb->reparse_xattr_changed = ofr->fcb->reparse_xattr_changed;
     fileref->fcb->ea_changed = ofr->fcb->ea_changed;
+    fileref->fcb->kernel_ea_on_disk = ofr->fcb->kernel_ea_on_disk;
+    fileref->fcb->kernel_ea_seq = ofr->fcb->kernel_ea_seq;
     fileref->fcb->prop_compression_changed = ofr->fcb->prop_compression_changed;
     fileref->fcb->xattrs_changed = ofr->fcb->xattrs_changed;
     fileref->fcb->created = ofr->fcb->created;
