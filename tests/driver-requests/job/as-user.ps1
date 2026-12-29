@@ -692,6 +692,279 @@ public static class T {
         CloseHandle(h);
         return first + ", race done";
     }
+
+    // For the fourth review: requests that a save could not write, and a token that changes during a request.
+    [DllImport("kernel32.dll")] static extern uint GetCurrentThreadId();
+    [DllImport("kernel32.dll", SetLastError = true)] static extern IntPtr OpenThread(uint access, bool inherit, uint tid);
+    [DllImport("kernel32.dll")] static extern IntPtr GetCurrentProcess();
+    [DllImport("advapi32.dll", SetLastError = true)] static extern bool OpenProcessToken(IntPtr proc, uint access, out IntPtr tok);
+    [DllImport("advapi32.dll", SetLastError = true)] static extern bool DuplicateTokenEx(IntPtr tok, uint access, IntPtr sa, int level, int type, out IntPtr dup);
+    [DllImport("advapi32.dll", SetLastError = true, EntryPoint = "SetThreadToken")] static extern bool SetTokenOf(ref IntPtr thread, IntPtr tok);
+    [DllImport("advapi32.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern bool ConvertStringSecurityDescriptorToSecurityDescriptorW(string s, uint rev, out IntPtr sd, out uint len);
+    [DllImport("ntdll.dll")] static extern int NtSetSecurityObject(IntPtr h, uint info, IntPtr sd);
+    [DllImport("ntdll.dll")] static extern int NtQueryDirectoryFile(IntPtr h, IntPtr ev, IntPtr apc, IntPtr ctx, out IOSB io, IntPtr buf, uint len, int cls, byte single, IntPtr name, byte restart);
+
+    // NtCreateFile by name, or relative to a handle. options 0x20 is synchronous, 0x1 a folder, 0x40 a file.
+    static int NtAt(IntPtr root, string name, uint access, uint disp, uint options, out IntPtr h) {
+        USTR us = new USTR();
+        us.Length = (ushort)(name.Length * 2); us.MaximumLength = (ushort)(name.Length * 2 + 2); us.Buffer = Marshal.StringToHGlobalUni(name);
+        IntPtr pus = Marshal.AllocHGlobal(16); Marshal.StructureToPtr(us, pus, false);
+        OATTR oa = new OATTR(); oa.Length = 48; oa.RootDirectory = root; oa.ObjectName = pus; oa.Attributes = 0x40;
+        IOSB io;
+        return NtCreateFile(out h, access, ref oa, out io, IntPtr.Zero, 0x80, 7, disp, options, IntPtr.Zero, 0);
+    }
+    static int Subvol(IntPtr dir, string name) {
+        byte[] nb = Encoding.Unicode.GetBytes(name);
+        IntPtr i = Mem(12 + nb.Length, 0);
+        Marshal.WriteInt16(i, 8, (short)nb.Length); Marshal.Copy(nb, 0, IntPtr.Add(i, 10), nb.Length);
+        return Fsctl(dir, 0x2220A9, i, (uint)(12 + nb.Length), IntPtr.Zero, 0);
+    }
+    // The user's own token, at identification level: it may name the user, not act as the user.
+    static IntPtr IdentToken() {
+        IntPtr tok, ident;
+        OpenProcessToken(GetCurrentProcess(), 0x000E, out tok);
+        DuplicateTokenEx(tok, 0x02000000, IntPtr.Zero, 1, 2, out ident);
+        return ident;
+    }
+    public static string SubvolIdent() {
+        IntPtr d = Open(Dir, 0x100007, BACKUP);
+        string r = "normal " + St(Subvol(d, "sv-plain"));
+        bool set = SetThreadToken(IntPtr.Zero, IdentToken());
+        int s = Subvol(d, "sv-ident");
+        RevertToSelf();
+        r += ", identification (set " + set + ") " + St(s) + ", normal again " + St(Subvol(d, "sv-plain2"));
+        CloseHandle(d);
+        return r;
+    }
+    // One thread asks for new subvolumes. Another switches that thread's token between none and an identification
+    // token, so that a driver that looks twice may see two different callers.
+    static volatile uint raceTid;
+    static volatile bool raceStop;
+    static volatile int protectedAt;
+    public static string SubvolRace(int seconds) {
+        IntPtr d = Open(Dir, 0x100007, BACKUP), ident = IdentToken();
+        int tries = 0, other = 0, last = 0;
+        Thread a = new Thread(() => {
+            raceTid = GetCurrentThreadId();
+            Thread.Sleep(200);
+            for (int n = 0; !raceStop; n++) {
+                int s = Subvol(d, "race" + n);
+                tries++;
+                if (s == unchecked((int)0xC00000A2)) { protectedAt = tries; break; }
+                if (s != 0 && s != unchecked((int)0xC00000A5)) { other++; last = s; }
+            }
+        });
+        a.Start();
+        while (raceTid == 0) Thread.Sleep(1);
+        IntPtr ta = OpenThread(0x0080, false, raceTid);
+        Thread b = new Thread(() => {
+            while (!raceStop && protectedAt == 0) { SetTokenOf(ref ta, ident); SetTokenOf(ref ta, IntPtr.Zero); }
+            SetTokenOf(ref ta, IntPtr.Zero);
+        });
+        b.Start();
+        DateTime end = DateTime.Now.AddSeconds(seconds);
+        while (DateTime.Now < end && protectedAt == 0) Thread.Sleep(500);
+        raceStop = true; a.Join(); b.Join();
+        CloseHandle(d);
+        if (protectedAt != 0) return "request " + protectedAt + " answered 'write protected'";
+        return "no request answered 'write protected', other answers " + other + (other > 0 ? " (last " + St(last) + ")" : "");
+    }
+
+    static byte[] TagBlock(int len) {
+        byte[] b = new byte[len];
+        BitConverter.GetBytes(0x8000001Bu).CopyTo(b, 0); BitConverter.GetBytes((ushort)(len - 8)).CopyTo(b, 4);
+        for (int i = 8; i < len; i++) b[i] = 0x41;
+        return b;
+    }
+    static int SetReparse(IntPtr h, byte[] b) {
+        IntPtr i = Marshal.AllocHGlobal(b.Length); Marshal.Copy(b, 0, i, b.Length);
+        return Fsctl(h, 0x900A4, i, (uint)b.Length, IntPtr.Zero, 0);
+    }
+    // 16216 bytes is the most that one tree node of 16 KB holds as the xattr user.reparse.
+    public static string BigReparse() {
+        string r = "";
+        foreach (int len in new int[] { 16216, 16217, 16384 }) {
+            IntPtr h = NewFile("rp-" + len + ".bin");
+            r += "file " + len + " " + St(SetReparse(h, TagBlock(len))) + ", ";
+            CloseHandle(h);
+        }
+        Directory.CreateDirectory(Dir + @"\rp-dir");
+        IntPtr dh = Open(Dir + @"\rp-dir", 0x100180, BACKUP);
+        r += "folder 16384 " + St(SetReparse(dh, TagBlock(16384)));
+        CloseHandle(dh);
+        return r;
+    }
+    static int OneEa(IntPtr h, int valuelen) {
+        byte[] nb = Encoding.ASCII.GetBytes("BIGONE");
+        int len = 8 + nb.Length + 1 + valuelen;
+        IntPtr b = Mem(len, 0x42);
+        Marshal.WriteInt32(b, 0, 0); Marshal.WriteByte(b, 4, 0); Marshal.WriteByte(b, 5, (byte)nb.Length); Marshal.WriteInt16(b, 6, (short)valuelen);
+        Marshal.Copy(nb, 0, IntPtr.Add(b, 8), nb.Length); Marshal.WriteByte(b, 8 + nb.Length, 0);
+        IOSB io;
+        return NtSetEaFile(h, out io, b, (uint)len);
+    }
+    // The EAs are saved as the xattr user.EA: one EA named BIGONE may have 16206 bytes.
+    public static string BigEa() {
+        string r = "";
+        foreach (int len in new int[] { 16206, 16207, 30000 }) {
+            IntPtr h = NewFile("ea-" + len + ".bin");
+            r += (r.Length > 0 ? ", " : "") + len + " bytes " + St(OneEa(h, len));
+            CloseHandle(h);
+        }
+        return r;
+    }
+    static string Aces(string ace, int n) { StringBuilder b = new StringBuilder(); for (int i = 0; i < n; i++) b.Append(ace.Replace("#", i.ToString())); return b.ToString(); }
+    static int SetDacl(IntPtr h, string sddl) {
+        IntPtr sd; uint len;
+        if (!ConvertStringSecurityDescriptorToSecurityDescriptorW(sddl, 1, out sd, out len)) return -1;
+        return NtSetSecurityObject(h, 4, sd);
+    }
+    static string Me() { return System.Security.Principal.WindowsIdentity.GetCurrent().User.Value; }
+    // Rules of 100 and of 600 entries on the user's own file. Each entry is 36 bytes.
+    public static string BigSd() {
+        string r = "";
+        foreach (int n in new int[] { 100, 600 }) {
+            File.WriteAllText(Dir + @"\sd-" + n + ".txt", "x");
+            IntPtr h = Open(Dir + @"\sd-" + n + ".txt", 0x60000, 0);
+            r += (r.Length > 0 ? ", " : "") + n + " entries " + St(SetDacl(h, "D:P(A;;FA;;;" + Me() + ")" + Aces("(A;;FR;;;S-1-5-21-1-2-3-#)", n)));
+            CloseHandle(h);
+        }
+        return r;
+    }
+    static int Child(string name, uint options) {
+        IntPtr c;
+        int s = NtAt(IntPtr.Zero, @"\??\" + name, 0x100080, 2, options, out c);
+        if (s == 0) CloseHandle(c);
+        return s;
+    }
+    // The rules of a new folder can be larger than its folder's. For an administrator, the entry for CREATOR OWNER
+    // also becomes one for Administrators, the owner. So the folder gets the largest rules that the driver takes, and
+    // a new folder inside must be refused. For a normal user Windows merges that entry with the user's own.
+    // Entries of S-1-5-21-1-2-3-n take 36 bytes, and shorter accounts down to S-1-9-n take 20.
+    public static string InheritedSd() {
+        string d = Dir + @"\sd-grow", rules = "D:P(A;OICI;FA;;;" + Me() + ")(A;OICI;FR;;;CO)" + Aces("(A;OICI;FR;;;S-1-5-21-1-2-3-#)", 420);
+        Directory.CreateDirectory(d);
+        IntPtr h = Open(d, 0x60000, BACKUP);
+        int s = SetDacl(h, rules), n = 1000;
+        while (s == 0 && SetDacl(h, rules + "(A;OICI;FR;;;S-1-5-21-1-2-3-" + n + ")") == 0)
+            rules += "(A;OICI;FR;;;S-1-5-21-1-2-3-" + n++ + ")";
+        foreach (string shorter in new string[] { "S-1-5-21-1-2-", "S-1-5-21-1-", "S-1-5-21-", "S-1-9-" }) {
+            string more = rules + "(A;OICI;FR;;;" + shorter + n++ + ")";
+            if (s == 0 && SetDacl(h, more) == 0) { rules = more; break; }
+        }
+        s = SetDacl(h, rules);
+        CloseHandle(h);
+        return "largest folder rules " + St(s) + ", new folder inside " + St(Child(d + @"\sub", 0x21));
+    }
+
+    static int RenameToData(IntPtr st) {
+        byte[] nb = Encoding.Unicode.GetBytes("::$DATA");
+        IntPtr ri = Mem(20 + nb.Length, 0);
+        Marshal.WriteByte(ri, 0, 1); Marshal.WriteInt32(ri, 16, nb.Length); Marshal.Copy(nb, 0, IntPtr.Add(ri, 20), nb.Length);
+        IOSB io;
+        return NtSetInformationFile(st, out io, ri, (uint)(20 + nb.Length), 10);
+    }
+    public static string StreamMake(string name) {
+        string f = Dir + @"\" + name;
+        File.WriteAllBytes(f, new byte[0]);
+        IntPtr st = CreateFileW(f + ":s", 0x40000000, 7, IntPtr.Zero, 1, 0, IntPtr.Zero);
+        byte[] text = Encoding.ASCII.GetBytes("text that was written into the stream");
+        uint done;
+        bool ok = WriteFile(st, text, (uint)text.Length, out done, IntPtr.Zero);
+        CloseHandle(st);
+        return "stream of " + done + " bytes " + ok;
+    }
+    // The stream of an empty file becomes the file's data, as on NTFS.
+    public static string StreamToData(string name) {
+        string f = Dir + @"\" + name;
+        IntPtr st = CreateFileW(f + ":s", 0x00110080, 7, IntPtr.Zero, OPEN_EXISTING, 0, IntPtr.Zero);
+        if (st == Bad) return "open of the stream failed " + Marshal.GetLastWin32Error();
+        int s = RenameToData(st);
+        CloseHandle(st);
+        return "rename " + St(s) + ", " + Read(f);
+    }
+    // A file with a second name keeps its old fcb under that name, so the rename is refused.
+    public static string StreamLinked() {
+        StreamMake("linked.txt");
+        bool linked = CreateHardLinkW(Dir + @"\linked2.txt", Dir + @"\linked.txt", IntPtr.Zero);
+        IntPtr st = CreateFileW(Dir + @"\linked.txt:s", 0x00110080, 7, IntPtr.Zero, OPEN_EXISTING, 0, IntPtr.Zero);
+        int s = RenameToData(st);
+        CloseHandle(st);
+        return "second name " + linked + ", rename " + St(s) + ", size " + Size(Dir + @"\linked2.txt");
+    }
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern bool CreateHardLinkW(string link, string existing, IntPtr sa);
+
+    // An administrator made legacy.exe as an older driver did: the reparse point is its data. A normal user empties
+    // it, writes a symbolic link into a stream, and makes that stream the file's data.
+    public static string Legacy(string f) {
+        IntPtr h, st;
+        string r = "overwrite " + St(NtAt(IntPtr.Zero, @"\??\" + f, 0x100080, 4, 0x200060, out h));
+        r += ", stream " + St(NtAt(h, ":s", 0x40110080, 2, 0x60, out st));
+        byte[] b = LinkData(@"C:\Windows\win.ini", 0);
+        uint w;
+        r += ", link written " + WriteFile(st, b, (uint)b.Length, out w, IntPtr.Zero);
+        CloseHandle(h);
+        r += ", rename " + St(RenameToData(st));
+        CloseHandle(st);
+        IntPtr q = Open(f, 0x80, REPARSE | BACKUP), o = Mem(16384, 0);
+        int s = Fsctl(q, 0x900A8, IntPtr.Zero, 0, o, 16384);
+        CloseHandle(q);
+        return r + ", now a symbolic link " + (s == 0 && (uint)Marshal.ReadInt32(o, 0) == 0xA000000C ? "yes" : "no");
+    }
+    public static string MakeLegacy(string f) {
+        File.WriteAllBytes(f, TagBlock(64));
+        IntPtr h = Open(f, 0x100180, REPARSE);
+        byte[] nb = Encoding.ASCII.GetBytes("user.DOSATTRIB"), vb = Encoding.ASCII.GetBytes("0x420");
+        IntPtr i = Mem(4 + nb.Length + vb.Length, 0);
+        Marshal.WriteInt16(i, 0, (short)nb.Length); Marshal.WriteInt16(i, 2, (short)vb.Length);
+        Marshal.Copy(nb, 0, IntPtr.Add(i, 4), nb.Length); Marshal.Copy(vb, 0, IntPtr.Add(i, 4 + nb.Length), vb.Length);
+        int s = Fsctl(h, 0x22210D, i, (uint)(4 + nb.Length + vb.Length), IntPtr.Zero, 0);
+        CloseHandle(h);
+        return St(s) + ", " + File.GetAttributes(f) + ", size " + Size(f);
+    }
+
+    // The list of reparse points, for administrators. A buffer that is reserved but has no memory must give an error.
+    public static string ReparseList() {
+        IntPtr h;
+        int s = NtAt(IntPtr.Zero, @"\??\C:\$Extend\$Reparse:$R:$INDEX_ALLOCATION", 0x100001, 1, 0x4020, out h);
+        if (s != 0) return "open " + St(s);
+        IntPtr none = VirtualAlloc(IntPtr.Zero, (UIntPtr)4096, 0x2000, 4), o = Mem(4096, 0);
+        IOSB io;
+        string r = "open 0x00000000, no memory " + St(NtQueryDirectoryFile(h, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, out io, none, 4096, 33, 0, IntPtr.Zero, 1));
+        s = NtQueryDirectoryFile(h, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, out io, o, 4096, 33, 0, IntPtr.Zero, 1);
+        CloseHandle(h);
+        return r + ", real buffer " + St(s) + (io.Information.ToInt64() > 0 ? " with entries" : " empty");
+    }
+
+    // One thread repeats a request whose answer the driver builds, while others write huge values into that answer.
+    public static string AnswerRace(IntPtr h, uint code, bool ioctl, int seconds) {
+        IntPtr o = VirtualAlloc(IntPtr.Zero, (UIntPtr)4096, 0x3000, 4);
+        IOSB io;
+        string first = St(ioctl ? NtDeviceIoControlFile(h, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, out io, code, IntPtr.Zero, 0, o, 4096)
+                                : Fsctl(h, code, IntPtr.Zero, 0, o, 4096));
+        bool stop = false;
+        Thread[] ts = new Thread[2];
+        for (int k = 0; k < ts.Length; k++) {
+            ts[k] = new Thread(() => { while (!stop) for (int i = 0; i < 64; i += 4) Marshal.WriteInt32(o, i, 0x7FFF0000); });
+            ts[k].Start();
+        }
+        DateTime end = DateTime.Now.AddSeconds(seconds);
+        while (DateTime.Now < end) {
+            if (ioctl) NtDeviceIoControlFile(h, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, out io, code, IntPtr.Zero, 0, o, 4096);
+            else Fsctl(h, code, IntPtr.Zero, 0, o, 4096);
+        }
+        stop = true;
+        foreach (Thread th in ts) th.Join();
+        CloseHandle(h);
+        return first + ", race done";
+    }
+    public static string DevicesRace(int seconds) { return AnswerRace(NewFile("devices.bin"), 0x2220BA, false, seconds); }
+    public static string FilesystemsRace(int seconds) { return AnswerRace(Open(@"\\.\Btrfs", 0, 0), 0x2220DE, true, seconds); }
+    public static string ScrubRace(int seconds) {
+        bool was;
+        RtlAdjustPrivilege(28, true, false, out was);
+        return AnswerRace(NewFile("scrub.bin"), 0x2220EA, false, seconds);
+    }
 }
 '@
 try { Add-Type -TypeDefinition $code -ErrorAction Stop } catch { Log "$Step compile failed: $($_.Exception.Message)"; exit 1 }
@@ -754,6 +1027,24 @@ switch ($Step) {
         Run 'txf-mark' { [T]::TxfMark() }
     }
     'usage' { Run 'race' { [T]::UsageRace(90) } }
+    'review4-subvol' { Run 'subvol-ident' { [T]::SubvolIdent() }; Run 'subvol-race' { [T]::SubvolRace(30) } }
+    'review4-reparse' { Run 'big' { [T]::BigReparse() } }
+    'review4-ea' { Run 'big' { [T]::BigEa() } }
+    'review4-sd' { Run 'big' { [T]::BigSd() } }
+    'review4-stream-make' { Run 'made' { [T]::StreamMake('settled.txt') } }
+    'review4-stream' {
+        Run 'settled' { [T]::StreamToData('settled.txt') + ", streams left $(@(Get-Item C:\lab\results\settled.txt -Stream * | Where-Object Stream -ne ':$DATA').Count)" }
+        Run 'fresh' { [T]::StreamMake('fresh.txt') + ', ' + [T]::StreamToData('fresh.txt') }
+        Run 'linked' { [T]::StreamLinked() }
+    }
+    'review4-legacy' { Run 'legacy' { [T]::Legacy('C:\lab\results\legacy.exe') }; Run 'list' { [T]::ReparseList() } }
+    'review4-races' { Run 'devices' { [T]::DevicesRace(30) }; Run 'filesystems' { [T]::FilesystemsRace(30) } }
+    'admin4' {
+        Run 'legacy' { [T]::MakeLegacy('C:\lab\results\legacy.exe') }
+        Run 'list' { [T]::ReparseList() }
+        Run 'scrub-race' { [T]::ScrubRace(30) }
+        Run 'inherited-rules' { [T]::InheritedSd() }
+    }
     'admin3' {
         Run 'linux-home' { [T]::LinuxOne('C:\lab\home2', 1000, 0x41ED) + ', ' + [T]::LinuxOne('C:\lab\home2\shared.txt', 1000, 0x81B6) }
         Run 'trailing-backslash' { New-Item -ItemType Directory -Force C:\lab\slash | Out-Null; Set-Content C:\lab\slash\f.txt 'x'; [T]::Slash('C:\lab\slash', "$env:LOCALAPPDATA\Microsoft\WindowsApps\winget.exe") }
