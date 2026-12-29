@@ -662,7 +662,8 @@ static unsigned int find_snapshots(const boot_option* opt, boot_option* out, uns
         memcpy(snap.options, opt->options, len);
         memcpy(&snap.options[len], s, p - s + 1);
 
-        for (at = num; at > 0 && sort[at - 1] < when; at--) {
+        // The list is in order of creation, so a copy from the same minute goes above its original.
+        for (at = num; at > 0 && sort[at - 1] <= when; at--) {
             sort[at] = sort[at - 1];
             out[at] = out[at - 1];
         }
@@ -690,7 +691,16 @@ static void add_snapshots() {
             new_selected = num;
 
         all[num++] = options[i];
-        num += find_snapshots(&options[i], &all[num], MAX);
+
+        // The backup entry of a Windows has the same snapshots, so list them once.
+        bool listed = false;
+        for (unsigned int j = 0; j < i; j++) {
+            if (options[i].system_path && options[j].system_path && !strcmp(options[i].system_path, options[j].system_path))
+                listed = true;
+        }
+
+        if (!listed)
+            num += find_snapshots(&options[i], &all[num], MAX);
     }
 
     options = all;
