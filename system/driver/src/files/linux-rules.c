@@ -163,26 +163,50 @@ void linux_rules_changed(fcb* fcb) {
         InterlockedIncrement(&fcb->Vcb->rules_version);
 }
 
-static NTSTATUS work_out_rules(file_ref* fileref, LONG version, PIRP Irp) {
-    fcb *fcb = fileref->fcb, *parent = fileref->parent->fcb;
-    SECURITY_DESCRIPTOR *folder, *old;
+// A copy of the rules of the folder that a file is in, so that the two are never locked together. It is NULL without a
+// folder. The caller holds fileref_lock.
+NTSTATUS copy_folder_rules(file_ref* fileref, SECURITY_DESCRIPTOR** out) {
+    fcb* parent;
     ULONG length;
     NTSTATUS Status = STATUS_SUCCESS;
 
-    // a copy, so that the folder and the file are never locked together
+    *out = NULL;
+
+    if (!fileref->parent)
+        return STATUS_SUCCESS;
+
+    parent = fileref->parent->fcb;
+
     ExAcquireResourceSharedLite(parent->Header.Resource, true);
 
-    length = RtlLengthSecurityDescriptor(parent->sd);
-    folder = ExAllocatePoolWithTag(PagedPool, length, ALLOC_TAG);
-    if (folder)
-        RtlCopyMemory(folder, parent->sd, length);
+    if (parent->sd) {
+        length = RtlLengthSecurityDescriptor(parent->sd);
+        *out = ExAllocatePoolWithTag(PagedPool, length, ALLOC_TAG);
+        if (*out)
+            RtlCopyMemory(*out, parent->sd, length);
+        else {
+            ERR("out of memory\n");
+            Status = STATUS_INSUFFICIENT_RESOURCES;
+        }
+    }
 
     ExReleaseResourceLite(parent->Header.Resource);
 
-    if (!folder) {
-        ERR("out of memory\n");
-        return STATUS_INSUFFICIENT_RESOURCES;
-    }
+    return Status;
+}
+
+static NTSTATUS work_out_rules(file_ref* fileref, LONG version, PIRP Irp) {
+    fcb* fcb = fileref->fcb;
+    SECURITY_DESCRIPTOR *folder, *old;
+    NTSTATUS Status;
+
+    Status = copy_folder_rules(fileref, &folder);
+    if (!NT_SUCCESS(Status))
+        return Status;
+
+    // Without a folder the rules would be open to everybody.
+    if (!folder)
+        return STATUS_INTERNAL_ERROR;
 
     ExAcquireResourceExclusiveLite(fcb->Header.Resource, true);
 

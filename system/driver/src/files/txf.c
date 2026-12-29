@@ -1784,8 +1784,12 @@ static NTSTATUS undo_moved(device_extension* Vcb, root* subvol, note_data* note,
     else {
         Status = move_across_directories(fr, NULL, old_parent, &utf8, &name, NULL);
 
-        if (NT_SUCCESS(Status))
+        if (NT_SUCCESS(Status)) {
             old_parent = NULL; // the file holds that reference now
+
+            if (fr->fcb->sd_linux)
+                linux_rules_changed(fr->fcb);
+        }
     }
 
     ExReleaseResourceLite(fr->fcb->Header.Resource);
