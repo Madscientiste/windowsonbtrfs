@@ -6319,6 +6319,12 @@ NTSTATUS fsctl_request(PDEVICE_OBJECT DeviceObject, PIRP* Pirp, uint32_t type) {
 
         if (!fcb || !IrpSp->FileObject->FsContext2 || fcb == fcb->Vcb->volume_fcb)
             return STATUS_INVALID_PARAMETER;
+
+        // The folder that stands for a subvolume inside a snapshot is one object for all of them, in the root tree.
+        // A change to it would go there.
+        if (fcb == fcb->Vcb->dummy_fcb && type != FSCTL_BTRFS_GET_FILE_IDS && type != FSCTL_BTRFS_GET_INODE_INFO &&
+            type != FSCTL_BTRFS_GET_XATTRS)
+            return STATUS_ACCESS_DENIED;
     }
 
     if (IrpSp->FileObject && IrpSp->FileObject->FsContext) {
