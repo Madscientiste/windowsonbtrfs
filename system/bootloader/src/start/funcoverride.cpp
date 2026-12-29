@@ -26,7 +26,7 @@
 #include "peloaddef.h"
 #include "misc.h"
 #include "quibble.h"
-#include "print.h"
+#include "menu/print.h"
 #include "funcoverride.h"
 
 // Total size of the KSCP sections (kernel/HAL retpoline and CFG dispatch code) of ntoskrnl.exe and hal.dll,

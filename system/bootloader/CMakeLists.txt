@@ -29,57 +29,58 @@ list(TRANSFORM MBEDTLS_FILES PREPEND ${MBEDTLS_DIR}/library/)
 list(TRANSFORM MBEDTLS_FILES APPEND .c)
 add_library(mbedcrypto STATIC ${MBEDTLS_FILES})
 target_include_directories(mbedcrypto PUBLIC ${MBEDTLS_DIR}/include)
-target_compile_definitions(mbedcrypto PUBLIC MBEDTLS_CONFIG_FILE="${CMAKE_SOURCE_DIR}/src/mbedtls-config.h")
+target_compile_definitions(mbedcrypto PUBLIC MBEDTLS_CONFIG_FILE="${CMAKE_SOURCE_DIR}/src/signatures/mbedtls-config.h")
 target_compile_options(mbedcrypto PRIVATE -ffreestanding -fno-builtin)
 
 configure_file(src/config.h.in config.h)
 
-add_executable(quibble src/apiset.cpp
-    src/boot.cpp
-    src/debug.cpp
-    src/funcoverride.cpp
-    src/hw.cpp
-    src/hivelog.cpp
-    src/mem.cpp
-    src/menu.cpp
-    src/picker.cpp
+add_executable(quibble src/start/apiset.cpp
+    src/start/boot.cpp
+    src/start/debug.cpp
+    src/start/funcoverride.cpp
+    src/start/hw.cpp
+    src/start/hivelog.cpp
+    src/start/mem.cpp
+    src/menu/menu.cpp
+    src/menu/picker.cpp
     src/misc.cpp
-    src/peload.cpp
-    src/reg.cpp
-    src/sigcheck.cpp
+    src/start/peload.cpp
+    src/start/reg.cpp
+    src/signatures/sigcheck.cpp
     ${CMAKE_BINARY_DIR}/sigkeys.cpp
-    src/sigload.cpp
-    src/tinymt32.cpp
-    src/print.cpp
-    src/font.s)
-target_include_directories(quibble PRIVATE src ${CMAKE_BINARY_DIR})
+    src/signatures/sigload.cpp
+    libs/tinymt32.cpp
+    src/menu/print.cpp
+    src/menu/font.s)
+target_include_directories(quibble PRIVATE src libs ${CMAKE_BINARY_DIR})
 target_compile_definitions(quibble PRIVATE __x86_64__)
 target_compile_options(quibble PRIVATE -ffreestanding -fno-exceptions -Wall -Wextra -Wno-address-of-packed-member
     -Werror=pointer-arith -Wno-dangling-reference)
-set_property(SOURCE src/font.s APPEND PROPERTY COMPILE_OPTIONS -Wa,-I${FONT_DIR})
+set_property(SOURCE src/menu/font.s APPEND PROPERTY COMPILE_OPTIONS -Wa,-I${FONT_DIR})
 target_link_options(quibble PRIVATE -nostartfiles -shared -Wl,--subsystem,10 -eefi_main)
 target_link_libraries(quibble freetype harfbuzz mbedcrypto)
 
-add_executable(btrfs btrfs/src/btrfs.c
-    btrfs/src/crc32c.c
-    btrfs/src/misc.c
-    btrfs/src/zlib/adler32.c
-    btrfs/src/zlib/deflate.c
-    btrfs/src/zlib/inffast.c
-    btrfs/src/zlib/inflate.c
-    btrfs/src/zlib/inftrees.c
-    btrfs/src/zlib/trees.c
-    btrfs/src/zlib/zutil.c
-    btrfs/src/lzo.c
-    btrfs/src/xxhash.c
-    btrfs/src/zstd/entropy_common.c
-    btrfs/src/zstd/error_private.c
-    btrfs/src/zstd/fse_decompress.c
-    btrfs/src/zstd/huf_decompress.c
-    btrfs/src/zstd/zstd_common.c
-    btrfs/src/zstd/zstd_ddict.c
-    btrfs/src/zstd/zstd_decompress.c
-    btrfs/src/zstd/zstd_decompress_block.c)
+add_executable(btrfs src/btrfs/btrfs.c
+    src/btrfs/crc32c.c
+    src/btrfs/misc.c
+    libs/zlib/adler32.c
+    libs/zlib/deflate.c
+    libs/zlib/inffast.c
+    libs/zlib/inflate.c
+    libs/zlib/inftrees.c
+    libs/zlib/trees.c
+    libs/zlib/zutil.c
+    src/btrfs/lzo.c
+    libs/xxhash.c
+    libs/zstd/entropy_common.c
+    libs/zstd/error_private.c
+    libs/zstd/fse_decompress.c
+    libs/zstd/huf_decompress.c
+    libs/zstd/zstd_common.c
+    libs/zstd/zstd_ddict.c
+    libs/zstd/zstd_decompress.c
+    libs/zstd/zstd_decompress_block.c)
+target_include_directories(btrfs PRIVATE libs)
 target_compile_options(btrfs PRIVATE -ffreestanding -Werror-implicit-function-declaration)
 target_link_options(btrfs PRIVATE -nostartfiles -shared -Wl,--subsystem,11 -eefi_main)
 

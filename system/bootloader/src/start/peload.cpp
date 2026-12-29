@@ -18,12 +18,12 @@
 #include <stddef.h>
 #include <string.h>
 #include "peload.h"
-#include "sigload.h"
+#include "signatures/sigload.h"
 #include "peloaddef.h"
 #include "misc.h"
 #include "quibble.h"
 #include "tinymt32.h"
-#include "print.h"
+#include "menu/print.h"
 #include "funcoverride.h"
 
 typedef struct {

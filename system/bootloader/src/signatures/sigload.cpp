@@ -6,9 +6,9 @@
 #include "sigcheck.h"
 #include "misc.h"
 #include "quibble.h"
-#include "print.h"
+#include "menu/print.h"
 
-// Made by system/bootloader/build.sh from the certificates in system/bootloader/keys and the driver's own.
+// Made by system/bootloader/build.sh from the certificates in system/bootloader/src/signatures/keys and the driver's own.
 extern const sig_cert sig_roots[];
 extern const size_t sig_root_count;
 

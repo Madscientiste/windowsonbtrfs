@@ -73,7 +73,7 @@ check mixed "$FIXTURES/code-use.exe" >/dev/null || fail "an unreadable certifica
 echo "The build refuses a driver certificate that the loader would not accept."
 cert small -newkey rsa:1024 -sha256 -addext extendedKeyUsage=codeSigning
 cert sha1 -newkey rsa:2048 -sha1 -addext extendedKeyUsage=codeSigning
-accepts="$ROOT/system/bootloader/keys/check-driver-cert.sh"
+accepts="$ROOT/system/bootloader/src/signatures/keys/check-driver-cert.sh"
 "$accepts" "$FIXTURES/code-use.pem" || fail "a good certificate was refused"
 for bad in "$FIXTURES/server-use.pem" "$FIXTURES/no-use.pem" "$TMP/curve.pem" "$TMP/small.pem" "$TMP/sha1.pem" \
     "$TMP/mixed/b.der"; do

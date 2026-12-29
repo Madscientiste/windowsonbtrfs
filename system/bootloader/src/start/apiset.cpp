@@ -19,9 +19,9 @@
 #include "quibble.h"
 #include "misc.h"
 #include "peload.h"
-#include "sigload.h"
+#include "signatures/sigload.h"
 #include "x86.h"
-#include "print.h"
+#include "menu/print.h"
 
 void* apiset;
 unsigned int apisetsize;

@@ -15,7 +15,7 @@ for path in sys.argv[1:]:
         sys.exit(f"{path}: expected one certificate, found {len(found)}")
     certs.append((path, base64.b64decode(found[0])))
 
-print('#include "sigcheck.h"\n')
+print('#include "signatures/sigcheck.h"\n')
 for i, (path, der) in enumerate(certs):
     print(f"// {path.rsplit('/', 1)[-1]}")
     print(f"static const uint8_t root{i}[] = {{{', '.join(str(b) for b in der)}}};")
