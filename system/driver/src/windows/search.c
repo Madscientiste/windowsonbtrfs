@@ -662,7 +662,8 @@ void remove_volume_child(_Inout_ _Requires_exclusive_lock_held_(_Curr_->child_lo
         if (vde->pdo->AttachedDevice)
             IoDetachDevice(vde->pdo);
 
-        if (vde->open_count == 0)
+        // Plug and Play deletes a device that it knows itself, in volume_remove.
+        if (vde->open_count == 0 && !pdode->volume_is_pdo)
             remove = true;
 
         ExReleaseResourceLite(&pdode->child_lock);
