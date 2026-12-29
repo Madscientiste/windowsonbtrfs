@@ -19,7 +19,7 @@ user causes it, stopping is safe enough for now, and the items below come later.
 
 ## Sharing files between Linux and Windows
 
-- **One shared btrfs drive that both can write:** for example with a work folder and a music folder. Before that, Windows
+- **One shared btrfs drive that both can write:** for example with a work folder and a music folder. Until then, Windows
   shows the disks of Linux read-only.
 
 ## Bigger projects

@@ -1,4 +1,4 @@
-"""Writes a boot list that starts with one entry. With AFTER, that entry must come after this other one before.
+"""Puts ENTRY first in the boot list. With AFTER, it stops if ENTRY already stands in front of AFTER.
 
 Usage: boot-order.py VARS.json OUT.json ENTRY [AFTER]   (files of virt-fw-vars, and parts of the entries' text)
 """
