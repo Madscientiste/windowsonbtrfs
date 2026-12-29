@@ -14,7 +14,7 @@ RUN="${RUN_DIR:-$LAB/runs/$(date +%Y%m%d-%H%M%S)-$VM-unplug-$BUS}"
 mkdir -p "$RUN"
 TMP="$(mktemp -d -p "$RUN")"
 # The VM must not outlive the test, nor use the disk after it is gone.
-trap 'python3 -I "$ROOT/tools/lab/qmp.py" "$RUN/vm/qmp.sock" quit 2>/dev/null; rm -rf "$TMP" "$RUN/vm/disk.qcow2"' EXIT
+trap 'python3 -I "$ROOT/tools/lab/qmp.py" "$RUN/vm/qmp.sock" quit 2>/dev/null || true; rm -rf "$TMP" "$RUN/vm/disk.qcow2"' EXIT
 disk="$TMP/linux.raw"
 qmp() { python3 -I "$ROOT/tools/lab/qmp.py" "$RUN/vm/qmp.sock" cmd "$@"; }
 
