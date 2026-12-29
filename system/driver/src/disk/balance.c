@@ -1104,6 +1104,7 @@ static NTSTATUS write_metadata_items(_Requires_exclusive_lock_held_(_Curr_->tree
     Status = do_tree_writes(Vcb, &tree_writes, true);
     if (!NT_SUCCESS(Status)) {
         ERR("do_tree_writes returned %08lx\n", Status);
+        write_failed(Vcb, Status); // the roots in memory already point to blocks that are not on the disk
         goto end;
     }
 

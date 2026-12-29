@@ -2,10 +2,11 @@
 
 use std::{
     ffi::c_void,
-    fs::{File, OpenOptions},
+    fs::{self, File, OpenOptions},
     io::{self, Read, Seek, SeekFrom, Write},
     mem::{size_of, zeroed},
     os::windows::io::AsRawHandle,
+    path::{Path, PathBuf},
     ptr::{null, null_mut},
 };
 
@@ -26,7 +27,7 @@ use windows_sys::{
     core::GUID,
 };
 
-use crate::gpt;
+use crate::{backup, gpt};
 
 pub const MAX_PARTITIONS: usize = 128;
 
@@ -198,8 +199,8 @@ pub fn read_at(file: &mut File, start: u64, size: usize) -> Result<Vec<u8>> {
     Ok(data)
 }
 
-/// Windows can write a wrong table on a disk that Linux partitioned. Returns the disk's sector size.
-pub fn correct_table(file: &mut File) -> Result<u64> {
+/// The size of a sector and of the whole disk, in bytes.
+fn geometry(file: &File) -> Result<(u64, u64)> {
     let mut geometry: DISK_GEOMETRY_EX = unsafe { zeroed() };
     request::<(), _>(
         file,
@@ -209,6 +210,53 @@ pub fn correct_table(file: &mut File) -> Result<u64> {
         "read the disk",
     )?;
     let sector = u64::from(geometry.Geometry.BytesPerSector);
+    Ok((sector, geometry.DiskSize as u64))
+}
+
+/// Keeps a copy of the partition table as a new file in `folder`. Returns that file.
+pub fn save_table(disk: u32, folder: &Path) -> Result<PathBuf> {
+    save_table_as("partition-table", disk, folder)
+}
+
+fn save_table_as(name: &str, disk: u32, folder: &Path) -> Result<PathBuf> {
+    let mut file = open_disk(disk, false).context("open the disk")?;
+    let sector = geometry(&file)?.0;
+    let copy = backup::save(&mut file, sector).context("save the partition table")?;
+    fs::create_dir_all(folder)?;
+    for number in 1.. {
+        let path = folder.join(format!("{name}-disk{disk}-{number}.gpt"));
+        match File::create_new(&path) {
+            Ok(mut out) => {
+                let written = out.write_all(&copy).and_then(|()| out.sync_all());
+                if written.is_err() {
+                    drop(out);
+                    fs::remove_file(&path).ok();
+                }
+                written.context("save the partition table")?;
+                return Ok(path);
+            }
+            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
+            Err(error) => return Err(error).context("save the partition table"),
+        }
+    }
+    unreachable!("a number is always free")
+}
+
+/// Puts a copy back. Returns where the table from just before is, if that one was whole.
+pub fn restore_table(disk: u32, file: &Path, replace: bool) -> Result<Option<PathBuf>> {
+    let copy = fs::read(file).with_context(|| format!("read {}", file.display()))?;
+    let folder = file.parent().context("the copy is in no folder")?;
+    let before = save_table_as("before-restore", disk, folder);
+    let mut file = open_disk(disk, true).context("open the disk")?;
+    let (sector, size) = geometry(&file)?;
+    backup::restore(&mut file, sector, size, &copy, replace, |file| file.sync_all())?;
+    update(&file)?;
+    Ok(before.ok())
+}
+
+/// Windows can write a wrong table on a disk that Linux partitioned. Returns the disk's sector size.
+pub fn correct_table(file: &mut File) -> Result<u64> {
+    let sector = geometry(file)?.0;
     let header = read_at(file, sector, sector as usize)?;
     let corrected = gpt::correction(&header, |at, size| read_at(file, at * sector, size))?;
     if let Some(header) = corrected {

@@ -9,6 +9,13 @@ use anyhow::{Context, Result, bail, ensure};
 /// Where Windows writes the list.
 pub const LIST: u64 = 2;
 
+pub struct Partition {
+    pub id: [u8; 16],
+    pub first: u64,
+    pub last: u64,
+    pub name: String,
+}
+
 pub struct Header {
     bytes: Vec<u8>,
     size: usize,
@@ -36,8 +43,32 @@ impl Header {
         u32::from_le_bytes(self.bytes[at..at + 4].try_into().expect("four bytes"))
     }
 
+    fn long(&self, at: usize) -> u64 {
+        u64::from(self.number(at)) | u64::from(self.number(at + 4)) << 32
+    }
+
     pub fn list_at(&self) -> u64 {
-        u64::from(self.number(72)) | u64::from(self.number(76)) << 32
+        self.long(72)
+    }
+
+    /// The sector of this header, and of the other one.
+    pub fn own_at(&self) -> u64 {
+        self.long(24)
+    }
+
+    pub fn other_at(&self) -> u64 {
+        self.long(32)
+    }
+
+    pub fn disk_id(&self) -> [u8; 16] {
+        self.bytes[56..72].try_into().expect("sixteen bytes")
+    }
+
+    /// Whether the header's own checksum is right.
+    pub fn is_whole(&self) -> bool {
+        let mut bytes = self.bytes[..self.size].to_vec();
+        bytes[16..20].fill(0);
+        crc32(&bytes) == self.number(16)
     }
 
     pub fn list_size(&self) -> Result<usize> {
@@ -47,6 +78,24 @@ impl Header {
             .context("the list of partitions has a strange size")
     }
 
+    pub fn partitions(&self, list: &[u8]) -> Vec<Partition> {
+        let size = (self.number(84) as usize).max(128);
+        list.chunks_exact(size)
+            .filter(|entry| entry[..16] != [0; 16])
+            .map(|entry| {
+                let name = entry[56..128].as_chunks::<2>().0.iter();
+                let name: Vec<u16> = name.map(|&c| u16::from_le_bytes(c)).take_while(|&c| c != 0).collect();
+                let sector = |at: usize| u64::from_le_bytes(entry[at..at + 8].try_into().expect("eight bytes"));
+                Partition {
+                    id: entry[16..32].try_into().expect("sixteen bytes"),
+                    first: sector(32),
+                    last: sector(40),
+                    name: String::from_utf16_lossy(&name),
+                }
+            })
+            .collect()
+    }
+
     pub fn matches(&self, list: &[u8]) -> bool {
         crc32(list) == self.number(88)
     }
@@ -54,6 +103,29 @@ impl Header {
     /// The header, with the place where the list really is.
     pub fn point_to(mut self, list_at: u64) -> Vec<u8> {
         self.bytes[72..80].copy_from_slice(&list_at.to_le_bytes());
+        self.sealed()
+    }
+
+    #[cfg(test)]
+    pub fn with_disk_id(mut self, id: [u8; 16]) -> Vec<u8> {
+        self.bytes[56..72].copy_from_slice(&id);
+        self.sealed()
+    }
+
+    #[cfg(test)]
+    pub fn made(own: u64, other: u64, list_at: u64, list: &[u8], sector: usize) -> Vec<u8> {
+        let mut bytes = vec![0; sector];
+        bytes[..8].copy_from_slice(b"EFI PART");
+        bytes[12..16].copy_from_slice(&92u32.to_le_bytes());
+        bytes[24..32].copy_from_slice(&own.to_le_bytes());
+        bytes[32..40].copy_from_slice(&other.to_le_bytes());
+        bytes[80..84].copy_from_slice(&128u32.to_le_bytes());
+        bytes[84..88].copy_from_slice(&128u32.to_le_bytes());
+        bytes[88..92].copy_from_slice(&crc32(list).to_le_bytes());
+        Self { bytes, size: 92 }.point_to(list_at)
+    }
+
+    fn sealed(mut self) -> Vec<u8> {
         self.bytes[16..20].fill(0);
         let sum = crc32(&self.bytes[..self.size]);
         self.bytes[16..20].copy_from_slice(&sum.to_le_bytes());
