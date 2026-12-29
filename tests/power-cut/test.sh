@@ -2,7 +2,7 @@
 # Power-cut test: stops a VM dead while it writes, starts it again, and checks that no file
 # Windows had called safe is lost. Checks the whole btrfs disk after each cut.
 # Usage: tests/power-cut/test.sh VM [CUTS]
-# It is milder than a real power cut: the host still keeps writes the VM never flushed.
+# It is milder than a real power cut: the host still keeps writes the VM never flushed. tests/hard-cut loses them.
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 . "$HERE/../../tools/lab/env.sh"
