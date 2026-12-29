@@ -92,6 +92,11 @@
 #define EA_CASE_SENSITIVE_HASH 0x1a9d97d4
 
 #define EA_PROP_COMPRESSION "btrfs.compression"
+
+// The inode flags that chattr may change in Linux. The others belong to the file system.
+#define BTRFS_INODE_SETTABLE (BTRFS_INODE_NODATACOW | BTRFS_INODE_NOCOMPRESS | BTRFS_INODE_SYNC | BTRFS_INODE_IMMUTABLE | \
+                              BTRFS_INODE_APPEND | BTRFS_INODE_NODUMP | BTRFS_INODE_NOATIME | BTRFS_INODE_DIRSYNC | BTRFS_INODE_COMPRESS)
+#define BTRFS_INODE_KNOWN (0xfffULL | ((uint64_t)BTRFS_INODE_RO_VERITY << 32))
 #define EA_PROP_COMPRESSION_HASH 0x20ccdf69
 
 #define MAX_EXTENT_SIZE 0x8000000 // 128 MB
@@ -1567,11 +1572,13 @@ uint32_t inherit_mode(fcb* parfcb, bool is_dir);
 NTSTATUS linux_rules_acl(fcb* fcb, ACL* dacl, PSID owner, PSID group, ACL** out);
 void linux_rules_changed(fcb* fcb);
 bool linux_root(KPROCESSOR_MODE processor_mode);
+bool linux_owner(fcb* fcb, KPROCESSOR_MODE processor_mode);
 NTSTATUS linux_change_allowed(fcb* fcb, ACCESS_MASK access, KPROCESSOR_MODE processor_mode, uint32_t uid, uint32_t gid, uint32_t mode);
 NTSTATUS copy_folder_rules(file_ref* fileref, SECURITY_DESCRIPTOR** out) __attribute__((nonnull(1,2)));
 NTSTATUS current_linux_rules(file_ref* fileref, PIRP Irp);
 void remember_identity(file_ref* fileref);
-void inherit_identity(fcb* fcb, struct _fcb* parent, PUNICODE_STRING name, struct _fcb* replaced, bool keep_sd);
+void inherit_identity(fcb* fcb, struct _fcb* parent, PUNICODE_STRING name, struct _fcb* replaced, bool keep_sd,
+                      KPROCESSOR_MODE processor_mode);
 file_ref* create_fileref(device_extension* Vcb);
 NTSTATUS open_fileref_by_inode(_Requires_exclusive_lock_held_(_Curr_->fcb_lock) device_extension* Vcb, root* subvol, uint64_t inode, file_ref** pfr, PIRP Irp);
 NTSTATUS fcb_load_csums(_Requires_lock_held_(_Curr_->tree_lock) device_extension* Vcb, fcb* fcb, PIRP Irp);

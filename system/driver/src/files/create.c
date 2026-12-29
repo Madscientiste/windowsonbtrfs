@@ -2515,7 +2515,7 @@ static NTSTATUS file_create2(_In_ PIRP Irp, _In_opt_ PFILE_OBJECT FileObject, _R
 
     // A program that brings its own Windows permissions keeps them.
     inherit_identity(fcb, parfileref->fcb, fpus, NULL,
-                     !!IrpSp->Parameters.Create.SecurityContext->AccessState->SecurityDescriptor);
+                     !!IrpSp->Parameters.Create.SecurityContext->AccessState->SecurityDescriptor, Irp->RequestorMode);
 
     if (ea && ealen > 0) {
         Status = file_create_parse_ea(fcb, ea, Irp->RequestorMode, 0, true);
