@@ -2187,7 +2187,7 @@ static NTSTATUS file_create_parse_ea(fcb* fcb, FILE_FULL_EA_INFORMATION* ea, KPR
         le = le->Flink;
     }
 
-    if (size > 0xffff) {
+    if (!xattr_fits(fcb->Vcb, sizeof(EA_EA) - 1, size)) {
         Status = STATUS_EA_TOO_LARGE;
         goto end;
     }
@@ -2488,6 +2488,9 @@ static NTSTATUS file_create2(_In_ PIRP Irp, _In_opt_ PFILE_OBJECT FileObject, _R
 
     if (!NT_SUCCESS(Status)) {
         ERR("fcb_get_new_sd returned %08lx\n", Status);
+
+        // It is dirty already: the save must not write an inode without a name.
+        fcb->deleted = true;
         free_fcb(fcb);
 
         ExAcquireResourceExclusiveLite(parfileref->fcb->Header.Resource, true);
@@ -2509,6 +2512,7 @@ static NTSTATUS file_create2(_In_ PIRP Irp, _In_opt_ PFILE_OBJECT FileObject, _R
         Status = file_create_parse_ea(fcb, ea, Irp->RequestorMode, 0, true);
         if (!NT_SUCCESS(Status)) {
             ERR("file_create_parse_ea returned %08lx\n", Status);
+            fcb->deleted = true;
             free_fcb(fcb);
 
             ExAcquireResourceExclusiveLite(parfileref->fcb->Header.Resource, true);

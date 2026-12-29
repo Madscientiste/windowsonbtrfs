@@ -1145,6 +1145,8 @@ static NTSTATUS create_subvol(device_extension* Vcb, PFILE_OBJECT FileObject, vo
     uint64_t* root_num;
     file_ref *fr = NULL, *fr2;
     dir_child* dc = NULL;
+    bool captured = false;
+    SECURITY_DESCRIPTOR* newsd = NULL;
 
     fcb = FileObject->FsContext;
     if (!fcb) {
@@ -1191,11 +1193,6 @@ static NTSTATUS create_subvol(device_extension* Vcb, PFILE_OBJECT FileObject, vo
 
     if (!data || datalen < sizeof(btrfs_create_subvol))
         return STATUS_INVALID_PARAMETER;
-
-    // A failure further down sets C: read-only.
-    Status = caller_may_act();
-    if (!NT_SUCCESS(Status))
-        return Status;
 
     bcs = (btrfs_create_subvol*)data;
 
@@ -1244,6 +1241,13 @@ static NTSTATUS create_subvol(device_extension* Vcb, PFILE_OBJECT FileObject, vo
         goto end2;
     }
 
+    // A failure further down sets C: read-only, so the token is captured once, before any change.
+    Status = capture_caller(&subjcont);
+    if (!NT_SUCCESS(Status))
+        goto end2;
+
+    captured = true;
+
     ExAcquireResourceExclusiveLite(&Vcb->tree_lock, true);
 
     KeQuerySystemTime(&time);
@@ -1263,6 +1267,22 @@ static NTSTATUS create_subvol(device_extension* Vcb, PFILE_OBJECT FileObject, vo
             free_fileref(fr2);
     } else if (!NT_SUCCESS(Status) && Status != STATUS_OBJECT_NAME_NOT_FOUND) {
         ERR("open_fileref returned %08lx\n", Status);
+        ExReleaseResourceLite(&Vcb->tree_lock);
+        goto end2;
+    }
+
+    // The rules too, as a failure from here on sets C: read-only.
+    ExAcquireResourceSharedLite(fcb->Header.Resource, true);
+
+    Status = SeAssignSecurity(fcb->sd, NULL, (void**)&newsd, true, &subjcont, IoGetFileObjectGenericMapping(), PagedPool);
+
+    ExReleaseResourceLite(fcb->Header.Resource);
+
+    if (NT_SUCCESS(Status) && (!newsd || !sd_fits(Vcb, newsd)))
+        Status = STATUS_INVALID_SECURITY_DESCR;
+
+    if (!NT_SUCCESS(Status)) {
+        ERR("SeAssignSecurity returned %08lx\n", Status);
         ExReleaseResourceLite(&Vcb->tree_lock);
         goto end2;
     }
@@ -1366,29 +1386,8 @@ static NTSTATUS create_subvol(device_extension* Vcb, PFILE_OBJECT FileObject, vo
     if (r->root_item.flags & BTRFS_ROOT_SUBVOL_RDONLY)
         rootfcb->atts |= FILE_ATTRIBUTE_READONLY;
 
-    // Checked at the start too, so that only a caller that changes its token meanwhile ends here.
-    Status = capture_caller(&subjcont);
-    if (!NT_SUCCESS(Status))
-        goto end;
-
-    ExAcquireResourceSharedLite(fcb->Header.Resource, true);
-
-    Status = SeAssignSecurity(fcb->sd, NULL, (void**)&rootfcb->sd, true, &subjcont, IoGetFileObjectGenericMapping(), PagedPool);
-
-    ExReleaseResourceLite(fcb->Header.Resource);
-
-    if (!NT_SUCCESS(Status)) {
-        ERR("SeAssignSecurity returned %08lx\n", Status);
-        SeReleaseSubjectContext(&subjcont);
-        goto end;
-    }
-
-    if (!rootfcb->sd) {
-        ERR("SeAssignSecurity returned NULL security descriptor\n");
-        Status = STATUS_INTERNAL_ERROR;
-        SeReleaseSubjectContext(&subjcont);
-        goto end;
-    }
+    rootfcb->sd = newsd;
+    newsd = NULL;
 
     Status = RtlGetOwnerSecurityDescriptor(rootfcb->sd, &owner, &defaulted);
     if (!NT_SUCCESS(Status)) {
@@ -1401,8 +1400,6 @@ static NTSTATUS create_subvol(device_extension* Vcb, PFILE_OBJECT FileObject, vo
     }
 
     find_gid(rootfcb, fileref->fcb, &subjcont);
-
-    SeReleaseSubjectContext(&subjcont);
 
     rootfcb->inode_item_changed = true;
 
@@ -1551,6 +1548,12 @@ end:
     }
 
 end2:
+    if (newsd)
+        ExFreePool(newsd);
+
+    if (captured)
+        SeReleaseSubjectContext(&subjcont);
+
     if (fr)
         free_fileref(fr);
 
@@ -4596,6 +4599,9 @@ static NTSTATUS mknod(device_extension* Vcb, PFILE_OBJECT FileObject, void* data
 
     ExReleaseResourceLite(parfileref->fcb->Header.Resource);
 
+    if (NT_SUCCESS(Status) && !sd_fits(Vcb, fcb->sd))
+        Status = STATUS_INVALID_SECURITY_DESCR;
+
     if (!NT_SUCCESS(Status)) {
         ERR("SeAssignSecurityEx returned %08lx\n", Status);
         SeReleaseSubjectContext(&subjcont);
@@ -4964,7 +4970,7 @@ static NTSTATUS fsctl_set_xattr(device_extension* Vcb, PFILE_OBJECT FileObject, 
     if (bsxa->namelen == 0 || bsxa->namelen > 255)
         return STATUS_INVALID_PARAMETER;
 
-    if (bsxa->namelen + bsxa->valuelen + sizeof(struct btrfs_header) + sizeof(struct btrfs_item) + sizeof(struct btrfs_dir_item) > Vcb->superblock.nodesize)
+    if (!xattr_fits(Vcb, bsxa->namelen, bsxa->valuelen))
         return STATUS_INVALID_PARAMETER;
 
     if (!FileObject || !FileObject->FsContext || !FileObject->FsContext2 || FileObject->FsContext == Vcb->volume_fcb)

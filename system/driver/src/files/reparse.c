@@ -396,6 +396,10 @@ NTSTATUS set_reparse_point2(fcb* fcb, REPARSE_DATA_BUFFER* rdb, ULONG buflen, cc
         struct btrfs_timespec now;
         ANSI_STRING buf;
 
+        // NTFS takes 16 KB. Kept as an xattr, a reparse point has a little less, and nothing larger is taken.
+        if (!xattr_fits(fcb->Vcb, sizeof(EA_REPARSE) - 1, buflen))
+            return STATUS_IO_REPARSE_DATA_INVALID;
+
         if (reparse_in_data(fcb)) {
             Status = truncate_file(fcb, 0, Irp, rollback);
             if (!NT_SUCCESS(Status)) {

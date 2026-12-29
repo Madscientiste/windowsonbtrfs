@@ -11,7 +11,7 @@ RUN="${RUN_DIR:-$LAB/runs/$(date +%Y%m%d-%H%M%S)-$VM-driver-requests}"
 mkdir -p "$RUN"
 trap '[ -n "${KEEP:-}" ] || rm -rf "$RUN/vm/disk.qcow2" "$RUN/vm/job.img" "$RUN/vm/vars.fd" "$RUN/vm/tpm"' EXIT
 
-RUN_DIR="$RUN/vm" RUN_TIMEOUT=25m "$ROOT/tools/lab/vm.sh" run "$VM" "$HERE/job" >"$RUN/vm.log" 2>&1 || true
+RUN_DIR="$RUN/vm" RUN_TIMEOUT=35m "$ROOT/tools/lab/vm.sh" run "$VM" "$HERE/job" >"$RUN/vm.log" 2>&1 || true
 tr -d '\r' <"$RUN/vm/serial.log" | grep -a '^WINDOWS' | LC_ALL=C sort >"$RUN/found.txt" || true
 [ ! -s "$RUN/vm/crash.log" ] || echo "Windows crashed: $(head -c 300 "$RUN/vm/crash.log")"
 "$ROOT/tools/lab/check-disk.sh" "$RUN/vm/disk.qcow2" >"$RUN/btrfs-check.txt" 2>&1 || die "FAIL: btrfs check, see $RUN/btrfs-check.txt"

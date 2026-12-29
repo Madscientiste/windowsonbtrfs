@@ -1520,6 +1520,7 @@ void add_group_mapping(WCHAR* sidstring, ULONG sidstringlength, uint32_t gid);
 uint32_t sid_to_uid(PSID sid);
 NTSTATUS uid_to_sid(uint32_t uid, PSID* sid);
 NTSTATUS fcb_get_new_sd(fcb* fcb, file_ref* parfileref, ACCESS_STATE* as);
+bool sd_fits(device_extension* Vcb, PSECURITY_DESCRIPTOR sd);
 bool gid_has_sid(uint32_t gid, PSID sid);
 void find_gid(struct _fcb* fcb, struct _fcb* parfcb, PSECURITY_SUBJECT_CONTEXT subjcont);
 
@@ -1547,7 +1548,14 @@ NTSTATUS fileref_get_filename(file_ref* fileref, PUNICODE_STRING fn, USHORT* nam
 void insert_dir_child_into_hash_lists(fcb* fcb, dir_child* dc);
 void remove_dir_child_from_hash_lists(fcb* fcb, dir_child* dc);
 NTSTATUS duplicate_fcb(fcb* oldfcb, fcb** pfcb);
-NTSTATUS create_directory_fcb(device_extension* Vcb, root* r, fcb* parfcb, fcb** pfcb);
+NTSTATUS create_directory_fcb(device_extension* Vcb, root* r, fcb* parfcb, PSECURITY_SUBJECT_CONTEXT subjcont, fcb** pfcb);
+
+// A save writes an xattr as one item, and an item must fit in one tree node. Every way in that takes an xattr from a
+// caller asks this first: a save that fails sets the volume read-only.
+static inline bool xattr_fits(device_extension* Vcb, ULONG namelen, ULONG valuelen) {
+    return (uint64_t)namelen + valuelen + sizeof(struct btrfs_header) + sizeof(struct btrfs_item) + sizeof(struct btrfs_dir_item) <=
+           Vcb->superblock.nodesize;
+}
 NTSTATUS rename_in_same_directory(file_ref* fileref, ccb* ccb, file_ref* related, ANSI_STRING* utf8, UNICODE_STRING* fnus, PIRP Irp);
 NTSTATUS move_across_directories(file_ref* fileref, ccb* ccb, file_ref* related, ANSI_STRING* utf8, UNICODE_STRING* fnus, PIRP Irp);
 void add_fcb_to_subvol(_In_ _Requires_exclusive_lock_held_(_Curr_->Vcb->fcb_lock) fcb* fcb);
@@ -1594,7 +1602,6 @@ void linux_rules_changed(fcb* fcb);
 bool linux_root(KPROCESSOR_MODE processor_mode);
 bool may_act_as(PSECURITY_SUBJECT_CONTEXT subjcont);
 NTSTATUS capture_caller(PSECURITY_SUBJECT_CONTEXT subjcont);
-NTSTATUS caller_may_act(void);
 bool linux_owner(fcb* fcb, KPROCESSOR_MODE processor_mode);
 NTSTATUS linux_change_allowed(fcb* fcb, ACCESS_MASK access, KPROCESSOR_MODE processor_mode, uint32_t uid, uint32_t gid, uint32_t mode);
 NTSTATUS copy_folder_rules(file_ref* fileref, SECURITY_DESCRIPTOR** out) __attribute__((nonnull(1,2)));
