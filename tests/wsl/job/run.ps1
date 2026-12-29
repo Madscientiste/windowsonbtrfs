@@ -76,6 +76,17 @@ switch ($start) {
             Linux 'echo from-linux > /mnt/c/lab/from-linux.txt' | Out-Null
             if ((Get-Content C:\lab\from-linux.txt) -ne 'from-linux') { throw 'Windows does not see the file' }
         }
+        # With the metadata option, WSL keeps a Linux owner and mode on C:. The driver follows Linux's rules for them.
+        $mount = "mountpoint -q /mnt/m || { mkdir -p /mnt/m && mount -t drvfs 'C:\' /mnt/m -o metadata; }"
+        Step 'chmod on C: with metadata' {
+            $mode = Linux "$mount && touch /mnt/m/lab/wsl-mode.txt && chmod 640 /mnt/m/lab/wsl-mode.txt && stat -c %a /mnt/m/lab/wsl-mode.txt"
+            if ("$mode" -ne '640') { throw "the mode is $mode" }
+            $mode
+        }
+        # Root in WSL 2 is the Windows account to the driver. It gives the file away only if that account may.
+        Step 'chown on C: with metadata' {
+            Linux "$mount && { chown 1000:1000 /mnt/m/lab/wsl-mode.txt 2>&1 || true; } && stat -c 'owner %u:%g' /mnt/m/lab/wsl-mode.txt"
+        }
         Step 'install Docker Desktop' {
             Install "$files\docker-desktop.exe" 'install --quiet --accept-license --backend=wsl-2 --always-run-service'
         }

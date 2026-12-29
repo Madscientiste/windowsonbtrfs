@@ -25,7 +25,7 @@ extern LIST_ENTRY VcbList;
 extern ERESOURCE global_loading_lock;
 
 static NTSTATUS mountdev_query_stable_guid(device_extension* Vcb, PIRP Irp) {
-    MOUNTDEV_STABLE_GUID* msg = Irp->UserBuffer;
+    MOUNTDEV_STABLE_GUID* msg = Irp->AssociatedIrp.SystemBuffer;
     PIO_STACK_LOCATION IrpSp = IoGetCurrentIrpStackLocation(Irp);
 
     TRACE("IOCTL_MOUNTDEV_QUERY_STABLE_GUID\n");
@@ -229,8 +229,15 @@ static NTSTATUS control_ioctl(PIRP Irp) {
 
     switch (IrpSp->Parameters.DeviceIoControl.IoControlCode) {
         case IOCTL_BTRFS_QUERY_FILESYSTEMS:
-            Status = query_filesystems(map_user_buffer(Irp, NormalPagePriority), IrpSp->Parameters.FileSystemControl.OutputBufferLength);
+        {
+            ULONG outlen = IrpSp->Parameters.DeviceIoControl.OutputBufferLength;
+            void* answer;
+
+            Status = answer_start(&outlen, &answer);
+            if (NT_SUCCESS(Status))
+                Status = answer_end(Irp, answer, outlen, query_filesystems(answer, outlen));
             break;
+        }
 
         case IOCTL_BTRFS_PROBE_VOLUME:
             Status = probe_volume(Irp->AssociatedIrp.SystemBuffer, IrpSp->Parameters.FileSystemControl.InputBufferLength, Irp->RequestorMode);
@@ -275,6 +282,12 @@ NTSTATUS __stdcall drv_device_control(IN PDEVICE_OBJECT DeviceObject, IN PIRP Ir
             goto end;
         }
     } else {
+        Status = STATUS_INVALID_PARAMETER;
+        goto end;
+    }
+
+    // As NTFS: these requests are for the volume. On a file they would reach the disk with the file's rights.
+    if (IrpSp->FileObject ? IrpSp->FileObject->FsContext != Vcb->volume_fcb : Irp->RequestorMode != KernelMode) {
         Status = STATUS_INVALID_PARAMETER;
         goto end;
     }
