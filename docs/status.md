@@ -36,7 +36,8 @@ know the layout of the data that the loader passes.
   older signed files are not protected there: see [loader-signatures.md](loader-signatures.md).
 - **A disk that stops answering for a moment:** the driver sends a failed write again for up to a minute, and programs
   wait. An NVMe disk that refused every write for 15 seconds cost nothing. After a minute, `C:` becomes read-only, so
-  the disk stays sound, and Windows says it on the screen. Only a restart ends that.
+  the disk stays sound. Programs then get the error "The media is write protected", but Windows itself shows no
+  warning. Only a restart ends that.
 - **Hibernation:** Windows hibernates and goes on where it was, even while programs write. If Linux
   changed the disk in between, Windows starts fresh instead, and what Linux wrote stays whole. The
   same happens when the resume itself fails.
