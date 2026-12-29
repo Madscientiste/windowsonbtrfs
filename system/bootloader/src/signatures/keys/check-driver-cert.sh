@@ -2,7 +2,7 @@
 # Says whether the loader will trust this certificate for our btrfs driver. The loader only accepts a self-signed
 # certificate with an RSA key of 2048 bits or more, a SHA-2 signature and the code signing use. Any other
 # certificate would build fine, and then the loader would refuse our driver at every start.
-# Usage: system/bootloader/keys/check-driver-cert.sh CERT.pem
+# Usage: system/bootloader/src/signatures/keys/check-driver-cert.sh CERT.pem
 set -euo pipefail
 cert="${1:?usage: check-driver-cert.sh CERT.pem}"
 fail() { echo "$cert can't be the certificate of our driver: $*" >&2; exit 1; }

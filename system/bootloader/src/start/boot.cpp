@@ -32,8 +32,8 @@
 #include "x86.h"
 #include "tinymt32.h"
 #include "quibbleproto.h"
-#include "print.h"
-#include "sigload.h"
+#include "menu/print.h"
+#include "signatures/sigload.h"
 
 typedef struct {
     LIST_ENTRY list_entry;

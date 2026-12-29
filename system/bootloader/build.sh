@@ -14,7 +14,7 @@ WORK="$CACHE/bootloader-build${BUILD:+-$BUILD}"
 # The loader trusts Microsoft's root for Windows, and DRIVER_CERT for our btrfs driver.
 DRIVER_CERT="${DRIVER_CERT:-$CACHE/test-signing/cert.pem}"
 [ -f "$DRIVER_CERT" ] || die "no certificate for our driver at $DRIVER_CERT: run system/driver/build.sh, or set DRIVER_CERT"
-"$HERE/keys/check-driver-cert.sh" "$DRIVER_CERT"
+"$HERE/src/signatures/keys/check-driver-cert.sh" "$DRIVER_CERT"
 
 use_mbedtls
 source_at gnu-efi-4.0.4 https://github.com/ncroxon/gnu-efi 4.0.4 37cd8f069bde6715eebdc5e38a8f15ee6de5edcf
@@ -26,8 +26,8 @@ fetch https://github.com/microsoft/Selawik/releases/download/1.01/Selawik_Releas
 python3 -I -m zipfile -e "$CACHE/selawik-1.01.zip" "$CACHE/selawik"
 
 mkdir -p "$WORK" "$OUT"
-"$HERE/keys/embed.py" "$HERE"/keys/*.pem "$DRIVER_CERT" >"$WORK/sigkeys.cpp"
-x86_64-w64-mingw32-gcc -O2 -ffreestanding -fno-builtin -Wall -c "$HERE/compat.c" -o "$WORK/compat.o"
+"$HERE/src/signatures/keys/embed.py" "$HERE"/src/signatures/keys/*.pem "$DRIVER_CERT" >"$WORK/sigkeys.cpp"
+x86_64-w64-mingw32-gcc -O2 -ffreestanding -fno-builtin -Wall -c "$HERE/src/compat.c" -o "$WORK/compat.o"
 {
     cmake -S "$HERE" -B "$WORK" -G Ninja \
         -DCMAKE_TOOLCHAIN_FILE="$HERE/mingw-amd64.cmake" -DCMAKE_BUILD_TYPE=Release \

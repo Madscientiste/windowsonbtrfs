@@ -9,7 +9,7 @@ use_btrfs_progs
 DISK="${1:?usage: test.sh DISK.qcow2}"
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
-g++ -std=c++20 -g -O2 -Wall -Wextra -fsanitize=address,undefined "$HERE/main.cpp" "$ROOT/system/bootloader/src/hivelog.cpp" -o "$TMP/test"
+g++ -std=c++20 -g -O2 -Wall -Wextra -fsanitize=address,undefined "$HERE/main.cpp" "$ROOT/system/bootloader/src/start/hivelog.cpp" -o "$TMP/test"
 "$ROOT/tools/lab/check-disk.sh" "$DISK" btrfs restore -i \
     --path-regex '^/(|Windows(|/System32(|/config(|/SYSTEM(|\.LOG1|\.LOG2)))))$' {} "$TMP" >/dev/null
 hive="$TMP/Windows/System32/config/SYSTEM"
