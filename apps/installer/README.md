@@ -52,6 +52,10 @@ before. Only the first start goes to the new Windows by itself. Windows restarts
 btrfs" in the computer's boot menu each time, until you see the desktop. The key for that menu is often F12, F11 or
 Esc. If the other system starts instead, nothing is lost: restart and pick again.
 
+When there are two Windows, the one that starts removes the other's line "Windows Boot Manager" from the boot list. An
+ordinary Windows on NTFS does the same. Limine keeps its place, also after Windows updates its boot manager. The other
+Windows still starts from its file `\EFI\Microsoft\Boot\bootmgfw.efi`, which a menu such as Limine can open.
+
 The installer turns off Fast Startup. With it, each shutdown is a hibernation: Linux could change the disk under the
 saved session, and a snapshot could come back at the next normal start.
 
