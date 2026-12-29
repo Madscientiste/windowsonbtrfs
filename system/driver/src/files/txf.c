@@ -1920,6 +1920,7 @@ static void restore_properties(struct _fcb* fcb, struct _fcb* saved, kept_proper
         fcb->sd_linux = p->sd_linux;
         fcb->sd_dirty = true;
         fcb->sd_deleted = p->sd_linux;
+        linux_rules_changed(fcb);
     }
 
     replace_string(&fcb->ea_xattr, &p->ea);
