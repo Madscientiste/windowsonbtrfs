@@ -10,7 +10,8 @@ The software comes without any warranty.
 
 ## Parts from other people
 
-These parts keep the licence of the project they come from:
+These parts keep the licence of the project they come from. Our changes to them are under the same licence,
+Copyright (c) 2026 Shaade and contributors.
 
 | Part | Comes from | Licence |
 | --- | --- | --- |
