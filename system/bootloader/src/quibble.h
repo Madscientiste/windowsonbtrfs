@@ -123,6 +123,7 @@ EFI_STATUS enable_paging(EFI_HANDLE image_handle, EFI_BOOT_SERVICES* bs, LIST_EN
                          LIST_ENTRY& mdl_head, void* mdl_tree, void* va, uintptr_t* loader_pages_spanned);
 EFI_STATUS process_memory_map(EFI_BOOT_SERVICES* bs, void** va, LIST_ENTRY* mappings);
 EFI_STATUS map_efi_runtime(EFI_BOOT_SERVICES* bs, LIST_ENTRY* mappings, void*& va, uint16_t version);
+EFI_STATUS add_resume_context(EFI_BOOT_SERVICES* bs, LIST_ENTRY* mappings, void*& va, LIST_ENTRY* persistent_data_list);
 void merge_mappings(LIST_ENTRY* mappings);
 
 // hw.c

@@ -496,6 +496,83 @@ static std::optional<extension_block_variant> find_extension_block(loader_store*
     return std::nullopt;
 }
 
+static GUID boot_identifier;
+
+static bool parse_guid(const wchar_t* s, GUID guid) {
+    static const uint8_t order[] = { 3, 2, 1, 0, 5, 4, 7, 6, 8, 9, 10, 11, 12, 13, 14, 15 };
+    unsigned int digits = 0;
+
+    memset(guid, 0, sizeof(GUID));
+
+    for (; *s && digits < 32; s++) {
+        uint8_t v;
+
+        if (*s >= '0' && *s <= '9')
+            v = *s - '0';
+        else if (*s >= 'a' && *s <= 'f')
+            v = *s - 'a' + 10;
+        else if (*s >= 'A' && *s <= 'F')
+            v = *s - 'A' + 10;
+        else
+            continue;
+
+        guid[order[digits / 2]] |= digits % 2 ? v : v << 4;
+        digits++;
+    }
+
+    return digits == 32;
+}
+
+/* The kernel looks up the boot entry it was started from, called {current}, when it hibernates: the resume
+ * is recorded there. We name the default entry of Microsoft's boot manager, which the resume goes through. */
+static void find_boot_identifier(EFI_BOOT_SERVICES* bs, EFI_HANDLE image_handle, EFI_REGISTRY_PROTOCOL* reg) {
+    EFI_STATUS Status;
+    EFI_GUID guid = EFI_LOADED_IMAGE_PROTOCOL_GUID;
+    EFI_GUID guid2 = SIMPLE_FILE_SYSTEM_PROTOCOL;
+    EFI_LOADED_IMAGE_PROTOCOL* image;
+    EFI_FILE_IO_INTERFACE* fs;
+    EFI_FILE_HANDLE root, dir, file;
+    static const wchar_t* const logs[] = { L"BCD.LOG1", L"BCD.LOG2" };
+    uint32_t recovery[5] = {};
+    EFI_REGISTRY_HIVE* hive;
+    HKEY rootkey, key;
+    wchar_t s[40];
+    uint32_t length = sizeof(s) - sizeof(wchar_t), type;
+
+    if (EFI_ERROR(bs->HandleProtocol(image_handle, &guid, (void**)&image)) ||
+        EFI_ERROR(bs->HandleProtocol(image->DeviceHandle, &guid2, (void**)&fs)) ||
+        EFI_ERROR(fs->OpenVolume(fs, &root)))
+        return;
+
+    Status = open_file(root, &dir, L"EFI\\Microsoft\\Boot");
+    root->Close(root);
+    if (EFI_ERROR(Status))
+        return;
+
+    Status = open_file(dir, &file, L"BCD");
+    if (EFI_ERROR(Status)) {
+        dir->Close(dir);
+        return;
+    }
+
+    Status = reg->OpenHive(file, dir, logs, recovery, &hive);
+    file->Close(file);
+    dir->Close(dir);
+    if (EFI_ERROR(Status))
+        return;
+
+    memset(s, 0, sizeof(s));
+
+    if (!EFI_ERROR(hive->FindRoot(hive, &rootkey)) &&
+        !EFI_ERROR(hive->FindKey(hive, rootkey, L"Objects\\{9dea862c-5cdd-4e70-acc1-f32b344d4795}\\Elements\\23000003", &key)) &&
+        !EFI_ERROR(hive->QueryValue(hive, key, L"Element", s, &length, &type)) && type == REG_SZ) {
+        if (!parse_guid(s, boot_identifier))
+            memset(boot_identifier, 0, sizeof(GUID));
+    }
+
+    hive->Close(hive);
+}
+
 template<typename T>
 static EFI_STATUS initialize_extension_block(loader_store* store, T& extblock, uint16_t version, uint16_t build,
                                              uint16_t revision) {
@@ -596,6 +673,9 @@ static EFI_STATUS initialize_extension_block(loader_store* store, T& extblock, u
     if constexpr (requires { T::BootApplicationPersistentData; }) {
         InitializeListHead(&extblock.BootApplicationPersistentData);
     }
+
+    if constexpr (requires { T::BootIdentifier; })
+        memcpy(&extblock.BootIdentifier, &boot_identifier, sizeof(GUID));
 
     if constexpr (requires { T::AttachedHives; }) {
         InitializeListHead(&extblock.AttachedHives);
@@ -4016,6 +4096,8 @@ static EFI_STATUS boot(EFI_HANDLE image_handle, EFI_BOOT_SERVICES* bs, EFI_FILE_
         goto end;
     }
 
+    find_boot_identifier(bs, image_handle, reg);
+
     std::visit([&](auto&& e) {
         Status = initialize_extension_block(store, *e, version, build, revision);
     }, extension_block);
@@ -4366,6 +4448,18 @@ static EFI_STATUS boot(EFI_HANDLE image_handle, EFI_BOOT_SERVICES* bs, EFI_FILE_
     Status = map_efi_runtime(bs, &mappings, va, version);
     if (EFI_ERROR(Status)) {
         print_error("map_efi_runtime", Status);
+        return Status;
+    }
+
+    Status = EFI_SUCCESS;
+
+    std::visit([&](auto&& e) {
+        if constexpr (requires { e->BootApplicationPersistentData; })
+            Status = add_resume_context(bs, &mappings, va, &e->BootApplicationPersistentData);
+    }, extension_block);
+
+    if (EFI_ERROR(Status)) {
+        print_error("add_resume_context", Status);
         return Status;
     }
 
@@ -5106,6 +5200,260 @@ end2:
     return Status;
 }
 
+// Starts Microsoft's boot manager, which sits beside Quibble. It finds the saved session in its own
+// settings, and its resume loader reads the hibernation file through our btrfs driver. Only returns
+// if that fails.
+static EFI_STATUS chain_to_bootmgr(EFI_BOOT_SERVICES* bs, EFI_HANDLE image_handle) {
+    EFI_STATUS Status;
+    EFI_GUID guid = EFI_LOADED_IMAGE_PROTOCOL_GUID;
+    EFI_GUID guid3 = EFI_DEVICE_PATH_PROTOCOL_GUID;
+    EFI_LOADED_IMAGE_PROTOCOL* image;
+    EFI_DEVICE_PATH* device_path;
+    EFI_DEVICE_PATH_PROTOCOL* dp;
+    EFI_HANDLE h;
+
+    Status = bs->HandleProtocol(image_handle, &guid, (void**)&image);
+    if (EFI_ERROR(Status))
+        return Status;
+
+    Status = bs->HandleProtocol(image->DeviceHandle, &guid3, (void**)&device_path);
+    if (EFI_ERROR(Status))
+        return Status;
+
+    Status = create_file_device_path(bs, device_path, L"\\EFI\\Microsoft\\Boot\\bootmgfw-microsoft.efi", &dp);
+    if (EFI_ERROR(Status))
+        return Status;
+
+    Status = bs->LoadImage(false, image_handle, dp, NULL, 0, &h);
+    bs->FreePool(dp);
+    if (EFI_ERROR(Status)) {
+        print_error("LoadImage", Status);
+        return Status;
+    }
+
+    return bs->StartImage(h, NULL, NULL);
+}
+
+// Reads the start of Windows' hibernation file. It begins with HIBR while a session waits in the file,
+// and with RSTR after a resume that did not finish.
+static uint8_t hiberfil_header[512];
+
+static EFI_STATUS open_hiberfil(EFI_FILE_IO_INTERFACE* fs, EFI_FILE_HANDLE* file) {
+    EFI_STATUS Status;
+    EFI_FILE_HANDLE root;
+    UINTN size = sizeof(hiberfil_header);
+
+    Status = fs->OpenVolume(fs, &root);
+    if (EFI_ERROR(Status))
+        return Status;
+
+    Status = root->Open(root, file, (CHAR16*)L"hiberfil.sys", EFI_FILE_MODE_READ | EFI_FILE_MODE_WRITE, 0);
+    root->Close(root);
+    if (EFI_ERROR(Status))
+        return Status;
+
+    Status = (*file)->Read(*file, &size, hiberfil_header);
+    if (!EFI_ERROR(Status) && size != sizeof(hiberfil_header))
+        Status = EFI_END_OF_FILE;
+
+    if (EFI_ERROR(Status))
+        (*file)->Close(*file);
+
+    return Status;
+}
+
+// Makes the saved session unusable, and checks that the disk really has the change.
+static EFI_STATUS discard_saved_session(EFI_BOOT_SERVICES* bs, EFI_FILE_HANDLE file) {
+    EFI_STATUS Status;
+    UINTN size = EFI_PAGE_SIZE;
+    uint8_t* page;
+    char signature[4];
+
+    Status = bs->AllocatePool(EfiLoaderData, size, (void**)&page);
+    if (EFI_ERROR(Status))
+        return Status;
+
+    memset(page, 0, size);
+
+    Status = file->SetPosition(file, 0);
+    if (!EFI_ERROR(Status))
+        Status = file->Write(file, &size, page);
+
+    bs->FreePool(page);
+
+    if (EFI_ERROR(Status))
+        return Status;
+
+    size = sizeof(signature);
+
+    Status = file->SetPosition(file, 0);
+    if (!EFI_ERROR(Status))
+        Status = file->Read(file, &size, signature);
+
+    if (!EFI_ERROR(Status) && (size != sizeof(signature) || signature[0] != 0))
+        Status = EFI_DEVICE_ERROR;
+
+    return Status;
+}
+
+static bool has_option(const char* options, const char* name) {
+    size_t len = strlen(name);
+
+    while (options && *options) {
+        while (*options == ' ')
+            options++;
+
+        const char* end = options;
+
+        while (*end && *end != ' ')
+            end++;
+
+        if ((size_t)(end - options) == len && !strnicmp(options, name, len))
+            return true;
+
+        options = end;
+    }
+
+    return false;
+}
+
+/* A firmware variable keeps a fingerprint of the session that Quibble last handed to the boot manager.
+ * Finding the same session at the next start means that attempt never finished: the boot manager stopped
+ * on its own error screen, or Windows went down before it could mark the file as used. */
+static EFI_GUID resume_variable_guid = { 0x3b8f0c52, 0x9d47, 0x4e1a, { 0xb6, 0x2c, 0x71, 0x5e, 0x08, 0xd3, 0xa9, 0x46 } };
+static wchar_t resume_variable[] = L"QuibbleResumeTried";
+
+static uint64_t session_fingerprint() {
+    uint64_t hash = 0xcbf29ce484222325;
+
+    for (unsigned int i = 0; i < sizeof(hiberfil_header); i++) {
+        hash ^= hiberfil_header[i];
+        hash *= 0x100000001b3;
+    }
+
+    return hash;
+}
+
+static bool resume_tried(uint64_t fingerprint) {
+    uint64_t value;
+    UINTN size = sizeof(value);
+    UINT32 attributes;
+
+    if (EFI_ERROR(systable->RuntimeServices->GetVariable((CHAR16*)resume_variable, &resume_variable_guid, &attributes, &size, &value)))
+        return false;
+
+    return size == sizeof(value) && value == fingerprint;
+}
+
+static EFI_STATUS remember_resume(uint64_t fingerprint) {
+    return systable->RuntimeServices->SetVariable((CHAR16*)resume_variable, &resume_variable_guid,
+                                                   EFI_VARIABLE_NON_VOLATILE | EFI_VARIABLE_BOOTSERVICE_ACCESS,
+                                                   sizeof(fingerprint), &fingerprint);
+}
+
+static void forget_resume() {
+    uint64_t value;
+    UINTN size = sizeof(value);
+    UINT32 attributes;
+
+    if (EFI_ERROR(systable->RuntimeServices->GetVariable((CHAR16*)resume_variable, &resume_variable_guid, &attributes, &size, &value)))
+        return;
+
+    systable->RuntimeServices->SetVariable((CHAR16*)resume_variable, &resume_variable_guid, 0, 0, NULL);
+}
+
+// Wipes the session, then restarts the machine, so that Windows starts fresh from a clean firmware.
+// Powers off instead when the wipe fails: starting again would only come back here.
+static void discard_and_restart(EFI_BOOT_SERVICES* bs, EFI_FILE_IO_INTERFACE* fs) {
+    EFI_STATUS Status;
+    EFI_FILE_HANDLE file;
+
+    Status = open_hiberfil(fs, &file);
+
+    if (!EFI_ERROR(Status)) {
+        Status = discard_saved_session(bs, file);
+        file->Close(file);
+    }
+
+    if (EFI_ERROR(Status)) {
+        print_error("discard_saved_session", Status);
+        print_string("The hibernated session could not be discarded. Powering off.\n");
+    } else
+        print_string("The hibernated session was discarded. Restarting.\n");
+
+    bs->Stall(3000000);
+
+    systable->RuntimeServices->ResetSystem(EFI_ERROR(Status) ? EfiResetShutdown : EfiResetCold, Status, 0, NULL);
+}
+
+static EFI_BOOT_SERVICES* resuming_bs;
+static EFI_FILE_IO_INTERFACE* resuming_fs;
+
+// Microsoft's boot manager gave up the resume and now wants to start Windows itself. It can't from btrfs,
+// and the session it left would come back at the next start.
+static void EFIAPI resume_refused() {
+    discard_and_restart(resuming_bs, resuming_fs);
+}
+
+// Resumes a hibernated Windows, or discards its saved session before anything else starts from this volume.
+// Returns an error if the session is still there, because a start would then damage the disk at the next resume.
+static EFI_STATUS handle_saved_session(EFI_BOOT_SERVICES* bs, EFI_HANDLE image_handle, EFI_HANDLE fs_handle,
+                                       EFI_FILE_IO_INTERFACE* fs, bool may_resume) {
+    EFI_STATUS Status;
+    EFI_FILE_HANDLE file;
+    EFI_GUID watch_file_guid = EFI_WATCH_FILE_GUID;
+    EFI_WATCH_FILE_PROTOCOL* watch_file;
+    uint64_t fingerprint;
+
+    if (EFI_ERROR(open_hiberfil(fs, &file))) {
+        forget_resume();
+        return EFI_SUCCESS;
+    }
+
+    if (memcmp(hiberfil_header, "HIBR", 4) && memcmp(hiberfil_header, "RSTR", 4)) {
+        file->Close(file);
+        forget_resume();
+        return EFI_SUCCESS;
+    }
+
+    fingerprint = session_fingerprint();
+
+    if (may_resume && !memcmp(hiberfil_header, "HIBR", 4)) {
+        // Without the watch, a refused resume would leave the session in place.
+        if (resume_tried(fingerprint))
+            print_string("The last resume of this hibernated session did not finish.\n");
+        else if (EFI_ERROR(bs->HandleProtocol(fs_handle, &watch_file_guid, (void**)&watch_file)))
+            print_string("This btrfs driver can't watch a resume.\n");
+        else if (EFI_ERROR(remember_resume(fingerprint)))
+            print_string("The firmware did not keep the resume attempt.\n");
+        else {
+            file->Close(file);
+
+            print_string("Windows was hibernated. Resuming.\n");
+
+            resuming_bs = bs;
+            resuming_fs = fs;
+            watch_file->WatchFile(watch_file, (const CHAR16*)L"winload.efi", resume_refused);
+
+            Status = chain_to_bootmgr(bs, image_handle);
+
+            watch_file->WatchFile(watch_file, NULL, NULL);
+
+            print_error("chain_to_bootmgr", Status);
+            discard_and_restart(bs, fs);
+
+            return EFI_ABORTED;
+        }
+    }
+
+    print_string("Discarding the hibernated session.\n");
+
+    Status = discard_saved_session(bs, file);
+    file->Close(file);
+
+    return Status;
+}
+
 static bool parse_arc_partition_name(const char* arc_name, unsigned int arc_name_len, unsigned int* disknum,
                                      unsigned int* partnum) {
     const char* s;
@@ -5462,6 +5810,17 @@ static void EFIAPI stack_changed(EFI_BOOT_SERVICES* bs, EFI_HANDLE image_handle)
 
     if (opt->options)
         parse_options(opt->options, &cmdline);
+
+    // A snapshot is another Windows, and NORESUME asks for a fresh start.
+    Status = handle_saved_session(bs, image_handle, fs_handle, fs, cmdline.subvol == 0 && !has_option(opt->options, "NORESUME"));
+    if (EFI_ERROR(Status)) {
+        print_error("handle_saved_session", Status);
+        print_string("The hibernated session could not be discarded, so Windows was not started.\n");
+        bs->FreePool(arc_name);
+        bs->CloseProtocol(fs_handle, &guid, image_handle, NULL);
+        bs->WaitForEvent(1, &systable->ConIn->WaitForKey, &Event);
+        return;
+    }
 
     if (cmdline.subvol != 0) {
         EFI_GUID open_subvol_guid = EFI_OPEN_SUBVOL_GUID;
