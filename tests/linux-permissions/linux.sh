@@ -16,8 +16,9 @@ chmod 700 $d/private-folder
 chmod 600 $d/private.txt $d/shared/*
 chmod 644 $d/public.txt $d/private-folder/inside.txt $d/private-folder/public/deep.txt
 chmod 640 $d/group.txt
-chmod 750 $d/shared/again.txt
+chmod 4750 $d/shared/again.txt # new content must not get the setuid
 chown 0:0 $d/root-only.txt
 chmod 600 $d/root-only.txt
+echo $(($(stat -c %i $d/private-folder/inside.txt) - $(stat -c %i $d/public.txt))) >$d/steps.txt
 umount /mnt
 echo "MADE"

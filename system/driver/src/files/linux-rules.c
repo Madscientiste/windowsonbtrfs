@@ -103,14 +103,15 @@ NTSTATUS linux_rules_acl(fcb* fcb, ACL* dacl, PSID owner, PSID group, ACL** out)
             PSID sid = &((ACCESS_ALLOWED_ACE*)from)->SidStart;
 
             if (!(from->AceFlags & INHERIT_ONLY_ACE)) {
-                // The owner gets an entry of its own below. The other kinds that allow are for directory services.
-                if ((plain && RtlEqualSid(sid, owner) && !is_root_sid(sid)) ||
+                // The owner and the group get entries of their own below. The other kinds that allow are for directory services.
+                if ((plain && (RtlEqualSid(sid, owner) || RtlEqualSid(sid, group)) && !is_root_sid(sid)) ||
                     from->AceType == ACCESS_ALLOWED_OBJECT_ACE_TYPE || from->AceType == ACCESS_ALLOWED_COMPOUND_ACE_TYPE ||
                     from->AceType == ACCESS_ALLOWED_CALLBACK_OBJECT_ACE_TYPE)
                     continue;
             }
 
             RtlCopyMemory(to, from, from->AceSize);
+            to->Header.AceFlags &= ~INHERITED_ACE;
 
             if (plain && !is_root_sid(sid)) {
                 uint32_t rwx = (gid_has_sid(fcb->inode_item.gid, sid) ? mode >> 3 : mode) & 7;
@@ -125,6 +126,7 @@ NTSTATUS linux_rules_acl(fcb* fcb, ACL* dacl, PSID owner, PSID group, ACL** out)
                         acl->AceCount++;
 
                         RtlCopyMemory(to, from, from->AceSize);
+                        to->Header.AceFlags &= ~INHERITED_ACE;
                         to->Header.AceFlags |= INHERIT_ONLY_ACE;
                     }
                 }
@@ -153,33 +155,87 @@ NTSTATUS linux_rules_acl(fcb* fcb, ACL* dacl, PSID owner, PSID group, ACL** out)
     return STATUS_SUCCESS;
 }
 
-// Works the Windows permissions out again, after a change of the owner, the group or the mode.
-NTSTATUS refresh_linux_rules(fcb* fcb, struct _fcb* parent, PIRP Irp) {
-    SECURITY_DESCRIPTOR* old = fcb->sd;
-    NTSTATUS Status;
+// The rules of this file are worked out again when somebody opens it, and those of everything in it if it is a folder.
+void linux_rules_changed(fcb* fcb) {
+    InterlockedExchange(&fcb->rules_version, 0);
 
-    fcb->sd = NULL;
+    if (fcb->type == BTRFS_FT_DIR)
+        InterlockedIncrement(&fcb->Vcb->rules_version);
+}
 
-    if (parent && parent != fcb)
-        ExAcquireResourceSharedLite(parent->Header.Resource, true);
+static NTSTATUS work_out_rules(file_ref* fileref, LONG version, PIRP Irp) {
+    fcb *fcb = fileref->fcb, *parent = fileref->parent->fcb;
+    SECURITY_DESCRIPTOR *folder, *old;
+    ULONG length;
+    NTSTATUS Status = STATUS_SUCCESS;
 
-    Status = fcb_get_sd(fcb, parent, false, Irp);
+    // a copy, so that the folder and the file are never locked together
+    ExAcquireResourceSharedLite(parent->Header.Resource, true);
 
-    if (parent && parent != fcb)
-        ExReleaseResourceLite(parent->Header.Resource);
+    length = RtlLengthSecurityDescriptor(parent->sd);
+    folder = ExAllocatePoolWithTag(PagedPool, length, ALLOC_TAG);
+    if (folder)
+        RtlCopyMemory(folder, parent->sd, length);
 
-    if (!NT_SUCCESS(Status)) {
-        if (fcb->sd)
-            ExFreePool(fcb->sd);
+    ExReleaseResourceLite(parent->Header.Resource);
 
-        fcb->sd = old;
-        return Status;
+    if (!folder) {
+        ERR("out of memory\n");
+        return STATUS_INSUFFICIENT_RESOURCES;
     }
 
-    if (old)
-        ExFreePool(old);
+    ExAcquireResourceExclusiveLite(fcb->Header.Resource, true);
 
-    return STATUS_SUCCESS;
+    if (fcb->sd_linux) {
+        old = fcb->sd;
+        fcb->sd = NULL;
+
+        Status = fcb_get_sd(fcb, folder, false, Irp);
+
+        if (NT_SUCCESS(Status)) {
+            fcb->rules_version = version;
+
+            if (old)
+                ExFreePool(old);
+        } else {
+            if (fcb->sd)
+                ExFreePool(fcb->sd);
+
+            fcb->sd = old;
+            fcb->sd_linux = true;
+        }
+    }
+
+    ExReleaseResourceLite(fcb->Header.Resource);
+    ExFreePool(folder);
+
+    return Status;
+}
+
+// To call before a check of the rules of a file. They depend on the folders above it, which can have changed since,
+// or were not known when the file was opened by its number. The caller holds fileref_lock.
+NTSTATUS current_linux_rules(file_ref* fileref, PIRP Irp) {
+    LONG version = InterlockedCompareExchange(&fileref->fcb->Vcb->rules_version, 0, 0);
+
+    while (true) {
+        file_ref* highest = NULL;
+        NTSTATUS Status;
+
+        // A folder with Windows permissions does not depend on the ones above it.
+        for (file_ref* fr = fileref; fr->parent && fr->fcb->sd_linux; fr = fr->parent) {
+            if (fr->fcb->rules_version != version)
+                highest = fr;
+        }
+
+        if (!highest)
+            return STATUS_SUCCESS;
+
+        Status = work_out_rules(highest, version, Irp);
+        if (!NT_SUCCESS(Status)) {
+            ERR("work_out_rules returned %08lx\n", Status);
+            return Status;
+        }
+    }
 }
 
 static uint64_t folder_key(fcb* folder) {
@@ -191,13 +247,14 @@ static bool is_new_file(fcb* fcb) {
            fcb->inode >= fcb->subvol->first_new_inode;
 }
 
+// Not setuid and setgid: they would give the new content the rights of the old file's owner. Linux drops them too.
 static linux_identity identity_of(fcb* fcb) {
-    linux_identity id = { fcb->inode_item.uid, fcb->inode_item.gid, fcb->inode_item.mode & 07777, fcb->sd_linux };
+    linux_identity id = { fcb->inode_item.uid, fcb->inode_item.gid, fcb->inode_item.mode & 01777, fcb->sd_linux };
 
     return id;
 }
 
-static void take_identity(fcb* fcb, struct _fcb* parent, const linux_identity* id, bool keep_sd, PIRP Irp) {
+static void take_identity(fcb* fcb, const linux_identity* id, bool keep_sd) {
     LARGE_INTEGER time;
     struct btrfs_timespec now;
 
@@ -214,7 +271,9 @@ static void take_identity(fcb* fcb, struct _fcb* parent, const linux_identity* i
     fcb->inode_item.ctime = now;
     fcb->inode_item_changed = true;
 
-    if (id->linux_rules && !keep_sd && NT_SUCCESS(refresh_linux_rules(fcb, parent, Irp))) {
+    if (id->linux_rules && !keep_sd) {
+        fcb->sd_linux = true;
+        linux_rules_changed(fcb);
         fcb->sd_dirty = true;
         fcb->sd_deleted = true;
     }
@@ -244,7 +303,7 @@ void remember_identity(file_ref* fileref) {
 }
 
 // A new file gets a name in parent. replaced is the file that had the name until now, or NULL.
-void inherit_identity(fcb* fcb, struct _fcb* parent, PUNICODE_STRING name, struct _fcb* replaced, bool keep_sd, PIRP Irp) {
+void inherit_identity(fcb* fcb, struct _fcb* parent, PUNICODE_STRING name, struct _fcb* replaced, bool keep_sd) {
     linux_identity id;
     WCHAR short_buf[13], long_buf[64];
     UNICODE_STRING short_name = { 0, sizeof(short_buf), short_buf }, long_name = { 0, sizeof(long_buf), long_buf };
@@ -270,5 +329,5 @@ void inherit_identity(fcb* fcb, struct _fcb* parent, PUNICODE_STRING name, struc
             return;
     }
 
-    take_identity(fcb, parent, &id, keep_sd, Irp);
+    take_identity(fcb, &id, keep_sd);
 }

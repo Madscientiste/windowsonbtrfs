@@ -4711,6 +4711,7 @@ static NTSTATUS mount_vol(_In_ PDEVICE_OBJECT DeviceObject, _In_ PIRP Irp) {
 
     FsRtlNotifyInitializeSync(&Vcb->NotifySync);
     FsRtlInitializeTunnelCache(&Vcb->old_names);
+    Vcb->rules_version = 1; // 0 is for rules that are not worked out yet
 
     ExInitializePagedLookasideList(&Vcb->tree_data_lookaside, NULL, NULL, 0, sizeof(tree_data), ALLOC_TAG, 0);
     ExInitializePagedLookasideList(&Vcb->traverse_ptr_lookaside, NULL, NULL, 0, sizeof(traverse_ptr), ALLOC_TAG, 0);

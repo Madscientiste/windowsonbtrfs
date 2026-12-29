@@ -340,6 +340,7 @@ typedef struct _fcb {
     bool dirty;
     bool sd_dirty, sd_deleted;
     bool sd_linux; // the file has no Windows permissions, so sd comes from its folder and its Linux mode
+    LONG rules_version; // sd is right while this is the volume's rules_version, see current_linux_rules
     bool atts_changed, atts_deleted;
     bool extents_changed;
     bool reparse_xattr_changed;
@@ -864,6 +865,7 @@ typedef struct _device_extension {
     } log;
 
     TUNNEL old_names; // see remember_identity
+    LONG rules_version; // goes up when the rules of a folder change
     PNOTIFY_SYNC NotifySync;
     LIST_ENTRY DirNotifyList;
     bool need_write;
@@ -1483,7 +1485,7 @@ _Dispatch_type_(IRP_MJ_SET_SECURITY)
 _Function_class_(DRIVER_DISPATCH)
 NTSTATUS __stdcall drv_set_security(IN PDEVICE_OBJECT DeviceObject, IN PIRP Irp);
 
-NTSTATUS fcb_get_sd(fcb* fcb, struct _fcb* parent, bool look_for_xattr, PIRP Irp);
+NTSTATUS fcb_get_sd(fcb* fcb, SECURITY_DESCRIPTOR* folder, bool look_for_xattr, PIRP Irp);
 void add_user_mapping(WCHAR* sidstring, ULONG sidstringlength, uint32_t uid);
 void add_group_mapping(WCHAR* sidstring, ULONG sidstringlength, uint32_t gid);
 uint32_t sid_to_uid(PSID sid);
@@ -1534,10 +1536,10 @@ _Dispatch_type_(IRP_MJ_CREATE)
 _Function_class_(DRIVER_DISPATCH)
 NTSTATUS __stdcall drv_create(IN PDEVICE_OBJECT DeviceObject, IN PIRP Irp);
 
-ACCESS_MASK folder_access(file_ref* fileref, PSECURITY_SUBJECT_CONTEXT subjcont, bool subjcont_locked, KPROCESSOR_MODE processor_mode);
+ACCESS_MASK folder_access(file_ref* fileref, PSECURITY_SUBJECT_CONTEXT subjcont, bool subjcont_locked, KPROCESSOR_MODE processor_mode, PIRP Irp);
 
-bool may_add_to(fcb* dir, PSECURITY_SUBJECT_CONTEXT subjcont, bool subjcont_locked, ACCESS_MASK want, bool for_backup,
-                KPROCESSOR_MODE processor_mode, NTSTATUS* Status);
+bool may_add_to(file_ref* dir, PSECURITY_SUBJECT_CONTEXT subjcont, bool subjcont_locked, ACCESS_MASK want, bool for_backup,
+                KPROCESSOR_MODE processor_mode, PIRP Irp, NTSTATUS* Status);
 void remove_share_access(PFILE_OBJECT FileObject, fcb* fcb);
 NTSTATUS open_fileref(_Requires_lock_held_(_Curr_->tree_lock) _Requires_exclusive_lock_held_(_Curr_->fcb_lock) _In_ device_extension* Vcb, _Out_ file_ref** pfr,
                       _In_ PUNICODE_STRING fnus, _In_opt_ file_ref* related, _In_ bool parent, _Out_opt_ USHORT* parsed, _Out_opt_ ULONG* fn_offset, _In_ POOL_TYPE pooltype,
@@ -1558,9 +1560,10 @@ uint32_t inherit_mode(fcb* parfcb, bool is_dir);
 
 // in linux-rules.c
 NTSTATUS linux_rules_acl(fcb* fcb, ACL* dacl, PSID owner, PSID group, ACL** out);
-NTSTATUS refresh_linux_rules(fcb* fcb, struct _fcb* parent, PIRP Irp);
+void linux_rules_changed(fcb* fcb);
+NTSTATUS current_linux_rules(file_ref* fileref, PIRP Irp);
 void remember_identity(file_ref* fileref);
-void inherit_identity(fcb* fcb, struct _fcb* parent, PUNICODE_STRING name, struct _fcb* replaced, bool keep_sd, PIRP Irp);
+void inherit_identity(fcb* fcb, struct _fcb* parent, PUNICODE_STRING name, struct _fcb* replaced, bool keep_sd);
 file_ref* create_fileref(device_extension* Vcb);
 NTSTATUS open_fileref_by_inode(_Requires_exclusive_lock_held_(_Curr_->fcb_lock) device_extension* Vcb, root* subvol, uint64_t inode, file_ref** pfr, PIRP Irp);
 NTSTATUS fcb_load_csums(_Requires_lock_held_(_Curr_->tree_lock) device_extension* Vcb, fcb* fcb, PIRP Irp);

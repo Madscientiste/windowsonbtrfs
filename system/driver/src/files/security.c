@@ -463,8 +463,9 @@ static NTSTATUS get_top_level_sd(fcb* fcb) {
         goto end;
     }
 
-    // The top of the disk stays open: a disk that Windows formatted has Linux's root as its owner.
-    if (fcb->inode != BTRFS_FIRST_FREE_OBJECTID) {
+    // The top of the disk stays open: a disk that Windows formatted has Linux's root as its owner. It is the only one
+    // that is loaded before there is a root_fileref.
+    if (fcb->Vcb->root_fileref) {
         ACL* acl2;
 
         Status = linux_rules_acl(fcb, acl, usersid, groupsid, &acl2);
@@ -533,7 +534,8 @@ end:
     return Status;
 }
 
-NTSTATUS fcb_get_sd(fcb* fcb, struct _fcb* parent, bool look_for_xattr, PIRP Irp) {
+// folder has the permissions of the folder that the file is in, or is NULL when that is not known.
+NTSTATUS fcb_get_sd(fcb* fcb, SECURITY_DESCRIPTOR* folder, bool look_for_xattr, PIRP Irp) {
     NTSTATUS Status;
     PSID usersid = NULL, groupsid = NULL;
     SECURITY_SUBJECT_CONTEXT subjcont;
@@ -547,16 +549,17 @@ NTSTATUS fcb_get_sd(fcb* fcb, struct _fcb* parent, bool look_for_xattr, PIRP Irp
     ACL* acl = NULL;
 
     fcb->sd_linux = false;
+    fcb->rules_version = 0;
 
     if (look_for_xattr && get_xattr(fcb->Vcb, fcb->subvol, fcb->inode, EA_NTACL, EA_NTACL_HASH, (uint8_t**)&fcb->sd, (uint16_t*)&buflen, Irp))
         return STATUS_SUCCESS;
 
-    if (!parent)
+    if (!folder)
         return get_top_level_sd(fcb);
 
     SeCaptureSubjectContext(&subjcont);
 
-    Status = SeAssignSecurityEx(parent->sd, NULL, (void**)&fcb->sd, NULL, fcb->type == BTRFS_FT_DIR, SEF_DACL_AUTO_INHERIT,
+    Status = SeAssignSecurityEx(folder, NULL, (void**)&fcb->sd, NULL, fcb->type == BTRFS_FT_DIR, SEF_DACL_AUTO_INHERIT,
                                 &subjcont, IoGetFileObjectGenericMapping(), PagedPool);
 
     SeReleaseSubjectContext(&subjcont);
@@ -623,6 +626,11 @@ NTSTATUS fcb_get_sd(fcb* fcb, struct _fcb* parent, bool look_for_xattr, PIRP Irp
 
     RtlSetDaclSecurityDescriptor(abssd, true, acl, false);
 
+    // When somebody changes the permissions of a folder, Windows writes a list to every file in it. A protected one is
+    // left alone, or the file would lose what its mode refuses.
+    ((SECURITY_DESCRIPTOR*)abssd)->Control &= ~SE_DACL_AUTO_INHERITED;
+    ((SECURITY_DESCRIPTOR*)abssd)->Control |= SE_DACL_PROTECTED;
+
     buflen = 0;
 
     Status = RtlAbsoluteToSelfRelativeSD(abssd, NULL, &buflen);
@@ -683,6 +691,15 @@ static NTSTATUS get_file_security(PFILE_OBJECT FileObject, SECURITY_DESCRIPTOR* 
             ERR("could not get parent fcb for stream\n");
             return STATUS_INTERNAL_ERROR;
         }
+    }
+
+    if (fcb->sd_linux && fileref) {
+        ExAcquireResourceSharedLite(&fcb->Vcb->fileref_lock, true);
+        Status = current_linux_rules(fcb == fileref->fcb ? fileref : fileref->parent, NULL);
+        ExReleaseResourceLite(&fcb->Vcb->fileref_lock);
+
+        if (!NT_SUCCESS(Status))
+            return Status;
     }
 
     ExAcquireResourceSharedLite(fcb->Header.Resource, true);
@@ -851,6 +868,7 @@ static NTSTATUS set_file_security(device_extension* Vcb, PFILE_OBJECT FileObject
     fcb->sd_dirty = true;
     fcb->sd_deleted = false;
     fcb->sd_linux = false;
+    linux_rules_changed(fcb);
     fcb->inode_item_changed = true;
 
     fcb->subvol->root_item.ctransid = Vcb->superblock.generation;
