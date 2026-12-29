@@ -59,6 +59,12 @@ Say "WINDOWS review3 sizes $($sizes -join ', '), stream $((Get-Item C:\lab\ow\re
 Step mknod
 Start-Sleep -Seconds 40
 Writable 'mknod'
+# For the fourth review, without Developer Mode. Each of these set C: read-only before its fix, so a check follows each.
+& C:\lab\as-user.ps1 admin4
+foreach ($step in 'subvol', 'reparse', 'ea', 'sd', 'stream-make', 'stream', 'legacy', 'races') {
+    Step "review4-$step"
+    Writable $step
+}
 # Developer Mode lets anybody make a symbolic link, as on NTFS.
 $key = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\AppModelUnlock'
 New-Item -Force $key | Out-Null

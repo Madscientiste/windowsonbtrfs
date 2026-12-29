@@ -524,8 +524,15 @@ static NTSTATUS private_sd(fcb* fcb) {
 static NTSTATUS make_folder(device_extension* Vcb, file_ref* parent, const char* text, const char* mark, file_ref** pfr) {
     NTSTATUS Status;
     fcb* fcb;
+    SECURITY_SUBJECT_CONTEXT subjcont;
 
-    Status = create_directory_fcb(Vcb, parent->fcb->subvol, parent->fcb, &fcb);
+    Status = capture_caller(&subjcont);
+    if (!NT_SUCCESS(Status))
+        return Status;
+
+    Status = create_directory_fcb(Vcb, parent->fcb->subvol, parent->fcb, &subjcont, &fcb);
+    SeReleaseSubjectContext(&subjcont);
+
     if (!NT_SUCCESS(Status))
         return Status;
 

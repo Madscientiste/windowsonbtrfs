@@ -793,10 +793,10 @@ static bool reserved_xattr(ANSI_STRING* name) {
     return false;
 }
 
-NTSTATUS create_directory_fcb(device_extension* Vcb, root* r, fcb* parfcb, fcb** pfcb) {
+// subjcont is the caller, captured before the work that this folder is part of.
+NTSTATUS create_directory_fcb(device_extension* Vcb, root* r, fcb* parfcb, PSECURITY_SUBJECT_CONTEXT subjcont, fcb** pfcb) {
     NTSTATUS Status;
     fcb* fcb;
-    SECURITY_SUBJECT_CONTEXT subjcont;
     PSID owner;
     BOOLEAN defaulted;
     LARGE_INTEGER time;
@@ -827,26 +827,23 @@ NTSTATUS create_directory_fcb(device_extension* Vcb, root* r, fcb* parfcb, fcb**
 
     fcb->atts = get_file_attributes(Vcb, fcb->subvol, fcb->inode, fcb->type, false, true, NULL);
 
-    Status = capture_caller(&subjcont);
-    if (!NT_SUCCESS(Status)) {
-        reap_fcb(fcb);
-        return Status;
-    }
-
-    Status = SeAssignSecurity(parfcb->sd, NULL, (void**)&fcb->sd, true, &subjcont, IoGetFileObjectGenericMapping(), PagedPool);
+    Status = SeAssignSecurity(parfcb->sd, NULL, (void**)&fcb->sd, true, subjcont, IoGetFileObjectGenericMapping(), PagedPool);
 
     if (!NT_SUCCESS(Status)) {
-        SeReleaseSubjectContext(&subjcont);
         reap_fcb(fcb);
         ERR("SeAssignSecurity returned %08lx\n", Status);
         return Status;
     }
 
     if (!fcb->sd) {
-        SeReleaseSubjectContext(&subjcont);
         reap_fcb(fcb);
         ERR("SeAssignSecurity returned NULL security descriptor\n");
         return STATUS_INTERNAL_ERROR;
+    }
+
+    if (!sd_fits(Vcb, fcb->sd)) {
+        reap_fcb(fcb);
+        return STATUS_INVALID_SECURITY_DESCR;
     }
 
     Status = RtlGetOwnerSecurityDescriptor(fcb->sd, &owner, &defaulted);
@@ -859,9 +856,7 @@ NTSTATUS create_directory_fcb(device_extension* Vcb, root* r, fcb* parfcb, fcb**
         fcb->sd_dirty = fcb->inode_item.uid == UID_NOBODY;
     }
 
-    find_gid(fcb, parfcb, &subjcont);
-
-    SeReleaseSubjectContext(&subjcont);
+    find_gid(fcb, parfcb, subjcont);
 
     fcb->inode_item_changed = true;
 
@@ -978,8 +973,15 @@ static NTSTATUS move_across_subvols(file_ref* fileref, ccb* ccb, file_ref* destd
     LARGE_INTEGER time;
     struct btrfs_timespec now;
     file_ref* origparent;
+    SECURITY_SUBJECT_CONTEXT subjcont;
 
     // FIXME - make sure me->dummyfileref and me->dummyfcb get freed properly
+
+    // A placeholder becomes a folder of the caller. A failure after the first change sets C: read-only, so the
+    // token is captured once, before.
+    Status = capture_caller(&subjcont);
+    if (!NT_SUCCESS(Status))
+        return Status;
 
     InitializeListHead(&move_list);
 
@@ -993,6 +995,7 @@ static NTSTATUS move_across_subvols(file_ref* fileref, ccb* ccb, file_ref* destd
     if (!me) {
         ERR("out of memory\n");
         release_fcb_lock(fileref->fcb->Vcb);
+        SeReleaseSubjectContext(&subjcont);
         return STATUS_INSUFFICIENT_RESOURCES;
     }
 
@@ -1019,30 +1022,34 @@ static NTSTATUS move_across_subvols(file_ref* fileref, ccb* ccb, file_ref* destd
                 ERR("add_children_to_move_list returned %08lx\n", Status);
                 ExReleaseResourceLite(me->fileref->fcb->Header.Resource);
 
-                while (!IsListEmpty(&move_list)) {
-                    le = RemoveHeadList(&move_list);
-                    me = CONTAINING_RECORD(le, move_entry, list_entry);
-
-                    if (me->dummyfcb)
-                        free_fcb(me->dummyfcb);
-
-                    if (me->dummyfileref)
-                        free_fileref(me->dummyfileref);
-
-                    free_fileref(me->fileref);
-
-                    ExFreePool(me);
-                }
-
-                release_fcb_lock(fileref->fcb->Vcb);
-
-                return Status;
+                goto refused;
             }
         }
 
         ExReleaseResourceLite(me->fileref->fcb->Header.Resource);
 
         le = le->Flink;
+    }
+
+    // A placeholder becomes a folder with rules from its folder. They must fit before the first change.
+    for (le = move_list.Flink; le != &move_list; le = le->Flink) {
+        SECURITY_DESCRIPTOR* sd = NULL;
+
+        me = CONTAINING_RECORD(le, move_entry, list_entry);
+
+        if (me->fileref->fcb != fileref->fcb->Vcb->dummy_fcb)
+            continue;
+
+        Status = SeAssignSecurity(me->fileref->parent->fcb->sd, NULL, (void**)&sd, true, &subjcont, IoGetFileObjectGenericMapping(), PagedPool);
+
+        if (NT_SUCCESS(Status) && (!sd || !sd_fits(fileref->fcb->Vcb, sd)))
+            Status = STATUS_INVALID_SECURITY_DESCR;
+
+        if (sd)
+            ExFreePool(sd);
+
+        if (!NT_SUCCESS(Status))
+            goto refused;
     }
 
     send_notification_fileref(fileref, fileref->fcb->type == BTRFS_FT_DIR ? FILE_NOTIFY_CHANGE_DIR_NAME : FILE_NOTIFY_CHANGE_FILE_NAME, FILE_ACTION_REMOVED, NULL);
@@ -1233,7 +1240,7 @@ static NTSTATUS move_across_subvols(file_ref* fileref, ccb* ccb, file_ref* destd
         if (me->fileref->fcb == me->fileref->fcb->Vcb->dummy_fcb) {
             root* r = me->parent ? me->parent->fileref->fcb->subvol : destdir->fcb->subvol;
 
-            Status = create_directory_fcb(me->fileref->fcb->Vcb, r, me->fileref->parent->fcb, &me->fileref->fcb);
+            Status = create_directory_fcb(me->fileref->fcb->Vcb, r, me->fileref->parent->fcb, &subjcont, &me->fileref->fcb);
             if (!NT_SUCCESS(Status)) {
                 ERR("create_directory_fcb returned %08lx\n", Status);
                 goto end;
@@ -1520,6 +1527,7 @@ end:
     fileref->fcb->subvol->fcbs_version++;
 
     release_fcb_lock(fileref->fcb->Vcb);
+    SeReleaseSubjectContext(&subjcont);
 
     if (!NT_SUCCESS(Status)) {
         ERR("move_across_subvols returned %08lx, dropping into readonly mode\n",
@@ -1529,6 +1537,27 @@ end:
         FsRtlNotifyVolumeEvent(fileref->fcb->Vcb->root_file,
                                FSRTL_VOLUME_FORCED_CLOSED);
     }
+
+    return Status;
+
+refused:
+    while (!IsListEmpty(&move_list)) {
+        le = RemoveHeadList(&move_list);
+        me = CONTAINING_RECORD(le, move_entry, list_entry);
+
+        if (me->dummyfcb)
+            free_fcb(me->dummyfcb);
+
+        if (me->dummyfileref)
+            free_fileref(me->dummyfileref);
+
+        free_fileref(me->fileref);
+
+        ExFreePool(me);
+    }
+
+    release_fcb_lock(fileref->fcb->Vcb);
+    SeReleaseSubjectContext(&subjcont);
 
     return Status;
 }
@@ -1628,6 +1657,7 @@ static NTSTATUS rename_stream_to_file(device_extension* Vcb, file_ref* fileref, 
     ANSI_STRING adsdata;
     dir_child* dc;
     fcb* dummyfcb;
+    bool was_dirty;
 
     if (fileref->fcb->type != BTRFS_FT_REG_FILE)
         return STATUS_INVALID_PARAMETER;
@@ -1658,6 +1688,14 @@ static NTSTATUS rename_stream_to_file(device_extension* Vcb, file_ref* fileref, 
         WARN("can only overwrite existing stream if it is zero-length\n");
         return STATUS_INVALID_PARAMETER;
     }
+
+    // The stream's data would become the reparse point, without the checks of SET_REPARSE_POINT.
+    if (reparse_in_data(ofr->fcb))
+        return STATUS_ACCESS_DENIED;
+
+    // Another name of the file, or a transaction, would still point to the old fcb.
+    if (ofr->fcb->inode_item.nlink > 1 || txf_conflict(ofr->fcb, NULL))
+        return STATUS_INVALID_PARAMETER;
 
     Status = excise_extents(Vcb, ofr->fcb, 0, WHOLE_FILE, Irp, rollback);
     if (!NT_SUCCESS(Status)) {
@@ -1743,11 +1781,11 @@ static NTSTATUS rename_stream_to_file(device_extension* Vcb, file_ref* fileref, 
     fileref->fcb->ads = false;
     purge_kernel_eas(fileref->fcb);
 
-    if (fileref->fcb->adsxattr.Buffer) {
-        ExFreePool(fileref->fcb->adsxattr.Buffer);
-        fileref->fcb->adsxattr.Length = fileref->fcb->adsxattr.MaximumLength = 0;
-        fileref->fcb->adsxattr.Buffer = NULL;
-    }
+    // The dummy below deletes the stream's xattr, so it needs its name.
+    dummyfcb->adsxattr = fileref->fcb->adsxattr;
+    dummyfcb->adshash = fileref->fcb->adshash;
+    fileref->fcb->adsxattr.Buffer = NULL;
+    fileref->fcb->adsxattr.Length = fileref->fcb->adsxattr.MaximumLength = 0;
 
     adsdata = fileref->fcb->adsdata;
 
@@ -1770,11 +1808,22 @@ static NTSTATUS rename_stream_to_file(device_extension* Vcb, file_ref* fileref, 
 
     mark_fcb_dirty(fileref->fcb);
 
-    // mark old parent fcb so it gets ignored by flush_fcb
-    ofr->fcb->created = true;
+    // The inode is fileref->fcb's now. The save must not see the old fcb: as a deleted one, it would delete the
+    // whole inode, and the save of the new one would then fail.
     ofr->fcb->deleted = true;
 
-    mark_fcb_dirty(ofr->fcb);
+    ExAcquireResourceExclusiveLite(&Vcb->dirty_fcbs_lock, true);
+
+    was_dirty = ofr->fcb->dirty;
+    if (was_dirty) {
+        ofr->fcb->dirty = false;
+        RemoveEntryList(&ofr->fcb->list_entry_dirty);
+    }
+
+    ExReleaseResourceLite(&Vcb->dirty_fcbs_lock);
+
+    if (was_dirty)
+        free_fcb(ofr->fcb);
 
     // copy parent fileref onto this one
 
@@ -1908,8 +1957,6 @@ static NTSTATUS rename_stream_to_file(device_extension* Vcb, file_ref* fileref, 
     dummyfcb->subvol = fileref->fcb->subvol;
     dummyfcb->inode = fileref->fcb->inode;
     dummyfcb->hash = fileref->fcb->hash;
-    dummyfcb->adsxattr = fileref->fcb->adsxattr;
-    dummyfcb->adshash = fileref->fcb->adshash;
     dummyfcb->ads = true;
     dummyfcb->deleted = true;
 
@@ -6621,7 +6668,7 @@ NTSTATUS __stdcall drv_set_ea(IN PDEVICE_OBJECT DeviceObject, IN PIRP Irp) {
             le = le->Flink;
         }
 
-        if (size > 0xffff) {
+        if (!xattr_fits(Vcb, sizeof(EA_EA) - 1, size)) {
             Status = STATUS_EA_TOO_LARGE;
             goto end2;
         }
