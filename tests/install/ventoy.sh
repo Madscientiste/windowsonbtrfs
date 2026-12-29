@@ -47,8 +47,10 @@ make)
         curl -fsSL -o "$TMP/ventoy.tar.gz" \
             "https://github.com/ventoy/Ventoy/releases/download/v$VERSION/ventoy-$VERSION-linux.tar.gz"
         echo "$SHA256  $TMP/ventoy.tar.gz" | sha256sum --check --quiet
-        tar xzf "$TMP/ventoy.tar.gz" -C "$TMP"
-        mv "$TMP/ventoy-$VERSION" "$CACHE/"
+        new="$(mktemp -d -p "$CACHE")"
+        tar xzf "$TMP/ventoy.tar.gz" -C "$new"
+        mv "$new/ventoy-$VERSION" "$CACHE/"
+        rmdir "$new"
     fi
     ventoy="$CACHE/ventoy-$VERSION"
     small=65536 # the sectors of Ventoy's own partition

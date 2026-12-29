@@ -41,7 +41,7 @@ use wob_disk::windows::{
 use crate::{
     content::{Content, purpose},
     firmware::{self, BootPartition},
-    plan::{Disk, New, Partition, Plan, Role, VENTOY},
+    plan::{Disk, New, Partition, Plan, Role, VENTOY, ventoy_files},
 };
 
 const BOOT_TYPE: GUID = GUID::from_u128(0xc12a7328_f81f_11d2_ba4b_00a0c93ec93b);
@@ -101,22 +101,11 @@ pub fn writable() -> Result<PathBuf> {
     if place_of_root(&root).is_some() {
         return Ok(root);
     }
-    let places: Vec<_> = disks()?
-        .iter()
-        .filter(|disk| disk.is_stick)
-        .map(|disk| (disk.number, 1)) // Ventoy keeps the files on its first partition.
-        .collect();
-    let mut roots = ('C'..='Z')
-        .map(|letter| PathBuf::from(format!(r"{letter}:\")))
-        .filter(|root| place_of_root(root).is_some_and(|place| places.contains(&place)));
-    let root = roots
-        .next()
-        .context("there is no Ventoy stick to keep the copy of the partition table on")?;
-    ensure!(
-        roots.next().is_none(),
-        "there are two Ventoy sticks, so unplug the other one"
-    );
-    Ok(root)
+    let letters = ('C'..='Z').filter_map(|letter| {
+        let root = PathBuf::from(format!(r"{letter}:\"));
+        Some((place_of_root(&root)?, root))
+    });
+    ventoy_files(&disks()?, letters)
 }
 
 pub fn disks() -> Result<Vec<Disk>> {
