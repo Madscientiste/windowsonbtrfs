@@ -1,4 +1,4 @@
-<!-- Short sentences, one idea per bullet. Delete a part that has nothing to say, except Why, What changes and Tested. -->
+<!-- Short sentences, one idea per bullet. Delete a part that has nothing to say, except Why, What changes, Tested and AI. -->
 
 ## Why
 
@@ -21,6 +21,10 @@
 
 **Not tested:**
 <!-- What was not checked, and why. -->
+
+## AI
+
+<!-- Which model you used, and for what. Write "None" if you used none. CONTRIBUTING.md lists the models we accept. -->
 
 ## Review
 

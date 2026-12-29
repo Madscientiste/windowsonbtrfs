@@ -1,6 +1,8 @@
 # Rules for agents
 
 Read [README.md](README.md) first, then [docs/status.md](docs/status.md) and [tests/README.md](tests/README.md).
+Then read [CONTRIBUTING.md](CONTRIBUTING.md). It lists the AI models that may write a pull request. If yours is not listed,
+say so before you write code.
 
 - **Virtual disks only:** never write to a real disk.
 - **Disk space:** `.lab`, your scratch folder and the worktrees stay under 120 GB together. Check with `du -sh`
@@ -10,4 +12,5 @@ Read [README.md](README.md) first, then [docs/status.md](docs/status.md) and [te
 - **No backup:** `.lab` can be lost at any time. Push what is worth keeping.
 - **Load:** at most 4 VMs at the same time. More of them make tests fail for no real reason.
 - **Tests:** every fix gets a test that fails without it. Say what you did not check.
+- **Commits:** never list an AI as an author, and add no `Co-Authored-By` line for one.
 - **Style:** simple code, few comments, short sentences, plain ASCII.
