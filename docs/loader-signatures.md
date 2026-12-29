@@ -49,7 +49,7 @@ that was useful in memory, and tries it first for the next file.
   `3B1EFD3A66EA28B16697394703A72CA340A05BD5`. The kernel's certificate leads to it, and so do drivers of
   other companies that Microsoft signed. The file is `system/bootloader/src/signatures/keys/microsoft-root-2010.pem`.
 - **The certificate of our btrfs driver.** `system/bootloader/build.sh` puts it into the loader. The default is
-  the lab's test certificate. `DRIVER_CERT=FILE` gives another one, for the key Shaade makes later.
+  the lab's test certificate. `DRIVER_CERT=FILE` gives another one, for your own key.
 
 Both are inside the loader, so the firmware's check of the loader covers them. Only RSA keys of 2048
 bits or more and SHA-256, SHA-384 or SHA-512 are accepted. SHA-1 signatures are refused. The signer's
@@ -130,7 +130,7 @@ An attacker here can write to the disk while Windows is off, but has none of the
   driver, or turn one off. Together with the point above, this is the largest gap. Disk encryption
   closes it, not signatures.
 - **Older loaders:** every loader signed before this change checks nothing. The key that signed them
-  must not be the one on a real laptop. Make a new key there.
+  must not be the one on a real computer. Make a new key there.
 - **Other files:** the loader also hands the registry, the language tables, two fonts and a few data
   files to Windows. None has a signature that the loader checks.
 - **Hibernation:** Microsoft's boot manager loads a hibernated session, not our loader. The firmware

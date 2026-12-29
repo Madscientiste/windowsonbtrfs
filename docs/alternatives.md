@@ -1,7 +1,7 @@
 # NTFS tools we replace
 
 Some Windows tools only make sense on NTFS. We don't make them work on btrfs. We offer another way to do
-the same job, and this page is the list. Shaade chose this on 2026-12-27.
+the same job, and this page is the list.
 
 A tool belongs here when it works on NTFS' own structures on the disk, and btrfs can do the same job.
 A tool that only needs a feature the driver can offer does not belong here: the driver gets that feature.
@@ -33,6 +33,6 @@ file system, and changes the partition table itself. Its `--json` output is for 
 
 ## Idea for later: hide what does not apply
 
-Shaade's idea, 2026-12-27: remove these tools from the new Windows, so nobody meets a button that can't work.
-To decide with Shaade. Windows' own settings and policies may be enough to hide or turn off many of them. That
-would be safer than changing Microsoft's files, because an update can bring those back.
+We could remove these tools from the new Windows, so nobody meets a button that can't work. Windows' own
+settings and policies may be enough to hide or turn off many of them. That would be safer than changing Microsoft's
+files, because an update can bring those back.
