@@ -34,6 +34,9 @@ know the layout of the data that the loader passes.
   [custom-driver-signers.md](research/custom-driver-signers.md). The backup start uses our own loader. It
   checks the signature of each program it loads, and refuses a driver with one changed byte. The registry and
   older signed files are not protected there: see [loader-signatures.md](loader-signatures.md).
+- **A disk that stops answering for a moment:** the driver sends a failed write again for up to a minute, and programs
+  wait. An NVMe disk that refused every write for 15 seconds cost nothing. After a minute, `C:` becomes read-only, so
+  the disk stays sound, and Windows says it on the screen. Only a restart ends that.
 - **Hibernation:** Windows hibernates and goes on where it was, even while programs write. If Linux
   changed the disk in between, Windows starts fresh instead, and what Linux wrote stays whole. The
   same happens when the resume itself fails.
