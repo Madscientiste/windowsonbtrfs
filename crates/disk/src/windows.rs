@@ -10,7 +10,7 @@ use std::{
     ptr::{null, null_mut},
 };
 
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, ensure};
 use windows_sys::{
     Win32::{
         Foundation::{CloseHandle, HANDLE},
@@ -215,16 +215,24 @@ fn geometry(file: &File) -> Result<(u64, u64)> {
 
 /// Keeps a copy of the partition table as a new file in `folder`. Returns that file.
 pub fn save_table(disk: u32, folder: &Path) -> Result<PathBuf> {
+    save_table_as("partition-table", disk, folder)
+}
+
+fn save_table_as(name: &str, disk: u32, folder: &Path) -> Result<PathBuf> {
     let mut file = open_disk(disk, false).context("open the disk")?;
     let sector = geometry(&file)?.0;
     let copy = backup::save(&mut file, sector).context("save the partition table")?;
     fs::create_dir_all(folder)?;
     for number in 1.. {
-        let path = folder.join(format!("partition-table-disk{disk}-{number}.gpt"));
+        let path = folder.join(format!("{name}-disk{disk}-{number}.gpt"));
         match File::create_new(&path) {
             Ok(mut out) => {
-                out.write_all(&copy)?;
-                out.sync_all()?;
+                let written = out.write_all(&copy).and_then(|()| out.sync_all());
+                if written.is_err() {
+                    drop(out);
+                    fs::remove_file(&path).ok();
+                }
+                written.context("save the partition table")?;
                 return Ok(path);
             }
             Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
@@ -234,13 +242,18 @@ pub fn save_table(disk: u32, folder: &Path) -> Result<PathBuf> {
     unreachable!("a number is always free")
 }
 
-pub fn restore_table(disk: u32, copy: &Path, replace: bool) -> Result<()> {
-    let copy = fs::read(copy).with_context(|| format!("read {}", copy.display()))?;
+/// Puts a copy back. Returns where the table from just before is, if there was one.
+pub fn restore_table(disk: u32, file: &Path, replace: bool) -> Result<Option<PathBuf>> {
+    let copy = fs::read(file).with_context(|| format!("read {}", file.display()))?;
+    let folder = file.parent().context("the copy is in no folder")?;
+    let before = save_table_as("before-restore", disk, folder);
+    // Without it, a mistake could not be undone.
+    ensure!(before.is_ok() || replace, "the table of now can't be saved. Add --replace if you are sure");
     let mut file = open_disk(disk, true).context("open the disk")?;
     let (sector, size) = geometry(&file)?;
-    backup::restore(&mut file, sector, size, &copy, replace)?;
-    file.sync_all()?;
-    update(&file)
+    backup::restore(&mut file, sector, size, &copy, replace, |file| file.sync_all())?;
+    update(&file)?;
+    Ok(before.ok())
 }
 
 /// Windows can write a wrong table on a disk that Linux partitioned. Returns the disk's sector size.

@@ -71,6 +71,19 @@ impl Header {
             .context("the list of partitions has a strange size")
     }
 
+    /// The unique number and the name of each partition in the list.
+    pub fn partitions(&self, list: &[u8]) -> Vec<([u8; 16], String)> {
+        let size = (self.number(84) as usize).max(128);
+        list.chunks_exact(size)
+            .filter(|entry| entry[..16] != [0; 16])
+            .map(|entry| {
+                let name = entry[56..128].as_chunks::<2>().0.iter();
+                let name: Vec<u16> = name.map(|&c| u16::from_le_bytes(c)).take_while(|&c| c != 0).collect();
+                (entry[16..32].try_into().expect("sixteen bytes"), String::from_utf16_lossy(&name))
+            })
+            .collect()
+    }
+
     pub fn matches(&self, list: &[u8]) -> bool {
         crc32(list) == self.number(88)
     }
