@@ -17,7 +17,7 @@
 
 #include "btrfs_drv.h"
 #include "btrfsioctl.h"
-#include "crc32c.h"
+#include "disk/checksums/crc32c.h"
 #include <ntddstor.h>
 #include <ntdddisk.h>
 #include <sys/stat.h>
