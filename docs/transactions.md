@@ -1,8 +1,7 @@
 # File transactions on btrfs: the design
 
-Written on 2026-12-27, changed on 2026-12-28 after three reviews. It covers stages 2 and 3 of step 10 in
-[plan.md](plan.md): undo a cancelled transaction, and undo an unconfirmed one after a power cut.
-Stage 4 is not built.
+How the driver undoes a cancelled transaction, and an unconfirmed one after a power cut. Hiding the changes until they
+are confirmed is not built. This page calls that stage 4.
 
 ## What a transaction is here
 

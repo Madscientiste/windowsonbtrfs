@@ -1,6 +1,6 @@
 # Windows 11 boot handoff: what a winload replacement must change
 
-Written on 2026-12-26 for step 5 of [the plan](../plan.md). Research only: no VM was run.
+Written on 2026-12-26, for a [boot loader of our own in Rust](../roadmap.md#bigger-projects). Research only: no VM was run.
 
 Quibble was read at commit `7402412` (2024-06-23), the latest on its default branch.
 Line numbers below refer to that commit.
@@ -187,8 +187,8 @@ Ranked from most to least likely:
    - **Images not 64 KB aligned** (row 19) and **12 PCR pages** (row 20). Likely.
    - For 26100 and later, also rows 23 to 27.
 
-**What this means for the plan.** Step 3 boots Windows 10 22H2 in QEMU with KVM. Rows 29
-and 30 can already break that baseline. Test step 3 with and without Hyper-V
+**What this means for Windows 10.** Windows 10 22H2 in QEMU with KVM can already break on
+rows 29 and 30. Test it with and without Hyper-V
 enlightenments and with the `-cpu` model fixed, so a failure there is not blamed on
 btrfs.
 
@@ -208,7 +208,7 @@ btrfs.
   `FunctionOverrideCapabilityMask`, the ELAM hive in `AttachedHives`). PR #144 says boot
   works without them.
 - **VBS and HVCI:** whether they can be on without our loader starting the hypervisor.
-  Plan step 8 needs this.
+  Memory integrity with our own loader needs this.
 
 **How to settle each one in QEMU.** WinDbg is Microsoft's debugger. KDNET is its network
 transport, and the kernel also speaks it over a serial port.

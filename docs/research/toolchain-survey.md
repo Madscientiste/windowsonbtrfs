@@ -1,6 +1,6 @@
 # Toolchain survey: Windows on btrfs
 
-Research date: 2026-12-26. This survey checks the tools in [plan.md](../plan.md). It covers a UEFI boot loader, a Windows kernel filesystem driver, and a proven btrfs disk checker.
+Research date: 2026-12-26. This survey looks for the tools for a [rewrite in Rust](../roadmap.md#bigger-projects). It covers a UEFI boot loader, a Windows kernel filesystem driver, and a proven btrfs disk checker.
 
 All claims below come from primary repositories, release feeds, or crate manifests checked on 2026-12-26. Any claim that could not be verified directly is marked as unverified.
 
@@ -171,7 +171,6 @@ From [rattle/README.md](https://github.com/anthropics/rattle/blob/main/rattle/RE
 - **Bootstrapping `rattle` from source (`./bootstrap.sh`):** Needs x86-64 Linux with AVX2, `gcc`, Bash >= 4.4, GNU coreutils >= 8.31, `rustup`, and network access. Allow **32 GiB RAM** and **4 to 6 hours on 12 cores** (~45 minutes to rebuild after edits).
 - **Building your own Rattle crate after bootstrap:** **16 GiB RAM** and **~10 GB disk**. The first logic and standard-library check takes ~5 minutes on 12 cores.
 - **Running Rattle's full test suite:** **32 GiB RAM**, **100 GB disk**, and ~135 minutes on 12 cores.
-- **Host capacity:** Whether this laptop has 32 GiB of RAM available for `./bootstrap.sh` is unverified here.
 
 ## Recommendations
 
