@@ -15,7 +15,7 @@ extern LIST_ENTRY VcbList;
 extern PDRIVER_OBJECT drvobj;
 
 #define WAIT_STEP_MS 10
-#define DRAIN_STEPS 6000 // a minute
+#define STEPS_PER_MINUTE 6000
 #define READ_TRIES 50
 #define READ_STEP_MS 200
 
@@ -83,7 +83,7 @@ void end_disk_write(void) {
     InterlockedDecrement(&writers);
 }
 
-static bool is_gone(NTSTATUS Status) {
+bool is_gone(NTSTATUS Status) {
     return Status == STATUS_NO_SUCH_DEVICE || Status == STATUS_DEVICE_DOES_NOT_EXIST || Status == STATUS_DELETE_PENDING ||
            Status == STATUS_DEVICE_NOT_CONNECTED || Status == STATUS_DEVICE_REMOVED || Status == STATUS_NO_MEDIA_IN_DEVICE;
 }
@@ -204,15 +204,16 @@ static void close_gate(void) {
     KeReleaseSpinLock(&sleep_lock, irql);
 }
 
-// A write that the disk holds back would otherwise go out before the check.
+// A write that the disk holds back would otherwise go out before the check. So this has no limit: when a disk never
+// answers, Windows itself gives up after ten minutes, with the error DRIVER_POWER_STATE_FAILURE. The disk is then as
+// after a power cut, which is safe.
 static void drain_writes(void) {
-    unsigned int i;
-
-    for (i = 0; i < DRAIN_STEPS && InterlockedCompareExchange(&writers, 0, 0) != 0; i++)
+    for (unsigned int i = 1; InterlockedCompareExchange(&writers, 0, 0) != 0; i++) {
         wait_ms(WAIT_STEP_MS);
 
-    if (i == DRAIN_STEPS)
-        ERR("going to sleep with %li writes not finished\n", writers);
+        if (i % STEPS_PER_MINUTE == 0)
+            ERR("waiting with sleep for %li writes\n", writers);
+    }
 }
 
 static NTSTATUS pass_power_irp(watcher_extension* ext, PIRP Irp) {

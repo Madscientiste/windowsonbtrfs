@@ -19,6 +19,7 @@
 # DISK2=FILE.qcow2 adds a second NVMe disk. The firmware's own boot list then decides what starts, or
 # BOOT_DISK2=1 starts the second disk's default loader. "run" writes to FILE itself, not to a copy.
 # RECORD=1 keeps every write and flush of the system disk in DIR/writes.raw, for tools/lab/lose-writes.sh.
+# FAILABLE=1 lets "qmp.py SOCKET fail-writes on" make the system disk refuse every write, until "off".
 # SOUND=FILE.wav adds a sound card, and records what Windows plays. QEMU_ARGS adds QEMU arguments, split at spaces.
 set -euo pipefail
 
@@ -57,6 +58,10 @@ base_args() {
     elif [ "${HYPERV:-1}" != 0 ]; then
         cpu+=,hv_relaxed,hv_vapic,hv_spinlocks=0x1fff,hv_time,hv_crash
     fi
+    local sysdrive=(-drive "if=none,id=sys,discard=unmap,$sysdisk")
+    # qmp.py puts its refusals between these two layers while Windows runs.
+    [ -z "${FAILABLE:-}" ] || sysdrive=(-blockdev "driver=qcow2,node-name=disk,discard=unmap,detect-zeroes=unmap,file.driver=file,file.filename=$disk"
+        -blockdev "driver=raw,node-name=sys,file=disk")
     printf '%s\n' \
         -name "lab-$(basename "$dir")" \
         -machine "$machine" \
@@ -66,7 +71,7 @@ base_args() {
         -drive "if=pflash,format=raw,file=$dir/vars.fd" \
         -chardev "socket,id=chrtpm,path=$dir/tpm.sock" \
         -tpmdev emulator,id=tpm0,chardev=chrtpm -device tpm-tis,tpmdev=tpm0 \
-        -drive "if=none,id=sys,discard=unmap,$sysdisk" \
+        "${sysdrive[@]}" \
         -device "$sysdev,drive=sys" \
         -nic "user,model=e1000e,restrict=on${INTERNET:+,guestfwd=tcp:10.0.2.100:8080-cmd:python3 -I $ROOT/tools/lab/internet.py}" \
         -device qemu-xhci -device usb-tablet \

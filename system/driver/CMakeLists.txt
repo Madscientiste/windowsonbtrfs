@@ -94,6 +94,7 @@ set(SRC_FILES src/disk/balance.c
     src/files/fastio.c
     src/files/fileinfo.c
     src/disk/flushthread.c
+    src/disk/retry.c
     src/disk/free-space.c
     src/windows/fsctl.c
     src/files/fsrtl.c

@@ -37,6 +37,8 @@ enum Command {
         /// The new size, in bytes. Without it, the volume takes all the free space behind it
         #[arg(long, value_name = "BYTES")]
         size: Option<u64>,
+        #[command(flatten)]
+        copy: Copy,
     },
     /// Shrink the file system, wait until the driver has moved the data, then shrink the partition
     Shrink {
@@ -44,7 +46,16 @@ enum Command {
         /// The new size, in bytes
         #[arg(long, value_name = "BYTES")]
         size: u64,
+        #[command(flatten)]
+        copy: Copy,
     },
+}
+
+#[derive(clap::Args)]
+struct Copy {
+    /// Where to keep a copy of the old partition table, such as a USB stick. Without it, C:\ProgramData\WindowsOnBtrfs
+    #[arg(long, value_name = "FOLDER")]
+    copy_to: Option<std::path::PathBuf>,
 }
 
 fn main() -> ExitCode {
@@ -65,8 +76,8 @@ fn main() -> ExitCode {
 fn run(command: &Command, reporter: &Reporter) -> anyhow::Result<()> {
     match command {
         Command::Show { drive } => flow::show(drive, reporter),
-        Command::Grow { drive, size } => flow::grow(drive, *size, reporter),
-        Command::Shrink { drive, size } => flow::shrink(drive, *size, reporter),
+        Command::Grow { drive, size, copy } => flow::grow(drive, *size, copy.copy_to.as_deref(), reporter),
+        Command::Shrink { drive, size, copy } => flow::shrink(drive, *size, copy.copy_to.as_deref(), reporter),
     }
 }
 

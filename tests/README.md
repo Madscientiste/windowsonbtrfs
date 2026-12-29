@@ -95,6 +95,9 @@ with `KEEP=1` to look at the disks. A test makes small disks on top of a base VM
   memory. With one bad copy of the index, every file must still be right. With no good copy left, the reader must
   give an error, never wrong data. It then reads disks with made-up contents, to catch crashes. It takes about
   20 seconds, and needs the boot loader's sources from one build.
+- **`failing-disk/test.sh VM`:** an NVMe disk refuses every write. When it comes back after 15 seconds, no save may
+  have failed. When it stays away, or when one sector stays bad, the program must get an error, and Linux must find every
+  file that Windows called safe.
 - **`linux-permissions/test.sh VM`:** Linux makes private and public files on the Windows disk. In Windows, the account
   that is linked to the Linux user must have the same rights as there, and another account must not get more. The
   linked user then saves files in the ways that programs do, and Linux must find its owner, group and mode again.
