@@ -11,10 +11,11 @@ Boot. The last part says what to do [when Windows doesn't start](#when-windows-d
 
 These steps install Windows on btrfs in a virtual machine named `win11-btrfs`, on your Linux computer.
 
-**You need:** Linux with KVM, [Docker](https://docs.docker.com/get-docker/), [Rust](https://rustup.rs) and
-free disk space. Plan for about 60 GB. KVM is the part of Linux that runs virtual machines.
+**You need:** Linux with KVM, [Docker](https://docs.docker.com/get-docker/), [Rust](https://rustup.rs),
+[uv](https://docs.astral.sh/uv/), `sgdisk` and free disk space. Plan for about 60 GB. KVM is the part of Linux that runs
+virtual machines. The package of `sgdisk` is `gptfdisk` on Arch and `gdisk` on Ubuntu.
 
-1. **Check your computer.** This says what is missing, and how to fix it.
+1. **Check your computer.** This says what is missing, and how to fix it. It doesn't check uv and `sgdisk` yet.
 
    ```sh
    cargo wob setup
@@ -208,9 +209,8 @@ The order matters:
 3. Turn it **on** before Windows starts for the first time. Windows decides at that start whether it accepts
    the policy.
 
-In the lab, one command does all of this. First install [uv](https://docs.astral.sh/uv/), a tool that runs
-Python programs, and `xxd`, which often comes with the editor Vim. Without them, the command stops, and the error
-does not say why.
+In the lab, one command does all of this. First install `xxd`, which often comes with the editor Vim.
+Without it, the command stops, and the error does not say why.
 
 ```sh
 SECURE_BOOT=1 tests/install/test.sh win11-btrfs-sb

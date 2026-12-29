@@ -1,8 +1,8 @@
 # Windows on btrfs
 
 This project lets you install Windows 11 on btrfs, the file system that many Linux computers use, instead of
-Microsoft's NTFS. When an update breaks Windows, you restart the computer, pick an earlier snapshot in the boot
-menu, and continue from there.
+Microsoft's NTFS. When an update breaks Windows, you restart the computer, open the boot menu, pick a
+snapshot that you took earlier, and continue from there.
 
 Windows can't start from btrfs by itself, so the project comes with its own installer, boot loader and driver.
 
@@ -44,12 +44,12 @@ can do. Who knows, we might end up with more control over our devices.
 Neither Windows nor Microsoft's boot loader can read btrfs, so this project adds that ability at each step.
 
 When you turn the computer on, our boot loader starts first and shows the menu. After you choose, it gives
-Microsoft's own loader access to btrfs, and that loader starts Windows as usual. If you chose a snapshot, it sees
-that snapshot as if it were the whole disk.
+Microsoft's own loader access to btrfs, and that loader starts Windows as usual. If you chose a snapshot,
+Microsoft's loader sees that snapshot as if it were the whole disk.
 
 Once Windows runs, our driver handles every file on the drive where Windows is installed. It also adds what Windows
 expects from NTFS and btrfs doesn't have. For example, Windows installs its own parts in groups of changes that must
-all succeed or all be undone.
+all succeed or all be undone. The driver adds these groups.
 
 The installer runs from a USB stick, on the same small Windows that Microsoft's installer uses. It makes a btrfs
 partition in the free space of your disk and unpacks Windows there, so the new Windows never touches NTFS.
@@ -66,8 +66,9 @@ For now, everything runs in a virtual machine on a Linux computer. We have not t
 > We don't recommend converting an existing Windows from NTFS to btrfs. It mostly works, but it may cause unknown
 > issues or leave Windows in a bad state. Install a new Windows with our installer instead.
 
-You need KVM, [Docker](https://docs.docker.com/get-docker/), [Rust](https://rustup.rs) and about 60 GB of free disk
-space. The first command tells you if something is missing.
+You need [Docker](https://docs.docker.com/get-docker/), [Rust](https://rustup.rs), [uv](https://docs.astral.sh/uv/) and
+about 60 GB of free disk space. You also need `sgdisk`, from the package `gptfdisk` on Arch or `gdisk` on Ubuntu. The
+first command checks the rest, such as KVM, the part of Linux that runs virtual machines.
 
 ```sh
 cargo wob setup                      # check your computer
@@ -79,16 +80,19 @@ mkdir -p .lab/vms
 tests/install/test.sh win11-btrfs    # install Windows from that stick
 ```
 
-You now have a virtual machine named `win11-btrfs`. The [usage guide](docs/guide.md#open-your-windows) shows how to open
-it and copy our snapshot tool into it. Then take a snapshot before each risky change, from a terminal opened as
-administrator.
+The last command ends with "PASS: Windows is installed". You now have a virtual machine named `win11-btrfs`. This stick
+works without the screens in the picture above, which are [a separate program](apps/installer/screens/README.md).
+
+The [usage guide](docs/guide.md#open-your-windows) shows how to open it and copy our snapshot tool into
+it. Then take a snapshot before each risky change, from a terminal opened as administrator.
 
 ```bat
 C:\snapshot.exe "Before the update"
 ```
 
 If Windows breaks, restart it, choose **Snapshots** in the boot menu, and pick the one you made. Your own files go
-back to that day too, so keep a backup of the new ones.
+back to that moment too, so keep a backup of the new ones. The menu also has a "backup start" line, for when the normal
+start fails.
 
 The guide also explains how to update Windows, resize its drive, use Secure Boot, and repair a Windows that doesn't
 start.
