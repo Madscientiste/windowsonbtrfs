@@ -38,14 +38,19 @@ static HANDLE open_dir(const wchar_t* path, DWORD access) {
     return h;
 }
 
-static int keep(void) {
-    IO_STATUS_BLOCK iosb;
+static void enable(const wchar_t* privilege) {
     HANDLE token;
     TOKEN_PRIVILEGES tp = { 1, { { { 0 }, SE_PRIVILEGE_ENABLED } } };
 
     if (OpenProcessToken(GetCurrentProcess(), TOKEN_ADJUST_PRIVILEGES, &token) &&
-        LookupPrivilegeValueW(NULL, L"SeManageVolumePrivilege", &tp.Privileges[0].Luid))
+        LookupPrivilegeValueW(NULL, privilege, &tp.Privileges[0].Luid))
         AdjustTokenPrivileges(token, FALSE, &tp, 0, NULL, NULL);
+}
+
+static int keep(void) {
+    IO_STATUS_BLOCK iosb;
+
+    enable(L"SeManageVolumePrivilege");
 
     NTSTATUS status = NtFsControlFile(open_dir(L"C:\\", FILE_TRAVERSE), NULL, NULL, NULL, &iosb,
                                       FSCTL_BTRFS_SET_DEFAULT_SUBVOL, NULL, 0, NULL, 0);
@@ -81,6 +86,8 @@ int wmain(int argc, wchar_t** argv) {
         return 1;
     }
 
+    // The driver lets only the owner of C:, or Linux's root, take a snapshot of it. This privilege stands for root.
+    enable(L"SeRestorePrivilege");
     CreateDirectoryW(L"C:\\Snapshots", NULL);
     cs.subvol = open_dir(L"C:\\", FILE_TRAVERSE);
     cs.readonly = TRUE;
