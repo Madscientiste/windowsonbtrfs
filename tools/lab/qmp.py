@@ -5,6 +5,7 @@ Usage:
   qmp.py SOCKET screenshot OUT.png   save what the VM's screen shows
   qmp.py SOCKET quit                 stop the VM at once
   qmp.py SOCKET ping                 exit 0 if the VM is running
+  qmp.py SOCKET cmd NAME [JSON]      run any QMP command, such as device_del '{"id": "x"}', and print its answer
 """
 import json
 import os
@@ -66,6 +67,8 @@ def main():
         cmd(f, "quit")
     elif action == "ping":
         pass  # connecting was the test
+    elif action == "cmd":
+        print(json.dumps(cmd(f, sys.argv[3], **json.loads(sys.argv[4] if len(sys.argv) > 4 else "{}"))))
     else:
         sys.exit(f"unknown action: {action}")
 
