@@ -16,6 +16,9 @@ does seven steps:
 6. **Settings:** copies an answer file, if the stick has one.
 7. **Boot entry:** adds "Windows on btrfs" to the computer's own boot list.
 
+The first account that signs in is linked to the first user of a Linux: see
+[permissions.md](../../docs/permissions.md).
+
 It has its own boot partition, so it never changes the system files of another Windows or of a Linux. One file may
 change: each Windows keeps a copy of the computer's boot entries in `BCD`, and refreshes it when it starts.
 

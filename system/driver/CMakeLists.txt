@@ -107,6 +107,7 @@ set(SRC_FILES src/disk/balance.c
     src/disk/scrub.c
     src/windows/search.c
     src/files/security.c
+    src/files/linux-rules.c
     src/disk/send.c
     src/disk/checksums/sha256.c
     src/disk/treefuncs.c

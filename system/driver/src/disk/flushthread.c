@@ -5751,6 +5751,9 @@ NTSTATUS flush_fcb(fcb* fcb, bool cache, LIST_ENTRY* batchlist, PIRP Irp) {
             }
         }
 
+        if (!fcb->sd_deleted)
+            fcb->sd_linux = false;
+
         fcb->sd_deleted = false;
         fcb->sd_dirty = false;
     }
