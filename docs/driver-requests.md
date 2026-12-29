@@ -36,7 +36,7 @@ The test `tests/driver-requests` sends the dangerous cases as a normal user.
 
 | Code | Method | Who may use it | Checks |
 | --- | --- | --- | --- |
-| LOCK_VOLUME, DISMOUNT_VOLUME | Buffered | Volume handle with write access, or Manage | Not the boot volume or one with a page file, for a dismount |
+| LOCK_VOLUME, DISMOUNT_VOLUME | Buffered | Volume handle with write access, or Manage, or an administrator, as in FAT | Not the boot volume or one with a page file, for a dismount |
 | UNLOCK_VOLUME | Buffered | The handle that locked | |
 | IS_VOLUME_MOUNTED, IS_VOLUME_DIRTY, QUERY_PERSISTENT_VOLUME_STATE | Buffered | Anyone | Length |
 | FILESYSTEM_GET_STATISTICS | Buffered | Anyone | Length |
