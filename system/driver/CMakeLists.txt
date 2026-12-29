@@ -18,35 +18,35 @@ endif()
 
 # zstd
 
-set(ZSTD_SRC_FILES src/zstd/lib/common/entropy_common.c
-    src/zstd/lib/common/error_private.c
-    src/zstd/lib/compress/fse_compress.c
-    src/zstd/lib/common/fse_decompress.c
-    src/zstd/lib/compress/hist.c
-    src/zstd/lib/compress/huf_compress.c
-    src/zstd/lib/decompress/huf_decompress.c
-    src/zstd/lib/common/zstd_common.c
-    src/zstd/lib/compress/zstd_compress.c
-    src/zstd/lib/compress/zstd_compress_literals.c
-    src/zstd/lib/compress/zstd_compress_sequences.c
-    src/zstd/lib/compress/zstd_compress_superblock.c
-    src/zstd/lib/decompress/zstd_ddict.c
-    src/zstd/lib/decompress/zstd_decompress.c
-    src/zstd/lib/decompress/zstd_decompress_block.c
-    src/zstd/lib/compress/zstd_double_fast.c
-    src/zstd/lib/compress/zstd_fast.c
-    src/zstd/lib/compress/zstd_lazy.c
-    src/zstd/lib/compress/zstd_ldm.c
-    src/zstd/lib/compress/zstd_opt.c
-    src/zstd/lib/common/xxhash.c)
+set(ZSTD_SRC_FILES libs/zstd/lib/common/entropy_common.c
+    libs/zstd/lib/common/error_private.c
+    libs/zstd/lib/compress/fse_compress.c
+    libs/zstd/lib/common/fse_decompress.c
+    libs/zstd/lib/compress/hist.c
+    libs/zstd/lib/compress/huf_compress.c
+    libs/zstd/lib/decompress/huf_decompress.c
+    libs/zstd/lib/common/zstd_common.c
+    libs/zstd/lib/compress/zstd_compress.c
+    libs/zstd/lib/compress/zstd_compress_literals.c
+    libs/zstd/lib/compress/zstd_compress_sequences.c
+    libs/zstd/lib/compress/zstd_compress_superblock.c
+    libs/zstd/lib/decompress/zstd_ddict.c
+    libs/zstd/lib/decompress/zstd_decompress.c
+    libs/zstd/lib/decompress/zstd_decompress_block.c
+    libs/zstd/lib/compress/zstd_double_fast.c
+    libs/zstd/lib/compress/zstd_fast.c
+    libs/zstd/lib/compress/zstd_lazy.c
+    libs/zstd/lib/compress/zstd_ldm.c
+    libs/zstd/lib/compress/zstd_opt.c
+    libs/zstd/lib/common/xxhash.c)
 
 add_library(zstd STATIC ${ZSTD_SRC_FILES})
 target_compile_definitions(zstd PRIVATE -DZSTD_DEPS_MALLOC -DXXH_NO_STDLIB)
 
 if(NOT MSVC)
-    target_compile_options(zstd PRIVATE -ffunction-sections -include ${CMAKE_SOURCE_DIR}/src/zstd-shim.h)
+    target_compile_options(zstd PRIVATE -ffunction-sections -include ${CMAKE_SOURCE_DIR}/libs/zstd-shim.h)
 else()
-    target_compile_options(zstd PRIVATE /Gy /FI ${CMAKE_SOURCE_DIR}/src/zstd-shim.h)
+    target_compile_options(zstd PRIVATE /Gy /FI ${CMAKE_SOURCE_DIR}/libs/zstd-shim.h)
     set_property(TARGET zstd PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 endif()
 
@@ -56,13 +56,13 @@ endif()
 
 # zlib
 
-set(ZLIB_SRC_FILES src/zlib/adler32.c
-    src/zlib/deflate.c
-    src/zlib/inffast.c
-    src/zlib/inflate.c
-    src/zlib/inftrees.c
-    src/zlib/trees.c
-    src/zlib/zutil.c)
+set(ZLIB_SRC_FILES libs/zlib/adler32.c
+    libs/zlib/deflate.c
+    libs/zlib/inffast.c
+    libs/zlib/inflate.c
+    libs/zlib/inftrees.c
+    libs/zlib/trees.c
+    libs/zlib/zutil.c)
 
 add_library(zlib STATIC ${ZLIB_SRC_FILES})
 target_compile_definitions(zlib PRIVATE -DNO_GZIP -DZ_SOLO)
@@ -79,47 +79,47 @@ endif()
 
 # btrfs.sys
 
-set(SRC_FILES src/balance.c
-    src/blake2b-ref.c
-    src/boot.c
-    src/btrfs.c
-    src/cache.c
-    src/calcthread.c
-    src/compress.c
-    src/crc32c.c
-    src/create.c
-    src/devctrl.c
-    src/dirctrl.c
-    src/extent-tree.c
-    src/fastio.c
-    src/fileinfo.c
-    src/flushthread.c
-    src/free-space.c
-    src/fsctl.c
-    src/fsrtl.c
-    src/galois.c
-    src/name-policy.c
-    src/txf.c
-    src/pnp.c
-    src/read.c
-    src/registry.c
-    src/reparse.c
-    src/scrub.c
-    src/search.c
-    src/security.c
-    src/send.c
-    src/sha256.c
-    src/treefuncs.c
-    src/treelog.c
-    src/pagefile.c
-    src/sleep.c
-    src/volume.c
-    src/worker-thread.c
-    src/write.c
+set(SRC_FILES src/disk/balance.c
+    src/disk/checksums/blake2b-ref.c
+    src/start/boot.c
+    src/start/btrfs.c
+    src/files/cache.c
+    src/disk/calcthread.c
+    src/disk/compress.c
+    src/disk/checksums/crc32c.c
+    src/files/create.c
+    src/windows/devctrl.c
+    src/files/dirctrl.c
+    src/disk/extent-tree.c
+    src/files/fastio.c
+    src/files/fileinfo.c
+    src/disk/flushthread.c
+    src/disk/free-space.c
+    src/windows/fsctl.c
+    src/files/fsrtl.c
+    src/disk/checksums/galois.c
+    src/windows/name-policy.c
+    src/files/txf.c
+    src/windows/pnp.c
+    src/files/read.c
+    src/start/registry.c
+    src/files/reparse.c
+    src/disk/scrub.c
+    src/windows/search.c
+    src/files/security.c
+    src/disk/send.c
+    src/disk/checksums/sha256.c
+    src/disk/treefuncs.c
+    src/disk/treelog.c
+    src/files/pagefile.c
+    src/start/sleep.c
+    src/windows/volume.c
+    src/disk/worker-thread.c
+    src/files/write.c
     ${CMAKE_CURRENT_BINARY_DIR}/btrfs.rc)
 
 if(CMAKE_C_FLAGS MATCHES "LOG_REFUSALS")
-    list(APPEND SRC_FILES src/refusals.c)
+    list(APPEND SRC_FILES src/windows/refusals.c)
 endif()
 
 # Work around bug in MSVC version of cmake - see https://gitlab.kitware.com/cmake/cmake/-/merge_requests/4257
@@ -134,13 +134,13 @@ if(CMAKE_SYSTEM_PROCESSOR STREQUAL "x86_64" OR CMAKE_SYSTEM_PROCESSOR STREQUAL "
     if(MSVC)
         enable_language(ASM_MASM)
         set(SRC_FILES ${SRC_FILES}
-            src/crc32c-masm.asm
-            src/xor-masm.asm)
+            src/disk/checksums/crc32c-masm.asm
+            src/disk/checksums/xor-masm.asm)
     else()
         enable_language(ASM)
         set(SRC_FILES ${SRC_FILES}
-            src/crc32c-gas.S
-            src/xor-gas.S)
+            src/disk/checksums/crc32c-gas.S
+            src/disk/checksums/xor-gas.S)
     endif()
 endif()
 
@@ -148,10 +148,10 @@ if(MSVC AND (CMAKE_SYSTEM_PROCESSOR STREQUAL "aarch64"))
     # see cmake bug 24317 if armasm64 fails (should be fixed in CMake 3.29)
     enable_language(ASM_MARMASM)
     set(SRC_FILES ${SRC_FILES}
-        src/crc32c-aarch64.asm)
+        src/disk/checksums/crc32c-aarch64.asm)
 endif()
 
-configure_file(src/btrfs.rc.in btrfs.rc)
+configure_file(src/windows/setup/btrfs.rc.in btrfs.rc)
 
 if(CMAKE_SYSTEM_PROCESSOR STREQUAL "x86_64")
     add_definitions(-D_AMD64_)
@@ -176,6 +176,7 @@ endif()
 
 add_library(btrfs SHARED ${SRC_FILES})
 target_link_libraries(btrfs zstd zlib)
+target_include_directories(btrfs PRIVATE src libs)
 
 if(CMAKE_BUILD_TYPE STREQUAL "Debug")
     add_definitions(-D_DEBUG)
@@ -252,17 +253,17 @@ set(SHELLEXT_SRC_FILES src/shellext/balance.cpp
     src/shellext/scrub.cpp
     src/shellext/send.cpp
     src/shellext/volpropsheet.cpp
-    src/crc32c.c
+    src/disk/checksums/crc32c.c
     src/shellext/shellbtrfs.def
     ${CMAKE_CURRENT_BINARY_DIR}/shellbtrfs.rc)
 
 if(CMAKE_SYSTEM_PROCESSOR STREQUAL "x86_64" OR CMAKE_SYSTEM_PROCESSOR STREQUAL "x86")
     if(MSVC)
         enable_language(ASM_MASM)
-        set(SHELLEXT_SRC_FILES ${SHELLEXT_SRC_FILES} src/crc32c-masm.asm)
+        set(SHELLEXT_SRC_FILES ${SHELLEXT_SRC_FILES} src/disk/checksums/crc32c-masm.asm)
     else()
         enable_language(ASM)
-        set(SHELLEXT_SRC_FILES ${SHELLEXT_SRC_FILES} src/crc32c-gas.S)
+        set(SHELLEXT_SRC_FILES ${SHELLEXT_SRC_FILES} src/disk/checksums/crc32c-gas.S)
     endif()
 endif()
 
@@ -301,19 +302,19 @@ endif()
 # ubtrfs.dll
 
 set(UBTRFS_SRC_FILES src/ubtrfs/ubtrfs.c
-    src/crc32c.c
-    src/sha256.c
-    src/blake2b-ref.c
+    src/disk/checksums/crc32c.c
+    src/disk/checksums/sha256.c
+    src/disk/checksums/blake2b-ref.c
     src/ubtrfs/ubtrfs.def
     ${CMAKE_CURRENT_BINARY_DIR}/ubtrfs.rc)
 
 if(CMAKE_SYSTEM_PROCESSOR STREQUAL "x86_64" OR CMAKE_SYSTEM_PROCESSOR STREQUAL "x86")
     if(MSVC)
         enable_language(ASM_MASM)
-        set(UBTRFS_SRC_FILES ${UBTRFS_SRC_FILES} src/crc32c-masm.asm)
+        set(UBTRFS_SRC_FILES ${UBTRFS_SRC_FILES} src/disk/checksums/crc32c-masm.asm)
     else()
         enable_language(ASM)
-        set(UBTRFS_SRC_FILES ${UBTRFS_SRC_FILES} src/crc32c-gas.S)
+        set(UBTRFS_SRC_FILES ${UBTRFS_SRC_FILES} src/disk/checksums/crc32c-gas.S)
     endif()
 endif()
 
