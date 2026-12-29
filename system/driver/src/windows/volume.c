@@ -1364,7 +1364,7 @@ void add_volume_device(struct btrfs_super_block* sb, PUNICODE_STRING devpath, ui
     vc->devid = sb->dev_item.devid;
     vc->generation = sb->generation;
     vc->notification_entry = NULL;
-    vc->boot_volume = false;
+    vc->boot_volume = pdode->boot;
 
     Status = IoRegisterPlugPlayNotification(EventCategoryTargetDeviceChange, 0, FileObject,
                                             drvobj, pnp_removal, pdode, &vc->notification_entry);

@@ -62,10 +62,11 @@ static NTSTATUS pnp_remove_device(PDEVICE_OBJECT DeviceObject) {
             WARN("FsRtlNotifyVolumeEvent returned %08lx\n", Status);
         }
 
+        ExAcquireResourceExclusiveLite(&Vcb->tree_lock, true);
+
         if (Vcb->vde)
             Vcb->vde->mounted_device = NULL;
 
-        ExAcquireResourceExclusiveLite(&Vcb->tree_lock, true);
         Vcb->removing = true;
         ExReleaseResourceLite(&Vcb->tree_lock);
 

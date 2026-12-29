@@ -318,18 +318,20 @@ void unmark_boot_partition(PDEVICE_OBJECT device) {
 
 // True once, for the partition that had the mark.
 bool boot_partition_needs_rearrival(PDEVICE_OBJECT device) {
-    static bool done = false;
+    static LONG done = 0;
     PDEVICE_OBJECT base;
+    bool marked;
 
     if (!boot_from_partition || done)
         return false;
 
     base = IoGetDeviceAttachmentBaseRef(device);
     unmark_boot_partition(base);
-    done = base == marked_partition;
+    marked = base == marked_partition;
     ObDereferenceObject(base);
 
-    return done;
+    // Two partitions can arrive at the same moment.
+    return marked && InterlockedExchange(&done, 1) == 0;
 }
 
 static void check_boot_options() {
