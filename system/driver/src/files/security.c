@@ -862,6 +862,13 @@ static NTSTATUS set_file_security(device_extension* Vcb, PFILE_OBJECT FileObject
         goto end;
     }
 
+    if (!sd_fits(Vcb, fcb->sd)) {
+        ExFreePool(fcb->sd);
+        fcb->sd = oldsd;
+        Status = STATUS_INVALID_SECURITY_DESCR;
+        goto end;
+    }
+
     ExFreePool(oldsd);
 
     KeQuerySystemTime(&time);
@@ -1095,6 +1102,12 @@ NTSTATUS fcb_get_new_sd(fcb* fcb, file_ref* parfileref, ACCESS_STATE* as) {
         return Status;
     }
 
+    if (!sd_fits(fcb->Vcb, fcb->sd)) {
+        ExFreePool(fcb->sd);
+        fcb->sd = NULL;
+        return STATUS_INVALID_SECURITY_DESCR;
+    }
+
     Status = RtlGetOwnerSecurityDescriptor(fcb->sd, &owner, &defaulted);
     if (!NT_SUCCESS(Status)) {
         ERR("RtlGetOwnerSecurityDescriptor returned %08lx\n", Status);
@@ -1106,4 +1119,10 @@ NTSTATUS fcb_get_new_sd(fcb* fcb, file_ref* parfileref, ACCESS_STATE* as) {
     find_gid(fcb, parfileref->fcb, &as->SubjectSecurityContext);
 
     return STATUS_SUCCESS;
+}
+
+// The rules of a file are saved as the xattr security.NTACL. New rules can be larger than the folder's, because each
+// CREATOR OWNER entry may become two.
+bool sd_fits(device_extension* Vcb, PSECURITY_DESCRIPTOR sd) {
+    return xattr_fits(Vcb, sizeof(EA_NTACL) - 1, RtlLengthSecurityDescriptor(sd));
 }

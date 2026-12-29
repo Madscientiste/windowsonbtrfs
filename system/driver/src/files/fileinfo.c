@@ -841,6 +841,11 @@ NTSTATUS create_directory_fcb(device_extension* Vcb, root* r, fcb* parfcb, PSECU
         return STATUS_INTERNAL_ERROR;
     }
 
+    if (!sd_fits(Vcb, fcb->sd)) {
+        reap_fcb(fcb);
+        return STATUS_INVALID_SECURITY_DESCR;
+    }
+
     Status = RtlGetOwnerSecurityDescriptor(fcb->sd, &owner, &defaulted);
     if (!NT_SUCCESS(Status)) {
         ERR("RtlGetOwnerSecurityDescriptor returned %08lx\n", Status);
@@ -1017,31 +1022,34 @@ static NTSTATUS move_across_subvols(file_ref* fileref, ccb* ccb, file_ref* destd
                 ERR("add_children_to_move_list returned %08lx\n", Status);
                 ExReleaseResourceLite(me->fileref->fcb->Header.Resource);
 
-                while (!IsListEmpty(&move_list)) {
-                    le = RemoveHeadList(&move_list);
-                    me = CONTAINING_RECORD(le, move_entry, list_entry);
-
-                    if (me->dummyfcb)
-                        free_fcb(me->dummyfcb);
-
-                    if (me->dummyfileref)
-                        free_fileref(me->dummyfileref);
-
-                    free_fileref(me->fileref);
-
-                    ExFreePool(me);
-                }
-
-                release_fcb_lock(fileref->fcb->Vcb);
-                SeReleaseSubjectContext(&subjcont);
-
-                return Status;
+                goto refused;
             }
         }
 
         ExReleaseResourceLite(me->fileref->fcb->Header.Resource);
 
         le = le->Flink;
+    }
+
+    // A placeholder becomes a folder with rules from its folder. They must fit before the first change.
+    for (le = move_list.Flink; le != &move_list; le = le->Flink) {
+        SECURITY_DESCRIPTOR* sd = NULL;
+
+        me = CONTAINING_RECORD(le, move_entry, list_entry);
+
+        if (me->fileref->fcb != fileref->fcb->Vcb->dummy_fcb)
+            continue;
+
+        Status = SeAssignSecurity(me->fileref->parent->fcb->sd, NULL, (void**)&sd, true, &subjcont, IoGetFileObjectGenericMapping(), PagedPool);
+
+        if (NT_SUCCESS(Status) && (!sd || !sd_fits(fileref->fcb->Vcb, sd)))
+            Status = STATUS_INVALID_SECURITY_DESCR;
+
+        if (sd)
+            ExFreePool(sd);
+
+        if (!NT_SUCCESS(Status))
+            goto refused;
     }
 
     send_notification_fileref(fileref, fileref->fcb->type == BTRFS_FT_DIR ? FILE_NOTIFY_CHANGE_DIR_NAME : FILE_NOTIFY_CHANGE_FILE_NAME, FILE_ACTION_REMOVED, NULL);
@@ -1529,6 +1537,27 @@ end:
         FsRtlNotifyVolumeEvent(fileref->fcb->Vcb->root_file,
                                FSRTL_VOLUME_FORCED_CLOSED);
     }
+
+    return Status;
+
+refused:
+    while (!IsListEmpty(&move_list)) {
+        le = RemoveHeadList(&move_list);
+        me = CONTAINING_RECORD(le, move_entry, list_entry);
+
+        if (me->dummyfcb)
+            free_fcb(me->dummyfcb);
+
+        if (me->dummyfileref)
+            free_fileref(me->dummyfileref);
+
+        free_fileref(me->fileref);
+
+        ExFreePool(me);
+    }
+
+    release_fcb_lock(fileref->fcb->Vcb);
+    SeReleaseSubjectContext(&subjcont);
 
     return Status;
 }
@@ -6600,7 +6629,7 @@ NTSTATUS __stdcall drv_set_ea(IN PDEVICE_OBJECT DeviceObject, IN PIRP Irp) {
             le = le->Flink;
         }
 
-        if (size > 0xffff) {
+        if (!xattr_fits(Vcb, sizeof(EA_EA) - 1, size)) {
             Status = STATUS_EA_TOO_LARGE;
             goto end2;
         }

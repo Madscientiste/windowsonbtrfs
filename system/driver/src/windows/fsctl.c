@@ -1146,6 +1146,7 @@ static NTSTATUS create_subvol(device_extension* Vcb, PFILE_OBJECT FileObject, vo
     file_ref *fr = NULL, *fr2;
     dir_child* dc = NULL;
     bool captured = false;
+    SECURITY_DESCRIPTOR* newsd = NULL;
 
     fcb = FileObject->FsContext;
     if (!fcb) {
@@ -1270,6 +1271,22 @@ static NTSTATUS create_subvol(device_extension* Vcb, PFILE_OBJECT FileObject, vo
         goto end2;
     }
 
+    // The rules too, as a failure from here on sets C: read-only.
+    ExAcquireResourceSharedLite(fcb->Header.Resource, true);
+
+    Status = SeAssignSecurity(fcb->sd, NULL, (void**)&newsd, true, &subjcont, IoGetFileObjectGenericMapping(), PagedPool);
+
+    ExReleaseResourceLite(fcb->Header.Resource);
+
+    if (NT_SUCCESS(Status) && (!newsd || !sd_fits(Vcb, newsd)))
+        Status = STATUS_INVALID_SECURITY_DESCR;
+
+    if (!NT_SUCCESS(Status)) {
+        ERR("SeAssignSecurity returned %08lx\n", Status);
+        ExReleaseResourceLite(&Vcb->tree_lock);
+        goto end2;
+    }
+
     id = InterlockedIncrement64(&Vcb->root_root->lastinode);
     Status = create_root(Vcb, id, &r, false, 0, Irp);
 
@@ -1369,22 +1386,8 @@ static NTSTATUS create_subvol(device_extension* Vcb, PFILE_OBJECT FileObject, vo
     if (r->root_item.flags & BTRFS_ROOT_SUBVOL_RDONLY)
         rootfcb->atts |= FILE_ATTRIBUTE_READONLY;
 
-    ExAcquireResourceSharedLite(fcb->Header.Resource, true);
-
-    Status = SeAssignSecurity(fcb->sd, NULL, (void**)&rootfcb->sd, true, &subjcont, IoGetFileObjectGenericMapping(), PagedPool);
-
-    ExReleaseResourceLite(fcb->Header.Resource);
-
-    if (!NT_SUCCESS(Status)) {
-        ERR("SeAssignSecurity returned %08lx\n", Status);
-        goto end;
-    }
-
-    if (!rootfcb->sd) {
-        ERR("SeAssignSecurity returned NULL security descriptor\n");
-        Status = STATUS_INTERNAL_ERROR;
-        goto end;
-    }
+    rootfcb->sd = newsd;
+    newsd = NULL;
 
     Status = RtlGetOwnerSecurityDescriptor(rootfcb->sd, &owner, &defaulted);
     if (!NT_SUCCESS(Status)) {
@@ -1545,6 +1548,9 @@ end:
     }
 
 end2:
+    if (newsd)
+        ExFreePool(newsd);
+
     if (captured)
         SeReleaseSubjectContext(&subjcont);
 
@@ -4591,6 +4597,9 @@ static NTSTATUS mknod(device_extension* Vcb, PFILE_OBJECT FileObject, void* data
 
     ExReleaseResourceLite(parfileref->fcb->Header.Resource);
 
+    if (NT_SUCCESS(Status) && !sd_fits(Vcb, fcb->sd))
+        Status = STATUS_INVALID_SECURITY_DESCR;
+
     if (!NT_SUCCESS(Status)) {
         ERR("SeAssignSecurityEx returned %08lx\n", Status);
         SeReleaseSubjectContext(&subjcont);
@@ -4959,7 +4968,7 @@ static NTSTATUS fsctl_set_xattr(device_extension* Vcb, PFILE_OBJECT FileObject, 
     if (bsxa->namelen == 0 || bsxa->namelen > 255)
         return STATUS_INVALID_PARAMETER;
 
-    if (bsxa->namelen + bsxa->valuelen + sizeof(struct btrfs_header) + sizeof(struct btrfs_item) + sizeof(struct btrfs_dir_item) > Vcb->superblock.nodesize)
+    if (!xattr_fits(Vcb, bsxa->namelen, bsxa->valuelen))
         return STATUS_INVALID_PARAMETER;
 
     if (!FileObject || !FileObject->FsContext || !FileObject->FsContext2 || FileObject->FsContext == Vcb->volume_fcb)
