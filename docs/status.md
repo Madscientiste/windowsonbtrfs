@@ -10,8 +10,10 @@ Windows 10 does not start with our boot loader. Its kernel stops with error 0x10
 know the layout of the data that the loader passes.
 
 - **Power cuts:** the test stopped Windows dead 20 times while it wrote. No file that Windows
-  had called safe was lost, up to 948 files, and the disk check was clean each time. A real disk also loses
-  what is still in its own cache. The test does not do that yet.
+  had called safe was lost, up to 948 files, and the disk check was clean each time.
+- **Hard power cuts:** a real disk also loses what is still in its own memory. A second test does that, on three
+  recordings, at 12 moments each. No safe write was lost, and the disk check was clean each time. Linux
+  found every safe write. Windows did too, when it started from one more cut of the last two recordings.
 - **Registry after a power cut:** 6 cuts, and Windows read the last safe value each time.
 - **Full disk:** Windows says that the disk is full, keeps the older files, and works again after a
   delete. About 1.3 GB is still free at that point.
@@ -93,7 +95,7 @@ The NTFS tools we replace instead of repairing are in [alternatives.md](alternat
 
 - a yearly Windows version upgrade, and a real computer
 - the light sleep of recent laptops (Modern Standby), and hibernation on a real computer
-- a power cut that also loses what the disk had in its own cache
+- a power cut on a real disk
 
 ## Speed
 

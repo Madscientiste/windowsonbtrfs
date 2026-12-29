@@ -18,6 +18,7 @@
 # an older Quibble could hang with them. NESTED=1 lets Windows start its own hypervisor. DISK_BUS=nvme makes the system disk an NVMe one, as in a laptop.
 # DISK2=FILE.qcow2 adds a second NVMe disk. The firmware's own boot list then decides what starts, or
 # BOOT_DISK2=1 starts the second disk's default loader. "run" writes to FILE itself, not to a copy.
+# RECORD=1 keeps every write and flush of the system disk in DIR/writes.raw, for tools/lab/lose-writes.sh.
 # SOUND=FILE.wav adds a sound card, and records what Windows plays.
 set -euo pipefail
 
@@ -44,6 +45,9 @@ base_args() {
         printf '%s\n' -global driver=cfi.pflash01,property=secure,value=on -global ICH9-LPC.disable_s3=1
         OVMF_CODE="$OVMF_CODE_SECURE"
     fi
+    local sysdisk="format=qcow2,file=$disk,detect-zeroes=unmap"
+    # No detect-zeroes on the recorder: QEMU 6.2 mixes up the order of its log when it records zeroes that way.
+    [ -z "${RECORD:-}" ] || sysdisk="driver=blklogwrites,file.driver=qcow2,file.file.filename=$disk,file.discard=unmap,file.detect-zeroes=unmap,log.driver=file,log.filename=$dir/writes.raw"
     local sysdev=ide-hd,bus=ide.0
     [ "${DISK_BUS:-sata}" = sata ] || sysdev=nvme,serial=lab
     [ -n "${DISK2:-}" ] || sysdev+=,bootindex=1
@@ -62,7 +66,7 @@ base_args() {
         -drive "if=pflash,format=raw,file=$dir/vars.fd" \
         -chardev "socket,id=chrtpm,path=$dir/tpm.sock" \
         -tpmdev emulator,id=tpm0,chardev=chrtpm -device tpm-tis,tpmdev=tpm0 \
-        -drive "if=none,id=sys,file=$disk,format=qcow2,discard=unmap,detect-zeroes=unmap" \
+        -drive "if=none,id=sys,discard=unmap,$sysdisk" \
         -device "$sysdev,drive=sys" \
         -nic "user,model=e1000e,restrict=on${INTERNET:+,guestfwd=tcp:10.0.2.100:8080-cmd:python3 -I $ROOT/tools/lab/internet.py}" \
         -device qemu-xhci -device usb-tablet \
@@ -153,9 +157,21 @@ cmd_run() {
 
 # boot_run RUNDIR [DISK]...: boots a run's VM until it shuts down, then copies its out/ back.
 boot_run() {
-    local run="$1"
+    local run
+    run="$(realpath "$1")"
     shift
+    # An NVMe disk has a command to write zeros, which would mix up QEMU's log like detect-zeroes does.
+    [ -z "${RECORD:-}" ] || [ "${DISK_BUS:-sata}" = sata ] || die "RECORD=1 only works with DISK_BUS=sata"
     start_tpm "$run"
+    if [ -n "${RECORD:-}" ]; then
+        # The disk from before stays as it is, so the writes can be done again on it.
+        local before
+        before="$run/before-$(date +%s%N).qcow2"
+        mv "$run/disk.qcow2" "$before"
+        qemu-img create -q -f qcow2 -b "$before" -F qcow2 "$run/disk.qcow2"
+        rm -f "$run/writes.raw"
+        truncate -s 64G "$run/writes.raw" # sparse: QEMU can't make it grow
+    fi
     mapfile -t args < <(base_args "$run" "$run/disk.qcow2")
     # shellcheck disable=SC2054  # the commas belong to QEMU
     args+=(-drive "if=none,id=job,format=raw,file=$run/job.img" -device ide-hd,drive=job,bus=ide.1)
