@@ -97,6 +97,11 @@ start fails.
 The guide also explains how to update Windows, resize its drive, use Secure Boot, and repair a Windows that doesn't
 start.
 
+## Contributing
+
+Bug reports, ideas and code are welcome. [CONTRIBUTING.md](CONTRIBUTING.md) explains how to send them, and the rules for
+using AI.
+
 ## Credits
 
 This project builds on three programs by Mark Harmstone.

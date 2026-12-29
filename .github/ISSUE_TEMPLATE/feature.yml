@@ -1,26 +1,34 @@
 name: Ask for a feature
-description: Something Windows on btrfs should support.
-labels: [enhancement]
+description: Something Windows on btrfs should do.
+labels: ["type: feature", "status: triage"]
 body:
-  - type: textarea
-    id: goal
+  - type: markdown
     attributes:
-      label: What do you want to do?
-      description: Tell what you need it for, with one real example.
-      placeholder: I want to open the photos of my Linux from Windows, without a restart.
-    validations:
-      required: true
+      value: One idea per issue. Give the title as what a person can do, such as "Take a snapshot before each Windows update".
   - type: textarea
     id: today
     attributes:
-      label: What do you do today instead?
-      placeholder: I copy them to a USB stick.
-  - type: dropdown
-    id: need
-    attributes:
-      label: How much do you need it?
-      options:
-        - I can't use the project without it
-        - It would be nice to have
+      label: What happens today
+      description: What you can't do, or what is too hard.
     validations:
       required: true
+  - type: textarea
+    id: example
+    attributes:
+      label: Example
+      description: One real case, with real names and values.
+      placeholder: An update broke my sound card. My last snapshot was two weeks old, because I forgot to take one.
+    validations:
+      required: true
+  - type: textarea
+    id: change
+    attributes:
+      label: What should change
+      description: What a person sees or does once it works. You don't need to say how to build it.
+    validations:
+      required: true
+  - type: textarea
+    id: same
+    attributes:
+      label: What stays the same
+      description: What this must not change or break, if you think of something.
