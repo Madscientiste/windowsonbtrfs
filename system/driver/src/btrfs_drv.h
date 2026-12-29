@@ -1526,7 +1526,8 @@ void remove_fcb_from_subvol(_In_ _Requires_exclusive_lock_held_(_Curr_->Vcb->fcb
 
 // in reparse.c
 NTSTATUS get_reparse_point(PFILE_OBJECT FileObject, void* buffer, DWORD buflen, ULONG_PTR* retlen);
-NTSTATUS set_reparse_point2(fcb* fcb, REPARSE_DATA_BUFFER* rdb, ULONG buflen, ccb* ccb, file_ref* fileref, PIRP Irp, LIST_ENTRY* rollback);
+NTSTATUS set_reparse_point2(fcb* fcb, REPARSE_DATA_BUFFER* rdb, ULONG buflen, ccb* ccb, file_ref* fileref, PIRP Irp, LIST_ENTRY* rollback, bool link);
+bool may_make_symlink(KPROCESSOR_MODE processor_mode);
 NTSTATUS set_reparse_point(PIRP Irp);
 NTSTATUS delete_reparse_point(PIRP Irp);
 
@@ -1561,6 +1562,8 @@ uint32_t inherit_mode(fcb* parfcb, bool is_dir);
 // in linux-rules.c
 NTSTATUS linux_rules_acl(fcb* fcb, ACL* dacl, PSID owner, PSID group, ACL** out);
 void linux_rules_changed(fcb* fcb);
+bool linux_root(KPROCESSOR_MODE processor_mode);
+NTSTATUS linux_change_allowed(fcb* fcb, ACCESS_MASK access, KPROCESSOR_MODE processor_mode, uint32_t uid, uint32_t gid, uint32_t mode);
 NTSTATUS copy_folder_rules(file_ref* fileref, SECURITY_DESCRIPTOR** out) __attribute__((nonnull(1,2)));
 NTSTATUS current_linux_rules(file_ref* fileref, PIRP Irp);
 void remember_identity(file_ref* fileref);
@@ -1577,6 +1580,10 @@ void flush_subvol_fcbs(root* subvol);
 NTSTATUS copy_boot_snapshot(device_extension* Vcb, root* snapshot, root** copy, PIRP Irp);
 bool fcb_is_inline(fcb* fcb);
 NTSTATUS dismount_volume(device_extension* Vcb, bool shutdown, PIRP Irp);
+void copy_guarded(void* to, const void* from, SIZE_T len);
+NTSTATUS capture_buffer(PIRP Irp, const void* from, ULONG len, bool probe, void** out);
+NTSTATUS return_buffer(PIRP Irp, void* to, const void* from, ULONG len, bool probe);
+NTSTATUS lock_user_buffer(PIRP Irp, ULONG len, LOCK_OPERATION op);
 
 // in flushthread.c
 

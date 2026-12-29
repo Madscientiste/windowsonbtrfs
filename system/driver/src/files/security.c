@@ -704,8 +704,13 @@ static NTSTATUS get_file_security(PFILE_OBJECT FileObject, SECURITY_DESCRIPTOR* 
 
     ExAcquireResourceSharedLite(fcb->Header.Resource, true);
 
-    // Why (void**)? Is this a bug in mingw?
-    Status = SeQuerySecurityDescriptorInfo(&flags, relsd, buflen, (void**)&fcb->sd);
+    // relsd can be the program's own memory.
+    try {
+        // Why (void**)? Is this a bug in mingw?
+        Status = SeQuerySecurityDescriptorInfo(&flags, relsd, buflen, (void**)&fcb->sd);
+    } except (EXCEPTION_EXECUTE_HANDLER) {
+        Status = GetExceptionCode();
+    }
 
     ExReleaseResourceLite(fcb->Header.Resource);
 
@@ -834,7 +839,7 @@ static NTSTATUS set_file_security(device_extension* Vcb, PFILE_OBJECT FileObject
         }
     }
 
-    if (!fcb || !ccb)
+    if (!fcb || !ccb || fcb == Vcb->volume_fcb)
         return STATUS_INVALID_PARAMETER;
 
     ExAcquireResourceExclusiveLite(fcb->Header.Resource, true);
