@@ -2088,6 +2088,7 @@ static EFI_STATUS load_registry(EFI_BOOT_SERVICES* bs, EFI_FILE_HANDLE system32,
     HKEY rootkey, key, ccs;
     wchar_t ccs_name[14];
     int32_t hwconfig = -1;
+    bool new_windows = false;
 
     Status = open_file(system32, &file, L"config\\SYSTEM");
     if (EFI_ERROR(Status))
@@ -2160,11 +2161,14 @@ static EFI_STATUS load_registry(EFI_BOOT_SERVICES* bs, EFI_FILE_HANDLE system32,
 
     if (version >= _WIN32_WINNT_WIN8) {
         Status = hive->FindKey(hive, rootkey, L"HardwareConfig", &key);
-        if (EFI_ERROR(Status)) {
+        if (EFI_ERROR(Status) && Status != EFI_NOT_FOUND) {
             print_error("hive->FindKey", Status);
             goto end;
         }
+        new_windows = Status == EFI_NOT_FOUND;
+    }
 
+    if (version >= _WIN32_WINNT_WIN8 && !new_windows) {
         length = sizeof(hwconfig);
 
         // FIXME - should be identifying based on BIOS version etc.?
