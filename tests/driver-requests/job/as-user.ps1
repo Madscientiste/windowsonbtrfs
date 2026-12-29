@@ -633,6 +633,14 @@ public static class T {
         CloseHandle(h);
         return r + ", size " + Size(f);
     }
+    // icacls /inheritance:r must remove the rights that a new file got from its folder.
+    public static string Inherited(string f) {
+        File.WriteAllText(f, "x");
+        System.Security.AccessControl.FileSecurity fs = File.GetAccessControl(f);
+        fs.SetAccessRuleProtection(true, false);
+        File.SetAccessControl(f, fs);
+        return File.GetAccessControl(f).GetAccessRules(true, true, typeof(System.Security.Principal.SecurityIdentifier)).Count + " rules left";
+    }
     // A read-only handle inside a transaction, and a request that needs more. It must not mark the file as the transaction's.
     public static string TxfMark() {
         string f = Dir + @"\txf-mark.txt";
@@ -723,6 +731,7 @@ switch ($Step) {
         Run 'reparse-broken' { [T]::Rewrite($true) }
         Run 'stream-rename' { [T]::StreamRename() }
         Run 'delete-reparse' { [T]::DeleteReparse() }
+        Run 'inherited' { [T]::Inherited('C:\lab\results\inherited.txt') }
         Run 'txf-mark' { [T]::TxfMark() }
     }
     'usage' { Run 'race' { [T]::UsageRace(90) } }
