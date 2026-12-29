@@ -83,7 +83,7 @@ void end_disk_write(void) {
     InterlockedDecrement(&writers);
 }
 
-static bool is_gone(NTSTATUS Status) {
+bool is_gone(NTSTATUS Status) {
     return Status == STATUS_NO_SUCH_DEVICE || Status == STATUS_DEVICE_DOES_NOT_EXIST || Status == STATUS_DELETE_PENDING ||
            Status == STATUS_DEVICE_NOT_CONNECTED || Status == STATUS_DEVICE_REMOVED || Status == STATUS_NO_MEDIA_IN_DEVICE;
 }

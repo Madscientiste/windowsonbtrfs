@@ -2119,6 +2119,9 @@ NTSTATUS write_data(_In_ device_extension* Vcb, _In_ uint64_t address, _In_reads
 
             total_writing += IrpSp->Parameters.Write.Length;
 
+            stripe->offset = IrpSp->Parameters.Write.ByteOffset.QuadPart;
+            stripe->length = IrpSp->Parameters.Write.Length;
+
             stripe->Irp->UserIosb = &stripe->iosb;
             wtc->stripes_left++;
 
@@ -2279,19 +2282,7 @@ NTSTATUS write_data_complete(device_extension* Vcb, uint64_t address, void* data
 
         end_disk_write();
 
-        le = wtc.stripes.Flink;
-        while (le != &wtc.stripes) {
-            write_data_stripe* stripe = CONTAINING_RECORD(le, write_data_stripe, list_entry);
-
-            if (stripe->status != WriteDataStatus_Ignore && !NT_SUCCESS(stripe->iosb.Status)) {
-                Status = stripe->iosb.Status;
-
-                log_device_error(Vcb, stripe->device, BTRFS_DEV_STAT_WRITE_ERRS);
-                break;
-            }
-
-            le = le->Flink;
-        }
+        Status = retry_failed_stripes(Vcb, &wtc);
 
         free_write_data_stripes(&wtc);
     }
@@ -2344,6 +2335,29 @@ end:
         KeSetEvent(&context->Event, 0, false);
 
     return STATUS_MORE_PROCESSING_REQUIRED;
+}
+
+// After an error, Windows may have cancelled the write to the other copy, so that one is sent again too.
+NTSTATUS retry_failed_stripes(device_extension* Vcb, write_data_context* wtc) {
+    for (LIST_ENTRY* le = wtc->stripes.Flink; le != &wtc->stripes; le = le->Flink) {
+        write_data_stripe* stripe = CONTAINING_RECORD(le, write_data_stripe, list_entry);
+        NTSTATUS Status;
+
+        if (stripe->status == WriteDataStatus_Ignore)
+            continue;
+
+        if (stripe->status == WriteDataStatus_Success) {
+            writes_work(Vcb);
+            continue;
+        }
+
+        Status = stripe->status == WriteDataStatus_Error ? stripe->iosb.Status : STATUS_CANCELLED;
+        Status = retry_write(Vcb, stripe->device, stripe->mdl, NULL, stripe->offset, stripe->length, false, Status);
+        if (!NT_SUCCESS(Status))
+            return Status;
+    }
+
+    return STATUS_SUCCESS;
 }
 
 __attribute__((nonnull(1)))
