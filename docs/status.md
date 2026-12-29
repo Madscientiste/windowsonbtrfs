@@ -34,6 +34,8 @@ know the layout of the data that the loader passes.
   [custom-driver-signers.md](research/custom-driver-signers.md). The backup start uses our own loader. It
   checks the signature of each program it loads, and refuses a driver with one changed byte. The registry and
   older signed files are not protected there: see [loader-signatures.md](loader-signatures.md).
+- **Linux's permissions:** a private file of Linux stays private in Windows, and keeps its owner, group and mode when
+  a Windows program saves it. See [permissions.md](permissions.md).
 - **Hibernation:** Windows hibernates and goes on where it was, even while programs write. If Linux
   changed the disk in between, Windows starts fresh instead, and what Linux wrote stays whole. The
   same happens when the resume itself fails.
