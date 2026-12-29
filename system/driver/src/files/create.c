@@ -2032,7 +2032,7 @@ uint32_t inherit_mode(fcb* parfcb, bool is_dir) {
     return mode;
 }
 
-static NTSTATUS file_create_parse_ea(fcb* fcb, FILE_FULL_EA_INFORMATION* ea, KPROCESSOR_MODE mode, bool new_file) {
+static NTSTATUS file_create_parse_ea(fcb* fcb, FILE_FULL_EA_INFORMATION* ea, KPROCESSOR_MODE mode, ACCESS_MASK access, bool new_file) {
     NTSTATUS Status;
     LIST_ENTRY ealist, *le;
     uint32_t size = 0;
@@ -2090,95 +2090,92 @@ static NTSTATUS file_create_parse_ea(fcb* fcb, FILE_FULL_EA_INFORMATION* ea, KPR
         ea = (FILE_FULL_EA_INFORMATION*)(((uint8_t*)ea) + ea->NextEntryOffset);
     } while (true);
 
-    // handle LXSS values
+    // The values of WSL. All of them are checked before one counts.
+    uint32_t uid = fcb->inode_item.uid, gid = fcb->inode_item.gid, lxmode = fcb->inode_item.mode, type = fcb->type;
+    uint64_t rdev = fcb->inode_item.rdev;
+    bool lx = false;
+
     le = ealist.Flink;
     while (le != &ealist) {
         LIST_ENTRY* le2 = le->Flink;
         ea_item* item = CONTAINING_RECORD(le, ea_item, list_entry);
+        bool dev = item->name.Length == sizeof(lxdev) - 1 && RtlCompareMemory(item->name.Buffer, lxdev, item->name.Length) == item->name.Length;
+        uint32_t* to = NULL;
 
-        if (item->name.Length == sizeof(lxuid) - 1 && RtlCompareMemory(item->name.Buffer, lxuid, item->name.Length) == item->name.Length) {
-            if (item->value.Length < sizeof(uint32_t)) {
-                ERR("uid value was shorter than expected\n");
-                Status = STATUS_INVALID_PARAMETER;
-                goto end;
-            }
+        if (item->name.Length == sizeof(lxuid) - 1 && RtlCompareMemory(item->name.Buffer, lxuid, item->name.Length) == item->name.Length)
+            to = &uid;
+        else if (item->name.Length == sizeof(lxgid) - 1 && RtlCompareMemory(item->name.Buffer, lxgid, item->name.Length) == item->name.Length)
+            to = &gid;
+        else if (item->name.Length == sizeof(lxmod) - 1 && RtlCompareMemory(item->name.Buffer, lxmod, item->name.Length) == item->name.Length)
+            to = &lxmode;
 
-            RtlCopyMemory(&fcb->inode_item.uid, item->value.Buffer, sizeof(uint32_t));
-
-            if (!fcb->sd_linux) {
-                fcb->sd_dirty = true;
-                fcb->sd_deleted = false;
-            }
-
-            RemoveEntryList(&item->list_entry);
-            ExFreePool(item);
-        } else if (item->name.Length == sizeof(lxgid) - 1 && RtlCompareMemory(item->name.Buffer, lxgid, item->name.Length) == item->name.Length) {
-            if (item->value.Length < sizeof(uint32_t)) {
-                ERR("gid value was shorter than expected\n");
-                Status = STATUS_INVALID_PARAMETER;
-                goto end;
-            }
-
-            RtlCopyMemory(&fcb->inode_item.gid, item->value.Buffer, sizeof(uint32_t));
-
-            RemoveEntryList(&item->list_entry);
-            ExFreePool(item);
-        } else if (item->name.Length == sizeof(lxmod) - 1 && RtlCompareMemory(item->name.Buffer, lxmod, item->name.Length) == item->name.Length) {
-            uint32_t allowed = S_IRUSR | S_IWUSR | S_IXUSR | S_IRGRP | S_IWGRP | S_IXGRP | S_IROTH | S_IWOTH | S_IXOTH | S_ISGID | S_ISVTX | S_ISUID;
-            uint32_t val;
-
-            if (item->value.Length < sizeof(uint32_t)) {
-                ERR("mode value was shorter than expected\n");
-                Status = STATUS_INVALID_PARAMETER;
-                goto end;
-            }
-
-            val = *(uint32_t*)item->value.Buffer;
-
-            fcb->inode_item.mode &= ~allowed;
-            fcb->inode_item.mode |= val & allowed;
-
-            if (new_file && fcb->type != BTRFS_FT_DIR) {
-                if (__S_ISTYPE(val, __S_IFCHR)) {
-                    fcb->type = BTRFS_FT_CHRDEV;
-                    fcb->inode_item.mode &= ~__S_IFMT;
-                    fcb->inode_item.mode |= __S_IFCHR;
-                } else if (__S_ISTYPE(val, __S_IFBLK)) {
-                    fcb->type = BTRFS_FT_BLKDEV;
-                    fcb->inode_item.mode &= ~__S_IFMT;
-                    fcb->inode_item.mode |= __S_IFBLK;
-                } else if (__S_ISTYPE(val, __S_IFIFO)) {
-                    fcb->type = BTRFS_FT_FIFO;
-                    fcb->inode_item.mode &= ~__S_IFMT;
-                    fcb->inode_item.mode |= __S_IFIFO;
-                } else if (__S_ISTYPE(val, __S_IFSOCK)) {
-                    fcb->type = BTRFS_FT_SOCK;
-                    fcb->inode_item.mode &= ~__S_IFMT;
-                    fcb->inode_item.mode |= __S_IFSOCK;
-                }
-            }
-
-            RemoveEntryList(&item->list_entry);
-            ExFreePool(item);
-        } else if (item->name.Length == sizeof(lxdev) - 1 && RtlCompareMemory(item->name.Buffer, lxdev, item->name.Length) == item->name.Length) {
-            uint32_t major, minor;
-
-            if (item->value.Length < sizeof(uint64_t)) {
-                ERR("dev value was shorter than expected\n");
-                Status = STATUS_INVALID_PARAMETER;
-                goto end;
-            }
-
-            major = *(uint32_t*)item->value.Buffer;
-            minor = *(uint32_t*)&item->value.Buffer[sizeof(uint32_t)];
-
-            fcb->inode_item.rdev = (minor & 0xFFFFF) | ((major & 0xFFFFFFFFFFF) << 20);
-
-            RemoveEntryList(&item->list_entry);
-            ExFreePool(item);
+        if (!to && !dev) {
+            le = le2;
+            continue;
         }
 
+        if (item->value.Length < (dev ? sizeof(uint64_t) : sizeof(uint32_t))) {
+            ERR("value of %.*s was shorter than expected\n", item->name.Length, item->name.Buffer);
+            Status = STATUS_INVALID_PARAMETER;
+            goto end;
+        }
+
+        if (dev) {
+            uint32_t major = *(uint32_t*)item->value.Buffer, minor = *(uint32_t*)&item->value.Buffer[sizeof(uint32_t)];
+
+            rdev = (minor & 0xFFFFF) | ((major & 0xFFFFFFFFFFF) << 20);
+        } else if (to == &lxmode) {
+            uint32_t val = *(uint32_t*)item->value.Buffer;
+
+            lxmode = (lxmode & ~07777) | (val & 07777);
+
+            if (new_file && fcb->type != BTRFS_FT_DIR) {
+                if (__S_ISTYPE(val, __S_IFCHR))
+                    type = BTRFS_FT_CHRDEV;
+                else if (__S_ISTYPE(val, __S_IFBLK))
+                    type = BTRFS_FT_BLKDEV;
+                else if (__S_ISTYPE(val, __S_IFIFO))
+                    type = BTRFS_FT_FIFO;
+                else if (__S_ISTYPE(val, __S_IFSOCK))
+                    type = BTRFS_FT_SOCK;
+            }
+        } else
+            *to = *(uint32_t*)item->value.Buffer;
+
+        lx = true;
+
+        RemoveEntryList(&item->list_entry);
+        ExFreePool(item);
+
         le = le2;
+    }
+
+    if (lx) {
+        // Whoever makes a file may choose its mode, as with open in Linux.
+        Status = linux_change_allowed(fcb, new_file ? WRITE_DAC : access, mode, uid, gid, lxmode);
+        if (NT_SUCCESS(Status) && (type == BTRFS_FT_CHRDEV || type == BTRFS_FT_BLKDEV) && type != fcb->type && !linux_root(mode))
+            Status = STATUS_ACCESS_DENIED;
+
+        if (!NT_SUCCESS(Status))
+            goto end;
+
+        if (uid != fcb->inode_item.uid && !fcb->sd_linux) {
+            fcb->sd_dirty = true;
+            fcb->sd_deleted = false;
+        }
+
+        fcb->inode_item.uid = uid;
+        fcb->inode_item.gid = gid;
+        fcb->inode_item.mode = lxmode;
+        fcb->inode_item.rdev = rdev;
+
+        if (type != fcb->type) {
+            static const uint32_t ifmt[] = { [BTRFS_FT_CHRDEV] = __S_IFCHR, [BTRFS_FT_BLKDEV] = __S_IFBLK, [BTRFS_FT_FIFO] = __S_IFIFO,
+                                             [BTRFS_FT_SOCK] = __S_IFSOCK };
+
+            fcb->type = (uint8_t)type;
+            fcb->inode_item.mode = (fcb->inode_item.mode & ~__S_IFMT) | ifmt[type];
+        }
     }
 
     if (fcb->sd_linux)
@@ -2521,7 +2518,7 @@ static NTSTATUS file_create2(_In_ PIRP Irp, _In_opt_ PFILE_OBJECT FileObject, _R
                      !!IrpSp->Parameters.Create.SecurityContext->AccessState->SecurityDescriptor);
 
     if (ea && ealen > 0) {
-        Status = file_create_parse_ea(fcb, ea, Irp->RequestorMode, true);
+        Status = file_create_parse_ea(fcb, ea, Irp->RequestorMode, 0, true);
         if (!NT_SUCCESS(Status)) {
             ERR("file_create_parse_ea returned %08lx\n", Status);
             free_fcb(fcb);
@@ -3407,7 +3404,7 @@ static NTSTATUS file_create_inner(PIRP Irp, _Requires_lock_held_(_Curr_->tree_lo
             fileref->fcb->type == BTRFS_FT_CHRDEV || fileref->fcb->type == BTRFS_FT_BLKDEV) {
             // NOP. If called from LXSS, humour it - we hardcode the values elsewhere.
         } else {
-            Status = set_reparse_point2(fileref->fcb, acec->ReparseBuffer, acec->ReparseBufferLength, NULL, NULL, Irp, rollback);
+            Status = set_reparse_point2(fileref->fcb, acec->ReparseBuffer, acec->ReparseBufferLength, NULL, NULL, Irp, rollback, true);
             if (!NT_SUCCESS(Status)) {
                 ERR("set_reparse_point2 returned %08lx\n", Status);
                 fileref->deleted = true;
@@ -3850,7 +3847,8 @@ static NTSTATUS open_file3_inner(device_extension* Vcb, PIRP Irp, ACCESS_MASK gr
             }
 
             if (Irp->AssociatedIrp.SystemBuffer && IrpSp->Parameters.Create.EaLength > 0) {
-                Status = file_create_parse_ea(fileref->fcb, Irp->AssociatedIrp.SystemBuffer, Irp->RequestorMode, false);
+                Status = file_create_parse_ea(fileref->fcb, Irp->AssociatedIrp.SystemBuffer, Irp->RequestorMode,
+                                              IrpSp->Parameters.Create.SecurityContext->AccessState->PreviouslyGrantedAccess, false);
                 if (!NT_SUCCESS(Status)) {
                     ERR("file_create_parse_ea returned %08lx\n", Status);
                     return Status;

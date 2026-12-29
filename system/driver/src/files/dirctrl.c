@@ -1111,6 +1111,10 @@ static NTSTATUS query_directory(PIRP Irp) {
 
     ccb->query_dir_offset = newoffset;
 
+    Status = lock_user_buffer(Irp, IrpSp->Parameters.QueryDirectory.Length, IoWriteAccess);
+    if (!NT_SUCCESS(Status))
+        goto end;
+
     buf = map_user_buffer(Irp, NormalPagePriority);
 
     if (Irp->MdlAddress && !buf) {

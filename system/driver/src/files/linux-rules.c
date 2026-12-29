@@ -8,6 +8,10 @@
 #define MAX_SID_SIZE 68
 #define INHERITED (OBJECT_INHERIT_ACE | CONTAINER_INHERIT_ACE)
 
+#ifndef SE_GROUP_USE_FOR_DENY_ONLY
+#define SE_GROUP_USE_FOR_DENY_ONLY 0x00000010
+#endif
+
 // What a new file gets from the file that it replaces.
 typedef struct {
     uint32_t uid;
@@ -354,4 +358,76 @@ void inherit_identity(fcb* fcb, struct _fcb* parent, PUNICODE_STRING name, struc
     }
 
     take_identity(fcb, &id, keep_sd);
+}
+
+// The Linux user that the caller's Windows account is linked to, or UID_NOBODY when it has no link.
+static uint32_t linked_uid(PACCESS_TOKEN token) {
+    TOKEN_USER* tu;
+    uint32_t uid = UID_NOBODY;
+
+    if (NT_SUCCESS(SeQueryInformationToken(token, TokenUser, (void**)&tu))) {
+        uid = sid_to_uid(tu->User.Sid);
+        ExFreePool(tu);
+    }
+
+    return uid;
+}
+
+// Most Linux systems give each user a group with the user's own number, so the caller has that one too.
+static bool linked_to_gid(PACCESS_TOKEN token, uint32_t own, uint32_t gid) {
+    TOKEN_GROUPS* tg;
+    bool found = false;
+
+    if (own != UID_NOBODY && gid == own)
+        return true;
+
+    if (!NT_SUCCESS(SeQueryInformationToken(token, TokenGroups, (void**)&tg)))
+        return false;
+
+    for (ULONG i = 0; i < tg->GroupCount && !found; i++) {
+        found = !(tg->Groups[i].Attributes & SE_GROUP_USE_FOR_DENY_ONLY) && gid_has_sid(gid, tg->Groups[i].Sid);
+    }
+
+    ExFreePool(tg);
+
+    return found;
+}
+
+// In Linux only root gives a file away, sets setuid or setgid for somebody else, or makes a device. For a Windows
+// program, an enabled SeRestorePrivilege stands for root. Kernel callers, such as WSL 1, check their own rules.
+bool linux_root(KPROCESSOR_MODE processor_mode) {
+    return processor_mode == KernelMode || SeSinglePrivilegeCheck(RtlConvertLongToLuid(SE_RESTORE_PRIVILEGE), processor_mode);
+}
+
+// Whether the caller may give fcb this owner, group and mode. access is what its handle may do. Like chmod and chown
+// in Linux, the file's owner may change the mode and pick one of its own groups. WRITE_DAC also lets a caller change them.
+NTSTATUS linux_change_allowed(fcb* fcb, ACCESS_MASK access, KPROCESSOR_MODE processor_mode, uint32_t uid, uint32_t gid, uint32_t mode) {
+    uint32_t old = fcb->inode_item.mode, own;
+    SECURITY_SUBJECT_CONTEXT subjcont;
+    PACCESS_TOKEN token;
+    bool allowed, mine;
+
+    if (uid == fcb->inode_item.uid && gid == fcb->inode_item.gid && !((mode ^ old) & 07777))
+        return STATUS_SUCCESS;
+
+    if (linux_root(processor_mode))
+        return STATUS_SUCCESS;
+
+    SeCaptureSubjectContext(&subjcont);
+    SeLockSubjectContext(&subjcont);
+    token = SeQuerySubjectContextToken(&subjcont);
+
+    own = linked_uid(token);
+    mine = own != UID_NOBODY && fcb->inode_item.uid == own;
+
+    allowed = (access & WRITE_DAC || mine) &&
+              (uid == fcb->inode_item.uid || (own != UID_NOBODY && uid == own)) &&
+              (gid == fcb->inode_item.gid || linked_to_gid(token, own, gid)) &&
+              (!(mode & S_ISUID) || (old & S_ISUID && uid == fcb->inode_item.uid) || (own != UID_NOBODY && uid == own)) &&
+              (!(mode & S_ISGID) || (old & S_ISGID && gid == fcb->inode_item.gid) || linked_to_gid(token, own, gid));
+
+    SeUnlockSubjectContext(&subjcont);
+    SeReleaseSubjectContext(&subjcont);
+
+    return allowed ? STATUS_SUCCESS : STATUS_ACCESS_DENIED;
 }
