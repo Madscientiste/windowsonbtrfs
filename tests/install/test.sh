@@ -132,6 +132,7 @@ else
 fi
 cp "$TMP/results"/{wob/first-try.log,wob-install.log} "$RUN/" || die "FAIL: the installer left no log"
 grep -q '^removed the new partitions' "$RUN/first-try.log" || die "FAIL: the first try left its partitions, see $RUN/first-try.log"
+grep -q 'is the USB stick itself' "$RUN/first-try.log" || die "FAIL: the installer did not recognise its own stick"
 cp "$TMP/results"/wob/{partition-table-*,restored.txt} "$RUN/" || die "FAIL: the installer kept no partition table"
 for copy in "$RUN"/partition-table-*; do
     truncate -s "$(qemu-img info --output=json "$disk" | jq '."virtual-size"')" "$TMP/restored"

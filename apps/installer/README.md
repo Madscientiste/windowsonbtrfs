@@ -46,12 +46,13 @@ This makes two files of about 9 GB in `.lab/installer`. They hold Microsoft's fi
 
 1. Copy `windows-on-btrfs.iso` to the big partition of the stick, like any file.
 2. Do you want an answer file, your own signed loader or a driver policy? Put them in a folder `wob` at the top of that
-   partition. The installer looks there first, then in the ISO.
+   partition. The installer looks there first, then in the ISO. `wob-install.log` says which files it used.
 3. Turn Secure Boot off, start the computer from the stick and pick `windows-on-btrfs.iso`. If Ventoy asks for a mode,
    pick "Boot in normal mode".
 
 An ISO can't be changed, so the installer writes to the Ventoy partition instead. The copy of the partition table goes
-into its `wob` folder, and `wob-install.log` goes beside the ISO. The installer refuses to install on a Ventoy stick.
+into its `wob` folder, and `wob-install.log` goes to the top of the partition. The installer refuses to install on a
+Ventoy stick. Plug in only one Ventoy stick, so it knows where to write.
 
 It only works with UEFI, not with an old BIOS. We tested it with Ventoy 1.1.19.
 
@@ -60,9 +61,10 @@ It only works with UEFI, not with an old BIOS. We tested it with Ventoy 1.1.19.
 The small Windows runs in test mode, because our driver has a test signature. Secure Boot must be off
 while you install.
 
-To use Secure Boot, sign `quibble.efi` and `btrfs.efi` from the `wob/loader` folder with your own key, and put them
-back in that folder. Also put a driver policy in `wob/policy`. `system/driver/policy/make.sh` makes it. Windows decides at its first start whether it
-accepts such a policy, so turn Secure Boot on right after the installation, before that first start.
+To use Secure Boot, sign `quibble.efi` and `btrfs.efi` with your own key. The build leaves them in
+`.lab/bootloader`. Put both in the stick's `wob/loader` folder, and a driver policy in its `wob/policy` folder.
+`system/driver/policy/make.sh` makes that policy. Windows decides at its first start whether it accepts it, so turn
+Secure Boot on right after the installation, before that first start.
 
 The boot menu gets two entries for the new Windows. The normal one uses Microsoft's loader. "Backup start" uses only
 ours, for when the normal one stops on an error screen.
@@ -113,6 +115,8 @@ stick before it changes a disk. If something went wrong, this puts it back:
    D:\wob\wob-install restore-partitions --disk 0 --file D:\wob\partition-table-disk0-1.gpt
    ```
 
+- **On a Ventoy stick:** the program and the copy have two different letters. For example, the program is
+  `E:\wob\wob-install` on the ISO, and the copy is in `C:\wob` on the Ventoy partition. `start.cmd` is there too.
 - **The file's name:** `disk0` is the number that the disk had that day. The last number counts up, so 1 is the oldest
   copy. `wob-install.log` names the copy of each installation.
 - **What it can't do:** it only brings back the list. After `--erase-disk`, the data is gone. The entry "Windows on
