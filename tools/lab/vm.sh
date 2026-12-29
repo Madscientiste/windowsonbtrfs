@@ -160,10 +160,10 @@ boot_run() {
     local run
     run="$(realpath "$1")"
     shift
+    # An NVMe disk has a command to write zeros, which would mix up QEMU's log like detect-zeroes does.
+    [ -z "${RECORD:-}" ] || [ "${DISK_BUS:-sata}" = sata ] || die "RECORD=1 only works with DISK_BUS=sata"
     start_tpm "$run"
     if [ -n "${RECORD:-}" ]; then
-        # An NVMe disk has a command to write zeros, which would mix up QEMU's log like detect-zeroes does.
-        [ "${DISK_BUS:-sata}" = sata ] || die "RECORD=1 only works with DISK_BUS=sata"
         # The disk from before stays as it is, so the writes can be done again on it.
         local before
         before="$run/before-$(date +%s%N).qcow2"
