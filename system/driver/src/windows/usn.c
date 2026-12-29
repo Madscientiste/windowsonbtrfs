@@ -190,6 +190,9 @@ static NTSTATUS close_record(fcb* fcb, PIRP Irp) {
     RtlCopyMemory(answer, &usn, sizeof(usn));
     Irp->IoStatus.Information = sizeof(usn);
 
+    // As on NTFS, the next write after a close record changes the number again.
+    fcb->write_counted = false;
+
     return answer_end(Irp, answer, sizeof(usn), STATUS_SUCCESS);
 }
 
