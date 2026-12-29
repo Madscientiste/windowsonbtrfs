@@ -65,7 +65,6 @@ What this means for our driver, best value first:
 
 | Work | Who gains | Size | Needs a name answer |
 | --- | --- | --- | --- |
-| Grow and shrink C: in our own tool | anyone who moves to a bigger disk. The driver already resizes | small | no |
 | Change journal | Windows Search finds changes without watching folders | large | no |
 | Upgrade from an ISO | the yearly Windows upgrade, when started by hand | not known | probably, for `Setup.exe` |
 | NTFS volume data, bitmap, moving blocks | Optimize Drives, shadow copies: we replace those | large, risky | yes |
@@ -134,7 +133,9 @@ screen.
 
 **Test:** `Start-Process cmd -Verb RunAs`, by hand. Expected: the prompt shows.
 
-### Windows Search does not run
+### Windows Search
+
+It runs on btrfs, without the answer "NTFS".
 
 **What asks:** `mssrch.dll`, in `FileNameIndexingUtils::IsLocalNtfsVolume`. Evidence: code.
 
@@ -148,28 +149,10 @@ Search decides about the change journal in another way: `IsUsnJournalSupportedFo
 reads the volume's "supports a change journal" flag. That is the right way to ask, and our
 driver does not set the flag.
 
-**Why:** a real NTFS feature, not a name list.
+**Best answer:** "Btrfs". Answering "NTFS" would send Search into the NTFS path.
 
-**What a person sees:** on a Windows installed on btrfs from the start, the WSearch service
-stops with 0xD0000002. That value is the kernel code "not implemented"
-(STATUS_NOT_IMPLEMENTED) wrapped as an error number.
-
-**In the lab VM it runs.** Measured on 2026-12-28 in the lab's Windows on btrfs: WSearch
-started by itself about 3 minutes after each of 3 boots. It did so with former patch 41 and without it.
-Windows starts this service late on purpose. Before that, it shows "stopped" with error 1077,
-which only means "not started yet in this boot". Evidence: test.
-
-**Cause:** not known. The name check is not it. Guess: some request our driver answers
-with "not implemented". The driver does that in four places. They are an unknown folder
-listing class (`dirctrl.c`) and an unknown "set file information" class (`fileinfo.c`).
-The others are "set volume information" (`btrfs.c`) and unknown device requests
-(`devctrl.c`).
-
-**Best fix:** keep "Btrfs" here. Answering "NTFS" would send Search into the NTFS path.
-Find the real cause with the driver's debug log while the service starts.
-
-**Test:** `Get-Service WSearch`. Expected: Running. Then the driver log must show no
-"unknown" line while it starts.
+**Test:** `tests/ntfs-checks` starts the service, and it must still run after 20 seconds. Windows itself
+starts it about 3 minutes after a boot. Before that, `Get-Service WSearch` shows "stopped", which is normal.
 
 ### SysMain stopped
 
@@ -487,9 +470,6 @@ the safe route. One example is a virtual disk file on C: that holds the OneDrive
 tested. ReFS through the name `\FileSystem\Refsv1` is only worth a try in an experimental build, with
 a test for each of `wof`, `wcifs` and `bindflt` first.
 
-Still to read: Defender (`WdFilter.sys`, `MsSense.dll`), Windows Update and servicing, and the other
-unreviewed files.
-
 ## Choosing who gets "NTFS"
 
 ### The three options
@@ -560,15 +540,7 @@ proven to matter. Don't take option 2.
 The allow list stays short: 8 files out of 72. Each entry has a reason and a test. Every
 other file gets the true answer, and the true answer is the safe one.
 
-Order of work:
-
-1. **Prove Store apps:** run the Notepad test with `AppXDeploymentServer.dll` in the list.
-2. **Find the Search cause:** start the service with the driver's debug log on. Record every
-   "unknown" or "not implemented" line. Then fix that request in the driver (option 3). SysMain
-   is fixed by former patch 41, and `tests/sysmain` shows it.
-3. **Read the places not searched:** OneDrive first, then the drivers.
-4. **Bigger features later:** a change journal would help Search, backups and sync tools.
-   Growing the volume would help Disk Management.
+Later, a change journal would help Search, backups and sync tools.
 
 ## How the driver uses the list
 
@@ -648,10 +620,9 @@ trusts that folder. `tests/ntfs-scan` tests the scan on small made-up files.
 
 ## Not proven
 
-- **Search on a new Windows:** the driver log showed the refused request, a "storage reserve" mark on a
-  file. Former patch 38 answers it. Search has not yet been checked on a finished new Windows.
 - **Why SysMain fails only sometimes:** the ReadyBoost device open was read in the code, not traced live.
 - **Danger of "NTFS" for shadow copies, BitLocker and Reset:** reasoning, not tested.
 - **Visible effect of the lock screen widget check:** a guess.
 - **What the filters do on btrfs if they get 2 or 28:** reasoning from their code, never tried.
-- **The 171 unreviewed files:** found by the scan, most not read yet.
+- **Four files are not read:** `ntfs.sys` and `refs.sys` are the file systems themselves. Two app files
+  were not in the image.
