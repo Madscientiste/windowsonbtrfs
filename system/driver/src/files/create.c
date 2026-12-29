@@ -2104,8 +2104,11 @@ static NTSTATUS file_create_parse_ea(fcb* fcb, FILE_FULL_EA_INFORMATION* ea, KPR
             }
 
             RtlCopyMemory(&fcb->inode_item.uid, item->value.Buffer, sizeof(uint32_t));
-            fcb->sd_dirty = true;
-            fcb->sd_deleted = false;
+
+            if (!fcb->sd_linux) {
+                fcb->sd_dirty = true;
+                fcb->sd_deleted = false;
+            }
 
             RemoveEntryList(&item->list_entry);
             ExFreePool(item);
@@ -2177,6 +2180,9 @@ static NTSTATUS file_create_parse_ea(fcb* fcb, FILE_FULL_EA_INFORMATION* ea, KPR
 
         le = le2;
     }
+
+    if (fcb->sd_linux)
+        linux_rules_changed(fcb);
 
     if (fcb->type != BTRFS_FT_CHRDEV && fcb->type != BTRFS_FT_BLKDEV)
         fcb->inode_item.rdev = 0;
@@ -2756,14 +2762,15 @@ bool may_add_to(file_ref* dir, PSECURITY_SUBJECT_CONTEXT subjcont, bool subjcont
     ACCESS_MASK granted;
     BOOLEAN allowed;
 
+    // also before a restore, because the new file takes over the folder's rules
+    *Status = current_linux_rules(dir, Irp);
+    if (!NT_SUCCESS(*Status))
+        return false;
+
     if (for_backup && has_privilege(subjcont, processor_mode, SE_RESTORE_PRIVILEGE)) {
         *Status = STATUS_SUCCESS;
         return true;
     }
-
-    *Status = current_linux_rules(dir, Irp);
-    if (!NT_SUCCESS(*Status))
-        return false;
 
     ExAcquireResourceSharedLite(dir->fcb->Header.Resource, true);
     allowed = SeAccessCheck(dir->fcb->sd, subjcont, subjcont_locked, want, 0, NULL, IoGetFileObjectGenericMapping(),
