@@ -88,6 +88,9 @@
 #define EA_EA "user.EA"
 #define EA_EA_HASH 0x8270dd43
 
+#define EA_KERNEL "trusted.EA"
+#define EA_KERNEL_HASH 0x72001093
+
 #define EA_CASE_SENSITIVE "user.casesensitive"
 #define EA_CASE_SENSITIVE_HASH 0x1a9d97d4
 
@@ -350,6 +353,8 @@ typedef struct _fcb {
     bool extents_changed;
     bool reparse_xattr_changed;
     bool ea_changed;
+    bool kernel_ea_on_disk;     // trusted.EA is on the disk
+    uint64_t kernel_ea_seq;     // the sequence in its stamp
     bool prop_compression_changed;
     bool xattrs_changed;
     bool created;
@@ -1361,15 +1366,24 @@ typedef struct {
     LIST_ENTRY list_entry;
 } ea_item;
 
-// Name in capitals. As on NTFS, $KERNEL. marks are trusted, so programs can't set them, and are told nothing.
-// $KERNEL.PURGE. marks must vanish when the file changes. We don't do that, so nobody can set those.
-static __inline bool ignore_ea(const ANSI_STRING* name, KPROCESSOR_MODE mode) {
-    static const char kernel[] = "$KERNEL.", purge[] = "$KERNEL.PURGE.";
+// in kernel-marks.c
+#define EA_USER 1   // a program's own attribute
+#define EA_KEPT 2   // a $KERNEL. mark
+#define EA_PURGE 4  // a $KERNEL.PURGE. mark, which goes when the data changes
+ULONG ea_kind(const char* name, ULONG len);
+ULONG ea_size(const ANSI_STRING* list);
+NTSTATUS ea_join(ANSI_STRING* out, const ANSI_STRING* a, ULONG akeep, const ANSI_STRING* b, ULONG bkeep);
+void ea_replace(fcb* fcb, ANSI_STRING* list);
+void purge_kernel_eas(fcb* fcb);
+uint64_t usn_journal_id(device_extension* Vcb, root* r);
+NTSTATUS load_user_eas(fcb* fcb, const uint8_t* data, USHORT len);
+NTSTATUS load_kernel_eas(fcb* fcb, const uint8_t* data, USHORT len);
+bool kernel_eas_need_save(fcb* fcb);
+NTSTATUS split_kernel_eas(fcb* fcb, ANSI_STRING* user, bool* own_user, ANSI_STRING* kernel);
 
-    if (name->Length >= sizeof(purge) - 1 && RtlCompareMemory(name->Buffer, purge, sizeof(purge) - 1) == sizeof(purge) - 1)
-        return true;
-
-    return mode != KernelMode && name->Length >= sizeof(kernel) - 1 && RtlCompareMemory(name->Buffer, kernel, sizeof(kernel) - 1) == sizeof(kernel) - 1;
+// As on NTFS, only the kernel may set a $KERNEL. mark. A program is told nothing.
+static __inline bool ignore_ea(const ANSI_STRING* name, bool from_kernel) {
+    return !from_kernel && ea_kind(name->Buffer, name->Length) != EA_USER;
 }
 
 static const char lxuid[] = "$LXUID";

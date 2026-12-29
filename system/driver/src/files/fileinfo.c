@@ -1741,6 +1741,7 @@ static NTSTATUS rename_stream_to_file(device_extension* Vcb, file_ref* fileref, 
     fileref->fcb->xattrs_changed = ofr->fcb->xattrs_changed;
     fileref->fcb->created = ofr->fcb->created;
     fileref->fcb->ads = false;
+    purge_kernel_eas(fileref->fcb);
 
     if (fileref->fcb->adsxattr.Buffer) {
         ExFreePool(fileref->fcb->adsxattr.Buffer);
@@ -2478,6 +2479,7 @@ static NTSTATUS rename_file_to_stream(device_extension* Vcb, file_ref* fileref, 
         dummyfcb->Header.AllocationSize.QuadPart = 0;
         dummyfcb->Header.FileSize.QuadPart = 0;
         dummyfcb->Header.ValidDataLength.QuadPart = 0;
+        purge_kernel_eas(dummyfcb);
     }
 
     dummyfcb->hash_ptrs = fileref->fcb->hash_ptrs;
@@ -6425,6 +6427,13 @@ NTSTATUS __stdcall drv_set_ea(IN PDEVICE_OBJECT DeviceObject, IN PIRP Irp) {
 
     InitializeListHead(&ealist);
 
+    // Data still in the cache would reach the disk after a kernel mark, and that write would drop the mark.
+    if (Irp->RequestorMode == KernelMode && fcb->nonpaged->segment_object.DataSectionObject) {
+        IO_STATUS_BLOCK iosb;
+
+        CcFlushCache(&fcb->nonpaged->segment_object, NULL, 0, &iosb);
+    }
+
     ExAcquireResourceExclusiveLite(fcb->Header.Resource, true);
 
     if (fcb->ea_xattr.Length > 0) {
@@ -6465,7 +6474,7 @@ NTSTATUS __stdcall drv_set_ea(IN PDEVICE_OBJECT DeviceObject, IN PIRP Irp) {
         s.Buffer = ea->EaName;
 
         RtlUpperString(&s, &s);
-        found = ignore_ea(&s, Irp->RequestorMode);
+        found = ignore_ea(&s, Irp->RequestorMode == KernelMode);
 
         le = ealist.Flink;
         while (!found && le != &ealist) {

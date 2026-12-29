@@ -1002,32 +1002,20 @@ NTSTATUS open_fcb(_Requires_lock_held_(_Curr_->tree_lock) _Requires_exclusive_lo
                         if (!NT_SUCCESS(Status))
                             WARN("IoCheckEaBufferValidity returned %08lx (error at offset %lu)\n", Status, offset);
                         else {
-                            FILE_FULL_EA_INFORMATION* eainfo;
-
-                            fcb->ea_xattr.Buffer = ExAllocatePoolWithTag(PagedPool, di->data_len, ALLOC_TAG);
-                            if (!fcb->ea_xattr.Buffer) {
-                                ERR("out of memory\n");
+                            Status = load_user_eas(fcb, (uint8_t*)&di[1] + di->name_len, di->data_len);
+                            if (!NT_SUCCESS(Status)) {
+                                ERR("load_user_eas returned %08lx\n", Status);
                                 reap_fcb(fcb);
-                                return STATUS_INSUFFICIENT_RESOURCES;
+                                return Status;
                             }
-
-                            RtlCopyMemory(fcb->ea_xattr.Buffer, (uint8_t*)&di[1] + di->name_len, di->data_len);
-
-                            fcb->ea_xattr.Length = fcb->ea_xattr.MaximumLength = di->data_len;
-
-                            fcb->ealen = 4;
-
-                            // calculate ealen
-                            eainfo = (FILE_FULL_EA_INFORMATION*)((uint8_t*)&di[1] + di->name_len);
-                            do {
-                                fcb->ealen += 5 + eainfo->EaNameLength + eainfo->EaValueLength;
-
-                                if (eainfo->NextEntryOffset == 0)
-                                    break;
-
-                                eainfo = (FILE_FULL_EA_INFORMATION*)(((uint8_t*)eainfo) + eainfo->NextEntryOffset);
-                            } while (true);
                         }
+                    }
+                } else if (tp.item->key.offset == EA_KERNEL_HASH && di->name_len == sizeof(EA_KERNEL) - 1 && RtlCompareMemory(EA_KERNEL, &di[1], di->name_len) == di->name_len) {
+                    Status = load_kernel_eas(fcb, (uint8_t*)&di[1] + di->name_len, di->data_len);
+                    if (!NT_SUCCESS(Status)) {
+                        ERR("load_kernel_eas returned %08lx\n", Status);
+                        reap_fcb(fcb);
+                        return Status;
                     }
                 } else if (tp.item->key.offset == EA_DOSATTRIB_HASH && di->name_len == sizeof(EA_DOSATTRIB) - 1 && RtlCompareMemory(EA_DOSATTRIB, &di[1], di->name_len) == di->name_len) {
                     if (di->data_len > 0) {
@@ -2048,7 +2036,7 @@ static NTSTATUS file_create_parse_ea(fcb* fcb, FILE_FULL_EA_INFORMATION* ea, KPR
         s.Buffer = ea->EaName;
 
         RtlUpperString(&s, &s);
-        found = ignore_ea(&s, mode);
+        found = ignore_ea(&s, false);
 
         le = ealist.Flink;
         while (!found && le != &ealist) {
