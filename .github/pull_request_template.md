@@ -1,4 +1,4 @@
-<!-- Short sentences, one idea per bullet. Delete a part that has nothing to say, except Why, What changes and Tested. -->
+<!-- Short sentences, one idea per bullet. Delete a part that has nothing to say, except Why, What changes, Tested and AI. -->
 
 ## Why
 
