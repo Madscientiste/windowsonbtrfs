@@ -147,13 +147,17 @@ static bool can_drop(device_extension* Vcb) {
 // Until the volume is gone, its trees in memory describe the disk as it was before sleep.
 static void drop_stale(device_extension* Vcb) {
     PDEVICE_OBJECT devobj = Vcb->devobj;
-    NTSTATUS Status = FsRtlNotifyVolumeEvent(Vcb->root_file, FSRTL_VOLUME_DISMOUNT);
+    NTSTATUS Status;
 
-    if (!NT_SUCCESS(Status))
-        WARN("FsRtlNotifyVolumeEvent returned %08lx\n", Status);
+    // When it is already going, its last close does the rest.
+    if (Vcb->removing)
+        ExFreePool(Vcb->stale_vpb);
+    else {
+        Status = FsRtlNotifyVolumeEvent(Vcb->root_file, FSRTL_VOLUME_DISMOUNT);
+        if (!NT_SUCCESS(Status))
+            WARN("FsRtlNotifyVolumeEvent returned %08lx\n", Status);
 
-    if (!Vcb->removing) {
-        Status = drop_volume(Vcb, NULL);
+        Status = drop_volume(Vcb, Vcb->stale_vpb, NULL);
         if (!NT_SUCCESS(Status))
             ERR("drop_volume returned %08lx\n", Status);
     }
@@ -196,18 +200,16 @@ static void __stdcall check_disks(PDEVICE_OBJECT DeviceObject, PVOID con) {
                 same = same_as_before(devobj, dev);
                 ObDereferenceObject(devobj);
 
-                if (!same && can_drop(Vcb)) {
+                if (!same && can_drop(Vcb))
+                    Vcb->stale_vpb = ExAllocatePoolWithTag(NonPagedPool, sizeof(VPB), ALLOC_TAG);
+
+                if (!same && Vcb->stale_vpb) {
                     ERR("another system changed a read-only disk during sleep, reading it again\n");
+                    ObReferenceObject(Vcb->devobj);
+                    InterlockedIncrement(&Vcb->open_files); // so that nobody else tears it down
                     Vcb->stale = true;
-
-                    // When it is already going, its last close does the rest.
-                    if (!Vcb->removing) {
-                        ObReferenceObject(Vcb->devobj);
-                        InterlockedIncrement(&Vcb->open_files); // so that nobody else tears it down
-                        Vcb->next_stale = stale;
-                        stale = Vcb;
-                    }
-
+                    Vcb->next_stale = stale;
+                    stale = Vcb;
                     break;
                 }
 

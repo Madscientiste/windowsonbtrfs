@@ -8,5 +8,6 @@ notes after: changed by Linux
 new file: made by Linux
 old name: gone
 big file: 60000000 bytes, all new
-file that was open: refused
+file that was open, at 0: refused
+file that was open, at 40000000: refused
 write after sleep: refused
