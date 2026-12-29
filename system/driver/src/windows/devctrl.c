@@ -229,8 +229,15 @@ static NTSTATUS control_ioctl(PIRP Irp) {
 
     switch (IrpSp->Parameters.DeviceIoControl.IoControlCode) {
         case IOCTL_BTRFS_QUERY_FILESYSTEMS:
-            Status = query_filesystems(map_user_buffer(Irp, NormalPagePriority), IrpSp->Parameters.FileSystemControl.OutputBufferLength);
+        {
+            ULONG outlen = IrpSp->Parameters.DeviceIoControl.OutputBufferLength;
+            void* answer;
+
+            Status = answer_start(&outlen, &answer);
+            if (NT_SUCCESS(Status))
+                Status = answer_end(Irp, answer, outlen, query_filesystems(answer, outlen));
             break;
+        }
 
         case IOCTL_BTRFS_PROBE_VOLUME:
             Status = probe_volume(Irp->AssociatedIrp.SystemBuffer, IrpSp->Parameters.FileSystemControl.InputBufferLength, Irp->RequestorMode);

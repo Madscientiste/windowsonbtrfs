@@ -879,8 +879,13 @@ static NTSTATUS query_reparse_list(device_extension* Vcb, fcb* fcb, ccb* ccb, PI
     if (length < sizeof(reparse_point_information))
         return STATUS_INFO_LENGTH_MISMATCH;
 
+    // The list is written under the tree lock, where a fault in the program's memory would stop Windows.
+    Status = lock_user_buffer(Irp, length, IoWriteAccess);
+    if (!NT_SUCCESS(Status))
+        return Status;
+
     out = map_user_buffer(Irp, NormalPagePriority);
-    if (Irp->MdlAddress && !out)
+    if (!out)
         return STATUS_INSUFFICIENT_RESOURCES;
 
     if (!ccb->reparse_entries) {
@@ -1117,7 +1122,7 @@ static NTSTATUS query_directory(PIRP Irp) {
 
     buf = map_user_buffer(Irp, NormalPagePriority);
 
-    if (Irp->MdlAddress && !buf) {
+    if (!buf) {
         ERR("MmGetSystemAddressForMdlSafe returned NULL\n");
         Status = STATUS_INSUFFICIENT_RESOURCES;
         goto end;

@@ -1595,6 +1595,8 @@ void copy_guarded(void* to, const void* from, SIZE_T len);
 NTSTATUS capture_buffer(PIRP Irp, const void* from, ULONG len, bool probe, void** out);
 NTSTATUS return_buffer(PIRP Irp, void* to, const void* from, ULONG len, bool probe);
 NTSTATUS lock_user_buffer(PIRP Irp, ULONG len, LOCK_OPERATION op);
+NTSTATUS answer_start(ULONG* len, void** buf);
+NTSTATUS answer_end(PIRP Irp, void* buf, ULONG len, NTSTATUS Status);
 
 // in flushthread.c
 

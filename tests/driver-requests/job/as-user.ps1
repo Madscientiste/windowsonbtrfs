@@ -482,6 +482,27 @@ public static class T {
         RtlAdjustPrivilege(18, false, false, out was);
         return St(s);
     }
+    // ---- third review ----
+    [DllImport("kernel32.dll")] static extern IntPtr VirtualAlloc(IntPtr a, UIntPtr size, uint type, uint prot);
+
+    // One thread asks for the disk usage while another writes a huge count into the answer.
+    public static volatile bool Stop;
+    public static string UsageRace(int seconds) {
+        IntPtr h = NewFile("usage.bin");
+        IntPtr o = VirtualAlloc(IntPtr.Zero, (UIntPtr)4096, 0x3000, 4);
+        string first = St(Fsctl(h, 0x2220BE, IntPtr.Zero, 0, o, 4096)) + " kind 0x" + Marshal.ReadInt64(o, 8).ToString("X");
+        Thread[] ts = new Thread[2];
+        for (int k = 0; k < ts.Length; k++) {
+            ts[k] = new Thread(() => { while (!Stop) { Marshal.WriteInt32(o, 0, 0x7FFF0000); Marshal.WriteInt64(o, 32, 0x08000000); } });
+            ts[k].Start();
+        }
+        DateTime end = DateTime.Now.AddSeconds(seconds);
+        while (DateTime.Now < end) Fsctl(h, 0x2220BE, IntPtr.Zero, 0, o, 4096);
+        Stop = true;
+        foreach (Thread th in ts) th.Join();
+        CloseHandle(h);
+        return first + ", race done";
+    }
 }
 '@
 try { Add-Type -TypeDefinition $code -ErrorAction Stop } catch { Log "$Step compile failed: $($_.Exception.Message)"; exit 1 }
@@ -533,6 +554,7 @@ switch ($Step) {
         Run 'hard-link-private' { [T]::HardLink() }
         Run 'sticky-delete' { [T]::Sticky() }
     }
+    'usage' { Run 'race' { [T]::UsageRace(90) } }
     'mknod' { Run 'inode' { [T]::MknodInode() } }
     'zero' { Run 'past-the-end' { [T]::Zero() } }
     'csum' { Run 'reserved-space' { [T]::Csum() } }

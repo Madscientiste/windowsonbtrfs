@@ -118,6 +118,43 @@ NTSTATUS return_buffer(PIRP Irp, void* to, const void* from, ULONG len, bool pro
     return STATUS_SUCCESS;
 }
 
+// Some answers are built in place and read back while they grow, and the program can change its own buffer meanwhile.
+// So every answer of a btrfs request is built in pool memory, and copied out once.
+#define ANSWER_MAX 0x100000
+
+NTSTATUS answer_start(ULONG* len, void** buf) {
+    *buf = NULL;
+    *len = min(*len, ANSWER_MAX);
+
+    if (*len == 0)
+        return STATUS_SUCCESS;
+
+    *buf = ExAllocatePoolWithTag(PagedPool, *len, ALLOC_TAG);
+    if (!*buf)
+        return STATUS_INSUFFICIENT_RESOURCES;
+
+    RtlZeroMemory(*buf, *len);
+
+    return STATUS_SUCCESS;
+}
+
+NTSTATUS answer_end(PIRP Irp, void* buf, ULONG len, NTSTATUS Status) {
+    if (!buf)
+        return Status;
+
+    if (!NT_ERROR(Status) && len > 0) {
+        void* to = map_user_buffer(Irp, NormalPagePriority);
+        NTSTATUS Status2 = to ? return_buffer(Irp, to, buf, len, !Irp->MdlAddress) : STATUS_INSUFFICIENT_RESOURCES;
+
+        if (!NT_SUCCESS(Status2))
+            Status = Status2;
+    }
+
+    ExFreePool(buf);
+
+    return Status;
+}
+
 static NTSTATUS get_file_ids(PFILE_OBJECT FileObject, void* data, ULONG length) {
     btrfs_get_file_ids* bgfi;
     fcb* fcb;
@@ -6313,6 +6350,8 @@ NTSTATUS fsctl_request(PDEVICE_OBJECT DeviceObject, PIRP* Pirp, uint32_t type) {
     PIO_STACK_LOCATION IrpSp = IoGetCurrentIrpStackLocation(Irp);
     NTSTATUS Status;
     txn* t = NULL;
+    void* answer;
+    ULONG outlen;
 
     if (needs_file(type)) {
         fcb* fcb = IrpSp->FileObject ? IrpSp->FileObject->FsContext : NULL;
@@ -6854,7 +6893,10 @@ NTSTATUS fsctl_request(PDEVICE_OBJECT DeviceObject, PIRP* Pirp, uint32_t type) {
             break;
 
         case FSCTL_BTRFS_GET_FILE_IDS:
-            Status = get_file_ids(IrpSp->FileObject, map_user_buffer(Irp, NormalPagePriority), IrpSp->Parameters.FileSystemControl.OutputBufferLength);
+            outlen = IrpSp->Parameters.FileSystemControl.OutputBufferLength;
+            Status = answer_start(&outlen, &answer);
+            if (NT_SUCCESS(Status))
+                Status = answer_end(Irp, answer, outlen, get_file_ids(IrpSp->FileObject, answer, outlen));
             break;
 
         case FSCTL_BTRFS_CREATE_SUBVOL:
@@ -6866,7 +6908,10 @@ NTSTATUS fsctl_request(PDEVICE_OBJECT DeviceObject, PIRP* Pirp, uint32_t type) {
             break;
 
         case FSCTL_BTRFS_GET_INODE_INFO:
-            Status = get_inode_info(IrpSp->FileObject, map_user_buffer(Irp, NormalPagePriority), IrpSp->Parameters.FileSystemControl.OutputBufferLength);
+            outlen = IrpSp->Parameters.FileSystemControl.OutputBufferLength;
+            Status = answer_start(&outlen, &answer);
+            if (NT_SUCCESS(Status))
+                Status = answer_end(Irp, answer, outlen, get_inode_info(IrpSp->FileObject, answer, outlen));
             break;
 
         case FSCTL_BTRFS_SET_INODE_INFO:
@@ -6874,11 +6919,17 @@ NTSTATUS fsctl_request(PDEVICE_OBJECT DeviceObject, PIRP* Pirp, uint32_t type) {
             break;
 
         case FSCTL_BTRFS_GET_DEVICES:
-            Status = get_devices(DeviceObject->DeviceExtension, map_user_buffer(Irp, NormalPagePriority), IrpSp->Parameters.FileSystemControl.OutputBufferLength);
+            outlen = IrpSp->Parameters.FileSystemControl.OutputBufferLength;
+            Status = answer_start(&outlen, &answer);
+            if (NT_SUCCESS(Status))
+                Status = answer_end(Irp, answer, outlen, get_devices(DeviceObject->DeviceExtension, answer, outlen));
             break;
 
         case FSCTL_BTRFS_GET_USAGE:
-            Status = get_usage(DeviceObject->DeviceExtension, map_user_buffer(Irp, NormalPagePriority), IrpSp->Parameters.FileSystemControl.OutputBufferLength, Irp);
+            outlen = IrpSp->Parameters.FileSystemControl.OutputBufferLength;
+            Status = answer_start(&outlen, &answer);
+            if (NT_SUCCESS(Status))
+                Status = answer_end(Irp, answer, outlen, get_usage(DeviceObject->DeviceExtension, answer, outlen, Irp));
             break;
 
         case FSCTL_BTRFS_START_BALANCE:
@@ -6886,7 +6937,10 @@ NTSTATUS fsctl_request(PDEVICE_OBJECT DeviceObject, PIRP* Pirp, uint32_t type) {
             break;
 
         case FSCTL_BTRFS_QUERY_BALANCE:
-            Status = query_balance(DeviceObject->DeviceExtension, map_user_buffer(Irp, NormalPagePriority), IrpSp->Parameters.FileSystemControl.OutputBufferLength);
+            outlen = IrpSp->Parameters.FileSystemControl.OutputBufferLength;
+            Status = answer_start(&outlen, &answer);
+            if (NT_SUCCESS(Status))
+                Status = answer_end(Irp, answer, outlen, query_balance(DeviceObject->DeviceExtension, answer, outlen));
             break;
 
         case FSCTL_BTRFS_PAUSE_BALANCE:
@@ -6910,7 +6964,10 @@ NTSTATUS fsctl_request(PDEVICE_OBJECT DeviceObject, PIRP* Pirp, uint32_t type) {
             break;
 
         case FSCTL_BTRFS_GET_UUID:
-            Status = query_uuid(DeviceObject->DeviceExtension, map_user_buffer(Irp, NormalPagePriority), IrpSp->Parameters.FileSystemControl.OutputBufferLength);
+            outlen = IrpSp->Parameters.FileSystemControl.OutputBufferLength;
+            Status = answer_start(&outlen, &answer);
+            if (NT_SUCCESS(Status))
+                Status = answer_end(Irp, answer, outlen, query_uuid(DeviceObject->DeviceExtension, answer, outlen));
             break;
 
         case FSCTL_BTRFS_START_SCRUB:
@@ -6918,7 +6975,10 @@ NTSTATUS fsctl_request(PDEVICE_OBJECT DeviceObject, PIRP* Pirp, uint32_t type) {
             break;
 
         case FSCTL_BTRFS_QUERY_SCRUB:
-            Status = query_scrub(DeviceObject->DeviceExtension, Irp->RequestorMode, map_user_buffer(Irp, NormalPagePriority), IrpSp->Parameters.FileSystemControl.OutputBufferLength);
+            outlen = IrpSp->Parameters.FileSystemControl.OutputBufferLength;
+            Status = answer_start(&outlen, &answer);
+            if (NT_SUCCESS(Status))
+                Status = answer_end(Irp, answer, outlen, query_scrub(DeviceObject->DeviceExtension, Irp->RequestorMode, answer, outlen));
             break;
 
         case FSCTL_BTRFS_PAUSE_SCRUB:
@@ -6971,8 +7031,12 @@ NTSTATUS fsctl_request(PDEVICE_OBJECT DeviceObject, PIRP* Pirp, uint32_t type) {
             break;
 
         case FSCTL_BTRFS_READ_SEND_BUFFER:
-            Status = read_send_buffer(DeviceObject->DeviceExtension, IrpSp->FileObject, map_user_buffer(Irp, NormalPagePriority), IrpSp->Parameters.FileSystemControl.OutputBufferLength,
-                                      &Irp->IoStatus.Information, Irp->RequestorMode);
+            outlen = IrpSp->Parameters.FileSystemControl.OutputBufferLength;
+            Status = answer_start(&outlen, &answer);
+            if (NT_SUCCESS(Status)) {
+                Status = read_send_buffer(DeviceObject->DeviceExtension, IrpSp->FileObject, answer, outlen, &Irp->IoStatus.Information, Irp->RequestorMode);
+                Status = answer_end(Irp, answer, NT_SUCCESS(Status) ? (ULONG)Irp->IoStatus.Information : 0, Status);
+            }
             break;
 
         case FSCTL_BTRFS_SET_DEFAULT_SUBVOL:
