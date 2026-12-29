@@ -56,6 +56,7 @@ static NTSTATUS pnp_remove_device(PDEVICE_OBJECT DeviceObject) {
     NTSTATUS Status;
 
     if (DeviceObject->Vpb->Flags & VPB_MOUNTED) {
+        ObReferenceObject(DeviceObject); // the last close may tear the volume down first
         Status = FsRtlNotifyVolumeEvent(Vcb->root_file, FSRTL_VOLUME_DISMOUNT);
         if (!NT_SUCCESS(Status)) {
             WARN("FsRtlNotifyVolumeEvent returned %08lx\n", Status);
@@ -70,6 +71,8 @@ static NTSTATUS pnp_remove_device(PDEVICE_OBJECT DeviceObject) {
 
         if (Vcb->open_files == 0)
             uninit(Vcb);
+
+        ObDereferenceObject(DeviceObject);
     }
 
     return STATUS_SUCCESS;
@@ -83,6 +86,7 @@ NTSTATUS pnp_surprise_removal(PDEVICE_OBJECT DeviceObject, PIRP Irp) {
     UNUSED(Irp);
 
     if (DeviceObject->Vpb->Flags & VPB_MOUNTED) {
+        ObReferenceObject(DeviceObject); // the last close may tear the volume down first
         ExAcquireResourceExclusiveLite(&Vcb->tree_lock, true);
 
         if (Vcb->vde)
@@ -94,6 +98,8 @@ NTSTATUS pnp_surprise_removal(PDEVICE_OBJECT DeviceObject, PIRP Irp) {
 
         if (Vcb->open_files == 0)
             uninit(Vcb);
+
+        ObDereferenceObject(DeviceObject);
     }
 
     return STATUS_SUCCESS;
