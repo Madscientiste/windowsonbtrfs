@@ -468,6 +468,36 @@ public static class T {
         CloseHandle(h);
         return r;
     }
+    static int CreateSubvol(string dir, string name) {
+        IntPtr d = Open(dir, 0x100007, BACKUP);
+        byte[] nb = Encoding.Unicode.GetBytes(name);
+        IntPtr i = Mem(10 + nb.Length, 0);
+        Marshal.WriteInt16(i, 8, (short)nb.Length); Marshal.Copy(nb, 0, IntPtr.Add(i, 10), nb.Length);
+        int s = Fsctl(d, 0x2220A9, i, (uint)(10 + nb.Length), IntPtr.Zero, 0);
+        CloseHandle(d);
+        return s;
+    }
+    // Administrator only. A snapshot of a subvolume that holds another one shows that one as an empty folder.
+    // Changes to that folder must be refused: the driver keeps one object for all of them, in the root tree.
+    public static string Placeholder() {
+        bool was;
+        RtlAdjustPrivilege(18, true, false, out was);
+        string r = "subvolumes " + St(CreateSubvol(@"C:\lab", "outer")) + " " + St(CreateSubvol(@"C:\lab\outer", "inner"));
+        IntPtr d = Open(@"C:\lab", 0x100007, BACKUP), src = Open(@"C:\lab\outer", 0x100020, BACKUP);
+        byte[] nb = Encoding.Unicode.GetBytes("outer-snap");
+        IntPtr i = Mem(18 + nb.Length + 8, 0);
+        Marshal.WriteIntPtr(i, 0, src); Marshal.WriteInt16(i, 16, (short)nb.Length);
+        Marshal.Copy(nb, 0, IntPtr.Add(i, 18), nb.Length);
+        r += ", snapshot " + St(Fsctl(d, 0x2220AD, i, (uint)(18 + nb.Length + 8), IntPtr.Zero, 0));
+        CloseHandle(d); CloseHandle(src);
+        IntPtr h = Open(@"C:\lab\outer-snap\inner", 0x1C0187, BACKUP);
+        if (h == Bad) return r + ", open failed " + Marshal.GetLastWin32Error();
+        r += ", attribute " + St(XattrValue(h, "btrfs.lab", new byte[] { 1 })) + ", mknod " + St(Mknod(h, "x", 5));
+        CloseHandle(h);
+        RtlAdjustPrivilege(18, false, false, out was);
+        return r;
+    }
+
     // Administrator only: a symbolic link with SeRestorePrivilege alone, as a backup program restores one.
     public static string RestoreLink() {
         bool was;
@@ -541,6 +571,7 @@ switch ($Step) {
         Run 'sticky' { [T]::LinuxOne('C:\lab\tmp', 0, 0x43FF) + ', ' + [T]::LinuxOne('C:\lab\tmp\other.txt', 1000, 0x81B6) }
         Run 'root-owned' { [T]::RootOwned('C:\lab\results\root-owned.txt') }
         Run 'restore-link' { [T]::RestoreLink() }
+        Run 'placeholder' { [T]::Placeholder() }
     }
 }
 $port.Close()
