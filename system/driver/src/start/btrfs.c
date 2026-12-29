@@ -5324,6 +5324,14 @@ static NTSTATUS __stdcall drv_file_system_control(_In_ PDEVICE_OBJECT DeviceObje
 
     Irp->IoStatus.Information = 0;
 
+    // \\.\Btrfs mounts volumes and forgets them. The requests about one volume need that volume's own device.
+    if (Vcb->type == VCB_TYPE_CONTROL && IrpSp->MinorFunction != IRP_MN_MOUNT_VOLUME &&
+        ((IrpSp->MinorFunction != IRP_MN_USER_FS_REQUEST && IrpSp->MinorFunction != IRP_MN_KERNEL_CALL) ||
+         IrpSp->Parameters.FileSystemControl.FsControlCode != FSCTL_INVALIDATE_VOLUMES)) {
+        Status = STATUS_INVALID_DEVICE_REQUEST;
+        goto end;
+    }
+
     switch (IrpSp->MinorFunction) {
         case IRP_MN_MOUNT_VOLUME:
             TRACE("IRP_MN_MOUNT_VOLUME\n");
@@ -5401,9 +5409,12 @@ static NTSTATUS __stdcall drv_lock_control(_In_ PDEVICE_OBJECT DeviceObject, _In
 
     TRACE("lock control\n");
 
-    if (!fcb) {
-        ERR("fcb was NULL\n");
+    if (!Vcb || Vcb->type != VCB_TYPE_FS || !fcb) {
         Status = STATUS_INVALID_PARAMETER;
+
+        Irp->IoStatus.Status = Status;
+        IoCompleteRequest(Irp, IO_NO_INCREMENT);
+
         goto exit;
     }
 
