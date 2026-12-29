@@ -1,7 +1,8 @@
 # Rules for agents
 
 Read [README.md](README.md) first, then [docs/status.md](docs/status.md) and [tests/README.md](tests/README.md).
-Before a pull request, read [CONTRIBUTING.md](CONTRIBUTING.md). It lists the AI models that may write one.
+Then read [CONTRIBUTING.md](CONTRIBUTING.md). It lists the AI models that may write a pull request. If yours is not listed,
+say so before you write code.
 
 - **Virtual disks only:** never write to a real disk.
 - **Disk space:** `.lab`, your scratch folder and the worktrees stay under 120 GB together. Check with `du -sh`
