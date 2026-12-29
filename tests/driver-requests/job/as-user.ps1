@@ -487,6 +487,14 @@ public static class T {
     [StructLayout(LayoutKind.Sequential)] struct OATTR { public int Length; public IntPtr RootDirectory; public IntPtr ObjectName; public uint Attributes; public IntPtr SecurityDescriptor; public IntPtr Qos; }
     [DllImport("ntdll.dll")] static extern int NtCreateFile(out IntPtr h, uint access, ref OATTR oa, out IOSB iosb, IntPtr alloc, uint attrs, uint share, uint disp, uint options, IntPtr ea, uint ealen);
     [DllImport("kernel32.dll")] static extern IntPtr VirtualAlloc(IntPtr a, UIntPtr size, uint type, uint prot);
+    [DllImport("advapi32.dll", SetLastError = true)] static extern bool SetThreadToken(IntPtr thread, IntPtr token);
+    [DllImport("advapi32.dll", SetLastError = true)] static extern bool RevertToSelf();
+    [StructLayout(LayoutKind.Sequential)] struct LSA_STRING { public ushort Length; public ushort MaximumLength; public IntPtr Buffer; }
+    [StructLayout(LayoutKind.Sequential)] struct TOKEN_SOURCE { public long Name; public long Id; }
+    [StructLayout(LayoutKind.Sequential)] struct QUOTA_LIMITS { public IntPtr a, b, c, d, e; public long f; }
+    [DllImport("secur32.dll")] static extern int LsaConnectUntrusted(out IntPtr lsa);
+    [DllImport("secur32.dll")] static extern int LsaLookupAuthenticationPackage(IntPtr lsa, ref LSA_STRING name, out uint pkg);
+    [DllImport("secur32.dll")] static extern int LsaLogonUser(IntPtr lsa, ref LSA_STRING origin, int type, uint pkg, IntPtr info, uint len, IntPtr groups, ref TOKEN_SOURCE src, out IntPtr profile, out uint plen, out long luid, out IntPtr token, out QUOTA_LIMITS q, out int sub);
     const uint SYNC = 0x100000;
 
     // disp: 0 supersede, 1 open, 4 overwrite
@@ -512,6 +520,54 @@ public static class T {
         if (h != Bad) CloseHandle(h);
         return r + ", overwrite " + OpenTry(d + @"\readable1.txt", 0x80 | SYNC, 4) + ", supersede " + OpenTry(d + @"\readable3.txt", 0x80 | SYNC, 0) +
                ", overwrite of a stream " + OpenTry(d + @"\readable4.txt:s", 0x80 | SYNC, 4);
+    }
+
+    // A logon without a password ("S4U"). Windows gives any program such a token, for identification only.
+    static LSA_STRING Lsa(string t) {
+        LSA_STRING l = new LSA_STRING(); l.Length = (ushort)t.Length; l.MaximumLength = (ushort)(t.Length + 1); l.Buffer = Marshal.StringToHGlobalAnsi(t);
+        return l;
+    }
+    static IntPtr S4U(string user) {
+        IntPtr lsa; uint pkg;
+        if (LsaConnectUntrusted(out lsa) != 0) return IntPtr.Zero;
+        LSA_STRING pn = Lsa("MICROSOFT_AUTHENTICATION_PACKAGE_V1_0");
+        if (LsaLookupAuthenticationPackage(lsa, ref pn, out pkg) != 0) return IntPtr.Zero;
+        byte[] u = Encoding.Unicode.GetBytes(user), dm = Encoding.Unicode.GetBytes(Environment.MachineName);
+        int len = 40 + u.Length + dm.Length;
+        IntPtr b = Mem(len, 0);
+        Marshal.WriteInt32(b, 0, 12);
+        Marshal.WriteInt16(b, 8, (short)u.Length); Marshal.WriteInt16(b, 10, (short)u.Length); Marshal.WriteIntPtr(b, 16, IntPtr.Add(b, 40));
+        Marshal.WriteInt16(b, 24, (short)dm.Length); Marshal.WriteInt16(b, 26, (short)dm.Length); Marshal.WriteIntPtr(b, 32, IntPtr.Add(b, 40 + u.Length));
+        Marshal.Copy(u, 0, IntPtr.Add(b, 40), u.Length); Marshal.Copy(dm, 0, IntPtr.Add(b, 40 + u.Length), dm.Length);
+        TOKEN_SOURCE src = new TOKEN_SOURCE(); src.Name = 0x0000747365746261;
+        LSA_STRING origin = Lsa("lab");
+        IntPtr profile, token; uint plen; long luid; QUOTA_LIMITS q; int sub;
+        return LsaLogonUser(lsa, ref origin, 3, pkg, b, (uint)len, IntPtr.Zero, ref src, out profile, out plen, out luid, out token, out q, out sub) == 0 ? token : IntPtr.Zero;
+    }
+    static int Chmod(IntPtr h, uint mode) {
+        IntPtr i = Mem(48, 0);
+        Marshal.WriteInt32(i, 28, (int)mode); Marshal.WriteInt32(i, 32, 1);
+        return Fsctl(h, 0x2220B5, i, 48, IntPtr.Zero, 0);
+    }
+    static string Uid(IntPtr h) {
+        IntPtr o = Mem(120, 0);
+        int s = Fsctl(h, 0x2220B2, IntPtr.Zero, 0, o, 120);
+        return s != 0 ? "inode " + St(s) : "uid " + (uint)Marshal.ReadInt32(o, 24) + " mode " + Convert.ToString(Marshal.ReadInt32(o, 32), 8);
+    }
+    // ada's file that anybody may write, and the token of ada that Windows gives without a password.
+    public static string Identify() {
+        IntPtr h = Open(@"C:\lab\home2\shared.txt", 0x100180, 0), d = Open(Dir, 0x100003, BACKUP);
+        if (h == Bad || d == Bad) return "open failed " + Marshal.GetLastWin32Error();
+        string r = "chmod " + St(Chmod(h, 0x1FF));
+        IntPtr token = S4U("ada");
+        if (token == IntPtr.Zero || !SetThreadToken(IntPtr.Zero, token)) return r + ", no token of ada";
+        int s1 = Chmod(h, 0x9FF), s2 = Mknod(d, "of-ada", 1);
+        RevertToSelf();
+        r += ", as ada: chmod " + St(s1) + ", mknod " + St(s2) + ", now " + Uid(h);
+        IntPtr n = Open(Dir + @"\of-ada", 0x100080, 0);
+        r += ", new file " + (n == Bad ? "none" : Uid(n));
+        CloseHandle(h); CloseHandle(d);
+        return r;
     }
 
     // One thread asks for the disk usage while another writes a huge count into the answer.
@@ -585,11 +641,11 @@ switch ($Step) {
     }
     'review3' {
         Run 'overwrite' { [T]::Overwrite() }
+        Run 'identify' { [T]::Identify() }
     }
     'usage' { Run 'race' { [T]::UsageRace(90) } }
     'admin3' {
         Run 'linux-home' { [T]::LinuxOne('C:\lab\home2', 1000, 0x41ED) + ', ' + [T]::LinuxOne('C:\lab\home2\shared.txt', 1000, 0x81B6) }
-        Run 'store-alias' { try { $o = & "$env:LOCALAPPDATA\Microsoft\WindowsApps\winget.exe" --version 2>&1; "winget exit $LASTEXITCODE $o" } catch { "winget failed: $(($_.Exception.Message -split 'At ')[0])" } }
     }
     'mknod' { Run 'inode' { [T]::MknodInode() } }
     'zero' { Run 'past-the-end' { [T]::Zero() } }
