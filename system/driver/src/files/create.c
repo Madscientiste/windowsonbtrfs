@@ -1262,10 +1262,16 @@ NTSTATUS open_fcb(_Requires_lock_held_(_Curr_->tree_lock) _Requires_exclusive_lo
         fcb->atts = get_file_attributes(Vcb, fcb->subvol, fcb->inode, fcb->type, utf8 && utf8->Buffer[0] == '.', true, Irp);
 
     if (!sd_set) {
+        LONG rules_version = InterlockedCompareExchange(&Vcb->rules_version, 0, 0);
+
         if (parent)
             ExAcquireResourceSharedLite(parent->Header.Resource, true);
 
-        Status = fcb_get_sd(fcb, parent, false, Irp);
+        Status = fcb_get_sd(fcb, parent ? parent->sd : NULL, false, Irp);
+
+        // Otherwise current_linux_rules does it again.
+        if (NT_SUCCESS(Status) && parent && (!parent->sd_linux || parent->rules_version == rules_version))
+            fcb->rules_version = rules_version;
 
         if (parent)
             ExReleaseResourceLite(parent->Header.Resource);
@@ -2506,7 +2512,7 @@ static NTSTATUS file_create2(_In_ PIRP Irp, _In_opt_ PFILE_OBJECT FileObject, _R
 
     // A program that brings its own Windows permissions keeps them.
     inherit_identity(fcb, parfileref->fcb, fpus, NULL,
-                     !!IrpSp->Parameters.Create.SecurityContext->AccessState->SecurityDescriptor, Irp);
+                     !!IrpSp->Parameters.Create.SecurityContext->AccessState->SecurityDescriptor);
 
     if (ea && ealen > 0) {
         Status = file_create_parse_ea(fcb, ea, Irp->RequestorMode, true);
@@ -2745,8 +2751,8 @@ static ACCESS_MASK backup_access(ACCESS_STATE* access_state, KPROCESSOR_MODE pro
 }
 
 // Whether a program may put something in a folder: the folder's rules say so, or it restores a backup.
-bool may_add_to(fcb* dir, PSECURITY_SUBJECT_CONTEXT subjcont, bool subjcont_locked, ACCESS_MASK want, bool for_backup,
-                KPROCESSOR_MODE processor_mode, NTSTATUS* Status) {
+bool may_add_to(file_ref* dir, PSECURITY_SUBJECT_CONTEXT subjcont, bool subjcont_locked, ACCESS_MASK want, bool for_backup,
+                KPROCESSOR_MODE processor_mode, PIRP Irp, NTSTATUS* Status) {
     ACCESS_MASK granted;
     BOOLEAN allowed;
 
@@ -2755,10 +2761,14 @@ bool may_add_to(fcb* dir, PSECURITY_SUBJECT_CONTEXT subjcont, bool subjcont_lock
         return true;
     }
 
-    ExAcquireResourceSharedLite(dir->Header.Resource, true);
-    allowed = SeAccessCheck(dir->sd, subjcont, subjcont_locked, want, 0, NULL, IoGetFileObjectGenericMapping(),
+    *Status = current_linux_rules(dir, Irp);
+    if (!NT_SUCCESS(*Status))
+        return false;
+
+    ExAcquireResourceSharedLite(dir->fcb->Header.Resource, true);
+    allowed = SeAccessCheck(dir->fcb->sd, subjcont, subjcont_locked, want, 0, NULL, IoGetFileObjectGenericMapping(),
                             processor_mode, &granted, Status);
-    ExReleaseResourceLite(dir->Header.Resource);
+    ExReleaseResourceLite(dir->fcb->Header.Resource);
 
     return allowed;
 }
@@ -2819,9 +2829,9 @@ static NTSTATUS create_stream(_Requires_lock_held_(_Curr_->tree_lock) _Requires_
         RtlCopyMemory(fpus2.Buffer, fpus->Buffer, fpus2.Length);
 
         SeLockSubjectContext(&IrpSp->Parameters.Create.SecurityContext->AccessState->SubjectSecurityContext);
-        allowed = may_add_to(parfileref->fcb, &IrpSp->Parameters.Create.SecurityContext->AccessState->SubjectSecurityContext, true,
+        allowed = may_add_to(parfileref, &IrpSp->Parameters.Create.SecurityContext->AccessState->SubjectSecurityContext, true,
                              options & FILE_DIRECTORY_FILE ? FILE_ADD_SUBDIRECTORY : FILE_ADD_FILE, options & FILE_OPEN_FOR_BACKUP_INTENT,
-                             IrpSp->Flags & SL_FORCE_ACCESS_CHECK ? UserMode : Irp->RequestorMode, &Status);
+                             IrpSp->Flags & SL_FORCE_ACCESS_CHECK ? UserMode : Irp->RequestorMode, Irp, &Status);
         SeUnlockSubjectContext(&IrpSp->Parameters.Create.SecurityContext->AccessState->SubjectSecurityContext);
 
         if (!allowed) {
@@ -2869,9 +2879,9 @@ static NTSTATUS create_stream(_Requires_lock_held_(_Curr_->tree_lock) _Requires_
     }
 
     SeLockSubjectContext(&IrpSp->Parameters.Create.SecurityContext->AccessState->SubjectSecurityContext);
-    allowed = may_add_to(parfileref->fcb, &IrpSp->Parameters.Create.SecurityContext->AccessState->SubjectSecurityContext, true,
+    allowed = may_add_to(parfileref, &IrpSp->Parameters.Create.SecurityContext->AccessState->SubjectSecurityContext, true,
                          FILE_WRITE_DATA, options & FILE_OPEN_FOR_BACKUP_INTENT,
-                         IrpSp->Flags & SL_FORCE_ACCESS_CHECK ? UserMode : Irp->RequestorMode, &Status);
+                         IrpSp->Flags & SL_FORCE_ACCESS_CHECK ? UserMode : Irp->RequestorMode, Irp, &Status);
     SeUnlockSubjectContext(&IrpSp->Parameters.Create.SecurityContext->AccessState->SubjectSecurityContext);
 
     if (!allowed) {
@@ -3289,9 +3299,9 @@ static NTSTATUS file_create_inner(PIRP Irp, _Requires_lock_held_(_Curr_->tree_lo
             goto end;
 
         SeLockSubjectContext(&IrpSp->Parameters.Create.SecurityContext->AccessState->SubjectSecurityContext);
-        allowed = may_add_to(parfileref->fcb, &IrpSp->Parameters.Create.SecurityContext->AccessState->SubjectSecurityContext, true,
+        allowed = may_add_to(parfileref, &IrpSp->Parameters.Create.SecurityContext->AccessState->SubjectSecurityContext, true,
                              options & FILE_DIRECTORY_FILE ? FILE_ADD_SUBDIRECTORY : FILE_ADD_FILE, options & FILE_OPEN_FOR_BACKUP_INTENT,
-                             IrpSp->Flags & SL_FORCE_ACCESS_CHECK ? UserMode : Irp->RequestorMode, &Status);
+                             IrpSp->Flags & SL_FORCE_ACCESS_CHECK ? UserMode : Irp->RequestorMode, Irp, &Status);
         SeUnlockSubjectContext(&IrpSp->Parameters.Create.SecurityContext->AccessState->SubjectSecurityContext);
 
         if (!allowed)
@@ -4153,11 +4163,11 @@ static void __stdcall oplock_complete(PVOID Context, PIRP Irp) {
 
 // What the rules of its folder allow on a file, whatever the file's own rules say. As on NTFS, a user who
 // may delete the children of a folder may delete this file, and one who may list the folder may read its attributes.
-ACCESS_MASK folder_access(file_ref* fileref, PSECURITY_SUBJECT_CONTEXT subjcont, bool subjcont_locked, KPROCESSOR_MODE processor_mode) {
+ACCESS_MASK folder_access(file_ref* fileref, PSECURITY_SUBJECT_CONTEXT subjcont, bool subjcont_locked, KPROCESSOR_MODE processor_mode, PIRP Irp) {
     static const ACCESS_MASK rights[][2] = { { FILE_DELETE_CHILD, DELETE }, { FILE_LIST_DIRECTORY, FILE_READ_ATTRIBUTES } };
     ACCESS_MASK allowed = 0;
 
-    if (!fileref->parent)
+    if (!fileref->parent || !NT_SUCCESS(current_linux_rules(fileref->parent, Irp)))
         return 0;
 
     ExAcquireResourceSharedLite(fileref->parent->fcb->Header.Resource, true);
@@ -4213,13 +4223,17 @@ static NTSTATUS open_file2(device_extension* Vcb, ULONG RequestedDisposition, fi
         ACCESS_MASK desired = IrpSp->Parameters.Create.SecurityContext->DesiredAccess, already = 0;
         BOOLEAN allowed;
 
+        Status = current_linux_rules(sd_fileref, Irp);
+        if (!NT_SUCCESS(Status))
+            goto end;
+
         SeLockSubjectContext(subjcont);
 
         if (IrpSp->Parameters.Create.Options & FILE_OPEN_FOR_BACKUP_INTENT)
             already = backup_access(IrpSp->Parameters.Create.SecurityContext->AccessState, mode, desired);
 
         if (desired & MAXIMUM_ALLOWED)
-            already |= folder_access(sd_fileref, subjcont, true, mode);
+            already |= folder_access(sd_fileref, subjcont, true, mode, Irp);
 
         ExAcquireResourceSharedLite(sd_fcb->Header.Resource, true);
         allowed = SeAccessCheck(sd_fcb->sd, subjcont, true, desired & ~already, already, NULL,
@@ -4227,7 +4241,7 @@ static NTSTATUS open_file2(device_extension* Vcb, ULONG RequestedDisposition, fi
         ExReleaseResourceLite(sd_fcb->Header.Resource);
 
         if (!allowed && !(desired & MAXIMUM_ALLOWED) && desired & ~already & (DELETE | FILE_READ_ATTRIBUTES)) {
-            already |= desired & folder_access(sd_fileref, subjcont, true, mode);
+            already |= desired & folder_access(sd_fileref, subjcont, true, mode, Irp);
 
             ExAcquireResourceSharedLite(sd_fcb->Header.Resource, true);
             allowed = SeAccessCheck(sd_fcb->sd, subjcont, true, desired & ~already, already, NULL,
