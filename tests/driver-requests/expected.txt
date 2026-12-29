@@ -1,10 +1,28 @@
+WINDOWS admin linux-home C:\lab\home 0x00000000 0x00000000, C:\lab\home\notes.txt 0x00000000 0x00000000
+WINDOWS admin restore-link 0x00000000
+WINDOWS admin root-owned 0x00000000 0x00000000
+WINDOWS admin sticky C:\lab\tmp 0x00000000 0x00000000, C:\lab\tmp\other.txt 0x00000000 0x00000000
 WINDOWS control devices 0xC0000010
 WINDOWS control lock 0xC0000024
 WINDOWS control uuid 0xC0000010
+WINDOWS csum reserved-space allocation 0x00000000, checksums 0x00000000, sectors 2, rest kept
 WINDOWS developer links link attribute not set, windows 0x00000000 followed, linux 0x00000000 followed
 WINDOWS developer mklink symbolic link created for C:\lab\results\mklink-dev.txt <<===>> C:\lab\results\target.txt
+WINDOWS disk after all writable
+WINDOWS disk after mknod writable
+WINDOWS mknod inode mknod fifo 0x00000000, a new inode, name with a backslash 0xC0000033
 WINDOWS ranges kernel-address 0xC0000005 0 bytes
 WINDOWS retrieval kernel-address 0xC0000005 0 bytes
+WINDOWS review2 disk-on-file layout 0xC000000D, capacity 0xC000000D, scsi read 0xC000000D, stable guid 0xC000000D
+WINDOWS review2 hard-link-private 0xC0000022, through the new name: FileNotFoundException
+WINDOWS review2 inode-info compression 0xC0000022 flags 0x0 compression 0, unknown flag 0xC000000D flags 0x0 compression 0
+WINDOWS review2 label-on-file 0xC0000022
+WINDOWS review2 replace-root-owned uid 65534
+WINDOWS review2 snapshot-of-c 0xC0000022
+WINDOWS review2 sticky-delete UnauthorizedAccessException
+WINDOWS review2 volume-guid 0x00000000, not zeros
+WINDOWS review2 xattr-list none
+WINDOWS review2 xattr-names empty 0xC000000D, 300 bytes 0xC000000D, posix acl 0x00000000, bad posix acl 0xC000000D, other 0xC0000022
 WINDOWS safe administrator False
 WINDOWS safe dismount lock on a file 0xC000000D, dismount on a file 0xC000000D, lock on the volume 0xC0000022
 WINDOWS safe ea ea-overflow 0x80000005 11 bytes, rest kept
@@ -16,9 +34,10 @@ WINDOWS safe object-id object-id 0x00000000, the file's number
 WINDOWS safe ranges 0x00000000 16 bytes, length 4919
 WINDOWS safe retrieval 0x00000000, as many extents as it counts
 WINDOWS safe set-inode inode uid-0-setuid 0xC0000022, chmod-600 0x00000000, uid 65534 mode 100600
-WINDOWS safe xattr xattr security.capability 0xC0000022, trusted.lab 0xC0000022, user.reparse 0xC0000022, btrfs.lab 0x00000000
+WINDOWS safe xattr xattr security.capability 0xC0000022, trusted.lab 0xC0000022, user.reparse 0xC0000022, btrfs.lab 0xC0000022
 WINDOWS still runs
 WINDOWS volume file-ids 0xC000000D
 WINDOWS volume inode-info 0xC000000D
 WINDOWS volume object-id 0xC000000D
 WINDOWS volume position 0xC000000D
+WINDOWS zero past-the-end 0x00000000, size 100
