@@ -68,7 +68,7 @@ For now, everything runs in a virtual machine on a Linux computer. We have not t
 
 You need [Docker](https://docs.docker.com/get-docker/), [Rust](https://rustup.rs), [uv](https://docs.astral.sh/uv/) and
 about 60 GB of free disk space. You also need `sgdisk`, from the package `gptfdisk` on Arch or `gdisk` on Ubuntu. The
-first command checks the rest, such as KVM, the part of Linux that runs virtual machines.
+first command checks all of this except Rust. It also checks KVM, the part of Linux that runs virtual machines.
 
 ```sh
 cargo wob setup                      # check your computer
