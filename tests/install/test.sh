@@ -61,6 +61,8 @@ start=1792MiB, size=1280MiB, type=0FC63DAF-8483-4772-8E79-3D69D8477DE4
 PARTITIONS
 mformat -i "$TMP/disk.raw@@1M" -F -v ARCH -T $((511 * 2048)) ::
 mmd -i "$TMP/disk.raw@@1M" ::/EFI ::/EFI/Microsoft ::/EFI/Microsoft/Boot
+mmd -i "$TMP/disk.raw@@1M" ::/EFI/limine
+echo "the other system's loader" | mcopy -i "$TMP/disk.raw@@1M" - ::/EFI/limine/limine.efi
 echo "the other Windows' loader" | mcopy -i "$TMP/disk.raw@@1M" - ::/EFI/Microsoft/Boot/bootmgfw.efi
 truncate -s 1280M "$TMP/root1.raw" "$TMP/root2.raw"
 mkfs.btrfs -q -L arch -d single -m dup "$TMP/root1.raw" "$TMP/root2.raw"
@@ -98,7 +100,7 @@ fi
 echo "Installing. Watch: VNC 127.0.0.1:$((5900 + ${VNC:-1}))"
 # The firmware's list already has a system. Its file is no program, so the firmware tries it and goes on to the next.
 uvx --quiet --from virt-firmware==26.12.1 virt-fw-vars -i "$OVMF_VARS" -o "$RUN/vm/vars.fd" \
-    --append-boot-filepath '\EFI\Microsoft\Boot\bootmgfw.efi' 2>/dev/null
+    --append-boot-filepath '\EFI\limine\limine.efi' 2>/dev/null
 part 0 "$MIB" "$TMP/table-before"
 start=$SECONDS
 timeout 40m qemu-system-x86_64 -name lab-install -machine q35,accel=kvm -cpu host -smp 4 -m "${MEM:-4G}" \
@@ -125,7 +127,7 @@ echo "installed in $((SECONDS - start)) s"
 list="$(uvx --quiet --from virt-firmware==26.12.1 virt-fw-vars -i "$RUN/vm/vars.fd" --print 2>/dev/null | grep '^Boot')"
 echo "$list" >"$RUN/boot-list.txt"
 number() { echo "$list" | sed -n "/$1/s/^Boot\([0-9A-F]\{4\}\).*/\1/p" | head -1; }
-[[ "$(echo "$list" | sed -n 's/^BootOrder *: boot order: //p')" == *"$(number 'Microsoft.*bootmgfw')"*"$(number 'title="Windows on btrfs"')"* ]] ||
+[[ "$(echo "$list" | sed -n 's/^BootOrder *: boot order: //p')" == *"$(number 'limine.efi')"*"$(number 'title="Windows on btrfs"')"* ]] ||
     die "FAIL: the new Windows starts before the system that was there, see $RUN/boot-list.txt"
 
 if [ -n "${SECURE_BOOT:-}" ]; then
