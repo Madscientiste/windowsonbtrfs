@@ -69,6 +69,9 @@ are downloaded by `build.sh`, each pinned to one version.
 
 `cargo wob build bootloader` writes to `.lab/bootloader/`. Then `tools/lab/update-bootloader.sh VM` puts it in a VM.
 
+`BUILD=NAME` in front of both commands keeps your build apart from the others. Only give the second one a VM
+that you made, because it writes into that VM.
+
 ## Where it comes from
 
 Quibble is by Mark Harmstone (https://github.com/maharmstone/quibble, commit c830ce7), with Windows 11 support by
