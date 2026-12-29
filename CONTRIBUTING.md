@@ -1,0 +1,82 @@
+# Contributing
+
+Thank you for helping. This page says how to report a problem and how to send a change. It also has the rules for using AI.
+
+## Report a bug or suggest an idea
+
+[Open an issue](../../issues/new/choose) and choose one of the two forms. Write about one problem or one idea per issue.
+A real example is the most useful part.
+
+Each issue gets two kinds of labels:
+
+- **Its type:** `type: bug`, `type: feature` or `type: docs`.
+- **Its state:** `status: triage` means that nobody has checked it yet. `status: ready` means that the maintainer agrees
+  with it, and that you can build it.
+
+For a large change, wait for `status: ready` before you write the code. A small fix needs no issue.
+
+## Set up the project
+
+The [usage guide](docs/guide.md#install) shows how to install Windows on btrfs in a virtual machine. The
+[test lab page](tools/lab/README.md) lists what your computer needs, and the [docs](docs/README.md) explain each part.
+
+**Only use virtual disks.** Never run a test on a real disk, because a mistake can erase it.
+
+## Send a change
+
+1. Make a branch from `main`. Keep it to one subject.
+2. Write simple code with few comments. A comment says why, not what.
+3. Add a test that fails without your fix. The [test page](tests/README.md) shows how a test is made.
+4. Run the tests that need no virtual machine, then the ones for the part you changed. The
+   [test page](tests/README.md#the-layers) says which ones to run before a merge.
+
+   ```sh
+   cargo wob build bootloader      # once: two of the quick tests need it
+   cargo wob test --layer quick
+   cargo wob test NAME
+   ```
+
+5. Write commit messages like `fix(driver): keep the messages about one disk in order`.
+6. Open a pull request and fill in its template. Say what you did not test. If there is an issue, name it on the first line.
+
+## How a pull request is handled
+
+1. **Review:** someone who did not write the change reads all of it, at its last commit. This can be a person or an AI.
+2. **What blocks it:** a bug, a missing part, something nobody asked for, or a broken rule. So does a "Tested" line
+   with nothing behind it. Taste does not block.
+3. **Fixes:** each finding gets a fix, or the maintainer decides to keep it as it is. The Review part of the pull request
+   says which.
+4. **New commits:** a review counts for one commit only. After a new commit, the change gets a new review.
+5. **Merge:** the maintainer merges it with a merge commit, once the last commit has passed its review.
+
+The label `hold` means that a pull request waits for a decision of the maintainer. Nobody merges it until the label is
+gone.
+
+## Using AI
+
+You may use AI, under strict rules. A pull request that breaks one of them is closed.
+
+**Only these models may write code or text for a pull request:**
+
+- Claude Opus 5.5 and 5.6
+- Claude Mythos
+- Claude Fable
+- Gemini 4 Neon
+- GPT-6 Astra
+
+To use another model, ask first, with the "Ask for a feature" form. Any model may review a change.
+
+**The rules:**
+
+- **Follow the guidelines.** The AI must read [AGENTS.md](AGENTS.md) and this page before it starts, and follow both.
+- **Name the model.** The last line of the pull request says it: "Built by Claude Opus 5.6 at high effort."
+- **Understand your change.** Read every line before you send it. You answer the questions of the review yourself.
+- **Check the results yourself.** An AI may run the tests, but read their output. Never send a result that it only claims.
+- **Don't list an AI as an author.** Commits have no `Co-Authored-By` line for an AI.
+
+## Licence
+
+Your change is shared under the licence of the part you change. For most of the project, that is the [LGPL](LICENSE),
+version 3 or later. Parts from other projects keep their own licence, and [this list](LICENSES/README.md) names them.
+
+If you copy code from another project, check that its licence fits the part it goes into. Then add it to the list.

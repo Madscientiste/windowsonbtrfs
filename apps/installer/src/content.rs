@@ -20,6 +20,7 @@ impl Content {
             "btrfs" => text(&start, 65536 + 299, 256),
             "ext4" => text(&start, 1024 + 120, 16),
             "FAT32" => text(&start, 71, 11).filter(|label| label != "NO NAME"),
+            "FAT16" => text(&start, 43, 11).filter(|label| label != "NO NAME"),
             _ => None,
         };
         Self {
@@ -43,6 +44,8 @@ fn system(start: &[u8]) -> &'static str {
         "ext4"
     } else if at(82, b"FAT32") {
         "FAT32"
+    } else if at(54, b"FAT16") {
+        "FAT16"
     } else if at(4086, b"SWAPSPACE2") {
         "swap"
     } else {
@@ -200,6 +203,14 @@ mod tests {
         put(&mut disk, 65536 + 299, b"arch\0");
         let found = find(&disk);
         assert_eq!((found.system, &*found.label), ("btrfs", "arch"));
+    }
+
+    #[test]
+    fn the_label_of_ventoys_second_partition_is_found() {
+        let mut disk = vec![0; 128 << 10];
+        put(&mut disk, 43, b"VTOYEFI    FAT16   ");
+        let found = find(&disk);
+        assert_eq!((found.system, &*found.label), ("FAT16", "VTOYEFI"));
     }
 
     #[test]
