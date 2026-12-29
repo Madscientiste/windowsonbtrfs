@@ -3873,9 +3873,13 @@ static NTSTATUS duplicate_extents(device_extension* Vcb, PFILE_OBJECT FileObject
 
     ExAcquireResourceSharedLite(&Vcb->tree_lock, true);
 
+    // Always in the same order: two programs that copy between two files the other way round would wait for each other.
+    if (fcb != sourcefcb && (uintptr_t)sourcefcb < (uintptr_t)fcb)
+        ExAcquireResourceSharedLite(sourcefcb->Header.Resource, true);
+
     ExAcquireResourceExclusiveLite(fcb->Header.Resource, true);
 
-    if (fcb != sourcefcb)
+    if (fcb != sourcefcb && (uintptr_t)sourcefcb > (uintptr_t)fcb)
         ExAcquireResourceSharedLite(sourcefcb->Header.Resource, true);
 
     if (!FsRtlFastCheckLockForWrite(&fcb->lock, &ded->TargetFileOffset, &ded->ByteCount, 0, FileObject, PsGetCurrentProcess())) {
@@ -5873,6 +5877,8 @@ static NTSTATUS get_retrieval_pointers(device_extension* Vcb, PFILE_OBJECT FileO
         ExReleaseResourceLite(fcb->Header.Resource);
         return STATUS_INSUFFICIENT_RESOURCES;
     }
+
+    RtlZeroMemory(out, outlen); // the padding after ExtentCount goes to the caller too
 
     *retlen = 0;
 
