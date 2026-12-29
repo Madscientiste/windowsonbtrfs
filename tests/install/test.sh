@@ -4,6 +4,7 @@
 # also when somebody opens the Linux files in Windows.
 # Usage: tests/install/test.sh [VM]     (needs apps/installer/build.sh first)
 #   VM: keeps the result as a base VM with this name
+# VENTOY=1 starts our ISO from a Ventoy stick, instead of our own stick.
 # SECURE_BOOT=1 turns Secure Boot on after the installation, with the lab's own keys. Windows then starts for the
 # first time with our driver policy in place, without test mode.
 set -euo pipefail
@@ -12,6 +13,7 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 find_ovmf
 use_btrfs_progs
 STICK="$LAB/installer/stick.img"
+[ -z "${VENTOY:-}" ] || STICK="$LAB/installer/windows-on-btrfs.iso"
 [ -f "$STICK" ] || die "run apps/installer/build.sh first"
 KEYS="$LAB/cache/secure-boot"
 RUN="${RUN_DIR:-$LAB/runs/$(date +%Y%m%d-%H%M%S)-install}"
@@ -76,25 +78,37 @@ boot_files >"$RUN/boot-files.txt"
 
 # The stick, with the lab's answers to Windows' questions.
 stick="$TMP/stick.img"
-cp --reflink=auto "$STICK" "$stick"
+wob="$TMP/wob"
+mkdir -p "$wob/extra"
 # The first try fails, because the stick has no Windows number 99. It must give the free space back.
 # The stick itself can be disk 0 or 1, and has no free space.
-printf '%s\r\n' "@set install=\"%~dp0wob-install.exe\" install --free-space $FREE" \
+# Then half of the loader is missing beside this file, if it is there at all. The installer must not take that half from another folder.
+# On a Ventoy stick, the program is on another drive than this file.
+printf '%s\r\n' '@for %%d in (C D E F G H I J K L M N O P) do @if exist %%d:\wob\wob-install.exe set program="%%d:\wob\wob-install.exe"' \
+    "@set install=%program% install --free-space $FREE" \
     '@for %%d in (0 1) do @%install% --disk %%d --image 99 & type "%~dp0..\wob-install.log" >>"%~dp0first-try.log"' \
-    '@for %%d in (0 1) do @"%~dp0wob-install.exe" restore-partitions --disk %%d --file "%~dp0partition-table-disk%%d-1.gpt" && echo restored %%d >>"%~dp0restored.txt"' \
-    '@%install% --size 68719476736 --disk 0 || %install% --size 68719476736 --disk 1' '@wpeutil shutdown' >"$TMP/start.cmd"
-mcopy -o -i "$stick@@1M" "$TMP/start.cmd" ::/wob/
-mcopy -o -i "$stick@@1M" "$ROOT/tools/lab/answer/autounattend.xml" ::/wob/unattend.xml
-mmd -i "$stick@@1M" ::/wob/extra
-mcopy -i "$stick@@1M" "$ROOT"/tools/lab/answer/{specialize,finish,lab-runner}.ps1 ::/wob/extra/
+    '@for %%d in (0 1) do @%program% restore-partitions --disk %%d --file "%~dp0partition-table-disk%%d-1.gpt" && echo restored %%d >>"%~dp0restored.txt"' \
+    '@if exist "%~dp0loader\btrfs.efi" (ren "%~dp0loader\btrfs.efi" btrfs.off & %install% --disk 0 --image 99 & type "%~dp0..\wob-install.log" >"%~dp0half-loader.log" & ren "%~dp0loader\btrfs.off" btrfs.efi)' \
+    '@%install% --size 68719476736 --disk 0 || (type "%~dp0..\wob-install.log" >>"%~dp0first-try.log" & %install% --size 68719476736 --disk 1)' '@wpeutil shutdown' >"$wob/start.cmd"
+cp "$ROOT/tools/lab/answer/autounattend.xml" "$wob/unattend.xml"
+cp "$ROOT"/tools/lab/answer/{specialize,finish,lab-runner}.ps1 "$wob/extra/"
 
 if [ -n "${SECURE_BOOT:-}" ]; then
-    mkdir "$TMP/unsigned"
-    mcopy -i "$stick@@1M" ::/wob/loader/quibble.efi ::/wob/loader/btrfs.efi "$TMP/unsigned/"
+    mkdir "$TMP/unsigned" "$wob/loader"
+    if [ -n "${VENTOY:-}" ]; then
+        xorriso -osirrox on -indev "$STICK" -extract /wob/loader "$TMP/unsigned" 2>/dev/null
+    else
+        mcopy -i "$STICK@@1M" ::/wob/loader/quibble.efi ::/wob/loader/btrfs.efi "$TMP/unsigned/"
+    fi
     "$ROOT/tools/lab/sign-efi.sh" "$TMP/unsigned" "$TMP/signed"
-    mcopy -o -i "$stick@@1M" "$TMP"/signed/*.efi ::/wob/loader/
-    "$ROOT/system/driver/policy/make.sh" "$LAB/cache/test-signing/cert.pem" "$KEYS/PK.key" "$KEYS/PK.crt" "$TMP/policy"
-    mcopy -s -i "$stick@@1M" "$TMP/policy" ::/wob/
+    cp "$TMP"/signed/*.efi "$wob/loader/"
+    "$ROOT/system/driver/policy/make.sh" "$LAB/cache/test-signing/cert.pem" "$KEYS/PK.key" "$KEYS/PK.crt" "$wob/policy"
+fi
+if [ -n "${VENTOY:-}" ]; then
+    "$HERE/ventoy.sh" make "$STICK" "$wob" "$stick"
+else
+    cp --reflink=auto "$STICK" "$stick"
+    mcopy -o -s -i "$stick@@1M" "$wob" ::/
 fi
 
 echo "Installing. Watch: VNC 127.0.0.1:$((5900 + ${VNC:-1}))"
@@ -112,9 +126,18 @@ timeout 40m qemu-system-x86_64 -name lab-install -machine q35,accel=kvm -cpu hos
     -display none -vnc "127.0.0.1:${VNC:-1}" -nic none -serial "file:$RUN/serial.log" \
     -qmp "unix:$RUN/vm/qmp.sock,server=on,wait=off" || die "FAIL: the stick did not finish"
 
-mcopy -n -i "$stick@@1M" ::/wob/first-try.log ::/wob-install.log "$RUN/" || die "FAIL: the installer left no log"
+mkdir "$TMP/results"
+if [ -n "${VENTOY:-}" ]; then
+    "$HERE/ventoy.sh" read "$stick" "$TMP/results"
+else
+    mcopy -s -n -i "$stick@@1M" ::/wob ::/wob-install.log "$TMP/results/" || die "FAIL: the installer left no log"
+fi
+cp "$TMP/results"/{wob/first-try.log,wob-install.log} "$RUN/" || die "FAIL: the installer left no log"
 grep -q '^removed the new partitions' "$RUN/first-try.log" || die "FAIL: the first try left its partitions, see $RUN/first-try.log"
-mcopy -n -i "$stick@@1M" '::/wob/partition-table-*' ::/wob/restored.txt "$RUN/" || die "FAIL: the installer kept no partition table"
+grep -q 'is the USB stick itself' "$RUN/first-try.log" || die "FAIL: the installer did not recognise its own stick"
+[ ! -d "$TMP/results/wob/loader" ] || grep -q '^error: the stick misses .*btrfs.efi' "$TMP/results/wob/half-loader.log" ||
+    die "FAIL: the installer took half of its loader from another folder"
+cp "$TMP/results"/wob/{partition-table-*,restored.txt} "$RUN/" || die "FAIL: the installer kept no partition table"
 for copy in "$RUN"/partition-table-*; do
     truncate -s "$(qemu-img info --output=json "$disk" | jq '."virtual-size"')" "$TMP/restored"
     sgdisk --load-backup="$copy" "$TMP/restored" >/dev/null || die "FAIL: sgdisk refuses $copy"

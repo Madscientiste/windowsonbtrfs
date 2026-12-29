@@ -5,7 +5,7 @@
 # The stick's wob folder may also hold unattend.xml, extra/ (copied to the new C:), and start.cmd (what the stick runs),
 # and policy/ (made by system/driver/policy/make.sh, for a PC with Secure Boot on).
 # BUILD=NAME takes the driver and the loader that were built with the same BUILD.
-# Output: .lab/installer/stick.img
+# Output: .lab/installer/stick.img, for a stick of its own, and .lab/installer/windows-on-btrfs.iso, for a Ventoy stick
 set -euo pipefail
 . "$(dirname "$0")/../../tools/lab/env.sh"
 ISO="$(realpath "${1:-$LAB/iso/win11.iso}")"
@@ -54,8 +54,9 @@ cp "$DRIVER" "$wob/driver/"
 cp "$LOADER"/{quibble,btrfs}.efi "$wob/loader/"
 cp "$ROOT/target/x86_64-pc-windows-gnu/release/wob-install.exe" "$wob/"
 # Real sizes: a compressed or shared file takes less room here than on the stick.
-rm "$disc/sources/boot.wim"
-size=$(($(du -scm --apparent-size "$disc" "$WORK/boot.wim" "$wob" | tail -1 | cut -f1) + 200))
+mv "$WORK/boot.wim" "$disc/sources/boot.wim"
+cp "$WORK/bcd" "$disc/efi/microsoft/boot/bcd"
+size=$(($(du -scm --apparent-size "$disc" "$wob" | tail -1 | cut -f1) + 200))
 stick="$WORK/stick.img"
 truncate -s "${size}M" "$stick"
 # Like Microsoft's sticks. Windows gives no drive letter to an EFI system partition.
@@ -64,7 +65,12 @@ fat="$stick@@1M"
 mformat -i "$fat" -F -v WOBSTICK -T "$(((size - 2) * 2048))" ::
 mcopy -s -i "$fat" "$disc/efi" "$disc/boot" "$wob" ::/
 mmd -i "$fat" ::/sources
-mcopy -i "$fat" "$WORK/boot.wim" "$disc"/sources/install*.* ::/sources/
-mcopy -o -i "$fat" "$WORK/bcd" ::/efi/microsoft/boot/bcd
+mcopy -i "$fat" "$disc"/sources/boot.wim "$disc"/sources/install*.* ::/sources/
 mv "$stick" "$OUT/stick.img"
+mv "$wob" "$disc/"
+# Only for UEFI, and without "Press any key to boot from CD". Ventoy starts it only with -udf, as Microsoft's own.
+genisoimage -quiet -udf -iso-level 3 -allow-limited-size -J -joliet-long -V WOBSTICK -o "$WORK/stick.iso" \
+    -e efi/microsoft/boot/efisys_noprompt.bin -no-emul-boot "$disc"
+mv "$WORK/stick.iso" "$OUT/windows-on-btrfs.iso"
 echo "Built $OUT/stick.img. Copy it to a USB stick, or start a VM from it."
+echo "Built $OUT/windows-on-btrfs.iso. Copy it as a file to a Ventoy stick."
