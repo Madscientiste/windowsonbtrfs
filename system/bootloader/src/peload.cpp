@@ -665,7 +665,7 @@ static void randomize_security_cookie(pe_image* img, IMAGE_NT_HEADERS* nt_header
         if (config->SecurityCookie == 0)
             return;
 
-        cookie = (uint64_t*)((uint8_t*)img->pub.Data + config->SecurityCookie - (uint8_t*)img->va);
+        cookie = (uint64_t*)((uintptr_t)img->pub.Data + (uintptr_t)config->SecurityCookie - (uintptr_t)img->va);
 
         *(uint32_t*)cookie = tinymt32_generate_uint32(&mt);
         *((uint32_t*)cookie + 1) = tinymt32_generate_uint32(&mt);
@@ -695,7 +695,7 @@ static void randomize_security_cookie(pe_image* img, IMAGE_NT_HEADERS* nt_header
         if (config->SecurityCookie == 0)
             return;
 
-        cookie = (uint32_t*)((uint8_t*)img->pub.Data + config->SecurityCookie - (uint8_t*)img->va);
+        cookie = (uint32_t*)((uintptr_t)img->pub.Data + (uintptr_t)config->SecurityCookie - (uintptr_t)img->va);
         *cookie = tinymt32_generate_uint32(&mt);
 
         // XP wants the top 16 bits to be clear
