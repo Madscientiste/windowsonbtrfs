@@ -76,5 +76,8 @@ away from the C library, which a driver does not have.
 `cargo wob build driver` writes `.lab/winbtrfs/btrfs.sys`. Then `tools/lab/update-driver.sh VM` puts it in a
 copy of a VM.
 
+`BUILD=NAME` in front of both commands keeps your build apart from the others. The second one also needs the boot loader,
+built with the same name.
+
 A fix from a newer WinBtrfs does not come in by itself. Compare its changes since commit a064819 of
 https://github.com/maharmstone/btrfs, and bring in what we want by hand, one commit per fix.
