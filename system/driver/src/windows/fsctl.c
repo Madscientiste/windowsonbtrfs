@@ -5143,20 +5143,7 @@ static NTSTATUS fsctl_set_xattr(device_extension* Vcb, PFILE_OBJECT FileObject, 
             goto end;
         }
 
-        ANSI_STRING marks;
-
-        // The value's own kernel marks go, and the file keeps those it has.
-        Status = ea_join(&marks, &fcb->ea_xattr, EA_KEPT | EA_PURGE, NULL, 0);
-        if (!NT_SUCCESS(Status))
-            goto end;
-
-        if (fcb->ea_xattr.Buffer) {
-            ExFreePool(fcb->ea_xattr.Buffer);
-            fcb->ea_xattr.Length = fcb->ea_xattr.MaximumLength = 0;
-            fcb->ea_xattr.Buffer = NULL;
-        }
-
-        fcb->ealen = 0;
+        ANSI_STRING value = { 0 }, joined;
 
         if (bsxa->valuelen > 0) {
             ULONG offset;
@@ -5166,45 +5153,13 @@ static NTSTATUS fsctl_set_xattr(device_extension* Vcb, PFILE_OBJECT FileObject, 
             if (!NT_SUCCESS(Status))
                 WARN("IoCheckEaBufferValidity returned %08lx (error at offset %lu)\n", Status, offset);
             else {
-                FILE_FULL_EA_INFORMATION* eainfo;
-
-                fcb->ea_xattr.Buffer = ExAllocatePoolWithTag(PagedPool, bsxa->valuelen, ALLOC_TAG);
-                if (!fcb->ea_xattr.Buffer) {
-                    ERR("out of memory\n");
-
-                    if (marks.Buffer)
-                        ExFreePool(marks.Buffer);
-
-                    Status = STATUS_INSUFFICIENT_RESOURCES;
-                    goto end;
-                }
-
-                RtlCopyMemory(fcb->ea_xattr.Buffer, bsxa->data + bsxa->namelen, bsxa->valuelen);
-
-                fcb->ea_xattr.Length = fcb->ea_xattr.MaximumLength = bsxa->valuelen;
-
-                fcb->ealen = 4;
-
-                // calculate ealen
-                eainfo = (FILE_FULL_EA_INFORMATION*)(bsxa->data + bsxa->namelen);
-                do {
-                    fcb->ealen += 5 + eainfo->EaNameLength + eainfo->EaValueLength;
-
-                    if (eainfo->NextEntryOffset == 0)
-                        break;
-
-                    eainfo = (FILE_FULL_EA_INFORMATION*)(((uint8_t*)eainfo) + eainfo->NextEntryOffset);
-                } while (true);
+                value.Buffer = (char*)bsxa->data + bsxa->namelen;
+                value.Length = value.MaximumLength = bsxa->valuelen;
             }
         }
 
-        ANSI_STRING joined;
-
-        Status = ea_join(&joined, &fcb->ea_xattr, EA_USER, &marks, EA_KEPT | EA_PURGE);
-
-        if (marks.Buffer)
-            ExFreePool(marks.Buffer);
-
+        // The value's own kernel marks go, and the file keeps those it has.
+        Status = ea_join(&joined, &value, EA_USER, &fcb->ea_xattr, EA_KEPT | EA_PURGE);
         if (!NT_SUCCESS(Status))
             goto end;
 
