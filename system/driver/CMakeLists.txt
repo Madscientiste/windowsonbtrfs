@@ -116,6 +116,7 @@ set(SRC_FILES src/disk/balance.c
     src/disk/treelog.c
     src/files/pagefile.c
     src/start/sleep.c
+    src/windows/usn.c
     src/windows/volume.c
     src/files/worker-thread.c
     src/files/write.c

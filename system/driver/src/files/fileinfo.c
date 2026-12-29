@@ -3501,6 +3501,7 @@ static NTSTATUS set_end_of_file_information(device_extension* Vcb, PIRP Irp, PFI
     bool set_size = false;
     ULONG filter;
     uint64_t new_end_of_file;
+    bool resized;
     LARGE_INTEGER purge_offset;
     bool purge = false;
 
@@ -3572,6 +3573,8 @@ static NTSTATUS set_end_of_file_information(device_extension* Vcb, PIRP Irp, PFI
 
     TRACE("setting new end to %I64x bytes (currently %I64x)\n", new_end_of_file, fcb->inode_item.size);
 
+    resized = new_end_of_file != fcb->inode_item.size;
+
     if (new_end_of_file < fcb->inode_item.size) {
         if (advance_only) {
             Status = STATUS_SUCCESS;
@@ -3630,6 +3633,12 @@ static NTSTATUS set_end_of_file_information(device_extension* Vcb, PIRP Irp, PFI
         KeQuerySystemTime(&time);
         win_time_to_unix(time, &fcb->inode_item.mtime);
         filter |= FILE_NOTIFY_CHANGE_LAST_WRITE;
+    }
+
+    // As in Linux, so the file's number in the change journal changes too.
+    if (resized) {
+        fcb->inode_item.transid = Vcb->superblock.generation;
+        fcb->inode_item.sequence++;
     }
 
     fcb->inode_item_changed = true;
@@ -3787,6 +3796,9 @@ static NTSTATUS set_allocation_information(device_extension* Vcb, PIRP Irp, PFIL
         filter |= FILE_NOTIFY_CHANGE_LAST_WRITE;
     }
 
+    // As in Linux, so the file's number in the change journal changes too.
+    fcb->inode_item.transid = Vcb->superblock.generation;
+    fcb->inode_item.sequence++;
     fcb->inode_item_changed = true;
     mark_fcb_dirty(fcb);
     queue_notification_fcb(fileref, filter, FILE_ACTION_MODIFIED, NULL);

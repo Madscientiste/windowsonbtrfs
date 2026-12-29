@@ -6725,13 +6725,11 @@ NTSTATUS fsctl_request(PDEVICE_OBJECT DeviceObject, PIRP* Pirp, uint32_t type) {
             break;
 
         case FSCTL_READ_FILE_USN_DATA:
-            WARN("STUB: FSCTL_READ_FILE_USN_DATA\n");
-            Status = STATUS_INVALID_DEVICE_REQUEST;
+            Status = usn_request(Irp, FSCTL_READ_FILE_USN_DATA);
             break;
 
         case FSCTL_WRITE_USN_CLOSE_RECORD:
-            WARN("STUB: FSCTL_WRITE_USN_CLOSE_RECORD\n");
-            Status = STATUS_INVALID_DEVICE_REQUEST;
+            Status = usn_request(Irp, FSCTL_WRITE_USN_CLOSE_RECORD);
             break;
 
         case FSCTL_EXTEND_VOLUME:
@@ -6740,8 +6738,7 @@ NTSTATUS fsctl_request(PDEVICE_OBJECT DeviceObject, PIRP* Pirp, uint32_t type) {
             break;
 
         case FSCTL_QUERY_USN_JOURNAL:
-            WARN("STUB: FSCTL_QUERY_USN_JOURNAL\n");
-            Status = STATUS_INVALID_DEVICE_REQUEST;
+            Status = usn_request(Irp, FSCTL_QUERY_USN_JOURNAL);
             break;
 
         case FSCTL_DELETE_USN_JOURNAL:
