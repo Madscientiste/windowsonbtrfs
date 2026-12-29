@@ -9,7 +9,7 @@
 #                                      boot a throwaway copy of the base VM, run
 #                                      JOBDIR/run.ps1 inside it, copy its out/ back.
 #                                      Each DISK (a raw image) is attached as an extra drive.
-#   tools/lab/vm.sh again RUNDIR             boot a VM that "run" made once more, with its disk as it is
+#   tools/lab/vm.sh again RUNDIR [DISK]...   boot a VM that "run" made once more, with its disk as it is
 #   tools/lab/vm.sh shot DIR OUT.png         screenshot of the VM running from DIR
 #
 # Watch any running VM with a VNC viewer on 127.0.0.1:5900+VNC (default VNC=1, port 5901).
@@ -215,7 +215,7 @@ case "${1:-}" in
     install) shift; find_ovmf; cmd_install "$@" ;;
     resume) shift; find_ovmf; cmd_resume "$@" ;;
     run) shift; find_ovmf; cmd_run "$@" ;;
-    again) shift; find_ovmf; boot_run "$(realpath "${1:?rundir}")" ;;
+    again) shift; find_ovmf; boot_run "$@" ;;
     shot) shift; cmd_shot "$@" ;;
     *) sed -n '2,17p' "$0"; exit 1 ;;
 esac

@@ -1,0 +1,12 @@
+raw write: refused, error 19
+trim: refused, error 19
+write with Readonly 0 for the driver: refused
+notes before: from Linux
+READY
+RESUMED
+notes after: changed by Linux
+new file: made by Linux
+old name: gone
+big file: 60000000 bytes, all new
+file that was open: refused
+write after sleep: refused

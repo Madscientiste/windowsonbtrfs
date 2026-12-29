@@ -54,7 +54,11 @@ with `KEEP=1` to look at the disks. A test makes small disks on top of a base VM
   owners and modes, and the subvolumes `root` and `home`. It also has names that Windows refuses, a link to a full
   path, and a log left by a crash. Windows must show it as one drive, and no drive letter for its partitions. It must read
   the files, refuse 12 kinds of writes, and keep private files private. The disk must be the same byte for byte afterwards, and
-  Linux must still replay its log. Needs a VM made by our installer, which sets `Readonly` to 1.
+  Linux must still replay its log. Needs a VM made by our installer.
+- **`linux-disk-asleep/test.sh VM`:** Windows hibernates, then a real Linux changes files on its own disk, and Windows
+  wakes up. The session must go on, because Windows only reads that disk, and the changes must show. A file that was
+  open during sleep must give an error, not old data. The test also writes to the bare disk as an administrator, and
+  takes away the driver's general `Readonly` rule. Windows must still not change one byte.
 - **`unplug/test.sh VM [HOW]`:** the disk of `linux-disks` goes away and comes back twice while Windows runs:
   first with a file open on it, then with nothing open. Windows must not crash and must show the drive again.
   By default Windows takes the disk offline. With `usb` or `nvme`, QEMU pulls it out, and the result records that
