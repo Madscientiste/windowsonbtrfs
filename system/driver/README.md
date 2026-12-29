@@ -26,7 +26,9 @@ Harmstone, and our fixes from December 2026 are on top.
 - `create.c` opens files and makes new ones. `read.c` and `write.c` move their data.
 - `fileinfo.c`: sizes, dates, renames and deletes. `dirctrl.c` lists folders.
 - `cache.c` and `fastio.c`: work with Windows' file cache, and short ways for common requests.
-- `security.c`: who may do what. `reparse.c` and `fsrtl.c`: links.
+- `security.c`: who may do what. `linux-rules.c`: the same for files that only have Linux's permissions.
+  [This page](../../docs/permissions.md) explains the rules.
+- `reparse.c` and `fsrtl.c`: links.
 - `worker-thread.c`: reads and writes that wait on another thread, so the program can go on.
 - `pagefile.c`: a map of the page file.
 - `txf.c`: undoes cancelled file transactions, which Windows uses to install its parts.

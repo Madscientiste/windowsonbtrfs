@@ -25,7 +25,8 @@ know the layout of the data that the loader passes.
 - **Damaged index:** btrfs keeps two copies of its index. A test damages the first copy of each of its 43,000
   blocks. Later it damages the first superblock (the block that the rest is found from). Windows starts each time,
   and every file is right. A file's own data has one copy only. When that is damaged, the boot loader gives an
-  error, and never wrong data.
+  error instead of wrong data. The page file and the hibernation file have no checksums, so nothing can check them.
+  When the disk can't read its first superblock at all, Windows does not start, and Linux refuses the disk too.
 - **Microsoft's own loader:** our loader shows the menu, then Microsoft's starts Windows. Windows then runs
   memory integrity and Hyper-V, and gets processor fixes and a random kernel address. See
   [the boot loader](../system/bootloader/README.md).
@@ -38,6 +39,8 @@ know the layout of the data that the loader passes.
   wait. An NVMe disk that refused every write for 15 seconds cost nothing. After a minute, `C:` becomes read-only, so
   the disk stays sound. Programs then get the error "The media is write protected", but Windows itself shows no
   warning. Only a restart ends that.
+- **Linux's permissions:** a private file of Linux stays private in Windows, and keeps its owner, group and mode when
+  a Windows program saves it. See [permissions.md](permissions.md).
 - **Hibernation:** Windows hibernates and goes on where it was, even while programs write. If Linux
   changed the disk in between, Windows starts fresh instead, and what Linux wrote stays whole. The
   same happens when the resume itself fails.
