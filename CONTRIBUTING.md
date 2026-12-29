@@ -4,10 +4,16 @@ Thank you for helping. This page says how to report a problem and how to send a 
 
 ## Report a bug or suggest an idea
 
-[Open an issue](../../issues/new/choose) and choose one of the two forms. For a bug, the most useful part is the list of
-steps that make it happen again.
+[Open an issue](../../issues/new/choose) and choose one of the two forms. Write about one problem or one idea per issue.
+A real example is the most useful part.
 
-For a large change, open an issue before you write the code. We can then agree on the idea first.
+Each issue gets two kinds of labels:
+
+- **Its type:** `type: bug`, `type: feature` or `type: docs`.
+- **Its state:** `status: triage` means that nobody has checked it yet. `status: ready` means that the maintainer agrees
+  with it, and that you can build it.
+
+For a large change, wait for `status: ready` before you write the code. A small fix needs no issue.
 
 ## Set up the project
 
@@ -31,9 +37,20 @@ The [usage guide](docs/guide.md#install) shows how to install Windows on btrfs i
    ```
 
 5. Write commit messages like `fix(driver): keep the messages about one disk in order`.
-6. Open a pull request and fill in its template. Say what you did not test.
+6. Open a pull request and fill in its template. Say what you did not test. If there is an issue, name it on the first line.
 
-Every change gets a review before it is merged.
+## How a pull request is handled
+
+1. **Review:** someone who did not write the change reads all of it, at its last commit. This can be a person or an AI.
+2. **What blocks it:** a bug, a missing part, something nobody asked for, or a broken rule. So does a "Tested" line
+   with nothing behind it. Taste does not block.
+3. **Fixes:** each finding gets a fix, or the maintainer decides to keep it as it is. The Review part of the pull request
+   says which.
+4. **New commits:** a review counts for one commit only. After a new commit, the change gets a new review.
+5. **Merge:** the maintainer merges it with a merge commit, once the last commit has passed its review.
+
+The label `hold` means that a pull request waits for a decision of the maintainer. Nobody merges it until the label is
+gone.
 
 ## Using AI
 
@@ -41,7 +58,9 @@ You may use AI, under strict rules. A pull request that breaks one of them is cl
 
 **Only these models may write code or text for a pull request:**
 
-- Claude Opus, any version
+- Claude Opus 5.5 and 5.6
+- Claude Mythos
+- Claude Fable
 - Gemini 4 Neon
 - GPT-6 Astra
 
