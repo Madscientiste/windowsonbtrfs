@@ -1719,7 +1719,7 @@ NTSTATUS do_tree_writes(device_extension* Vcb, LIST_ENTRY* tree_writes, bool no_
     chunk* c;
     LIST_ENTRY* le;
     tree_write* tw;
-    NTSTATUS Status;
+    NTSTATUS Status = STATUS_SUCCESS;
     ULONG i, num_bits;
     write_data_context* wtc;
     ULONG bit_num = 0;
@@ -8433,7 +8433,7 @@ end:
     return Status;
 }
 
-static void write_failed(device_extension* Vcb, NTSTATUS Status) {
+void write_failed(device_extension* Vcb, NTSTATUS Status) {
     ERR("write failed with %08lx, dropping into readonly mode\n", Status);
     Vcb->readonly = true;
     FsRtlNotifyVolumeEvent(Vcb->root_file, FSRTL_VOLUME_FORCED_CLOSED);
