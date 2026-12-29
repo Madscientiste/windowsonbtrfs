@@ -31,6 +31,7 @@ set(SRC_FILES src/apiset.cpp
     src/hivelog.cpp
     src/mem.cpp
     src/menu.cpp
+    src/picker.cpp
     src/misc.cpp
     src/peload.cpp
     src/reg.cpp
