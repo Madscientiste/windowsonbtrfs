@@ -35,6 +35,22 @@ enum Command {
     Disks,
     /// Install Windows. Other partitions stay as they are, unless you ask to erase the disk
     Install(Install),
+    /// Put back the partition table that an installation saved on the stick. What was in the partitions does not change
+    RestorePartitions(Restore),
+}
+
+#[derive(Args)]
+struct Restore {
+    /// The number of the disk, from "disks"
+    #[arg(long)]
+    disk: u32,
+    /// The copy, such as D:\wob\partition-table-disk0-1.gpt
+    #[arg(long)]
+    file: std::path::PathBuf,
+    /// Also when partitions would be lost, or when the disk has another table or none, as after an installation that
+    /// erased it
+    #[arg(long)]
+    replace: bool,
 }
 
 #[derive(Args)]
@@ -81,6 +97,11 @@ fn run(command: &Command, reporter: &Reporter) -> anyhow::Result<()> {
             Ok(())
         }
         Command::Install(options) => install::run(options, reporter),
+        Command::RestorePartitions(options) => {
+            let before = wob_disk::windows::restore_table(options.disk, &options.file, options.replace)?;
+            reporter.say(&Event::Restored { before });
+            Ok(())
+        }
     }
 }
 
