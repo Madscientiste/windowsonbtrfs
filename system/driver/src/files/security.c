@@ -842,6 +842,10 @@ static NTSTATUS set_file_security(device_extension* Vcb, PFILE_OBJECT FileObject
     if (!fcb || !ccb || fcb == Vcb->volume_fcb)
         return STATUS_INVALID_PARAMETER;
 
+    // One object stands for each subvolume inside a snapshot: its rules are not the subvolume's own.
+    if (fcb == Vcb->dummy_fcb)
+        return STATUS_ACCESS_DENIED;
+
     ExAcquireResourceExclusiveLite(fcb->Header.Resource, true);
 
     if (is_subvol_readonly(fcb->subvol, Irp)) {

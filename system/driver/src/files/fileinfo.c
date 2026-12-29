@@ -4442,6 +4442,22 @@ NTSTATUS __stdcall drv_set_information(IN PDEVICE_OBJECT DeviceObject, IN PIRP I
         goto end;
     }
 
+    // The folder that stands for a subvolume inside a snapshot is one object for all of them. It may only move or go.
+    if (fcb == Vcb->dummy_fcb) {
+        switch ((int)IrpSp->Parameters.SetFile.FileInformationClass) {
+            case FilePositionInformation:
+            case FileRenameInformation:
+            case FileRenameInformationEx:
+            case FileDispositionInformation:
+            case FileDispositionInformationEx:
+                break;
+
+            default:
+                Status = STATUS_ACCESS_DENIED;
+                goto end;
+        }
+    }
+
     if (fcb != Vcb->dummy_fcb && is_subvol_readonly(fcb->subvol, Irp) && IrpSp->Parameters.SetFile.FileInformationClass != FilePositionInformation &&
         (fcb->inode != BTRFS_FIRST_FREE_OBJECTID || (IrpSp->Parameters.SetFile.FileInformationClass != FileBasicInformation && IrpSp->Parameters.SetFile.FileInformationClass != FileRenameInformation && IrpSp->Parameters.SetFile.FileInformationClass != FileRenameInformationEx))) {
         Status = STATUS_ACCESS_DENIED;
@@ -4883,16 +4899,20 @@ static NTSTATUS fill_in_file_name_information(FILE_NAME_INFORMATION* fni, fcb* f
         return STATUS_INVALID_PARAMETER;
     }
 
+    // In FileAllInformation, the name gets what the others left.
+    if (*length < (LONG)offsetof(FILE_NAME_INFORMATION, FileName[0])) {
+        *length = -1;
+        return STATUS_BUFFER_OVERFLOW;
+    }
+
     *length -= (LONG)offsetof(FILE_NAME_INFORMATION, FileName[0]);
 
     TRACE("maximum length is %li\n", *length);
     fni->FileNameLength = 0;
 
-    fni->FileName[0] = 0;
-
     fn.Buffer = fni->FileName;
     fn.Length = 0;
-    fn.MaximumLength = (uint16_t)*length;
+    fn.MaximumLength = (uint16_t)min(*length, 0xfffe) & ~1;
 
     Status = fileref_get_filename(fileref, &fn, NULL, &reqlen);
     if (!NT_SUCCESS(Status) && Status != STATUS_BUFFER_OVERFLOW) {
@@ -5574,6 +5594,37 @@ static NTSTATUS fill_in_file_compression_information(FILE_COMPRESSION_INFORMATIO
     return STATUS_SUCCESS;
 }
 
+// The smallest answer of each class, as the I/O manager asks of a program. A driver above may send less.
+static ULONG query_min_length(FILE_INFORMATION_CLASS c) {
+    switch ((int)c) {
+        case FileAllInformation:
+            return offsetof(FILE_ALL_INFORMATION, NameInformation.FileName);
+        case FileAttributeTagInformation:
+            return sizeof(FILE_ATTRIBUTE_TAG_INFORMATION);
+        case FileBasicInformation:
+            return sizeof(FILE_BASIC_INFORMATION);
+        case FileCompressionInformation:
+            return sizeof(FILE_COMPRESSION_INFORMATION);
+        case FileEaInformation:
+            return sizeof(FILE_EA_INFORMATION);
+        case FileInternalInformation:
+            return sizeof(FILE_INTERNAL_INFORMATION);
+        case FileNameInformation:
+        case FileNormalizedNameInformation:
+            return offsetof(FILE_NAME_INFORMATION, FileName);
+        case FileNetworkOpenInformation:
+            return sizeof(FILE_NETWORK_OPEN_INFORMATION);
+        case FilePositionInformation:
+            return sizeof(FILE_POSITION_INFORMATION);
+        case FileStandardInformation:
+            return sizeof(FILE_STANDARD_INFORMATION);
+        case FileStandardLinkInformation:
+            return sizeof(FILE_STANDARD_LINK_INFORMATION);
+        default:
+            return 0;
+    }
+}
+
 static NTSTATUS query_info(device_extension* Vcb, PFILE_OBJECT FileObject, PIRP Irp) {
     PIO_STACK_LOCATION IrpSp = IoGetCurrentIrpStackLocation(Irp);
     LONG length = IrpSp->Parameters.QueryFile.Length;
@@ -5592,6 +5643,9 @@ static NTSTATUS query_info(device_extension* Vcb, PFILE_OBJECT FileObject, PIRP 
         ERR("ccb is NULL\n");
         return STATUS_INVALID_PARAMETER;
     }
+
+    if (IrpSp->Parameters.QueryFile.Length < query_min_length(IrpSp->Parameters.QueryFile.FileInformationClass))
+        return STATUS_INFO_LENGTH_MISMATCH;
 
     switch (IrpSp->Parameters.QueryFile.FileInformationClass) {
         case FileAllInformation:
@@ -6325,6 +6379,11 @@ NTSTATUS __stdcall drv_set_ea(IN PDEVICE_OBJECT DeviceObject, IN PIRP Irp) {
 
     if (fcb == fcb->Vcb->volume_fcb) {
         Status = STATUS_INVALID_PARAMETER;
+        goto end;
+    }
+
+    if (fcb == fcb->Vcb->dummy_fcb) {
+        Status = STATUS_ACCESS_DENIED;
         goto end;
     }
 
