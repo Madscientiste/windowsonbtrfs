@@ -73,6 +73,8 @@ public static class Txf
     [return: MarshalAs(UnmanagedType.I1)]
     static extern bool CreateSymbolicLinkTransacted(string name, string target, uint flags, IntPtr transaction);
     [DllImport("ntdll.dll")]
+    static extern int RtlAdjustPrivilege(int privilege, bool enable, bool thread, out bool was);
+    [DllImport("ntdll.dll")]
     static extern int NtSetEaFile(SafeFileHandle handle, out IoStatus status, byte[] buffer, int length);
     [DllImport("ntdll.dll")]
     static extern int NtQueryEaFile(SafeFileHandle handle, out IoStatus status, byte[] buffer, int length, bool single, IntPtr list, int listLength, IntPtr index, bool restart);
@@ -665,7 +667,7 @@ public static class Txf
     static string Streams(string d)
     {
         string name = Path.Combine(d, "overwrite.txt"), stream = name + ":extra";
-        if (!Xattr(name, "trusted.lab")) return "SKIP Windows 26300 stops with error 0x34 when its NTFS driver does this";
+        if (!Xattr(name, "btrfs.lab")) return "SKIP Windows 26300 stops with error 0x34 when its NTFS driver does this";
         byte[] data = Bytes(124, 3000);
         using (var f = new FileStream(CreateFile(stream, Read | Write, ShareAll, IntPtr.Zero, CreateNew, 0, IntPtr.Zero), FileAccess.ReadWrite))
         {
@@ -761,7 +763,7 @@ public static class Txf
     static string UndoFolders(string d)
     {
         string file = Path.Combine(d, "tiny.txt"), folder = Path.Combine(d, "empty"), sub = Path.Combine(d, "subvolume");
-        if (!Xattr(file, "trusted.lab")) return "SKIP not a btrfs disk";
+        if (!Xattr(file, "btrfs.lab")) return "SKIP not a btrfs disk";
         if (Xattr(folder, "trusted.txf.00000001")) return "a program wrote an undo note";
 
         // A subvolume of its own, where no transaction has made \$Txf yet.
@@ -897,6 +899,8 @@ public static class Txf
             path.CopyTo(b, 20);
             path.CopyTo(b, 20 + path.Length);
         }
+        bool was;
+        RtlAdjustPrivilege(35, true, false, out was); // SeCreateSymbolicLinkPrivilege, as mklink switches it on
         using (SafeFileHandle h = Open(name, OpenExisting, t, Read | Write, Backup | OpenLink))
         {
             Need(!h.IsInvalid, "open " + name);
@@ -939,7 +943,7 @@ public static class Txf
         result = cancel(t, "the link got another target");
         if (result != null) return result;
 
-        // NTFS wants the privilege to make links switched on for this request. The btrfs driver does not.
+        // NTFS and the btrfs driver want the privilege to make links switched on for this request.
         t = Begin();
         int status = Relink(file, "tiny.txt", t);
         bool able = (uint)status != 0xc0000061;
@@ -1136,7 +1140,7 @@ public static class Txf
     static string TwoSubvolumes(string d)
     {
         string first = Path.Combine(d, "delete.txt"), sub = Path.Combine(d, "second"), second = Path.Combine(sub, "file.txt");
-        if (!Xattr(first, "trusted.lab")) return "SKIP not a btrfs disk";
+        if (!Xattr(first, "btrfs.lab")) return "SKIP not a btrfs disk";
         var name = Encoding.Unicode.GetBytes("second");
         var b = new byte[10 + name.Length];
         b[8] = (byte)name.Length;
@@ -1299,13 +1303,13 @@ public static class Txf
     static string NoUndo(string d)
     {
         string name = Path.Combine(d, "flags.txt"), problem = null;
-        if (!Xattr(name, "trusted.lab0")) return "SKIP not the btrfs driver";
+        if (!Xattr(name, "btrfs.lab0")) return "SKIP not the btrfs driver";
         string before = State(d, true);
         IntPtr t = Begin();
-        if (Xattr(name, "trusted.lab1", t)) problem = "an attribute of btrfs was set inside a transaction";
+        if (Xattr(name, "btrfs.lab1", t)) problem = "an attribute of btrfs was set inside a transaction";
         if (Control(name, SetInodeInfo, new byte[128], t)) problem = problem ?? "the btrfs properties of a file were set inside a transaction";
         Need(Flags(name, 0x21, t), "flags");
-        if (Xattr(name, "trusted.lab2")) problem = problem ?? "another program set an attribute of btrfs on a file that a transaction has changed";
+        if (Xattr(name, "btrfs.lab2")) problem = problem ?? "another program set an attribute of btrfs on a file that a transaction has changed";
         if (Control(name, SetInodeInfo, new byte[128])) problem = problem ?? "another program set the btrfs properties of a file that a transaction has changed";
         Need(RollbackTransaction(t), "rollback");
         CloseHandle(t);
