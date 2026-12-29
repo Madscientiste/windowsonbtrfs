@@ -81,6 +81,8 @@ typedef struct {
     wchar_t* namew;
     char* system_path;
     char* options;
+    char* detail;
+    bool snapshot; // belongs to the first option above it that isn't one
 } boot_option;
 
 typedef struct {
@@ -104,6 +106,8 @@ EFI_STATUS add_image(EFI_BOOT_SERVICES* bs, LIST_ENTRY* images, const wchar_t* n
                      bool no_reloc);
 EFI_STATUS load_image(image* img, const wchar_t* name, EFI_PE_LOADER_PROTOCOL* pe, void* va, EFI_FILE_HANDLE dir,
                       command_line* cmdline, uint16_t build);
+EFI_STATUS parse_arc_name(EFI_BOOT_SERVICES* bs, char* system_path, EFI_FILE_IO_INTERFACE** fs,
+                          char** arc_name, char** path, EFI_HANDLE* fs_handle);
 EFI_STATUS open_file(EFI_FILE_HANDLE dir, EFI_FILE_HANDLE* h, const wchar_t* name);
 EFI_STATUS read_file(EFI_BOOT_SERVICES* bs, EFI_FILE_HANDLE dir, const wchar_t* name, void** data, size_t* size);
 EFI_STATUS open_parent_dir(EFI_FILE_IO_INTERFACE* fs, EFI_DEVICE_PATH* dp, EFI_FILE_HANDLE* dir);
@@ -144,6 +148,9 @@ bool search_api_set(wchar_t* dll, wchar_t* newname, uint16_t version);
 
 // menu.c
 EFI_STATUS show_menu(EFI_SYSTEM_TABLE* systable, boot_option** opt);
+
+// picker.cpp
+EFI_STATUS run_picker(const boot_option* options, unsigned int num, unsigned int* selected, unsigned int timeout);
 
 // debug.c
 extern void* kdnet_scratch;

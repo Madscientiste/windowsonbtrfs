@@ -60,6 +60,7 @@ typedef struct {
     EFI_SIMPLE_FILE_SYSTEM_PROTOCOL proto;
     EFI_QUIBBLE_PROTOCOL quibble_proto;
     EFI_OPEN_SUBVOL_PROTOCOL open_subvol_proto;
+    EFI_LIST_SUBVOLS_PROTOCOL list_subvols_proto;
     superblock* sb;
     EFI_HANDLE controller;
     EFI_BLOCK_IO_PROTOCOL* block;
@@ -2510,6 +2511,70 @@ static EFI_STATUS get_subvol_path(volume* vol, uint64_t subvol, LIST_ENTRY* path
     return EFI_SUCCESS;
 }
 
+static EFI_STATUS EFIAPI list_subvols(EFI_LIST_SUBVOLS_PROTOCOL* This, UINTN* Count, EFI_SUBVOL_INFO* Subvols) {
+    EFI_STATUS Status;
+    volume* vol = _CR(This, volume, list_subvols_proto);
+    UINTN found = 0;
+
+    if (!vol->chunks_loaded) {
+        Status = load_chunks(vol);
+        if (EFI_ERROR(Status)) {
+            do_print_error("load_chunks", Status);
+            return Status;
+        }
+    }
+
+    for (LIST_ENTRY* le = vol->roots.Flink; le != &vol->roots; le = le->Flink) {
+        root* r = _CR(le, root, list_entry);
+        LIST_ENTRY pathbits;
+        uint64_t parent;
+
+        // the top of the disk counts too: that Windows is the old one when a snapshot became the normal one
+        if (r->id != BTRFS_ROOT_FSTREE && (r->id < 0x100 || r->id >= 0xffffffffffffff00))
+            continue;
+
+        if (found < *Count) {
+            EFI_SUBVOL_INFO* info = &Subvols[found];
+            size_t len;
+
+            InitializeListHead(&pathbits);
+
+            // a deleted subvolume that is still being cleaned up has no name
+            if (r->id != BTRFS_ROOT_FSTREE && EFI_ERROR(get_subvol_path(vol, r->id, &pathbits, &parent)))
+                continue;
+
+            info->id = r->id;
+            info->created = r->root_item.otime.seconds;
+            info->readonly = r->root_item.flags & 1;
+            info->is_default = r == vol->fsroot;
+            info->name[0] = 0;
+
+            while (!IsListEmpty(&pathbits)) {
+                path_segment* ps = _CR(pathbits.Flink, path_segment, list_entry);
+
+                // the last segment is the subvolume's own name
+                len = strlen(ps->name);
+
+                if (len > sizeof(info->name) - 1)
+                    len = sizeof(info->name) - 1;
+
+                memcpy(info->name, ps->name, len);
+                info->name[len] = 0;
+
+                RemoveEntryList(&ps->list_entry);
+                bs->FreePool(ps);
+            }
+        }
+
+        found++;
+    }
+
+    Status = found > *Count ? EFI_BUFFER_TOO_SMALL : EFI_SUCCESS;
+    *Count = found;
+
+    return Status;
+}
+
 static EFI_STATUS EFIAPI open_subvol(EFI_OPEN_SUBVOL_PROTOCOL* This, UINT64 Subvol, EFI_FILE_HANDLE* File) {
     EFI_STATUS Status;
     volume* vol = _CR(This, volume, open_subvol_proto);
@@ -2710,6 +2775,7 @@ static EFI_STATUS EFIAPI drv_start(EFI_DRIVER_BINDING_PROTOCOL* This, EFI_HANDLE
     EFI_GUID fs_guid = EFI_SIMPLE_FILE_SYSTEM_PROTOCOL_GUID;
     EFI_GUID quibble_guid = EFI_QUIBBLE_PROTOCOL_GUID;
     EFI_GUID open_subvol_guid = EFI_OPEN_SUBVOL_GUID;
+    EFI_GUID list_subvols_guid = EFI_LIST_SUBVOLS_GUID;
     EFI_BLOCK_IO_PROTOCOL* block;
     uint32_t sblen;
     superblock* sb;
@@ -2814,10 +2880,12 @@ static EFI_STATUS EFIAPI drv_start(EFI_DRIVER_BINDING_PROTOCOL* This, EFI_HANDLE
     vol->quibble_proto.GetWindowsDriverName = get_driver_name;
 
     vol->open_subvol_proto.OpenSubvol = open_subvol;
+    vol->list_subvols_proto.ListSubvols = list_subvols;
 
     Status = bs->InstallMultipleProtocolInterfaces(&ControllerHandle, &fs_guid, &vol->proto,
                                                    &quibble_guid, &vol->quibble_proto,
-                                                   &open_subvol_guid, &vol->open_subvol_proto, NULL);
+                                                   &open_subvol_guid, &vol->open_subvol_proto,
+                                                   &list_subvols_guid, &vol->list_subvols_proto, NULL);
     if (EFI_ERROR(Status)) {
         do_print_error("InstallMultipleProtocolInterfaces", Status);
         bs->FreePool(sb);
