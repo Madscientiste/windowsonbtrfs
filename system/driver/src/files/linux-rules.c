@@ -41,6 +41,14 @@ static ACCESS_MASK rights(uint32_t rwx, bool is_dir, ACCESS_MASK always) {
     return mask;
 }
 
+// What a folder passes on. In Linux, whoever may not enter a folder can't reach the files in it. Windows does not look
+// at the folders above a file, so the file itself has to refuse.
+static ACCESS_MASK inside(uint32_t rwx, ACCESS_MASK mask) {
+    RtlMapGenericMask(&mask, IoGetFileObjectGenericMapping());
+
+    return rwx & 1 ? mask : mask & ALWAYS_ALLOWED;
+}
+
 static ACCESS_ALLOWED_ACE* add_ace(ACL* acl, ACCESS_ALLOWED_ACE* to, PSID sid, ACCESS_MASK mask, UCHAR flags) {
     USHORT sidlen = (USHORT)RtlLengthSid(sid);
 
@@ -54,23 +62,26 @@ static ACCESS_ALLOWED_ACE* add_ace(ACL* acl, ACCESS_ALLOWED_ACE* to, PSID sid, A
     return (ACCESS_ALLOWED_ACE*)((uint8_t*)to + to->Header.AceSize);
 }
 
+// One entry for the file or folder itself, and one that a folder passes on.
+static ACCESS_ALLOWED_ACE* add_rights(ACL* acl, ACCESS_ALLOWED_ACE* to, PSID sid, uint32_t rwx, bool is_dir, ACCESS_MASK always) {
+    to = add_ace(acl, to, sid, rights(rwx, is_dir, always), 0);
+
+    return is_dir ? add_ace(acl, to, sid, inside(rwx, FILE_ALL_ACCESS), INHERITED | INHERIT_ONLY_ACE) : to;
+}
+
 // Gives the rules of the folder, without the rights that the mode refuses. Only the owner and the group can get more.
 // dacl is NULL when the folder has no rules, which means that everyone may do everything.
 NTSTATUS linux_rules_acl(fcb* fcb, ACL* dacl, PSID owner, PSID group, ACL** out) {
     bool is_dir = fcb->type == BTRFS_FT_DIR;
     uint32_t mode = fcb->inode_item.mode;
-    UCHAR flags = is_dir ? INHERITED : 0;
-    ACCESS_MASK other_rights = rights(mode & 7, is_dir, ALWAYS_ALLOWED);
-    ACCESS_MASK group_rights = rights((mode >> 3) & 7, is_dir, ALWAYS_ALLOWED);
     ULONG size;
     ACL* acl;
     ACCESS_ALLOWED_ACE* to;
 
-    // room for the owner and the group, or for the three entries of a folder without rules
-    size = (dacl ? dacl->AclSize : sizeof(ACL)) + (5 * (sizeof(ACCESS_ALLOWED_ACE) + MAX_SID_SIZE));
-    size = min(size, 0xfffc) & ~3;
+    // room for each entry twice, and for the ten that can be added
+    size = (dacl ? 2 * dacl->AclSize : sizeof(ACL)) + (10 * (sizeof(ACCESS_ALLOWED_ACE) + MAX_SID_SIZE));
 
-    if (dacl && dacl->AclSize > size - (2 * (sizeof(ACCESS_ALLOWED_ACE) + MAX_SID_SIZE)))
+    if (size > 0xfffc)
         return STATUS_INVALID_ACL;
 
     acl = ExAllocatePoolWithTag(PagedPool, size, ALLOC_TAG);
@@ -101,24 +112,40 @@ NTSTATUS linux_rules_acl(fcb* fcb, ACL* dacl, PSID owner, PSID group, ACL** out)
 
             RtlCopyMemory(to, from, from->AceSize);
 
-            if (plain && !(from->AceFlags & INHERIT_ONLY_ACE) && !is_root_sid(sid)) {
-                RtlMapGenericMask(&to->Mask, IoGetFileObjectGenericMapping());
-                to->Mask &= gid_has_sid(fcb->inode_item.gid, sid) ? group_rights : other_rights;
+            if (plain && !is_root_sid(sid)) {
+                uint32_t rwx = (gid_has_sid(fcb->inode_item.gid, sid) ? mode >> 3 : mode) & 7;
+
+                if (!(from->AceFlags & INHERIT_ONLY_ACE)) {
+                    RtlMapGenericMask(&to->Mask, IoGetFileObjectGenericMapping());
+                    to->Mask &= rights(rwx, is_dir, ALWAYS_ALLOWED);
+
+                    if (from->AceFlags & INHERITED) {
+                        to->Header.AceFlags &= ~(INHERITED | NO_PROPAGATE_INHERIT_ACE);
+                        to = (ACCESS_ALLOWED_ACE*)((uint8_t*)to + from->AceSize);
+                        acl->AceCount++;
+
+                        RtlCopyMemory(to, from, from->AceSize);
+                        to->Header.AceFlags |= INHERIT_ONLY_ACE;
+                    }
+                }
+
+                if (to->Header.AceFlags & INHERIT_ONLY_ACE)
+                    to->Mask = inside(rwx, to->Mask);
             }
 
             to = (ACCESS_ALLOWED_ACE*)((uint8_t*)to + from->AceSize);
             acl->AceCount++;
         }
     } else {
-        to = add_ace(acl, to, SeExports->SeLocalSystemSid, FILE_ALL_ACCESS, flags);
-        to = add_ace(acl, to, SeExports->SeAliasAdminsSid, FILE_ALL_ACCESS, flags);
-        to = add_ace(acl, to, SeExports->SeWorldSid, other_rights, flags);
+        to = add_rights(acl, to, SeExports->SeLocalSystemSid, 7, is_dir, FILE_ALL_ACCESS);
+        to = add_rights(acl, to, SeExports->SeAliasAdminsSid, 7, is_dir, FILE_ALL_ACCESS);
+        to = add_rights(acl, to, SeExports->SeWorldSid, mode & 7, is_dir, ALWAYS_ALLOWED);
     }
 
     if (!is_root_sid(owner))
-        to = add_ace(acl, to, owner, rights((mode >> 6) & 7, is_dir, OWNER_ALLOWED), flags);
+        to = add_rights(acl, to, owner, (mode >> 6) & 7, is_dir, OWNER_ALLOWED);
 
-    to = add_ace(acl, to, group, group_rights, flags);
+    to = add_rights(acl, to, group, (mode >> 3) & 7, is_dir, ALWAYS_ALLOWED);
 
     acl->AclSize = (USHORT)((uint8_t*)to - (uint8_t*)acl);
     *out = acl;

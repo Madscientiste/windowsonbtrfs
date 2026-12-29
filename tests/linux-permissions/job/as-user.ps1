@@ -1,7 +1,7 @@
 # Runs as a normal Windows user, and tells what that user can do with the files of Linux.
 param([string]$Name)
 $d = 'C:\lab\linux'
-$lines = foreach ($f in 'private.txt', 'group.txt', 'public.txt', 'private-folder\inside.txt', 'root-only.txt') {
+$lines = foreach ($f in 'private.txt', 'group.txt', 'public.txt', 'private-folder\inside.txt', 'private-folder\public\deep.txt', 'root-only.txt') {
     $can = ''
     foreach ($try in @('r', 'Read'), @('w', 'Write')) {
         try { [IO.File]::Open("$d\$f", 'Open', $try[1], 'ReadWrite').Close(); $can += $try[0] } catch { $can += '-' }
