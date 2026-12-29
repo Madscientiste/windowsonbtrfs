@@ -73,7 +73,7 @@ They are in [../../tests](../../tests/README.md).
 
 After a new Quibble build, `tools/lab/update-bootloader.sh win11-btrfs` puts it in that VM without installing again.
 
-`tools/lab/to-btrfs.sh win10 master` converts an NTFS base VM instead, into `win10-btrfs-master`.
+`tools/lab/to-btrfs.sh win10` converts an NTFS base VM instead, into `win10-btrfs-converted`.
 
 ## Secure Boot with our own keys
 

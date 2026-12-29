@@ -7,11 +7,9 @@ set -euo pipefail
 
 VM="${1:?usage: update-bootloader.sh VM}"
 DISK="$LAB/vms/$VM/disk.qcow2"
-VERSION=pr144 # what our installer uses
-[[ "$VM" != *-btrfs-master* ]] || VERSION=master
-QUIBBLE="$LAB/quibble/$VERSION${BUILD:+-$BUILD}"
+QUIBBLE="$LAB/bootloader${BUILD:+-$BUILD}"
 [ -f "$LAB/vms/$VM/freeldr.ini" ] || die "$VM has no freeldr.ini, so it does not start from btrfs"
-[ -f "$QUIBBLE/quibble.efi" ] || die "no Quibble build in $QUIBBLE"
+[ -f "$QUIBBLE/quibble.efi" ] || die "no boot loader in $QUIBBLE: run system/bootloader/build.sh first"
 
 TMP="$(mktemp -d -p "$LAB" update-quibble.XXXX)"
 trap 'rm -rf "$TMP"; chmod a-w "$DISK"' EXIT
