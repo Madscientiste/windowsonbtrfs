@@ -33,5 +33,6 @@ file system, and changes the partition table itself. Its `--json` output is for 
 
 ## Idea for later: hide what does not apply
 
-We could remove these tools from the new Windows, so nobody meets a button that can't work. Windows' own settings and policies may be enough to hide or turn off many of them. That
-would be safer than changing Microsoft's files, because an update can bring those back.
+We could remove these tools from the new Windows, so nobody meets a button that can't work. Windows' own
+settings and policies may be enough to hide or turn off many of them. That would be safer than changing Microsoft's
+files, because an update can bring those back.
