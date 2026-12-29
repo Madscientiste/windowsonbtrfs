@@ -23,7 +23,7 @@
 #include "winreg.h"
 #include "hivelog.h"
 #include "quibble.h"
-#include "print.h"
+#include "menu/print.h"
 
 typedef struct {
     EFI_REGISTRY_HIVE pub;
