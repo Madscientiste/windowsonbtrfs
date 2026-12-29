@@ -84,8 +84,8 @@ All of this was tested on Windows 11, in virtual machines. Windows 10 does not s
 - **Install:** the USB stick installs Windows beside a Linux, and the Linux does not change.
 - **Snapshots:** a broken Windows starts again from an older state.
 - **Windows Update:** the December 2026 update installs.
-- **Power cuts:** a test stopped the VM 20 times during writes. No saved file was lost. A real disk can also lose
-  what is in its own memory, and the test does not cover that yet.
+- **Power cuts:** a test stopped the VM 20 times during writes. No saved file was lost. A second test
+  also throws away what a real disk may lose from its own memory: 24 cuts, and no saved write was lost.
 - **Hibernation:** Windows goes on where it was.
 - **Security:** memory integrity, which protects the core of Windows, and Secure Boot with your own keys.
 - **Virtual machines inside Windows:** Hyper-V and WSL 2, which runs a Linux in Windows.
@@ -111,7 +111,7 @@ All of this was tested on Windows 11, in virtual machines. Windows 10 does not s
 
 - A real computer.
 - A yearly Windows version upgrade.
-- A power cut that also empties the disk's own memory.
+- A power cut on a real disk.
 - The light sleep of recent laptops (Modern Standby).
 
 The full list, with the numbers, is in [docs/status.md](docs/status.md).
