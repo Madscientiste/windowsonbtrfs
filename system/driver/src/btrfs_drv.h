@@ -1619,6 +1619,9 @@ NTSTATUS capture_buffer(PIRP Irp, const void* from, ULONG len, bool probe, void*
 NTSTATUS return_buffer(PIRP Irp, void* to, const void* from, ULONG len, bool probe);
 NTSTATUS lock_user_buffer(PIRP Irp, ULONG len, LOCK_OPERATION op);
 NTSTATUS answer_start(ULONG* len, void** buf);
+
+// in usn.c
+NTSTATUS usn_request(PIRP Irp, uint32_t code);
 NTSTATUS answer_end(PIRP Irp, void* buf, ULONG len, NTSTATUS Status);
 NTSTATUS drop_volume(device_extension* Vcb, PVPB newvpb, PIRP Irp);
 
