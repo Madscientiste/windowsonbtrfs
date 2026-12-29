@@ -5222,7 +5222,12 @@ static bool has_manage_volume_privilege(ACCESS_STATE* access_state, KPROCESSOR_M
     privset.Privilege[0].Luid = RtlConvertLongToLuid(SE_MANAGE_VOLUME_PRIVILEGE);
     privset.Privilege[0].Attributes = 0;
 
-    return SePrivilegeCheck(&privset, &access_state->SubjectSecurityContext, processor_mode) ? true : false;
+    if (SePrivilegeCheck(&privset, &access_state->SubjectSecurityContext, processor_mode))
+        return true;
+
+    // As in FAT, whose source Microsoft publishes, an administrator may lock or dismount with any handle.
+    return processor_mode == UserMode && may_act_as(&access_state->SubjectSecurityContext) &&
+           SeTokenIsAdmin(SeQuerySubjectContextToken(&access_state->SubjectSecurityContext));
 }
 
 _Dispatch_type_(IRP_MJ_CREATE)
