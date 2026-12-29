@@ -17,10 +17,10 @@ change.
   disassembly. All files but one have public symbols. `AppXDeploymentServer.dll` has none,
   and was read by hand.
 - **The scan:** `system/driver/ntfs-scan.py` now repeats the search on a whole Windows image, in more
-  places and in any usual letter case. It found 171 more files. All but six are read now: `ntfs.sys`
-  and `refs.sys` are the file systems themselves, two app files were not in the image, and two OneDrive
-  files only have a guess. The section
-  "Scanning a new Windows build" explains the scan.
+  places and in any usual letter case. It found 171 more files. Four of them are not read:
+  `ntfs.sys` and `refs.sys` are the file systems themselves, and two app files were not in the image. A few
+  others only have a guess, and the data file says so. The section "Scanning a new Windows build" explains
+  the scan.
 
 Each entry has an evidence label:
 
@@ -80,7 +80,8 @@ Defender uses it to skip files it has already scanned.
 
 ### Store apps
 
-They install, because this file gets the answer "NTFS".
+Built-in apps such as Notepad register and start, because this file gets the answer "NTFS". Installing an app from
+the Microsoft Store is not tested yet.
 
 **What asks:** `AppXDeploymentServer.dll`, in a part its own log calls `fspolicy.cpp`.
 Evidence: code.
@@ -120,7 +121,7 @@ widget package.
 **What a person sees:** guess: widgets from Store packages are not offered on the lock
 screen.
 
-**Best fix:** answer "NTFS" to both files, once a test shows the problem.
+**Best fix:** answer "NTFS" to both files, as the driver does now. No test shows the problem yet.
 
 **Test:** missing. First find a widget package and watch it on NTFS and on btrfs.
 
@@ -134,8 +135,8 @@ screen.
 **What a person sees:** without the answer "NTFS", the UAC prompt could not raise rights
 (the driver's own comment). It works today.
 
-**Test:** `Start-Process cmd -Verb RunAs`, by hand. Expected: the prompt shows. `tests/ntfs-checks` tries another function
-of `mpr.dll` by itself.
+**Test:** `Start-Process cmd -Verb RunAs`, by hand. Expected: the prompt shows. For another
+function of `mpr.dll`, `tests/ntfs-checks` has an automatic check.
 
 ### Windows Search
 
@@ -446,7 +447,8 @@ Found in each filter's code, with public symbols. Evidence: code, unless marked.
   `.Bitmap.N`.
 - **`wof.sys`:** it moves a file's data into a named stream, `:WofCompressedData`, and marks the
   file with a reparse point. It also reads the reparse index above. It enlists in file transactions
-  (`FltEnlistInTransaction`), which our normal driver refuses.
+  (`FltEnlistInTransaction`). Our driver accepts these, but other programs see the changes before the
+  commit. [The design](transactions.md) says why.
 - **`wcifs.sys` and `bindflt.sys`:** they work with their own reparse tags. Their code also holds
   `FSCTL_DUPLICATE_EXTENTS_TO_FILE` (copy by sharing blocks), `FSCTL_QUERY_USN_JOURNAL` and
   `FSCTL_MARK_HANDLE`. Which of their paths send these was not traced.
@@ -524,7 +526,7 @@ ReFS is Microsoft's other file system. A Dev Drive is a ReFS volume
   Users report that packaged apps fail on ReFS
   ([Microsoft Q&A](https://learn.microsoft.com/en-us/answers/questions/1292510/how-to-install-uwp-or-packaged-apps-to-an-refs-vol)).
 
-So Microsoft ships ReFS with the same gaps: no Store apps, no System Restore, no OneDrive.
+So Microsoft ships ReFS with gaps of its own: no Store apps, no System Restore, no OneDrive.
 Answering "ReFS" instead of "NTFS" would not fix Store apps or UAC.
 
 ### Callers in the kernel
@@ -625,10 +627,10 @@ trusts that folder. `tests/ntfs-scan` tests the scan on small made-up files.
 
 ## Not proven
 
-- **Why SysMain fails only sometimes:** the ReadyBoost device open was read in the code, not traced live.
+- **Why SysMain failed only sometimes:** the ReadyBoost device open was read in the code, not traced live.
 - **Danger of "NTFS" for shadow copies, BitLocker and Reset:** reasoning, not tested.
 - **Visible effect of the lock screen widget check:** a guess.
 - **What the filters do on btrfs if they get 2 or 28:** reasoning from their code, never tried.
-- **Two OneDrive files:** `FileSyncConfig.exe` and `Microsoft.SharePoint.dll` only have a guess.
-- **Four files are not read:** `ntfs.sys` and `refs.sys` are the file systems themselves. Two app files
-  were not in the image.
+- **Files that only have a guess:** in the data file, their entry says `evidence = "guess"`. For example,
+  `FileSyncConfig.exe` of OneDrive.
+- **Four files are not read:** in the data file, their category is "unreviewed".
