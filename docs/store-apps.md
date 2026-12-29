@@ -23,6 +23,10 @@ stamp no longer fits is dropped. That happens after a change made in Linux, a co
 Code integrity then checks the signature again. What the app service does with an app file changed in Linux was not
 tested.
 
+Two kinds of marks never reach the disk, so they last only until the driver forgets the file. A NODATACOW file keeps
+no purge mark on the disk: Linux writes it in place, so after a crash its data may change without its sequence. And a
+file's kernel marks are not saved when they need more than one tree node, about 16 KB.
+
 ## Packages installed with an older driver
 
 Those packages were flagged at install, and the new driver doesn't change that by itself. With internet, the Store
