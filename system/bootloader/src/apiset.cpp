@@ -19,6 +19,7 @@
 #include "quibble.h"
 #include "misc.h"
 #include "peload.h"
+#include "sigload.h"
 #include "x86.h"
 #include "print.h"
 
@@ -69,6 +70,7 @@ EFI_STATUS load_api_set(EFI_BOOT_SERVICES* bs, LIST_ENTRY* images, EFI_PE_LOADER
             return Status;
         }
 
+        sig_name(L"ApiSetSchema.dll");
         Status = pe->Load(file, NULL, &dll);
         if (EFI_ERROR(Status)) {
             print_error("PE load", Status);
