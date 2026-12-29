@@ -848,6 +848,7 @@ typedef struct _device_extension {
     NTSTATUS commit_status;
     bool commit_alone;
     volatile bool saving; // the disk does not use the trees in memory yet
+    volatile LONGLONG writes_fail_since; // 0 while the disk takes our writes
     LIST_ENTRY committing_chunks;
 
     struct {
@@ -1023,6 +1024,8 @@ typedef struct {
     PIRP Irp;
     IO_STATUS_BLOCK iosb;
     enum write_data_status status;
+    uint64_t offset; // on the disk
+    uint32_t length;
     LIST_ENTRY list_entry;
 } write_data_stripe;
 
@@ -1441,6 +1444,7 @@ NTSTATUS insert_prealloc_extent(fcb* fcb, uint64_t start, uint64_t length, LIST_
 NTSTATUS write_data_complete(device_extension* Vcb, uint64_t address, void* data, uint32_t length, PIRP Irp, chunk* c, bool file_write,
                              uint64_t irp_offset, ULONG priority) __attribute__((nonnull(1,3)));
 void free_write_data_stripes(write_data_context* wtc) __attribute__((nonnull(1)));
+NTSTATUS retry_failed_stripes(device_extension* Vcb, write_data_context* wtc) __attribute__((nonnull(1,2)));
 
 _Dispatch_type_(IRP_MJ_WRITE)
 _Function_class_(DRIVER_DISPATCH)
@@ -1605,6 +1609,7 @@ void watch_sleep(PDEVICE_OBJECT devobj);
 void remember_superblock(device* dev);
 LONG sleep_count(void);
 void begin_disk_write(void);
+bool is_gone(NTSTATUS Status);
 void end_disk_write(void);
 
 // in treelog.c
@@ -1620,7 +1625,13 @@ NTSTATUS flush_fcb(fcb* fcb, bool cache, LIST_ENTRY* batchlist, PIRP Irp);
 NTSTATUS write_data_phys(_In_ PDEVICE_OBJECT device, _In_ PFILE_OBJECT fileobj, _In_ uint64_t address,
                          _In_reads_bytes_(length) void* data, _In_ uint32_t length);
 bool is_tree_unique(device_extension* Vcb, tree* t, PIRP Irp);
+// in retry.c
+NTSTATUS retry_write(device_extension* Vcb, device* dev, PMDL mdl, void* buf, uint64_t offset, uint32_t length,
+                     bool first_superblock, NTSTATUS Status);
+void writes_work(device_extension* Vcb);
+
 NTSTATUS do_tree_writes(device_extension* Vcb, LIST_ENTRY* tree_writes, bool no_free);
+void write_failed(device_extension* Vcb, NTSTATUS Status);
 NTSTATUS add_checksum_entry(device_extension* Vcb, uint64_t address, ULONG length,
                             void* csum, PIRP Irp);
 bool find_metadata_address_in_chunk(device_extension* Vcb, chunk* c, uint64_t* address);

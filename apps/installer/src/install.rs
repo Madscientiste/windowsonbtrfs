@@ -104,6 +104,12 @@ impl Job<'_> {
         };
         let plan = disk.plan(target, options.size)?;
         writeln!(self.log, "{plan:?}")?;
+        if disk.gpt {
+            let copy = wob_disk::windows::save_table(disk.number, &self.files)?;
+            writeln!(self.log, "the old partition table is in {}", copy.display())?;
+        } else {
+            writeln!(self.log, "no copy of the old partition table: the disk has no GPT")?;
+        }
         let made = windows::write_partitions(&disk, &plan)?;
         self.added = Some((disk.number, made.iter().map(|p| p.id).collect()));
         let of = |role| {
@@ -186,7 +192,7 @@ impl Job<'_> {
         self.step("boot entry");
         windows::flush(WINDOWS)?;
         windows::flush(BOOT)?;
-        windows::add_boot_entry(
+        let next_start = windows::add_boot_entry(
             NAME,
             &BootPartition {
                 number: boot.number,
@@ -196,7 +202,11 @@ impl Job<'_> {
                 id: boot.id,
             },
             LOADER,
-        )
+        )?;
+        if let Err(error) = next_start {
+            writeln!(self.log, "the next start does not go to the new Windows by itself: {error:#}")?;
+        }
+        Ok(())
     }
 
     /// Gives the free space back, so that the user can try again.

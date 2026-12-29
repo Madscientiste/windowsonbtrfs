@@ -1719,7 +1719,7 @@ NTSTATUS do_tree_writes(device_extension* Vcb, LIST_ENTRY* tree_writes, bool no_
     chunk* c;
     LIST_ENTRY* le;
     tree_write* tw;
-    NTSTATUS Status;
+    NTSTATUS Status = STATUS_SUCCESS;
     ULONG i, num_bits;
     write_data_context* wtc;
     ULONG bit_num = 0;
@@ -1848,23 +1848,16 @@ NTSTATUS do_tree_writes(device_extension* Vcb, LIST_ENTRY* tree_writes, bool no_
     end_disk_write();
 
     for (i = 0; i < num_bits; i++) {
-        le = wtc[i].stripes.Flink;
-        while (le != &wtc[i].stripes) {
-            write_data_stripe* stripe = CONTAINING_RECORD(le, write_data_stripe, list_entry);
-
-            if (stripe->status != WriteDataStatus_Ignore && !NT_SUCCESS(stripe->iosb.Status)) {
-                Status = stripe->iosb.Status;
-                log_device_error(Vcb, stripe->device, BTRFS_DEV_STAT_WRITE_ERRS);
-                break;
-            }
-
-            le = le->Flink;
-        }
+        if (NT_SUCCESS(Status))
+            Status = retry_failed_stripes(Vcb, &wtc[i]);
 
         free_write_data_stripes(&wtc[i]);
     }
 
     ExFreePool(wtc);
+
+    if (!NT_SUCCESS(Status))
+        return Status;
 
     if (raid56) {
         c = NULL;
@@ -2518,7 +2511,6 @@ static NTSTATUS prepare_superblocks(device_extension* Vcb, write_superblocks_con
 
 static NTSTATUS write_superblocks(device_extension* Vcb, write_superblocks_context* context) {
     LIST_ENTRY* le;
-    NTSTATUS Status = STATUS_SUCCESS;
 
     begin_disk_write();
 
@@ -2533,25 +2525,31 @@ static NTSTATUS write_superblocks(device_extension* Vcb, write_superblocks_conte
 
     KeWaitForSingleObject(&context->Event, Executive, KernelMode, false, NULL);
 
-    le = context->stripes.Flink;
-    while (le != &context->stripes) {
+    for (le = context->stripes.Flink; le != &context->stripes; le = le->Flink) {
         write_superblocks_stripe* stripe = CONTAINING_RECORD(le, write_superblocks_stripe, list_entry);
-
-        if (!NT_SUCCESS(stripe->Status)) {
-            ERR("device %I64x returned %08lx\n", stripe->device->devitem.devid, stripe->Status);
-            log_device_error(Vcb, stripe->device, BTRFS_DEV_STAT_WRITE_ERRS);
-            Status = stripe->Status;
-        }
 
         if (NT_SUCCESS(stripe->Status) && ((struct btrfs_super_block*)stripe->buf)->bytenr == superblock_addrs[0])
             RtlCopyMemory(stripe->device->written_csum, stripe->buf, sizeof(stripe->device->written_csum));
-
-        le = le->Flink;
     }
 
     end_disk_write();
 
-    return Status;
+    for (le = context->stripes.Flink; le != &context->stripes; le = le->Flink) {
+        write_superblocks_stripe* stripe = CONTAINING_RECORD(le, write_superblocks_stripe, list_entry);
+
+        if (!NT_SUCCESS(stripe->Status)) {
+            uint64_t address = ((struct btrfs_super_block*)stripe->buf)->bytenr;
+
+            stripe->Status = retry_write(Vcb, stripe->device, stripe->mdl, stripe->buf, address,
+                                         (uint32_t)sector_align(sizeof(struct btrfs_super_block), Vcb->superblock.sectorsize),
+                                         address == superblock_addrs[0], stripe->Status);
+        }
+
+        if (!NT_SUCCESS(stripe->Status))
+            return stripe->Status;
+    }
+
+    return STATUS_SUCCESS;
 }
 
 static NTSTATUS flush_changed_extent(device_extension* Vcb, chunk* c, changed_extent* ce,
@@ -8435,7 +8433,7 @@ end:
     return Status;
 }
 
-static void write_failed(device_extension* Vcb, NTSTATUS Status) {
+void write_failed(device_extension* Vcb, NTSTATUS Status) {
     ERR("write failed with %08lx, dropping into readonly mode\n", Status);
     Vcb->readonly = true;
     FsRtlNotifyVolumeEvent(Vcb->root_file, FSRTL_VOLUME_FORCED_CLOSED);
