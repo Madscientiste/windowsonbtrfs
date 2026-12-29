@@ -4686,11 +4686,10 @@ static EFI_STATUS boot(EFI_HANDLE image_handle, EFI_BOOT_SERVICES* bs, EFI_FILE_
 
     __asm__ __volatile__ (
         "mov %0, %%rsp\n\t"
-        "lea %1, %%rcx\n\t"
-        "call *%2\n\t"
+        "call *%1\n\t"
         :
-        : "m" (tss->Rsp0), "m" (store->loader_block), "m" (KiSystemStartup)
-        : "rcx"
+        : "r" (tss->Rsp0), "r" (KiSystemStartup), "c" (&store->loader_block)
+        : "memory"
     );
 #else
     call_startup(tss->Rsp0, &store->loader_block, KiSystemStartup);
