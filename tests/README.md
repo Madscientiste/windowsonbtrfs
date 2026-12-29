@@ -185,6 +185,9 @@ with `KEEP=1` to look at the disks. A test makes small disks on top of a base VM
   copies of a signed program. Each change that drops the mark on NTFS must drop it here, and the others must not. Windows
   restarts, and on btrfs a real Linux first changes one marked file and copies a mark to two others. Windows must then
   drop every mark that no longer fits. Run it on the NTFS VM too: both must pass.
+- **`store-install/test.sh VM`:** installs Windows Terminal Preview from its package file, without internet. The host
+  downloads the file once. Windows must check every file of the package and mark it, and keep the marks over a restart.
+  Run it on the NTFS VM too: both must pass.
 - **`transactions/test.sh VM`:** changes files inside a transaction, a group of changes that all happen
   or none does. After a commit the files must be the same as without a transaction. After a rollback, or
   when the program dies, every file must be as it was: content, times, access rules and extended
