@@ -371,12 +371,10 @@ void inherit_identity(fcb* fcb, struct _fcb* parent, PUNICODE_STRING name, struc
             return;
     }
 
-    // As a new file in Linux: it gets only an owner and a group that its maker could give it with chown.
+    // The new content would belong to that user, such as root, so only an owner that its maker could give with chown.
+    // The group stays: it only keeps what the old file already shared.
     if (!NT_SUCCESS(linux_change_allowed(fcb, WRITE_DAC, processor_mode, id.uid, fcb->inode_item.gid, fcb->inode_item.mode)))
         id.uid = fcb->inode_item.uid;
-
-    if (!NT_SUCCESS(linux_change_allowed(fcb, WRITE_DAC, processor_mode, fcb->inode_item.uid, id.gid, fcb->inode_item.mode)))
-        id.gid = fcb->inode_item.gid;
 
     take_identity(fcb, &id, keep_sd);
 }
@@ -415,9 +413,23 @@ static bool linked_to_gid(PACCESS_TOKEN token, uint32_t own, uint32_t gid) {
 }
 
 // In Linux only root gives a file away, sets setuid or setgid for somebody else, or makes a device. For a Windows
-// program, an enabled SeRestorePrivilege stands for root. Kernel callers, such as WSL 1, check their own rules.
+// program, an enabled SeRestorePrivilege stands for root, and so does "Run as administrator", which may switch it on.
+// So root in WSL 2, started by an administrator, still makes files of uid 0. Kernel callers, such as WSL 1, check
+// their own rules.
 bool linux_root(KPROCESSOR_MODE processor_mode) {
-    return processor_mode == KernelMode || SeSinglePrivilegeCheck(RtlConvertLongToLuid(SE_RESTORE_PRIVILEGE), processor_mode);
+    SECURITY_SUBJECT_CONTEXT subjcont;
+    bool admin;
+
+    if (processor_mode == KernelMode || SeSinglePrivilegeCheck(RtlConvertLongToLuid(SE_RESTORE_PRIVILEGE), processor_mode))
+        return true;
+
+    SeCaptureSubjectContext(&subjcont);
+    SeLockSubjectContext(&subjcont);
+    admin = SeTokenIsAdmin(SeQuerySubjectContextToken(&subjcont));
+    SeUnlockSubjectContext(&subjcont);
+    SeReleaseSubjectContext(&subjcont);
+
+    return admin;
 }
 
 // Whether the caller may give fcb this owner, group and mode. access is what its handle may do. Like chmod and chown

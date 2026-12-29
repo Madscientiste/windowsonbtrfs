@@ -337,7 +337,7 @@ static bool developer_mode() {
 
 // As NTFS: a backup program restores links with its SeRestorePrivilege alone.
 bool may_make_symlink(KPROCESSOR_MODE processor_mode) {
-    return linux_root(processor_mode) ||
+    return processor_mode == KernelMode || SeSinglePrivilegeCheck(RtlConvertLongToLuid(SE_RESTORE_PRIVILEGE), processor_mode) ||
            SeSinglePrivilegeCheck(RtlConvertLongToLuid(SE_CREATE_SYMBOLIC_LINK_PRIVILEGE), processor_mode) || developer_mode();
 }
 
