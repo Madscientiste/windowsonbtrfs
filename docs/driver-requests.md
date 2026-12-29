@@ -19,7 +19,8 @@ The test `tests/driver-requests` sends the dangerous cases as a normal user.
 ## Who is who
 
 - **Anyone:** any user who has a handle of the right kind.
-- **Root:** an enabled SeRestorePrivilege. It stands for root of Linux, see [permissions.md](permissions.md).
+- **Root:** a program that runs as administrator, or with SeRestorePrivilege switched on. It stands for root of
+  Linux, see [permissions.md](permissions.md).
 - **Owner:** the caller's linked Linux user owns the file, or the caller owns its Windows permissions.
 - **Manage:** SeManageVolumePrivilege, which administrators have.
 - **Volume handle:** a handle on the volume itself, such as `\\.\C:`. It has no file, so file requests refuse it.
@@ -45,7 +46,7 @@ The test `tests/driver-requests` sends the dangerous cases as a normal user.
 | QUERY_FILE_REGIONS | Buffered | Anyone, on a file | Lengths, offsets |
 | GET_OBJECT_ID, CREATE_OR_GET_OBJECT_ID | Buffered | Anyone, on a file | Length |
 | GET/SET_COMPRESSION, GET/SET_INTEGRITY_INFORMATION | Buffered | Anyone | Length; they change nothing |
-| SET_REPARSE_POINT | Buffered | Write access; a symbolic link also needs SeCreateSymbolicLinkPrivilege, Root or Developer Mode | Buffer checked by Windows |
+| SET_REPARSE_POINT | Buffered | Write access; a symbolic link also needs SeCreateSymbolicLinkPrivilege or SeRestorePrivilege switched on, or Developer Mode | Buffer checked by Windows |
 | GET_REPARSE_POINT | Buffered | Anyone, on a file | Length |
 | DELETE_REPARSE_POINT | Buffered | Write attributes, on a file | Length |
 | SET_SPARSE | Buffered | Write attributes, on a file | Length |
