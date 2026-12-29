@@ -2694,6 +2694,84 @@ static NTSTATUS unlock_volume(device_extension* Vcb, PIRP Irp) {
     return STATUS_SUCCESS;
 }
 
+// Lets go of a volume, so that Windows mounts it again from the disk. Files that are still open keep the old one.
+NTSTATUS drop_volume(device_extension* Vcb, PIRP Irp) {
+    PDEVICE_OBJECT devobj = Vcb->Vpb->RealDevice;
+    PDEVICE_OBJECT voldev = Vcb->devobj;
+    NTSTATUS Status = STATUS_SUCCESS;
+    KIRQL irql;
+    PVPB newvpb;
+    bool free_newvpb = false;
+
+    if (Vcb->Vpb != devobj->Vpb)
+        return STATUS_SUCCESS;
+
+    newvpb = ExAllocatePoolWithTag(NonPagedPool, sizeof(VPB), ALLOC_TAG);
+    if (!newvpb) {
+        ERR("out of memory\n");
+        return STATUS_INSUFFICIENT_RESOURCES;
+    }
+
+    RtlZeroMemory(newvpb, sizeof(VPB));
+
+    ObReferenceObject(devobj);
+    ObReferenceObject(voldev);
+
+    ExAcquireResourceExclusiveLite(&Vcb->tree_lock, true);
+
+    Vcb->removing = true;
+
+    ExReleaseResourceLite(&Vcb->tree_lock);
+
+    CcWaitForCurrentLazyWriterActivity();
+
+    ExAcquireResourceExclusiveLite(&Vcb->tree_lock, true);
+
+    flush_fcb_caches(Vcb);
+
+    if (Vcb->need_write && !Vcb->readonly)
+        Status = do_write(Vcb, Irp);
+
+    free_trees(Vcb);
+
+    if (!NT_SUCCESS(Status)) {
+        ERR("do_write returned %08lx\n", Status);
+        ExReleaseResourceLite(&Vcb->tree_lock);
+        ExFreePool(newvpb);
+        goto end;
+    }
+
+    flush_fcb_caches(Vcb);
+
+    ExReleaseResourceLite(&Vcb->tree_lock);
+
+    IoAcquireVpbSpinLock(&irql);
+
+    if (devobj->Vpb->Flags & VPB_MOUNTED) {
+        newvpb->Type = IO_TYPE_VPB;
+        newvpb->Size = sizeof(VPB);
+        newvpb->RealDevice = devobj;
+        newvpb->Flags = devobj->Vpb->Flags & VPB_REMOVE_PENDING;
+
+        devobj->Vpb = newvpb;
+    } else
+        free_newvpb = true;
+
+    IoReleaseVpbSpinLock(irql);
+
+    if (free_newvpb)
+        ExFreePool(newvpb);
+
+    if (Vcb->open_files == 0)
+        uninit(Vcb);
+
+end:
+    ObDereferenceObject(voldev);
+    ObDereferenceObject(devobj);
+
+    return Status;
+}
+
 static NTSTATUS invalidate_volumes(PIRP Irp) {
     PIO_STACK_LOCATION IrpSp = IoGetCurrentIrpStackLocation(Irp);
     LUID TcbPrivilege = {SE_TCB_PRIVILEGE, 0};
@@ -2745,75 +2823,9 @@ static NTSTATUS invalidate_volumes(PIRP Irp) {
             if (Vcb->removing)
                 break;
 
-            if (Vcb->Vpb == devobj->Vpb) {
-                KIRQL irql;
-                PVPB newvpb;
-                bool free_newvpb = false;
-
-                newvpb = ExAllocatePoolWithTag(NonPagedPool, sizeof(VPB), ALLOC_TAG);
-                if (!newvpb) {
-                    ERR("out of memory\n");
-                    Status = STATUS_INSUFFICIENT_RESOURCES;
-                    goto end;
-                }
-
-                RtlZeroMemory(newvpb, sizeof(VPB));
-
-                ObReferenceObject(devobj);
-
-                ExAcquireResourceExclusiveLite(&Vcb->tree_lock, true);
-
-                Vcb->removing = true;
-
-                ExReleaseResourceLite(&Vcb->tree_lock);
-
-                CcWaitForCurrentLazyWriterActivity();
-
-                ExAcquireResourceExclusiveLite(&Vcb->tree_lock, true);
-
-                flush_fcb_caches(Vcb);
-
-                if (Vcb->need_write && !Vcb->readonly)
-                    Status = do_write(Vcb, Irp);
-                else
-                    Status = STATUS_SUCCESS;
-
-                free_trees(Vcb);
-
-                if (!NT_SUCCESS(Status)) {
-                    ERR("do_write returned %08lx\n", Status);
-                    ExReleaseResourceLite(&Vcb->tree_lock);
-                    ExFreePool(newvpb);
-                    ObDereferenceObject(devobj);
-                    goto end;
-                }
-
-                flush_fcb_caches(Vcb);
-
-                ExReleaseResourceLite(&Vcb->tree_lock);
-
-                IoAcquireVpbSpinLock(&irql);
-
-                if (devobj->Vpb->Flags & VPB_MOUNTED) {
-                    newvpb->Type = IO_TYPE_VPB;
-                    newvpb->Size = sizeof(VPB);
-                    newvpb->RealDevice = devobj;
-                    newvpb->Flags = devobj->Vpb->Flags & VPB_REMOVE_PENDING;
-
-                    devobj->Vpb = newvpb;
-                } else
-                    free_newvpb = true;
-
-                IoReleaseVpbSpinLock(irql);
-
-                if (free_newvpb)
-                    ExFreePool(newvpb);
-
-                if (Vcb->open_files == 0)
-                    uninit(Vcb);
-
-                ObDereferenceObject(devobj);
-            }
+            Status = drop_volume(Vcb, Irp);
+            if (!NT_SUCCESS(Status))
+                goto end;
 
             break;
         }

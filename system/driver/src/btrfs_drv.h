@@ -826,6 +826,8 @@ typedef struct _device_extension {
     unsigned int csum_size;
     bool readonly;
     bool removing;
+    bool stale; // Linux changed this read-only volume while Windows slept
+    struct _device_extension* next_stale;
     LONG uninit_started; // a close and a removal can both see the last file go
     bool locked;
     bool lock_paused_balance;
@@ -1583,6 +1585,7 @@ void flush_subvol_fcbs(root* subvol);
 NTSTATUS copy_boot_snapshot(device_extension* Vcb, root* snapshot, root** copy, PIRP Irp);
 bool fcb_is_inline(fcb* fcb);
 NTSTATUS dismount_volume(device_extension* Vcb, bool shutdown, PIRP Irp);
+NTSTATUS drop_volume(device_extension* Vcb, PIRP Irp);
 
 // in flushthread.c
 
