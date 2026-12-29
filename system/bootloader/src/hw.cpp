@@ -890,6 +890,46 @@ EFI_STATUS look_for_block_devices(EFI_BOOT_SERVICES* bs) {
     return EFI_SUCCESS;
 }
 
+/* Windows' name for the partition that this program was started from, such as multi(0)disk(0)rdisk(0)partition(1).
+ * Windows counts the partitions of a disk without gaps, and the firmware counts the empty places too. */
+bool find_own_partition(EFI_BOOT_SERVICES* bs, EFI_HANDLE image_handle, char* name) {
+    EFI_GUID guid = EFI_LOADED_IMAGE_PROTOCOL_GUID;
+    EFI_GUID guid2 = EFI_DEVICE_PATH_PROTOCOL_GUID;
+    EFI_LOADED_IMAGE_PROTOCOL* image;
+    EFI_DEVICE_PATH_PROTOCOL* device_path;
+    block_device* own = NULL;
+    unsigned int number = 0;
+
+    if (EFI_ERROR(bs->HandleProtocol(image_handle, &guid, (void**)&image)) ||
+        EFI_ERROR(bs->HandleProtocol(image->DeviceHandle, &guid2, (void**)&device_path)))
+        return false;
+
+    for (LIST_ENTRY* le = block_devices.Flink; le != &block_devices; le = le->Flink) {
+        block_device* bd = _CR(le, block_device, list_entry);
+
+        if (bd->part_num != 0 && device_path_is_child(bd->device_path, device_path))
+            own = bd;
+    }
+
+    if (!own)
+        return false;
+
+    for (LIST_ENTRY* le = block_devices.Flink; le != &block_devices; le = le->Flink) {
+        block_device* bd = _CR(le, block_device, list_entry);
+
+        if (bd->disk_num == own->disk_num && bd->part_num != 0 && bd->part_num <= own->part_num)
+            number++;
+    }
+
+    name = stpcpy(name, "multi(0)disk(0)rdisk(");
+    int_to_string(&name, own->disk_num);
+    name = stpcpy(name, ")partition(");
+    int_to_string(&name, number);
+    strcpy(name, ")");
+
+    return true;
+}
+
 static inline wchar_t hex_digit(uint8_t v) {
     if (v >= 0xa)
         return v + 'a' - 0xa;
