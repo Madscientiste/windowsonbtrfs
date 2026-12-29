@@ -9,16 +9,60 @@ Harmstone, and our fixes from December 2026 are on top.
 **Fix numbers:** some pages say "former patch 41". Our first 44 fixes were numbered patch files, and
 `git log --grep 'Former patch: 41'` finds the commit that replaced it.
 
-- **`src/`:** the driver. `git blame` on a line leads to the commit that says why it is there.
-  - `treelog.c` logs safe writes and replays the log after a power cut.
-  - `pagefile.c` keeps a map of the page file, and `sleep.c` protects the disk around a hibernation.
-  - `name-policy.c` picks the name that a program hears when it asks for the file system.
-  - `txf.c` undoes cancelled file transactions, which Windows uses to install its parts.
-    [This page](../../docs/transactions.md) explains them.
-  - `refusals.c` is for test builds with `DEFINE=LOG_REFUSALS`. The driver then writes each request that it
-    refuses to the serial port, with the name of the program that asked. It shows what Windows misses.
-- **`src/zstd/` and `src/zlib/`:** compression code from others, unchanged. Each has its own licence file.
-  zstd can be used under two licences, and we use its BSD one.
+## Where things are
+
+`git blame` on a line leads to the commit that says why it is there. For the time before the folders, use
+`git log --follow FILE`.
+
+**`src/start/`:** how the driver starts, and how Windows starts from btrfs.
+
+- `btrfs.c`: starts the driver, mounts a disk, and passes each request on.
+- `boot.c`: finds the disk and the snapshot that Windows starts from.
+- `registry.c`: reads the driver's settings.
+- `sleep.c`: protects the disk around a hibernation.
+
+**`src/files/`:** what programs do with files.
+
+- `create.c` opens files and makes new ones. `read.c` and `write.c` move their data.
+- `fileinfo.c`: sizes, dates, renames and deletes. `dirctrl.c` lists folders.
+- `cache.c`, `fastio.c` and `fsrtl.c`: work with Windows' file cache, and short ways for common requests.
+- `security.c`: who may do what. `reparse.c`: links.
+- `pagefile.c`: a map of the page file.
+- `txf.c`: undoes cancelled file transactions, which Windows uses to install its parts.
+  [This page](../../docs/transactions.md) explains them.
+
+**`src/disk/`:** how btrfs keeps the data on the disk.
+
+- `flushthread.c`: saves the changes. `treelog.c`: logs safe writes, and replays the log after a power cut.
+- `treefuncs.c`: finds and changes items in the index. `extent-tree.c`: tracks which file uses which space.
+- `free-space.c`: finds free space. `balance.c`: moves data, for example to shrink a disk.
+- `compress.c`: compression. `scrub.c`: checks all data. `send.c`: writes a snapshot as a stream.
+- `calcthread.c` and `worker-thread.c`: work that runs beside the rest.
+- `checksums/`: checksums, and the sums for disks in RAID.
+
+**`src/windows/`:** what Windows expects from a disk.
+
+- `name-policy.c`: picks the name that a program hears when it asks for the file system.
+- `fsctl.c` and `devctrl.c`: special requests, to a file or to the disk.
+- `search.c`, `volume.c` and `pnp.c`: notice disks that come and go, and show them to Windows.
+- `refusals.c`: only for test builds with `DEFINE=LOG_REFUSALS`. The driver then writes each request that it
+  refuses to the serial port, with the name of the program that asked. It shows what Windows misses.
+- `setup/`: WinBtrfs' setup files, and the version text inside the driver. The installer has its own `btrfs.inf`.
+
+**In `src/` itself:** `btrfs_drv.h` is shared by every file. `btrfs.h` is the format on the disk, and
+`btrfsioctl.h` lists the requests that only btrfs has.
+
+**Not built here yet:** these parts of WinBtrfs.
+
+- `src/mkbtrfs/` and `src/ubtrfs/` format a disk. The installer uses WinBtrfs' ready-made copies of them.
+- `src/shellext/` adds btrfs actions to Explorer's menus. The installer copies it, but does not switch it on.
+- `src/tests/` is WinBtrfs' own test program.
+
+**`libs/`:** zstd and zlib, compression code from others, unchanged. Each has its own licence file. zstd can be
+used under two licences, and we use its BSD one. `zstd-shim.h` gives zstd the driver's memory functions.
+
+**Beside them:**
+
 - **`ntfs-checks.toml`:** the Windows files that ask for that name, and what we answer. The driver's list
   and some lab tests are made from it. [This page](../../docs/ntfs-checks.md) explains it.
 - **`ntfs-scan.py`:** scans a Windows image for the text "NTFS", and compares what it finds with `ntfs-checks.toml`.

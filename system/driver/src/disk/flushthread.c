@@ -17,7 +17,7 @@
 
 #include "btrfs_drv.h"
 #include "zstd/lib/common/xxhash.h"
-#include "crc32c.h"
+#include "disk/checksums/crc32c.h"
 #include <ata.h>
 #include <ntddscsi.h>
 #include <ntddstor.h>

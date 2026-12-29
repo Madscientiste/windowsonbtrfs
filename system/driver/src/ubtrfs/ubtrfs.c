@@ -33,8 +33,8 @@
 #include <stdbool.h>
 #include "../btrfs.h"
 #include "../btrfsioctl.h"
-#include "../crc32c.h"
-#include "../zstd/lib/common/xxhash.h"
+#include "../disk/checksums/crc32c.h"
+#include "../../libs/zstd/lib/common/xxhash.h"
 
 #if defined(_X86_) || defined(_AMD64_)
 #ifndef _MSC_VER
