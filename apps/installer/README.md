@@ -36,13 +36,32 @@ cargo wob build bootloader
 cargo wob build installer
 ```
 
-The result is `.lab/installer/stick.img`, about 9 GB. It holds Microsoft's files, so don't share it.
+This makes two files of about 9 GB in `.lab/installer`. They hold Microsoft's files, so don't share them.
+
+- **`stick.img`:** for a USB stick of its own. Writing it erases the stick.
+- **`windows-on-btrfs.iso`:** for a stick with [Ventoy](https://www.ventoy.net), the program that starts any ISO file
+  you copy to it. The other files on that stick stay.
+
+## Use a Ventoy stick
+
+1. Copy `windows-on-btrfs.iso` to the big partition of the stick, like any file.
+2. Do you want an answer file, your own signed loader or a driver policy? Put them in a folder `wob` at the top of that
+   partition. The installer looks there first, then in the ISO.
+3. Turn Secure Boot off, start the computer from the stick and pick `windows-on-btrfs.iso`. If Ventoy asks for a mode,
+   pick "Boot in normal mode".
+
+An ISO can't be changed, so the installer writes to the Ventoy partition instead. The copy of the partition table goes
+into its `wob` folder, and `wob-install.log` goes beside the ISO. The installer refuses to install on a Ventoy stick.
+
+It only works with UEFI, not with an old BIOS. We tested it with Ventoy 1.1.19.
+
+## Secure Boot and the first start
 
 The small Windows runs in test mode, because our driver has a test signature. Secure Boot must be off
 while you install.
 
-To use Secure Boot, sign `quibble.efi` and `btrfs.efi` in the stick's `wob/loader` folder with your own key. Also
-put a driver policy in its `wob/policy` folder. `system/driver/policy/make.sh` makes it. Windows decides at its first start whether it
+To use Secure Boot, sign `quibble.efi` and `btrfs.efi` from the `wob/loader` folder with your own key, and put them
+back in that folder. Also put a driver policy in `wob/policy`. `system/driver/policy/make.sh` makes it. Windows decides at its first start whether it
 accepts such a policy, so turn Secure Boot on right after the installation, before that first start.
 
 The boot menu gets two entries for the new Windows. The normal one uses Microsoft's loader. "Backup start" uses only

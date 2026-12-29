@@ -46,6 +46,9 @@ pub struct Disk {
     pub partitions: Vec<Partition>,
 }
 
+/// The label of the small second partition that Ventoy makes. Ventoy starts ISO files from its first partition.
+pub const VENTOY: &str = "VTOYEFI";
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 pub struct Space {
     pub start: u64,

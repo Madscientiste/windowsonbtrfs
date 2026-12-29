@@ -40,6 +40,8 @@ with `KEEP=1` to look at the disks. A test makes small disks on top of a base VM
   show that Linux disk once, read its files, and be refused when it writes.
   With `SECURE_BOOT=1`, Secure Boot is on from the first start of the new Windows. Windows must then accept our
   driver because of the policy on its boot partition, without test mode.
+  With `VENTOY=1`, a real Ventoy starts our ISO, and the answers come from the `wob` folder beside it.
+  `install/ventoy.sh` makes that stick.
 - **`install-laptop/test.sh [VM]`:** the same installation on a computer with two disks. The first disk holds
   an older Windows on NTFS and a free space. The second disk holds an Arch Linux and the only boot
   partition, which all systems share. The new Windows must reach the desktop, the Linux must not change,

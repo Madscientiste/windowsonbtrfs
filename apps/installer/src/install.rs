@@ -36,6 +36,8 @@ struct Job<'a> {
     step: usize,
     /// The folder of our own files on the stick.
     files: PathBuf,
+    /// The `wob` folder that we may write to. It is another one when an ISO started us.
+    saves: PathBuf,
     log: fs::File,
     /// The disk that got new partitions, and their unique numbers.
     added: Option<(u32, Vec<[u8; 16]>)>,
@@ -44,10 +46,12 @@ struct Job<'a> {
 pub fn run(options: &Install, reporter: &Reporter) -> Result<()> {
     let clock = Instant::now();
     let stick = windows::stick()?;
+    let writable = windows::writable()?;
     let mut job = Job {
         reporter,
         step: 0,
         files: stick.join("wob"),
+        saves: writable.join("wob"),
         log: fs::File::create(LOG).context(LOG)?,
         added: None,
     };
@@ -59,7 +63,7 @@ pub fn run(options: &Install, reporter: &Reporter) -> Result<()> {
         }
     }
     // The log is the only trace of what went wrong, and X: is gone after a restart.
-    for folder in [stick.as_path(), Path::new(&format!(r"{BOOT}\"))] {
+    for folder in [writable.as_path(), Path::new(&format!(r"{BOOT}\"))] {
         fs::copy(LOG, folder.join("wob-install.log")).ok();
     }
     result?;
@@ -70,6 +74,12 @@ pub fn run(options: &Install, reporter: &Reporter) -> Result<()> {
 }
 
 impl Job<'_> {
+    /// One of our files. Nobody can add a file to an ISO, so the `wob` folder beside it goes first.
+    fn file(&self, name: &str) -> PathBuf {
+        let own = self.saves.join(name);
+        if own.exists() { own } else { self.files.join(name) }
+    }
+
     fn run(&mut self, options: &Install, stick: &Path) -> Result<()> {
         // Look for every file first. A missing one must not leave a half-made disk.
         let image = ["install.wim", "install.esd", "install.swm"]
@@ -84,7 +94,7 @@ impl Job<'_> {
             r"loader\btrfs.efi",
         ] {
             ensure!(
-                self.files.join(file).is_file(),
+                self.file(file).is_file(),
                 "the stick misses wob\\{file}"
             );
         }
@@ -105,7 +115,7 @@ impl Job<'_> {
         let plan = disk.plan(target, options.size)?;
         writeln!(self.log, "{plan:?}")?;
         if disk.gpt {
-            let copy = wob_disk::windows::save_table(disk.number, &self.files)?;
+            let copy = wob_disk::windows::save_table(disk.number, &self.saves)?;
             writeln!(self.log, "the old partition table is in {}", copy.display())?;
         } else {
             writeln!(self.log, "no copy of the old partition table: the disk has no GPT")?;
@@ -123,7 +133,7 @@ impl Job<'_> {
         windows::give_letter(disk.number, boot.number, BOOT)?;
         self.run_tool("format.com", &[BOOT, "/fs:fat32", "/q", "/y", "/v:WOBBOOT"])?;
         windows::give_letter(disk.number, main.number, WINDOWS)?;
-        fs::copy(
+        windows::copy(
             self.files.join(r"system32\ubtrfs.dll"),
             r"X:\Windows\System32\ubtrfs.dll",
         )?;
@@ -153,7 +163,7 @@ impl Job<'_> {
 
         self.step("driver");
         let system32 = format!(r"{WINDOWS}\Windows\System32");
-        fs::copy(
+        windows::copy(
             self.files.join(r"driver\btrfs.sys"),
             format!(r"{system32}\drivers\btrfs.sys"),
         )?;
@@ -178,13 +188,13 @@ impl Job<'_> {
         self.put_loader(&id)?;
 
         self.step("settings");
-        let answers = self.files.join("unattend.xml");
+        let answers = self.file("unattend.xml");
         if answers.is_file() {
             let panther = format!(r"{WINDOWS}\Windows\Panther");
             fs::create_dir_all(&panther)?;
-            fs::copy(answers, format!(r"{panther}\unattend.xml"))?;
+            windows::copy(answers, format!(r"{panther}\unattend.xml"))?;
         }
-        let extra = self.files.join("extra");
+        let extra = self.file("extra");
         if extra.is_dir() {
             copy_folder(&extra, Path::new(&format!(r"{WINDOWS}\")))?;
         }
@@ -345,7 +355,7 @@ impl Job<'_> {
             )?;
         }
         // Windows decides at its very first start whether it accepts such a policy, so it has to be there by then.
-        let policy = self.files.join("policy");
+        let policy = self.file("policy");
         if policy.is_dir() {
             copy_folder(
                 &policy,
@@ -370,9 +380,9 @@ impl Job<'_> {
             (efi.join("WindowsOnBtrfs"), "loader.efi"),
         ] {
             fs::create_dir_all(folder.join("drivers"))?;
-            fs::copy(self.files.join(r"loader\quibble.efi"), folder.join(name))?;
-            fs::copy(
-                self.files.join(r"loader\btrfs.efi"),
+            windows::copy(self.file(r"loader\quibble.efi"), folder.join(name))?;
+            windows::copy(
+                self.file(r"loader\btrfs.efi"),
                 folder.join(r"drivers\btrfs.efi"),
             )?;
             fs::write(folder.join("freeldr.ini"), &settings)?;
@@ -389,7 +399,7 @@ fn copy_folder(from: &Path, to: &Path) -> Result<()> {
         if entry.file_type()?.is_dir() {
             copy_folder(&entry.path(), &target)?;
         } else {
-            fs::copy(entry.path(), &target).with_context(|| target.display().to_string())?;
+            windows::copy(entry.path(), &target).with_context(|| target.display().to_string())?;
         }
     }
     Ok(())

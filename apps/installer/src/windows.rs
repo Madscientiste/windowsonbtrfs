@@ -41,7 +41,7 @@ use wob_disk::windows::{
 use crate::{
     content::{Content, purpose},
     firmware::{self, BootPartition},
-    plan::{Disk, New, Partition, Plan, Role},
+    plan::{Disk, New, Partition, Plan, Role, VENTOY},
 };
 
 const BOOT_TYPE: GUID = GUID::from_u128(0xc12a7328_f81f_11d2_ba4b_00a0c93ec93b);
@@ -80,11 +80,43 @@ pub fn stick() -> Result<PathBuf> {
     Ok(root.to_owned())
 }
 
+/// Copies a file. Windows marks every file of an ISO as read-only, and nobody could replace such a copy later.
+#[expect(clippy::permissions_set_readonly_false, reason = "only Unix makes it writable for everybody")]
+pub fn copy(from: impl AsRef<Path>, to: impl AsRef<Path>) -> io::Result<()> {
+    fs::copy(from, &to)?;
+    let mut permissions = fs::metadata(&to)?.permissions();
+    permissions.set_readonly(false);
+    fs::set_permissions(to, permissions)
+}
+
+/// The disk and the partition behind a folder such as `D:\`. A CD, or an ISO that Ventoy shows as one, has none.
+fn place_of_root(root: &Path) -> Option<(u32, u32)> {
+    let letter = root.to_str()?.trim_end_matches('\\');
+    place_of(&format!(r"\\.\{letter}"))
+}
+
+/// The top folder that the installer may write to: the stick's own, or that of the Ventoy stick with our ISO on it.
+pub fn writable() -> Result<PathBuf> {
+    let root = stick()?;
+    if place_of_root(&root).is_some() {
+        return Ok(root);
+    }
+    let places: Vec<_> = disks()?
+        .iter()
+        .filter(|disk| disk.is_stick)
+        .flat_map(|disk| {
+            let files = disk.partitions.iter().filter(|p| p.label != VENTOY);
+            files.map(|p| (disk.number, p.number))
+        })
+        .collect();
+    ('C'..='Z')
+        .map(|letter| PathBuf::from(format!(r"{letter}:\")))
+        .find(|root| place_of_root(root).is_some_and(|place| places.contains(&place)))
+        .context("there is no Ventoy stick to keep the copy of the partition table on")
+}
+
 pub fn disks() -> Result<Vec<Disk>> {
-    let stick = stick().ok().and_then(|root| {
-        let letter = root.to_str()?.trim_end_matches('\\');
-        place_of(&format!(r"\\.\{letter}"))
-    });
+    let stick = stick().ok().and_then(|root| place_of_root(&root));
     let mut disks = vec![];
     for number in 0..64 {
         // An empty card reader is a disk too, and it can't be read.
@@ -105,7 +137,7 @@ pub fn disks() -> Result<Vec<Disk>> {
         }
         let layout = Layout::read(&file)?;
         let gpt = layout.is_gpt();
-        let partitions = layout
+        let partitions: Vec<_> = layout
             .entries()
             .filter(|entry| entry.PartitionLength > 0)
             .map(|entry| {
@@ -142,7 +174,8 @@ pub fn disks() -> Result<Vec<Disk>> {
             size: geometry.DiskSize as u64,
             gpt,
             usable,
-            is_stick: stick.is_some_and(|(disk, _)| disk == number),
+            is_stick: stick.is_some_and(|(disk, _)| disk == number)
+                || partitions.iter().any(|p| p.label == VENTOY),
             partitions,
         });
     }
@@ -476,7 +509,7 @@ pub fn start_driver(driver: &Path, id: &str) -> Result<()> {
     // After a failed installation the driver still runs, and Windows keeps its file open.
     let copy = Path::new(r"X:\Windows\System32\drivers\btrfs.sys");
     if !copy.exists() {
-        fs::copy(driver, copy).context("copy the driver")?;
+        self::copy(driver, copy).context("copy the driver")?;
     }
     let (name, path) = (wide("btrfs"), wide(r"system32\drivers\btrfs.sys"));
     unsafe {
