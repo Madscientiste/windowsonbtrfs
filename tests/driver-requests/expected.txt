@@ -37,7 +37,7 @@ WINDOWS review2 volume-guid 0x00000000, not zeros
 WINDOWS review2 xattr-list none
 WINDOWS review2 xattr-names empty 0xC000000D, 300 bytes 0xC000000D, posix acl 0x00000000, bad posix acl 0xC000000D, other 0xC0000022
 WINDOWS review3 delete-reparse plain file 0xC0000275, size 10
-WINDOWS review3 given-rules D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;WD)
+WINDOWS review3 given-rules D:P(A;OICI;FA;;;WD)(A;OICI;FA;;;SY)
 WINDOWS review3 identify chmod 0xC0000022, as ada: chmod 0xC00000A5, mknod 0xC00000A5, now uid 1000 mode 100666, new file none
 WINDOWS review3 inherited 0 rules left
 WINDOWS review3 overwrite create-always for reading refused 5, overwrite 0xC0000022, supersede 0xC0000022, overwrite of a stream 0xC0000022
