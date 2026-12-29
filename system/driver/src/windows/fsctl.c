@@ -2741,6 +2741,10 @@ static NTSTATUS invalidate_volumes(PIRP Irp) {
         device_extension* Vcb = CONTAINING_RECORD(le, device_extension, list_entry);
 
         if (Vcb->Vpb && Vcb->Vpb->RealDevice == devobj) {
+            // Already going: its last close frees it, maybe at this moment.
+            if (Vcb->removing)
+                break;
+
             if (Vcb->Vpb == devobj->Vpb) {
                 KIRQL irql;
                 PVPB newvpb;

@@ -302,6 +302,26 @@ static NTSTATUS pdo_query_hardware_ids(pdo_device_extension* pdode, PIRP Irp) {
     return STATUS_SUCCESS;
 }
 
+// Plug and Play must not see two devices with one id: the old one is still there until its last file is closed.
+static NTSTATUS pdo_query_instance_id(ULONG instance, PIRP Irp) {
+    WCHAR* out = ExAllocatePoolWithTag(PagedPool, 9 * sizeof(WCHAR), ALLOC_TAG);
+
+    if (!out) {
+        ERR("out of memory\n");
+        return STATUS_INSUFFICIENT_RESOURCES;
+    }
+
+    for (int i = 0; i < 8; i++) {
+        out[i] = hex_digit((instance >> (28 - (4 * i))) & 0xf);
+    }
+
+    out[8] = 0;
+
+    Irp->IoStatus.Information = (ULONG_PTR)out;
+
+    return STATUS_SUCCESS;
+}
+
 static NTSTATUS pdo_query_id(pdo_device_extension* pdode, PIRP Irp) {
     PIO_STACK_LOCATION IrpSp = IoGetCurrentIrpStackLocation(Irp);
 
@@ -313,6 +333,12 @@ static NTSTATUS pdo_query_id(pdo_device_extension* pdode, PIRP Irp) {
         case BusQueryHardwareIDs:
             TRACE("BusQueryHardwareIDs\n");
             return pdo_query_hardware_ids(pdode, Irp);
+
+        case BusQueryInstanceID:
+            if (pdode->volume_is_pdo && pdode->vde && pdode->vde->instance != 0)
+                return pdo_query_instance_id(pdode->vde->instance, Irp);
+
+            break;
 
         default:
             break;

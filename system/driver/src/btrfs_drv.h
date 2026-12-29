@@ -826,6 +826,7 @@ typedef struct _device_extension {
     unsigned int csum_size;
     bool readonly;
     bool removing;
+    LONG uninit_started; // a close and a removal can both see the last file go
     bool locked;
     bool lock_paused_balance;
     bool disallow_dismount;
@@ -968,6 +969,7 @@ typedef struct _volume_device_extension {
     bool removing;
     bool dead;
     LONG open_count;
+    ULONG instance; // not 0 when a device of the same btrfs was still there, see AddDevice
 } volume_device_extension;
 
 typedef struct pdo_device_extension {
