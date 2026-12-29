@@ -2,7 +2,8 @@
 
 What works today, and what doesn't. What comes later is in the [roadmap](roadmap.md).
 
-All of this was tested on Windows 11, in [virtual machines](#test-machines). Nothing was tried on a real computer yet.
+All of this was tested on Windows 11, in [virtual machines](#test-machines). Since 29 December 2026, it also runs on
+[one real laptop](#on-a-real-laptop).
 
 ## What works
 
@@ -35,7 +36,7 @@ All of this was tested on Windows 11, in [virtual machines](#test-machines). Not
 - **Windows Update:** the December 2026 update (KB5143899) installs.
 - **Programs:** Chrome, VS Code, VLC and FL Studio.
 - **WSL 2 and Docker Desktop:** Ubuntu and Docker run, and their files are whole after two restarts.
-- **Windows' own parts:** built-in apps such as Notepad, Windows Search, and optional features such as Telnet.
+- **Windows' own parts:** optional features such as Telnet.
 - **Low memory:** Windows works through a long shortage, with its page file on btrfs.
 - **Resizing `C:`:** [`wob-resize`](../apps/resize/README.md) shrinks and grows it.
 
@@ -67,6 +68,11 @@ All of this was tested on Windows 11, in [virtual machines](#test-machines). Not
 
 **Programs**
 
+- **Built-in apps:** Windows marks many of them as damaged when it installs, such as Notepad, Photos and the Store. They
+  may not start.
+- **Search in the taskbar:** it opens and closes at once.
+- **The Claude desktop app:** it doesn't start. It needs a part of Windows that refuses btrfs.
+- **The Recycle Bin of a new account:** Windows says that it is corrupted. The files in it are fine.
 - **Docker Desktop, right after its installation:** when the network doesn't answer, its service can be too late at the
   second start. Later starts work.
 - **Windows Defender:** it used three times more processor time than on NTFS in one measured start. We don't know why.
@@ -82,7 +88,6 @@ All of this was tested on Windows 11, in [virtual machines](#test-machines). Not
 
 ## Not tested yet
 
-- A real computer.
 - A yearly Windows version upgrade.
 - Installing an app from the Microsoft Store.
 - A power cut on a real disk.
@@ -112,14 +117,31 @@ of `tests/benchmark/test.sh`. The server was also doing other work, so they are 
   about ten times longer.
 - **Small files vary a lot.** On an older installation, the same driver created the 10,000 files in 10.6 seconds.
 
+### On a real laptop
+
+This is the first measurement on a real disk, from 29 December 2026. Windows had been
+installed about an hour earlier, on a Crucial P3 Plus NVMe SSD of 1 TB. Chrome and Discord were open, and Windows
+Defender was on. Each number is the median of three rounds.
+
+| Test | btrfs |
+| --- | --- |
+| Create 2,000 files of 4 KB | 467 per s |
+| Read them back | 481 per s |
+| Delete them | 9,785 per s |
+| Write a file of 512 MB, until it is on the disk | 263 MB/s |
+| Read it back | 641 MB/s |
+| Start PowerShell | 1.2 s |
+
+We have no numbers for NTFS on this laptop yet, so we can't say how much of this comes from btrfs.
+
 ## Test machines
 
-Windows always ran in a virtual machine on one of these two computers. Each virtual machine has 4 processors and 3 to
-8 GB of memory.
+Except [on the real laptop](#on-a-real-laptop), Windows ran in a virtual machine on one of these two computers. Each
+virtual machine has 4 processors and 3 to 8 GB of memory.
 
 | | Server | Laptop |
 | --- | --- | --- |
-| Used for | all the results on this page | the first experiments |
+| Used for | the results in virtual machines | the first experiments, and the real installation |
 | Processor | Intel Core i5-13500, 14 cores | Intel Core Ultra 7 155H, 16 cores |
 | Memory | 64 GB | 32 GB |
 | Disk | Samsung PM9A1 NVMe, 512 GB | Samsung 990 EVO Plus NVMe, 2 TB |
