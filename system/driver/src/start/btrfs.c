@@ -20,9 +20,9 @@
 #endif
 
 #include "btrfs_drv.h"
-#include "name-policy.h"
+#include "windows/name-policy.h"
 #include "zstd/lib/common/xxhash.h"
-#include "crc32c.h"
+#include "disk/checksums/crc32c.h"
 #ifndef _MSC_VER
 #include <cpuid.h>
 #else
