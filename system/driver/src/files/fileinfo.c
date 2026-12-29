@@ -5427,9 +5427,9 @@ static NTSTATUS fill_ea_query(fcb* fcb, ccb* ccb, PIO_STACK_LOCATION IrpSp, FILE
 
             RtlUpperString(&s, &s);
 
-            ea = (FILE_FULL_EA_INFORMATION*)fcb->ea_xattr.Buffer;
+            ea = fcb->ea_xattr.Length > 0 ? (FILE_FULL_EA_INFORMATION*)fcb->ea_xattr.Buffer : NULL;
 
-            do {
+            while (ea) {
                 if (ea->EaNameLength == in->EaNameLength &&
                     RtlCompareMemory(ea->EaName, in->EaName, ea->EaNameLength) == ea->EaNameLength) {
                     found = ea;
@@ -5440,7 +5440,7 @@ static NTSTATUS fill_ea_query(fcb* fcb, ccb* ccb, PIO_STACK_LOCATION IrpSp, FILE
                     break;
 
                 ea = (FILE_FULL_EA_INFORMATION*)(((uint8_t*)ea) + ea->NextEntryOffset);
-            } while (true);
+            }
 
             next = next_ea(ffei, out, length, retlen, in->EaNameLength, found ? found->EaValueLength : 0);
             if (!next) {
@@ -5587,7 +5587,9 @@ NTSTATUS __stdcall drv_query_ea(IN PDEVICE_OBJECT DeviceObject, IN PIRP Irp) {
 
     ExAcquireResourceSharedLite(fcb->Header.Resource, true);
 
-    if (fcb->ea_xattr.Length == 0) {
+    // As on NTFS, EAs asked by name come back with no value, even when the file has none. The app service
+    // asks so for the files of a package that came with Windows, and stops at any error.
+    if (fcb->ea_xattr.Length == 0 && !IrpSp->Parameters.QueryEa.EaList) {
         Status = STATUS_NO_EAS_ON_FILE;
         goto end2;
     }
