@@ -189,10 +189,20 @@ This project stands on three programs by **Mark Harmstone**:
 - **[WinBtrfs](https://github.com/maharmstone/btrfs):** the btrfs driver for Windows. Our driver is
   WinBtrfs with our fixes.
 - **[Quibble](https://github.com/maharmstone/quibble):** the boot loader that starts Windows from btrfs.
-  Ours is Quibble with our fixes.
+  Ours is Quibble with [Windows 11 support](https://github.com/maharmstone/quibble/pull/144)
+  by Jorgen Lundman and others, and our fixes.
 - **[Ntfs2btrfs](https://github.com/maharmstone/ntfs2btrfs):** turns an NTFS disk into btrfs. Our
   converter is Ntfs2btrfs with our fixes.
 
-Of these three, this repository only holds our changes.
+The full source of our driver and of our boot loader is here. For the converter, this repository only holds our
+changes.
 
 Windows is a trademark of Microsoft. Microsoft did not make this project.
+
+## Licence
+
+This project is under the [GNU Lesser General Public License](LICENSE) (LGPL), version 3 or later. You may use,
+change and share it. When you share it, built or changed, you must give its source code too. A changed version
+stays under the same licence.
+
+A few parts from other projects keep their own licence. [This list](LICENSES/README.md) names them.
