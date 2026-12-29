@@ -17,6 +17,9 @@ does seven steps:
 7. **Boot entry:** adds "Windows on btrfs" to the computer's own boot list, after the systems that are there. So the
    computer keeps starting what it started before. Only the next start goes to the new Windows by itself.
 
+The first account that signs in is linked to the first user of a Linux: see
+[permissions.md](../../docs/permissions.md).
+
 It has its own boot partition, so it never changes the system files of another Windows or of a Linux. One file may
 change: each Windows keeps a copy of the computer's boot entries in `BCD`, and refreshes it when it starts.
 

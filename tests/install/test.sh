@@ -151,6 +151,7 @@ for log in "$RUN/vm/serial.log" "$RUN/beside/serial.log"; do
     ! grep -aq '^LOADER-START own' "$log" || die "FAIL: Microsoft's loader gave up, and ours took over, see $log"
 done
 grep -q '^fast startup: 0' "$RUN/beside/out/start.txt" || die "FAIL: the installer left Fast Startup on"
+grep -q '^linux user 1000: lab' "$RUN/beside/out/start.txt" || die "FAIL: the account is not linked to Linux's first user"
 if [ -n "${SECURE_BOOT:-}" ]; then
     grep -q '^secure boot: True' "$RUN/beside/out/start.txt" || die "FAIL: Secure Boot is off, see $RUN/beside/out/start.txt"
     ! grep -qi TESTSIGNING "$RUN/beside/out/start.txt" || die "FAIL: Windows runs in test mode"

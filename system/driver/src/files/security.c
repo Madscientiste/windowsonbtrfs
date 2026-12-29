@@ -318,8 +318,10 @@ uint32_t sid_to_uid(PSID sid) {
         uid_map* um = CONTAINING_RECORD(le, uid_map, listentry);
 
         if (RtlEqualSid(sid, um->sid)) {
+            uint32_t uid = um->uid;
+
             ExReleaseResourceLite(&mapping_lock);
-            return um->uid;
+            return uid;
         }
 
         le = le->Flink;
