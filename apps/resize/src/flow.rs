@@ -44,6 +44,12 @@ fn run(volume: &Volume, steps: &[Step], reporter: &Reporter) -> Result<()> {
             name: &format!("Nothing to change: {} has this size already", state.drive),
         });
     }
+    if steps.iter().any(|step| matches!(step, Step::Partition(_))) {
+        let copy = windows::save_table(&state)?;
+        reporter.say(&Event::Step {
+            name: &format!("The old partition table is saved in {}", copy.display()),
+        });
+    }
     for step in steps {
         match *step {
             Step::Partition(size) => partition(volume, &state, size, reporter)?,

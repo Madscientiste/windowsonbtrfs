@@ -14,7 +14,8 @@ does seven steps:
 4. **Driver:** adds our btrfs driver to the new Windows.
 5. **Boot loader:** puts our boot loader on the new boot partition, in front of Microsoft's.
 6. **Settings:** copies an answer file, if the stick has one.
-7. **Boot entry:** adds "Windows on btrfs" to the computer's own boot list.
+7. **Boot entry:** adds "Windows on btrfs" to the computer's own boot list, after the systems that are there. So the
+   computer keeps starting what it started before. Only the next start goes to the new Windows by itself.
 
 It has its own boot partition, so it never changes the system files of another Windows or of a Linux. One file may
 change: each Windows keeps a copy of the computer's boot entries in `BCD`, and refreshes it when it starts.
@@ -58,6 +59,9 @@ wob-install install --disk 0 --free-space 3221225472
 - **`--free-space START`:** installs in the free space that starts at that byte. `disks` prints the number.
 - **`--erase-disk`:** erases the whole disk first.
 - **`--size BYTES`:** uses only that much for the new partitions, and leaves the rest free.
+- **`restore-partitions --disk N --file FILE`:** puts back the partition table from before an installation. The
+  installer keeps it on the stick, as `wob\partition-table-disk0-1.gpt`. A Linux can put it back too, with
+  `sgdisk --load-backup=FILE /dev/DISK`. It only changes the list of partitions, not what is in them.
 - **`--image N`:** picks the Windows edition in the install file. The default is 1.
 
 With `--json`, each line is one JSON object, for a program that shows the progress. Its `event` field is

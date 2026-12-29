@@ -22,6 +22,9 @@ Sizes are rounded down to whole MiB. The tool never moves another partition, and
 others are the same afterwards. It refuses a btrfs that spans several partitions, and a disk with an
 old MBR table.
 
+Before it changes the partition, the tool saves the old partition table in `C:\ProgramData\WindowsOnBtrfs`, and prints
+the name of the file. Copy it to a USB stick. `sgdisk --load-backup=FILE /dev/DISK` puts it back from a Linux.
+
 ## How a shrink stays safe
 
 1. The tool refuses a size below the smallest size before it changes anything.
