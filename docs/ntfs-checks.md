@@ -17,8 +17,9 @@ change.
   disassembly. All files but one have public symbols. `AppXDeploymentServer.dll` has none,
   and was read by hand.
 - **The scan:** `system/driver/ntfs-scan.py` now repeats the search on a whole Windows image, in more
-  places and in any usual letter case. It found 171 more files. All but four are read now: `ntfs.sys`
-  and `refs.sys` are the file systems themselves, and two app files were not in the image. The section
+  places and in any usual letter case. It found 171 more files. All but six are read now: `ntfs.sys`
+  and `refs.sys` are the file systems themselves, two app files were not in the image, and two OneDrive
+  files only have a guess. The section
   "Scanning a new Windows build" explains the scan.
 
 Each entry has an evidence label:
@@ -77,7 +78,9 @@ Defender uses it to skip files it has already scanned.
 
 ## What a person notices, most important first
 
-### Store apps don't install
+### Store apps
+
+They install, because this file gets the answer "NTFS".
 
 **What asks:** `AppXDeploymentServer.dll`, in a part its own log calls `fspolicy.cpp`.
 Evidence: code.
@@ -92,7 +95,7 @@ not in the list, it fails with 0x80073CFD. Microsoft lists that code as
 
 **Why:** a pure name list. No bit can stand for "Btrfs", so a registry change can't help.
 
-**What a person sees:** "Windows cannot deploy to path ... of file system type Btrfs".
+**What a person sees without that answer:** "Windows cannot deploy to path ... of file system type Btrfs".
 On a new Windows, the taskbar never appears. Measured.
 
 **Best fix:** answer "NTFS" to this file, as the driver does now. Measured on a converted Windows:
@@ -131,7 +134,8 @@ screen.
 **What a person sees:** without the answer "NTFS", the UAC prompt could not raise rights
 (the driver's own comment). It works today.
 
-**Test:** `Start-Process cmd -Verb RunAs`, by hand. Expected: the prompt shows.
+**Test:** `Start-Process cmd -Verb RunAs`, by hand. Expected: the prompt shows. `tests/ntfs-checks` tries another function
+of `mpr.dll` by itself.
 
 ### Windows Search
 
@@ -149,12 +153,12 @@ Search decides about the change journal in another way: `IsUsnJournalSupportedFo
 reads the volume's "supports a change journal" flag. That is the right way to ask, and our
 driver does not set the flag.
 
-**Best answer:** "Btrfs". Answering "NTFS" would send Search into the NTFS path.
+**Best fix:** keep "Btrfs". Answering "NTFS" would send Search into the NTFS path.
 
 **Test:** `tests/ntfs-checks` starts the service, and it must still run after 20 seconds. Windows itself
 starts it about 3 minutes after a boot. Before that, `Get-Service WSearch` shows "stopped", which is normal.
 
-### SysMain stopped
+### SysMain
 
 **What asks:** `sysmain.dll`, in `PfsVolumeGetInfo` and `DvcInfoGetFileSystemInfo`.
 Evidence: code.
@@ -303,9 +307,9 @@ the NTFS checker never runs.
 driver refuses both. Settings also refuses to mount a volume into a folder unless the
 folder is on NTFS or ReFS.
 
-**What a person sees:** Shrink Volume is greyed out, and C: can't grow.
+**What a person sees:** Shrink Volume is greyed out, and Disk Management can't grow C:.
 
-**Best fix:** keep "Btrfs". Growing is a real feature to add to the driver later.
+**Best fix:** keep "Btrfs". [`wob-resize`](../apps/resize/README.md) shrinks and grows C: instead.
 
 **Test:** `Get-PartitionSupportedSize -DriveLetter C`. Expected: a clear error or no
 change, never a resize.
@@ -537,8 +541,9 @@ OneDrive's. In the kernel files searched,
 Keep option 1, as a data-driven allow list. Add option 3 where a feature is cheap and
 proven to matter. Don't take option 2.
 
-The allow list stays short: 8 files out of 72. Each entry has a reason and a test. Every
-other file gets the true answer, and the true answer is the safe one.
+The allow list stays short: 8 files out of 72. Each entry has a reason. Four have a
+test, and the other four say why they have none. Every other file gets the true answer, and the true
+answer is the safe one.
 
 Later, a change journal would help Search, backups and sync tools.
 
@@ -624,5 +629,6 @@ trusts that folder. `tests/ntfs-scan` tests the scan on small made-up files.
 - **Danger of "NTFS" for shadow copies, BitLocker and Reset:** reasoning, not tested.
 - **Visible effect of the lock screen widget check:** a guess.
 - **What the filters do on btrfs if they get 2 or 28:** reasoning from their code, never tried.
+- **Two OneDrive files:** `FileSyncConfig.exe` and `Microsoft.SharePoint.dll` only have a guess.
 - **Four files are not read:** `ntfs.sys` and `refs.sys` are the file systems themselves. Two app files
   were not in the image.
