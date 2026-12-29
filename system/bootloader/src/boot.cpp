@@ -5242,7 +5242,7 @@ end2:
     return Status;
 }
 
-// Starts Microsoft's boot manager, which sits beside Quibble. It finds the saved session in its own
+// Starts Microsoft's boot manager. It finds the saved session in its own
 // settings, and its resume loader reads the hibernation file through our btrfs driver. Only returns
 // if that fails.
 static EFI_STATUS chain_to_bootmgr(EFI_BOOT_SERVICES* bs, EFI_HANDLE image_handle) {
@@ -5262,18 +5262,160 @@ static EFI_STATUS chain_to_bootmgr(EFI_BOOT_SERVICES* bs, EFI_HANDLE image_handl
     if (EFI_ERROR(Status))
         return Status;
 
-    Status = create_file_device_path(bs, device_path, L"\\EFI\\Microsoft\\Boot\\bootmgfw-microsoft.efi", &dp);
-    if (EFI_ERROR(Status))
-        return Status;
+    // The first name is for a disk where Quibble sits in the place of Microsoft's file. Our installer leaves that
+    // file alone, because Windows replaces it when it updates its boot manager.
+    static const wchar_t* const names[] = { L"\\EFI\\Microsoft\\Boot\\bootmgfw-microsoft.efi",
+                                            L"\\EFI\\Microsoft\\Boot\\bootmgfw.efi" };
 
-    Status = bs->LoadImage(false, image_handle, dp, NULL, 0, &h);
-    bs->FreePool(dp);
+    for (const wchar_t* name : names) {
+        Status = create_file_device_path(bs, device_path, name, &dp);
+        if (EFI_ERROR(Status))
+            return Status;
+
+        Status = bs->LoadImage(false, image_handle, dp, NULL, 0, &h);
+        bs->FreePool(dp);
+        if (Status != EFI_NOT_FOUND)
+            break;
+    }
+
     if (EFI_ERROR(Status)) {
         print_error("LoadImage", Status);
         return Status;
     }
 
     return bs->StartImage(h, NULL, NULL);
+}
+
+// Our Windows driver reads this note: which btrfs volume Windows starts from, and which subvolume. Microsoft's
+// loader only passes on a partition. The note lives in the firmware's memory until the next restart.
+static const wchar_t boot_note_name[] = L"WindowsOnBtrfsVolume";
+static const EFI_GUID boot_note_guid = { 0x6d0a7f15, 0x2b43, 0x4c9e, { 0x8f, 0x61, 0x0e, 0x57, 0xb2, 0x94, 0xd8, 0x3c } };
+
+static void remove_boot_note() {
+    systable->RuntimeServices->SetVariable((CHAR16*)boot_note_name, (EFI_GUID*)&boot_note_guid, 0, 0, NULL);
+}
+
+static EFI_STATUS leave_boot_note(const char* arc_name, uint64_t subvol) {
+    static const char prefix[] = "btrfs(";
+    struct {
+        uint8_t uuid[16];
+        uint64_t subvol;
+    } note = {};
+
+    if (strnicmp(arc_name, prefix, sizeof(prefix) - 1))
+        return EFI_UNSUPPORTED;
+
+    const char* s = arc_name + sizeof(prefix) - 1;
+
+    for (unsigned int digits = 0; digits < 32; s++) {
+        uint8_t v;
+
+        if (*s >= '0' && *s <= '9')
+            v = *s - '0';
+        else if (*s >= 'a' && *s <= 'f')
+            v = *s - 'a' + 10;
+        else if (*s >= 'A' && *s <= 'F')
+            v = *s - 'A' + 10;
+        else if (*s == '-')
+            continue;
+        else
+            return EFI_INVALID_PARAMETER;
+
+        note.uuid[digits / 2] = (uint8_t)(note.uuid[digits / 2] << 4 | v);
+        digits++;
+    }
+
+    note.subvol = subvol;
+
+    // A variable that something else left under this name can have other attributes, and would refuse ours.
+    remove_boot_note();
+
+    return systable->RuntimeServices->SetVariable((CHAR16*)boot_note_name, (EFI_GUID*)&boot_note_guid,
+                                                   EFI_VARIABLE_BOOTSERVICE_ACCESS | EFI_VARIABLE_RUNTIME_ACCESS,
+                                                   sizeof(note), &note);
+}
+
+// With Secure Boot on, Microsoft's loader refuses our driver unless the owner of this PC signed a policy that
+// names it. See system/driver/policy.
+static bool microsoft_trusts_driver(EFI_BOOT_SERVICES* bs, EFI_HANDLE image_handle) {
+    EFI_GUID guid = EFI_LOADED_IMAGE_PROTOCOL_GUID;
+    EFI_GUID guid2 = SIMPLE_FILE_SYSTEM_PROTOCOL;
+    EFI_LOADED_IMAGE_PROTOCOL* image;
+    EFI_FILE_IO_INTERFACE* fs;
+    EFI_FILE_HANDLE root, file;
+
+    if (!sig_secure_boot())
+        return true;
+
+    if (EFI_ERROR(bs->HandleProtocol(image_handle, &guid, (void**)&image)) ||
+        EFI_ERROR(bs->HandleProtocol(image->DeviceHandle, &guid2, (void**)&fs)) ||
+        EFI_ERROR(fs->OpenVolume(fs, &root)))
+        return false;
+
+    EFI_STATUS Status = open_file(root, &file, L"EFI\\Microsoft\\Boot\\CiPolicies\\Active\\{6D0A7F15-2B43-4C9E-8F61-0E57B294D83C}.cip");
+    root->Close(root);
+    if (EFI_ERROR(Status))
+        return false;
+
+    file->Close(file);
+    return true;
+}
+
+// A snapshot that hibernated keeps its session while another Windows changes the disk. Microsoft's loader would
+// resume it. We can't wipe it either: a snapshot can share the blocks of its file with others.
+static bool snapshot_sleeps(EFI_FILE_IO_INTERFACE* fs) {
+    EFI_STATUS Status;
+    EFI_FILE_HANDLE root, file;
+    char signature[4] = {};
+    UINTN size = sizeof(signature);
+
+    if (EFI_ERROR(fs->OpenVolume(fs, &root)))
+        return true;
+
+    Status = root->Open(root, &file, (CHAR16*)L"hiberfil.sys", EFI_FILE_MODE_READ, 0);
+    root->Close(root);
+    if (Status == EFI_NOT_FOUND)
+        return false;
+    if (EFI_ERROR(Status))
+        return true;
+
+    Status = file->Read(file, &size, signature);
+    file->Close(file);
+
+    return EFI_ERROR(Status) || !memcmp(signature, "HIBR", 4) || !memcmp(signature, "RSTR", 4);
+}
+
+// Lets Microsoft's own loader start Windows, so that Windows gets all it does: the hypervisor, processor fixes,
+// a random kernel address, the TPM's record. It only returns when it could not start.
+static EFI_STATUS start_with_microsoft(EFI_BOOT_SERVICES* bs, EFI_HANDLE image_handle, EFI_HANDLE fs_handle,
+                                       EFI_FILE_IO_INTERFACE* fs, const char* arc_name, uint64_t subvol) {
+    EFI_STATUS Status;
+    EFI_GUID guid = EFI_OPEN_SUBVOL_GUID;
+    EFI_OPEN_SUBVOL_PROTOCOL* open_subvol;
+
+    Status = bs->HandleProtocol(fs_handle, &guid, (void**)&open_subvol);
+    if (EFI_ERROR(Status))
+        return Status;
+
+    Status = open_subvol->ShowSubvol(open_subvol, subvol);
+
+    if (!EFI_ERROR(Status) && subvol != 0 && snapshot_sleeps(fs)) {
+        print_string("This snapshot was hibernated, and the disk may have changed since. It starts fresh.\n");
+        Status = EFI_ABORTED;
+    }
+
+    if (!EFI_ERROR(Status))
+        Status = leave_boot_note(arc_name, subvol);
+
+    if (!EFI_ERROR(Status)) {
+        sig_serial("LOADER-START microsoft\r\n");
+        Status = chain_to_bootmgr(bs, image_handle);
+    }
+
+    remove_boot_note();
+    open_subvol->ShowSubvol(open_subvol, 0);
+
+    return Status;
 }
 
 // Reads the start of Windows' hibernation file. It begins with HIBR while a session waits in the file,
@@ -5862,6 +6004,17 @@ static void EFIAPI stack_changed(EFI_BOOT_SERVICES* bs, EFI_HANDLE image_handle)
         bs->CloseProtocol(fs_handle, &guid, image_handle, NULL);
         bs->WaitForEvent(1, &systable->ConIn->WaitForKey, &Event);
         return;
+    }
+
+    if (has_option(opt->options, "MSLOADER")) {
+        if (microsoft_trusts_driver(bs, image_handle)) {
+            Status = start_with_microsoft(bs, image_handle, fs_handle, fs, arc_name, cmdline.subvol);
+            print_error("start_with_microsoft", Status);
+            print_string("Microsoft's loader could not start Windows, so ours does.\n");
+        } else
+            print_string("Secure Boot is on without our driver policy, so our own loader starts Windows.\n");
+
+        sig_serial("LOADER-START own\r\n");
     }
 
     if (cmdline.subvol != 0) {

@@ -48,8 +48,15 @@ typedef EFI_STATUS (EFIAPI* EFI_OPEN_SUBVOL_FUNC) (
     OUT EFI_FILE_HANDLE* File
 );
 
+/* Not part of upstream Quibble: OpenVolume then shows this subvolume as the whole disk. 0 is the default one. */
+typedef EFI_STATUS (EFIAPI* EFI_SHOW_SUBVOL_FUNC) (
+    IN EFI_OPEN_SUBVOL_PROTOCOL* This,
+    IN UINT64 Subvol
+);
+
 typedef struct _EFI_OPEN_SUBVOL_PROTOCOL {
     EFI_OPEN_SUBVOL_FUNC OpenSubvol;
+    EFI_SHOW_SUBVOL_FUNC ShowSubvol;
 } EFI_OPEN_SUBVOL_PROTOCOL;
 
 /* Not part of upstream Quibble: lists the subvolumes, so the menu can offer the snapshots. */
