@@ -2695,21 +2695,17 @@ static NTSTATUS unlock_volume(device_extension* Vcb, PIRP Irp) {
 }
 
 // Lets go of a volume, so that Windows mounts it again from the disk. Files that are still open keep the old one.
-NTSTATUS drop_volume(device_extension* Vcb, PIRP Irp) {
+// newvpb is what Windows mounts it on: memory for a VPB, which belongs to this function from here on.
+NTSTATUS drop_volume(device_extension* Vcb, PVPB newvpb, PIRP Irp) {
     PDEVICE_OBJECT devobj = Vcb->Vpb->RealDevice;
     PDEVICE_OBJECT voldev = Vcb->devobj;
     NTSTATUS Status = STATUS_SUCCESS;
     KIRQL irql;
-    PVPB newvpb;
     bool free_newvpb = false;
 
-    if (Vcb->Vpb != devobj->Vpb)
+    if (Vcb->Vpb != devobj->Vpb) {
+        ExFreePool(newvpb);
         return STATUS_SUCCESS;
-
-    newvpb = ExAllocatePoolWithTag(NonPagedPool, sizeof(VPB), ALLOC_TAG);
-    if (!newvpb) {
-        ERR("out of memory\n");
-        return STATUS_INSUFFICIENT_RESOURCES;
     }
 
     RtlZeroMemory(newvpb, sizeof(VPB));
@@ -2744,6 +2740,14 @@ NTSTATUS drop_volume(device_extension* Vcb, PIRP Irp) {
     flush_fcb_caches(Vcb);
 
     ExReleaseResourceLite(&Vcb->tree_lock);
+
+    // The volume device belongs to the next mount. This one may stay much longer, for its open files.
+    if (Vcb->vde) {
+        if (Vcb->vde->mounted_device == voldev)
+            Vcb->vde->mounted_device = NULL;
+
+        Vcb->vde = NULL;
+    }
 
     IoAcquireVpbSpinLock(&irql);
 
@@ -2819,11 +2823,20 @@ static NTSTATUS invalidate_volumes(PIRP Irp) {
         device_extension* Vcb = CONTAINING_RECORD(le, device_extension, list_entry);
 
         if (Vcb->Vpb && Vcb->Vpb->RealDevice == devobj) {
+            PVPB newvpb;
+
             // Already going: its last close frees it, maybe at this moment.
             if (Vcb->removing)
                 break;
 
-            Status = drop_volume(Vcb, Irp);
+            newvpb = ExAllocatePoolWithTag(NonPagedPool, sizeof(VPB), ALLOC_TAG);
+            if (!newvpb) {
+                ERR("out of memory\n");
+                Status = STATUS_INSUFFICIENT_RESOURCES;
+                goto end;
+            }
+
+            Status = drop_volume(Vcb, newvpb, Irp);
             if (!NT_SUCCESS(Status))
                 goto end;
 

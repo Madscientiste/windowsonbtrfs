@@ -38,7 +38,7 @@ static BOOLEAN __stdcall fast_query_basic_info(PFILE_OBJECT FileObject, BOOLEAN 
 
     fcb = FileObject->FsContext;
 
-    if (!fcb) {
+    if (!fcb || fcb->Vcb->stale) {
         FsRtlExitFileSystem();
         return false;
     }
@@ -115,7 +115,7 @@ static BOOLEAN __stdcall fast_query_standard_info(PFILE_OBJECT FileObject, BOOLE
     fcb = FileObject->FsContext;
     ccb = FileObject->FsContext2;
 
-    if (!fcb) {
+    if (!fcb || fcb->Vcb->stale) {
         FsRtlExitFileSystem();
         return false;
     }
@@ -214,7 +214,7 @@ static BOOLEAN __stdcall fast_io_query_network_open_info(PFILE_OBJECT FileObject
 
     fcb = FileObject->FsContext;
 
-    if (!fcb || fcb == fcb->Vcb->volume_fcb) {
+    if (!fcb || fcb == fcb->Vcb->volume_fcb || fcb->Vcb->stale) {
         FsRtlExitFileSystem();
         return false;
     }
@@ -578,13 +578,28 @@ static void __stdcall fast_io_release_for_create_section(_In_ PFILE_OBJECT FileO
     ExReleaseResourceLite(&fcb->Vcb->tree_lock);
 }
 
+// The cache still has what a stale volume had before sleep. Without the fast way, dispatch refuses the read.
+static bool is_stale(PFILE_OBJECT FileObject) {
+    fcb* fcb = FileObject->FsContext;
+
+    return fcb && fcb->Vcb->stale;
+}
+
+static BOOLEAN __stdcall fast_io_read(PFILE_OBJECT FileObject, PLARGE_INTEGER FileOffset, ULONG Length, BOOLEAN Wait, ULONG LockKey, PVOID Buffer, PIO_STATUS_BLOCK IoStatus, PDEVICE_OBJECT DeviceObject) {
+    return !is_stale(FileObject) && FsRtlCopyRead(FileObject, FileOffset, Length, Wait, LockKey, Buffer, IoStatus, DeviceObject);
+}
+
+static BOOLEAN __stdcall fast_io_mdl_read(PFILE_OBJECT FileObject, PLARGE_INTEGER FileOffset, ULONG Length, ULONG LockKey, PMDL* MdlChain, PIO_STATUS_BLOCK IoStatus, PDEVICE_OBJECT DeviceObject) {
+    return !is_stale(FileObject) && FsRtlMdlReadDev(FileObject, FileOffset, Length, LockKey, MdlChain, IoStatus, DeviceObject);
+}
+
 void init_fast_io_dispatch(FAST_IO_DISPATCH** fiod) {
     RtlZeroMemory(&FastIoDispatch, sizeof(FastIoDispatch));
 
     FastIoDispatch.SizeOfFastIoDispatch = sizeof(FAST_IO_DISPATCH);
 
     FastIoDispatch.FastIoCheckIfPossible = fast_io_check_if_possible;
-    FastIoDispatch.FastIoRead = FsRtlCopyRead;
+    FastIoDispatch.FastIoRead = fast_io_read;
     FastIoDispatch.FastIoWrite = fast_io_write;
     FastIoDispatch.FastIoQueryBasicInfo = fast_query_basic_info;
     FastIoDispatch.FastIoQueryStandardInfo = fast_query_standard_info;
@@ -596,7 +611,7 @@ void init_fast_io_dispatch(FAST_IO_DISPATCH** fiod) {
     FastIoDispatch.ReleaseFileForNtCreateSection = fast_io_release_for_create_section;
     FastIoDispatch.FastIoQueryNetworkOpenInfo = fast_io_query_network_open_info;
     FastIoDispatch.AcquireForModWrite = fast_io_acquire_for_mod_write;
-    FastIoDispatch.MdlRead = FsRtlMdlReadDev;
+    FastIoDispatch.MdlRead = fast_io_mdl_read;
     FastIoDispatch.MdlReadComplete = FsRtlMdlReadCompleteDev;
     FastIoDispatch.PrepareMdlWrite = fast_io_prepare_mdl_write;
     FastIoDispatch.MdlWriteComplete = FsRtlMdlWriteCompleteDev;

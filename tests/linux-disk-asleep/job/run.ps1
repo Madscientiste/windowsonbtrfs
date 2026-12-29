@@ -91,5 +91,7 @@ $text = [Text.Encoding]::ASCII.GetBytes("a new big file`n")
 $wrong = 0
 for ($i = 0; $i -lt $big.Length; $i += 40009) { if ($big[$i] -ne $text[$i % $text.Length]) { $wrong++ } }
 Say "big file: $($big.Length) bytes, $(if ($wrong) { "$wrong wrong" } else { 'all new' })"
-Say "file that was open: $(try { $open.Position = 40000000; $open.Read($buf, 0, $buf.Length) | Out-Null; 'READ' } catch { 'refused' })"
+foreach ($at in 0, 40000000) { # Windows still has the start in memory
+    Say "file that was open, at $($at): $(try { $open.Position = $at; $open.Read($buf, 0, $buf.Length) | Out-Null; "read $($buf[0])" } catch { 'refused' })"
+}
 Say "write after sleep: $(Try-Write $d)"
