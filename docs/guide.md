@@ -229,7 +229,7 @@ Without it, the command stops, and the error does not say why.
 SECURE_BOOT=1 tests/install/test.sh win11-btrfs-sb
 ```
 
-These keys are for test VMs only. [The installer's page](../apps/installer/README.md#make-a-stick) says which
+These keys are for test VMs only. [The installer's page](../apps/installer/README.md#secure-boot-and-the-first-start) says which
 files go on a stick.
 
 ## When Windows doesn't start
