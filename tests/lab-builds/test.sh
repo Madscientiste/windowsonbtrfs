@@ -15,6 +15,9 @@ mkdir -p "$RUN_DIR/out" "$RUN_DIR/tpm"
 echo exit-ok >"$RUN_DIR/out/status.txt"
 qemu-img create -q -f qcow2 -b "$LAB/vms/$2/disk.qcow2" -F qcow2 "$RUN_DIR/disk.qcow2"
 cp "$3/btrfs.sys" "$RUN_DIR/vars.fd" # shows which driver the VM got
+# Another run that is faster, for the test of two runs at once.
+[ -z "${FASTER:-}" ] || { mkdir -p "$LAB/vms/$FASTER"; echo theirs >"$LAB/vms/$FASTER/vars.fd"; }
+[ ! -e "$LAB/break-windows" ]
 SH
 cat >"$TMP/root/tools/lab/update-bootloader.sh" <<'SH'
 #!/usr/bin/env bash
@@ -56,6 +59,19 @@ qemu-img create -q -f qcow2 -b "$LAB/vms/base-one/disk.qcow2" -F qcow2 "$LAB/vms
 ! BUILD=one update || fail "it replaced a VM that another VM needs"
 grep -q "top is made from base-one" "$TMP/log" || fail "it did not name the VM in the way"
 holds base-one changed
+
+ln -s "$LAB" "$TMP/link"
+! LAB="$TMP/link" BUILD=one update || fail "it missed the VM on top, with another path to the lab"
+
+build -four fourth
+! FASTER=base-four BUILD=four update || fail "it took a VM that another run had just made"
+holds base-four theirs
+touch "$LAB/break-windows"
+! BUILD=two update || fail "it worked although Windows failed"
+holds base-two second
+rm "$LAB/break-windows"
+! BUILD=a/b update || fail "it took a name with a slash"
+grep -q "can only have" "$TMP/log" || fail "it did not say what is wrong with the name"
 
 rm "$LAB/bootloader-two/quibble.efi"
 ! BUILD=two update || fail "it worked without a boot loader"

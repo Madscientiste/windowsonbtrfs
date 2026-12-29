@@ -6,6 +6,9 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 
 die() { echo "error: $*" >&2; exit 1; }
 
+# BUILD becomes a part of folder names.
+case "${BUILD:-}" in *[!A-Za-z0-9._-]*) die "BUILD=$BUILD can only have letters, digits, dots, dashes and underscores" ;; esac
+
 # Every worktree shares the main checkout's .lab. A worktree's own path can also be too long:
 # Linux refuses a socket path over 107 characters.
 if [ -z "${LAB:-}" ]; then
@@ -86,17 +89,24 @@ pack_winbtrfs() {
 # on_btrfs VM: whether this base VM starts from btrfs. Only those have a freeldr.ini.
 on_btrfs() { [ -f "$LAB/vms/$1/freeldr.ini" ]; }
 
-# make_room VM: stops if the base VM exists, except when the same BUILD made it. Then it removes the old one.
-make_room() {
-    local dir="$LAB/vms/$1" disk
+# can_replace VM: stops if the base VM exists, except when the same BUILD made it and no other VM is made from it.
+can_replace() {
+    local dir="$LAB/vms/$1" disk backing
     [ -e "$dir" ] || return 0
     [ -n "${BUILD:-}" ] || die "$1 already exists. Give your build a name with BUILD=NAME, or remove that VM if you made it"
     [ "$(cat "$dir/build" 2>/dev/null)" = "$BUILD" ] || die "$1 already exists, and BUILD=$BUILD did not make it"
     for disk in "$LAB"/vms/*/disk.qcow2; do
-        [ "$(qemu-img info -U --output=json "$disk" | jq -r '."backing-filename" // empty')" != "$dir/disk.qcow2" ] ||
+        [ -e "$disk" ] || continue
+        backing="$(qemu-img info -U --output=json "$disk" | jq -r '."full-backing-filename" // empty')" || die "can't read $disk"
+        [ ! "$backing" -ef "$dir/disk.qcow2" ] ||
             die "$(basename "$(dirname "$disk")") is made from $1: remove it first"
     done
-    rm -rf "$dir"
+}
+
+# make_room VM: removes the base VM, if can_replace allows it.
+make_room() {
+    can_replace "$1"
+    rm -rf "${LAB:?}/vms/${1:?}"
 }
 
 # find_windows DISK.qcow2: sets WIN_NUMBER, WIN_START and WIN_SIZE to the first partition of the type "basic data",

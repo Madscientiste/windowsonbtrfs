@@ -36,7 +36,7 @@ All worktrees and all agents on a computer use the same `.lab` folder, in the ma
 
 - **Other agents' work:** never change or remove a VM, a build or a run that you did not make. If one is in your way, say
   so.
-- **Your builds:** name them after your branch, and build both parts with that name:
+- **Your builds:** name them after your branch, with a dash instead of a slash, and build both parts with that name:
 
   ```sh
   BUILD=sleep-fix cargo wob build driver
