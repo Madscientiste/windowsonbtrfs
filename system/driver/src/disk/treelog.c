@@ -1364,6 +1364,9 @@ static NTSTATUS replay_file(device_extension* Vcb, log_tree* t, log_pos pos, PIR
     RtlCopyMemory(&fcb->inode_item, ii, sizeof(struct btrfs_inode_item));
     fcb->inode_item.nbytes = nbytes;
 
+    // The flush would stamp them with the logged sequence, which Linux raised for the new data.
+    purge_kernel_eas(fcb);
+
     Status = excise_extents(Vcb, fcb, sector_align(ii->size, Vcb->superblock.sectorsize), WHOLE_FILE, Irp, NULL);
     if (!NT_SUCCESS(Status))
         goto end;
