@@ -2,13 +2,13 @@
 # Start a small Linux on a lab VM's disk and run a script in it, to see what a real Linux kernel makes of our btrfs.
 # Usage: tools/lab/linux-vm.sh DISK.qcow2 SCRIPT [OUT]   (the Windows VM must be off; Linux may change the disk)
 # The Windows partition is $WINDOWS, not mounted yet. What SCRIPT writes to /dev/vdb ends up in the file OUT.
-# "linux-vm.sh prepare" only makes the kernel and the first files of that Linux, in .lab/cache/linux-vm.
+# "linux-vm.sh prepare" only makes the kernel and the first files of that Linux, in .lab/cache/linux-vm-2.
 # SCRIPT's text goes to this script's output, kernel messages included. The exit code is SCRIPT's.
 set -euo pipefail
 . "$(dirname "$0")/env.sh"
 DISK="${1:?usage: linux-vm.sh DISK.qcow2 SCRIPT [OUT]}"
 [ "$DISK" = prepare ] || SCRIPT="${2:?usage: linux-vm.sh DISK.qcow2 SCRIPT [OUT]}"
-CACHE="$LAB/cache/linux-vm"
+CACHE="$LAB/cache/linux-vm-2"
 if [ ! -f "$CACHE/base.cpio" ]; then
     mkdir -p "$CACHE"
     docker run --rm --cpus 2 -v "$CACHE:/out" debian:trixie bash -euc '
@@ -20,7 +20,7 @@ if [ ! -f "$CACHE/base.cpio" ]; then
         dpkg-deb -x linux-image-*.deb k
         mkdir -p r/{bin,mod,proc,sys,dev,mnt,tmp}
         cp /bin/busybox r/bin/
-        for m in xor raid6_pq libcrc32c blake2b_generic xxhash_generic btrfs virtio_blk; do
+        for m in xor raid6_pq libcrc32c blake2b_generic xxhash_generic btrfs exfat virtio_blk; do
             find k -name "$m.ko.xz" -exec sh -c "xz -dc \$1 >r/mod/$m.ko" _ {} \;
         done
         (cd r && find . | cpio -o -H newc --quiet) >/out/base.cpio.new
