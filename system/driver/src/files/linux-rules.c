@@ -12,6 +12,11 @@
 #define SE_GROUP_USE_FOR_DENY_ONLY 0x00000010
 #endif
 
+#ifndef SE_GROUP_OWNER
+#define SE_GROUP_ENABLED 0x00000004
+#define SE_GROUP_OWNER 0x00000008
+#endif
+
 // What a new file gets from the file that it replaces.
 typedef struct {
     uint32_t uid;
@@ -36,7 +41,8 @@ static ACCESS_MASK rights(uint32_t rwx, bool is_dir, ACCESS_MASK always) {
     if (rwx & 4)
         mask |= FILE_READ_DATA | FILE_READ_EA | (is_dir ? 0 : FILE_EXECUTE);
 
-    if (rwx & 2)
+    // In a folder, Linux wants "x" too before anybody adds or removes a name.
+    if (rwx & 2 && (!is_dir || rwx & 1))
         mask |= FILE_WRITE_DATA | FILE_APPEND_DATA | FILE_WRITE_EA | FILE_WRITE_ATTRIBUTES | DELETE | (is_dir ? FILE_DELETE_CHILD : 0);
 
     if (rwx & 1 && is_dir)
@@ -46,9 +52,13 @@ static ACCESS_MASK rights(uint32_t rwx, bool is_dir, ACCESS_MASK always) {
 }
 
 // What a folder passes on. In Linux, whoever may not enter a folder can't reach the files in it. Windows does not look
-// at the folders above a file, so the file itself has to refuse.
-static ACCESS_MASK inside(uint32_t rwx, ACCESS_MASK mask) {
+// at the folders above a file, so the file itself has to refuse. In a sticky folder, such as /tmp, only the owner of
+// a file deletes or moves it.
+static ACCESS_MASK inside(uint32_t rwx, ACCESS_MASK mask, bool sticky) {
     RtlMapGenericMask(&mask, IoGetFileObjectGenericMapping());
+
+    if (sticky)
+        mask &= ~DELETE;
 
     return rwx & 1 ? mask : mask & ALWAYS_ALLOWED;
 }
@@ -66,11 +76,12 @@ static ACCESS_ALLOWED_ACE* add_ace(ACL* acl, ACCESS_ALLOWED_ACE* to, PSID sid, A
     return (ACCESS_ALLOWED_ACE*)((uint8_t*)to + to->Header.AceSize);
 }
 
-// One entry for the file or folder itself, and one that a folder passes on.
-static ACCESS_ALLOWED_ACE* add_rights(ACL* acl, ACCESS_ALLOWED_ACE* to, PSID sid, uint32_t rwx, bool is_dir, ACCESS_MASK always) {
-    to = add_ace(acl, to, sid, rights(rwx, is_dir, always), 0);
+// One entry for the file or folder itself, and one that a folder passes on. drop is what the entry itself may not do.
+static ACCESS_ALLOWED_ACE* add_rights(ACL* acl, ACCESS_ALLOWED_ACE* to, PSID sid, uint32_t rwx, bool is_dir, ACCESS_MASK always,
+                                      ACCESS_MASK drop, bool sticky) {
+    to = add_ace(acl, to, sid, rights(rwx, is_dir, always) & ~drop, 0);
 
-    return is_dir ? add_ace(acl, to, sid, inside(rwx, FILE_ALL_ACCESS), INHERITED | INHERIT_ONLY_ACE) : to;
+    return is_dir ? add_ace(acl, to, sid, inside(rwx, FILE_ALL_ACCESS, sticky), INHERITED | INHERIT_ONLY_ACE) : to;
 }
 
 // Gives the rules of the folder, without the rights that the mode refuses. Only the owner and the group can get more.
@@ -78,6 +89,8 @@ static ACCESS_ALLOWED_ACE* add_rights(ACL* acl, ACCESS_ALLOWED_ACE* to, PSID sid
 NTSTATUS linux_rules_acl(fcb* fcb, ACL* dacl, PSID owner, PSID group, ACL** out) {
     bool is_dir = fcb->type == BTRFS_FT_DIR;
     uint32_t mode = fcb->inode_item.mode;
+    bool sticky = is_dir && mode & S_ISVTX;
+    ACCESS_MASK not_owner = sticky ? FILE_DELETE_CHILD : 0; // the owner of a sticky folder still deletes in it
     ULONG size;
     ACL* acl;
     ACCESS_ALLOWED_ACE* to;
@@ -122,7 +135,7 @@ NTSTATUS linux_rules_acl(fcb* fcb, ACL* dacl, PSID owner, PSID group, ACL** out)
 
                 if (!(from->AceFlags & INHERIT_ONLY_ACE)) {
                     RtlMapGenericMask(&to->Mask, IoGetFileObjectGenericMapping());
-                    to->Mask &= rights(rwx, is_dir, ALWAYS_ALLOWED);
+                    to->Mask &= rights(rwx, is_dir, ALWAYS_ALLOWED) & ~not_owner;
 
                     if (from->AceFlags & INHERITED) {
                         to->Header.AceFlags &= ~(INHERITED | NO_PROPAGATE_INHERIT_ACE);
@@ -136,22 +149,22 @@ NTSTATUS linux_rules_acl(fcb* fcb, ACL* dacl, PSID owner, PSID group, ACL** out)
                 }
 
                 if (to->Header.AceFlags & INHERIT_ONLY_ACE)
-                    to->Mask = inside(rwx, to->Mask);
+                    to->Mask = inside(rwx, to->Mask, sticky);
             }
 
             to = (ACCESS_ALLOWED_ACE*)((uint8_t*)to + from->AceSize);
             acl->AceCount++;
         }
     } else {
-        to = add_rights(acl, to, SeExports->SeLocalSystemSid, 7, is_dir, FILE_ALL_ACCESS);
-        to = add_rights(acl, to, SeExports->SeAliasAdminsSid, 7, is_dir, FILE_ALL_ACCESS);
-        to = add_rights(acl, to, SeExports->SeWorldSid, mode & 7, is_dir, ALWAYS_ALLOWED);
+        to = add_rights(acl, to, SeExports->SeLocalSystemSid, 7, is_dir, FILE_ALL_ACCESS, 0, false);
+        to = add_rights(acl, to, SeExports->SeAliasAdminsSid, 7, is_dir, FILE_ALL_ACCESS, 0, false);
+        to = add_rights(acl, to, SeExports->SeWorldSid, mode & 7, is_dir, ALWAYS_ALLOWED, not_owner, sticky);
     }
 
     if (!is_root_sid(owner))
-        to = add_rights(acl, to, owner, (mode >> 6) & 7, is_dir, OWNER_ALLOWED);
+        to = add_rights(acl, to, owner, (mode >> 6) & 7, is_dir, OWNER_ALLOWED, 0, sticky);
 
-    to = add_rights(acl, to, group, (mode >> 3) & 7, is_dir, ALWAYS_ALLOWED);
+    to = add_rights(acl, to, group, (mode >> 3) & 7, is_dir, ALWAYS_ALLOWED, not_owner, sticky);
 
     acl->AclSize = (USHORT)((uint8_t*)to - (uint8_t*)acl);
     *out = acl;
@@ -331,7 +344,8 @@ void remember_identity(file_ref* fileref) {
 }
 
 // A new file gets a name in parent. replaced is the file that had the name until now, or NULL.
-void inherit_identity(fcb* fcb, struct _fcb* parent, PUNICODE_STRING name, struct _fcb* replaced, bool keep_sd) {
+void inherit_identity(fcb* fcb, struct _fcb* parent, PUNICODE_STRING name, struct _fcb* replaced, bool keep_sd,
+                      KPROCESSOR_MODE processor_mode) {
     linux_identity id;
     WCHAR short_buf[13], long_buf[64];
     UNICODE_STRING short_name = { 0, sizeof(short_buf), short_buf }, long_name = { 0, sizeof(long_buf), long_buf };
@@ -356,6 +370,13 @@ void inherit_identity(fcb* fcb, struct _fcb* parent, PUNICODE_STRING name, struc
         if (!found || len != sizeof(id))
             return;
     }
+
+    // As a new file in Linux: it gets only an owner and a group that its maker could give it with chown.
+    if (!NT_SUCCESS(linux_change_allowed(fcb, WRITE_DAC, processor_mode, id.uid, fcb->inode_item.gid, fcb->inode_item.mode)))
+        id.uid = fcb->inode_item.uid;
+
+    if (!NT_SUCCESS(linux_change_allowed(fcb, WRITE_DAC, processor_mode, fcb->inode_item.uid, id.gid, fcb->inode_item.mode)))
+        id.gid = fcb->inode_item.gid;
 
     take_identity(fcb, &id, keep_sd);
 }
@@ -430,4 +451,49 @@ NTSTATUS linux_change_allowed(fcb* fcb, ACCESS_MASK access, KPROCESSOR_MODE proc
     SeReleaseSubjectContext(&subjcont);
 
     return allowed ? STATUS_SUCCESS : STATUS_ACCESS_DENIED;
+}
+
+// Whether the caller owns fcb, as Linux asks before a snapshot or a new POSIX ACL: its Linux user, or the owner of its
+// Windows permissions. Root owns everything.
+bool linux_owner(fcb* fcb, KPROCESSOR_MODE processor_mode) {
+    SECURITY_SUBJECT_CONTEXT subjcont;
+    PACCESS_TOKEN token;
+    PSID owner = NULL;
+    BOOLEAN defaulted;
+    TOKEN_USER* tu;
+    TOKEN_GROUPS* tg;
+    uint32_t own;
+    bool found = false;
+
+    if (linux_root(processor_mode))
+        return true;
+
+    SeCaptureSubjectContext(&subjcont);
+    SeLockSubjectContext(&subjcont);
+    token = SeQuerySubjectContextToken(&subjcont);
+
+    own = linked_uid(token);
+    found = own != UID_NOBODY && fcb->inode_item.uid == own;
+
+    if (!found && fcb->sd && NT_SUCCESS(RtlGetOwnerSecurityDescriptor(fcb->sd, &owner, &defaulted)) && owner) {
+        if (NT_SUCCESS(SeQueryInformationToken(token, TokenUser, (void**)&tu))) {
+            found = RtlEqualSid(tu->User.Sid, owner);
+            ExFreePool(tu);
+        }
+
+        // An administrator's files belong to the group Administrators, which may own them.
+        if (!found && NT_SUCCESS(SeQueryInformationToken(token, TokenGroups, (void**)&tg))) {
+            for (ULONG i = 0; i < tg->GroupCount && !found; i++) {
+                found = (tg->Groups[i].Attributes & (SE_GROUP_OWNER | SE_GROUP_ENABLED)) == (SE_GROUP_OWNER | SE_GROUP_ENABLED) &&
+                        RtlEqualSid(tg->Groups[i].Sid, owner);
+            }
+
+            ExFreePool(tg);
+        }
+    }
+
+    SeUnlockSubjectContext(&subjcont);
+    SeReleaseSubjectContext(&subjcont);
+
+    return found;
 }

@@ -3353,7 +3353,7 @@ static NTSTATUS set_rename_information(device_extension* Vcb, PIRP Irp, PFILE_OB
     // A transaction can be undone, and this could not.
     if (!t) {
         remember_identity(fileref);
-        inherit_identity(fcb, related->fcb, &fnus, oldfileref ? oldfileref->fcb : NULL, false);
+        inherit_identity(fcb, related->fcb, &fnus, oldfileref ? oldfileref->fcb : NULL, false, Irp->RequestorMode);
     }
 
     if (fileref->parent->fcb->subvol != related->fcb->subvol && (fileref->fcb->subvol == fileref->parent->fcb->subvol || fileref->fcb == Vcb->dummy_fcb))
@@ -4383,6 +4383,12 @@ static NTSTATUS set_case_sensitive_information(PIRP Irp) {
     return STATUS_SUCCESS;
 }
 
+// The rights of a file under Linux's rules come from its folder too, so a new name in an open folder would give more.
+// As fs.protected_hardlinks in Linux: only who may change the file gives it a new name. NTFS asks for nothing.
+static bool may_link(fcb* fcb, ccb* ccb, PIRP Irp) {
+    return Irp->RequestorMode == KernelMode || !fcb->sd_linux || ccb->access & FILE_WRITE_ATTRIBUTES;
+}
+
 _Dispatch_type_(IRP_MJ_SET_INFORMATION)
 _Function_class_(DRIVER_DISPATCH)
 NTSTATUS __stdcall drv_set_information(IN PDEVICE_OBJECT DeviceObject, IN PIRP Irp) {
@@ -4529,6 +4535,12 @@ NTSTATUS __stdcall drv_set_information(IN PDEVICE_OBJECT DeviceObject, IN PIRP I
 
         case FileLinkInformation:
             TRACE("FileLinkInformation\n");
+
+            if (!may_link(fcb, ccb, Irp)) {
+                Status = STATUS_ACCESS_DENIED;
+                break;
+            }
+
             Status = set_link_information(Vcb, Irp, IrpSp->FileObject, IrpSp->Parameters.SetFile.FileObject, false);
             break;
 
@@ -4583,6 +4595,12 @@ NTSTATUS __stdcall drv_set_information(IN PDEVICE_OBJECT DeviceObject, IN PIRP I
 
         case FileLinkInformationEx:
             TRACE("FileLinkInformationEx\n");
+
+            if (!may_link(fcb, ccb, Irp)) {
+                Status = STATUS_ACCESS_DENIED;
+                break;
+            }
+
             Status = set_link_information(Vcb, Irp, IrpSp->FileObject, IrpSp->Parameters.SetFile.FileObject, true);
             break;
 
