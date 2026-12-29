@@ -12,7 +12,7 @@ use crate::{event::Check, project::Project};
 
 const GB: u64 = 1 << 30;
 /// One Windows ISO, an NTFS VM, a btrfs VM and room for a test.
-const DISK_GB: u64 = 40;
+const DISK_GB: u64 = 60;
 const VM_MEMORY_GB: u64 = 6;
 
 pub fn checks(project: &Project) -> impl Iterator<Item = Check> {
