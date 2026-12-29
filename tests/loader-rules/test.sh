@@ -73,7 +73,7 @@ check mixed "$FIXTURES/code-use.exe" >/dev/null || fail "an unreadable certifica
 echo "The build refuses a driver certificate that the loader would not accept."
 cert small -newkey rsa:1024 -sha256 -addext extendedKeyUsage=codeSigning
 cert sha1 -newkey rsa:2048 -sha1 -addext extendedKeyUsage=codeSigning
-accepts="$ROOT/system/bootloader/keys/check-driver-cert.sh"
+accepts="$ROOT/system/bootloader/src/signatures/keys/check-driver-cert.sh"
 "$accepts" "$FIXTURES/code-use.pem" || fail "a good certificate was refused"
 for bad in "$FIXTURES/server-use.pem" "$FIXTURES/no-use.pem" "$TMP/curve.pem" "$TMP/small.pem" "$TMP/sha1.pem" \
     "$TMP/mixed/b.der"; do
@@ -82,15 +82,8 @@ for bad in "$FIXTURES/server-use.pem" "$FIXTURES/no-use.pem" "$TMP/curve.pem" "$
 done
 
 echo "A 250-letter name stays inside the 255 bytes of a message."
-SRC="$LAB/cache/quibble-src-pr144"
-[ -d "$SRC" ] || die "no sources in $SRC: build the boot loader once first"
-mkdir -p "$TMP/quibble/src"
-git -C "$SRC" show HEAD:src/misc.cpp >"$TMP/quibble/src/misc.cpp"
-for patch in "$ROOT"/system/bootloader/patches/*.patch; do
-    ! grep -q '^+++ b/src/misc.cpp' "$patch" || (cd "$TMP/quibble" && git apply -C1 --include=src/misc.cpp "$patch")
-done
-sed -n '/^char\* stpcpy_utf16(/,/^}/p' "$TMP/quibble/src/misc.cpp" >"$TMP/stpcpy_utf16.inc"
-[ -s "$TMP/stpcpy_utf16.inc" ] || fail "stpcpy_utf16 is no longer in Quibble's misc.cpp"
+sed -n '/^char\* stpcpy_utf16(/,/^}/p' "$ROOT/system/bootloader/src/misc.cpp" >"$TMP/stpcpy_utf16.inc"
+[ -s "$TMP/stpcpy_utf16.inc" ] || fail "stpcpy_utf16 is no longer in misc.cpp"
 # -fshort-wchar: a wide letter has 16 bits in the loader.
 g++ -g -fshort-wchar -fsanitize=address,undefined "-I$TMP" "$HERE/names.cpp" -o "$TMP/names"
 "$TMP/names" >"$TMP/names.txt" 2>"$TMP/names-error.txt" ||

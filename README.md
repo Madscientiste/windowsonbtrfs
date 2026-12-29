@@ -79,7 +79,7 @@ Your files go back in time too. A document made after the snapshot is not in it.
 
 ## What works
 
-All of this was tested on Windows 11, in virtual machines.
+All of this was tested on Windows 11, in virtual machines. Windows 10 does not start.
 
 - **Install:** the USB stick installs Windows beside a Linux, and the Linux does not change.
 - **Snapshots:** a broken Windows starts again from an older state.
@@ -113,7 +113,6 @@ All of this was tested on Windows 11, in virtual machines.
 - A yearly Windows version upgrade.
 - A power cut that also empties the disk's own memory.
 - The light sleep of recent laptops (Modern Standby).
-- Windows 10 with the current driver and boot menu.
 
 The full list, with the numbers, is in [docs/status.md](docs/status.md).
 

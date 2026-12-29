@@ -49,8 +49,8 @@ Every VM shows its screen over VNC on `127.0.0.1:5901`. Open it with Remmina or
 `gvncviewer 127.0.0.1:1`. `tools/lab/vm.sh shot DIR out.png` saves a screenshot without a
 viewer.
 
-Upstream Quibble can hang when Windows sees the Hyper-V features. `HYPERV=0 tools/lab/vm.sh ...`
-turns them off.
+Windows sees the Hyper-V features, as on a Hyper-V host. An older Quibble could hang with them.
+`HYPERV=0 tools/lab/vm.sh ...` turns them off.
 
 ## Asking a real Linux
 
@@ -73,7 +73,7 @@ They are in [../../tests](../../tests/README.md).
 
 After a new Quibble build, `tools/lab/update-bootloader.sh win11-btrfs` puts it in that VM without installing again.
 
-`tools/lab/to-btrfs.sh win10 master` converts an NTFS base VM instead, into `win10-btrfs-master`.
+`tools/lab/to-btrfs.sh win11` converts an NTFS base VM instead, into `win11-btrfs-converted`.
 
 ## Secure Boot with our own keys
 
