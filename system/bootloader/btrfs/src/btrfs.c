@@ -72,6 +72,7 @@ typedef struct {
     root* chunk_root;
     LIST_ENTRY list_entry;
     root* fsroot;
+    root* shown_root; // what OpenVolume shows, NULL for fsroot
     EFI_WATCH_FILE_PROTOCOL watch_file_proto;
     const CHAR16* watch_name;
     EFI_WATCH_FILE_CALLBACK watch_callback;
@@ -1432,7 +1433,7 @@ static EFI_STATUS EFIAPI file_open(struct _EFI_FILE_HANDLE* File, struct _EFI_FI
         inode_num = ino->inode;
         fn = &path[ino_name_len + 1];
     } else {
-        r = ino->vol->fsroot;
+        r = ino->vol->shown_root ? ino->vol->shown_root : ino->vol->fsroot;
         inode_num = SUBVOL_ROOT_INODE;
         fn = &path[1];
     }
@@ -2320,7 +2321,7 @@ static EFI_STATUS EFIAPI open_volume(EFI_SIMPLE_FILE_SYSTEM_PROTOCOL* This, EFI_
 
     populate_file_handle(&ino->proto);
 
-    ino->r = vol->fsroot;
+    ino->r = vol->shown_root ? vol->shown_root : vol->fsroot;
     ino->inode = SUBVOL_ROOT_INODE;
     ino->vol = vol;
 
@@ -2573,6 +2574,34 @@ static EFI_STATUS EFIAPI list_subvols(EFI_LIST_SUBVOLS_PROTOCOL* This, UINTN* Co
     *Count = found;
 
     return Status;
+}
+
+static EFI_STATUS EFIAPI show_subvol(EFI_OPEN_SUBVOL_PROTOCOL* This, UINT64 Subvol) {
+    volume* vol = _CR(This, volume, open_subvol_proto);
+
+    vol->shown_root = NULL;
+
+    if (Subvol == 0)
+        return EFI_SUCCESS;
+
+    if (!vol->chunks_loaded) {
+        EFI_STATUS Status = load_chunks(vol);
+        if (EFI_ERROR(Status)) {
+            do_print_error("load_chunks", Status);
+            return Status;
+        }
+    }
+
+    for (LIST_ENTRY* le = vol->roots.Flink; le != &vol->roots; le = le->Flink) {
+        root* r = _CR(le, root, list_entry);
+
+        if (r->id == Subvol) {
+            vol->shown_root = r;
+            return EFI_SUCCESS;
+        }
+    }
+
+    return EFI_NOT_FOUND;
 }
 
 static EFI_STATUS EFIAPI open_subvol(EFI_OPEN_SUBVOL_PROTOCOL* This, UINT64 Subvol, EFI_FILE_HANDLE* File) {
@@ -2880,6 +2909,7 @@ static EFI_STATUS EFIAPI drv_start(EFI_DRIVER_BINDING_PROTOCOL* This, EFI_HANDLE
     vol->quibble_proto.GetWindowsDriverName = get_driver_name;
 
     vol->open_subvol_proto.OpenSubvol = open_subvol;
+    vol->open_subvol_proto.ShowSubvol = show_subvol;
     vol->list_subvols_proto.ListSubvols = list_subvols;
 
     Status = bs->InstallMultipleProtocolInterfaces(&ControllerHandle, &fs_guid, &vol->proto,
