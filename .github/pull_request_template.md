@@ -1,6 +1,6 @@
 Origin: <!-- "Fixes: #12" when this completes the issue, "Refs: #12" when it is only a part of it. Delete this line when there is no issue. -->
 
-<!-- Why, What users see, What changes in the code, Tested, AI and Review always stay.
+<!-- Why, What users see, What changes in the code, Tested and Review always stay.
      Delete any other part that has nothing to say. At most five bullets per part,
      one idea per bullet, in one or two short sentences. -->
 
@@ -30,11 +30,11 @@ Origin: <!-- "Fixes: #12" when this completes the issue, "Refs: #12" when it is 
 **Not tested:**
 <!-- What was not checked, and why. -->
 
-## AI
-
-<!-- Which model you used, and for what. Write "None" if you used none. CONTRIBUTING.md lists the models we accept. -->
-
 ## Review
 
 <!-- "Not reviewed yet" at first. Then "Passed on <commit>" or "Changes needed on <commit>",
      and one short line per finding: what it was, and how it was settled. -->
+
+---
+
+<!-- Last line: "Built by <model and effort>. Reviewed by <model and effort>." For a person, write their GitHub name. -->

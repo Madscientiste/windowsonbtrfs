@@ -69,7 +69,7 @@ To use another model, ask first, with the "Ask for a feature" form. Any model ma
 **The rules:**
 
 - **Follow the guidelines.** The AI must read [AGENTS.md](AGENTS.md) and this page before it starts, and follow both.
-- **Name the model.** Say in the pull request which one you used, and for what.
+- **Name the model.** The last line of the pull request says it: "Built by Claude Opus 5.6 at high effort."
 - **Understand your change.** Read every line before you send it. You answer the questions of the review yourself.
 - **Check the results yourself.** An AI may run the tests, but read their output. Never send a result that it only claims.
 - **Don't list an AI as an author.** Commits have no `Co-Authored-By` line for an AI.
