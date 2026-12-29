@@ -461,6 +461,21 @@ static NTSTATUS get_top_level_sd(fcb* fcb) {
         goto end;
     }
 
+    // The top of the disk stays open: a disk that Windows formatted has Linux's root as its owner.
+    if (fcb->inode != BTRFS_FIRST_FREE_OBJECTID) {
+        ACL* acl2;
+
+        Status = linux_rules_acl(fcb, acl, usersid, groupsid, &acl2);
+        if (!NT_SUCCESS(Status)) {
+            ERR("linux_rules_acl returned %08lx\n", Status);
+            goto end;
+        }
+
+        ExFreePool(acl);
+        acl = acl2;
+        fcb->sd_linux = true;
+    }
+
     Status = RtlSetDaclSecurityDescriptor(&sd, true, acl, false);
 
     if (!NT_SUCCESS(Status)) {
@@ -527,6 +542,9 @@ NTSTATUS fcb_get_sd(fcb* fcb, struct _fcb* parent, bool look_for_xattr, PIRP Irp
     PSID owner, group;
     ULONG abssdlen = 0, dacllen = 0, sacllen = 0, ownerlen = 0, grouplen = 0;
     uint8_t* buf;
+    ACL* acl = NULL;
+
+    fcb->sd_linux = false;
 
     if (look_for_xattr && get_xattr(fcb->Vcb, fcb->subvol, fcb->inode, EA_NTACL, EA_NTACL_HASH, (uint8_t**)&fcb->sd, (uint16_t*)&buflen, Irp))
         return STATUS_SUCCESS;
@@ -581,8 +599,7 @@ NTSTATUS fcb_get_sd(fcb* fcb, struct _fcb* parent, bool look_for_xattr, PIRP Irp
     Status = uid_to_sid(fcb->inode_item.uid, &usersid);
     if (!NT_SUCCESS(Status)) {
         ERR("uid_to_sid returned %08lx\n", Status);
-        ExFreePool(buf);
-        return Status;
+        goto end;
     }
 
     RtlSetOwnerSecurityDescriptor(abssd, usersid, false);
@@ -590,58 +607,65 @@ NTSTATUS fcb_get_sd(fcb* fcb, struct _fcb* parent, bool look_for_xattr, PIRP Irp
     gid_to_sid(fcb->inode_item.gid, &groupsid);
     if (!groupsid) {
         ERR("out of memory\n");
-        ExFreePool(usersid);
-        ExFreePool(buf);
-        return STATUS_INSUFFICIENT_RESOURCES;
+        Status = STATUS_INSUFFICIENT_RESOURCES;
+        goto end;
     }
 
     RtlSetGroupSecurityDescriptor(abssd, groupsid, false);
+
+    Status = linux_rules_acl(fcb, dacllen > 0 ? dacl : NULL, usersid, groupsid, &acl);
+    if (!NT_SUCCESS(Status)) {
+        ERR("linux_rules_acl returned %08lx\n", Status);
+        goto end;
+    }
+
+    RtlSetDaclSecurityDescriptor(abssd, true, acl, false);
 
     buflen = 0;
 
     Status = RtlAbsoluteToSelfRelativeSD(abssd, NULL, &buflen);
     if (!NT_SUCCESS(Status) && Status != STATUS_BUFFER_TOO_SMALL) {
         ERR("RtlAbsoluteToSelfRelativeSD returned %08lx\n", Status);
-        ExFreePool(usersid);
-        ExFreePool(groupsid);
-        ExFreePool(buf);
-        return Status;
+        goto end;
     }
 
     if (buflen == 0) {
         ERR("RtlAbsoluteToSelfRelativeSD returned a buffer size of 0\n");
-        ExFreePool(usersid);
-        ExFreePool(groupsid);
-        ExFreePool(buf);
-        return STATUS_INTERNAL_ERROR;
+        Status = STATUS_INTERNAL_ERROR;
+        goto end;
     }
 
     newsd = ExAllocatePoolWithTag(PagedPool, buflen, ALLOC_TAG);
     if (!newsd) {
         ERR("out of memory\n");
-        ExFreePool(usersid);
-        ExFreePool(groupsid);
-        ExFreePool(buf);
-        return STATUS_INSUFFICIENT_RESOURCES;
+        Status = STATUS_INSUFFICIENT_RESOURCES;
+        goto end;
     }
 
     Status = RtlAbsoluteToSelfRelativeSD(abssd, newsd, &buflen);
     if (!NT_SUCCESS(Status)) {
         ERR("RtlAbsoluteToSelfRelativeSD returned %08lx\n", Status);
-        ExFreePool(usersid);
-        ExFreePool(groupsid);
-        ExFreePool(buf);
-        return Status;
+        ExFreePool(newsd);
+        goto end;
     }
 
     ExFreePool(fcb->sd);
     fcb->sd = newsd;
+    fcb->sd_linux = true;
 
-    ExFreePool(usersid);
-    ExFreePool(groupsid);
+end:
+    if (acl)
+        ExFreePool(acl);
+
+    if (usersid)
+        ExFreePool(usersid);
+
+    if (groupsid)
+        ExFreePool(groupsid);
+
     ExFreePool(buf);
 
-    return STATUS_SUCCESS;
+    return Status;
 }
 
 static NTSTATUS get_file_security(PFILE_OBJECT FileObject, SECURITY_DESCRIPTOR* relsd, ULONG* buflen, SECURITY_INFORMATION flags) {
@@ -824,6 +848,7 @@ static NTSTATUS set_file_security(device_extension* Vcb, PFILE_OBJECT FileObject
 
     fcb->sd_dirty = true;
     fcb->sd_deleted = false;
+    fcb->sd_linux = false;
     fcb->inode_item_changed = true;
 
     fcb->subvol->root_item.ctransid = Vcb->superblock.generation;
@@ -941,6 +966,22 @@ static bool search_for_gid(fcb* fcb, PSID sid) {
     }
 
     return false;
+}
+
+bool gid_has_sid(uint32_t gid, PSID sid) {
+    bool found = false;
+
+    ExAcquireResourceSharedLite(&mapping_lock, true);
+
+    for (LIST_ENTRY* le = gid_map_list.Flink; le != &gid_map_list && !found; le = le->Flink) {
+        gid_map* gm = CONTAINING_RECORD(le, gid_map, listentry);
+
+        found = gm->gid == gid && RtlEqualSid(sid, gm->sid);
+    }
+
+    ExReleaseResourceLite(&mapping_lock);
+
+    return found;
 }
 
 void find_gid(struct _fcb* fcb, struct _fcb* parfcb, PSECURITY_SUBJECT_CONTEXT subjcont) {
