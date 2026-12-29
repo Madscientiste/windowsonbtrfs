@@ -14,6 +14,7 @@ Start with the [README](../README.md) of the project. These pages go further.
 - **[Test lab](../tools/lab/README.md):** make and run the Windows virtual machines.
 - **[Tests](../tests/README.md):** how a test is made, and how to run one.
 - **[Plan](plan.md):** the goal and the steps.
+- **[Roadmap](roadmap.md):** what comes later, and why it waits.
 - **[Repository structure](decisions/2026-12-28-repo-structure.md):** why the folders are the way they are.
 - **[Cleanup](cleanup.md):** what the project installed on the computer, and how to remove it.
 
