@@ -86,6 +86,19 @@ pack_winbtrfs() {
 # on_btrfs VM: whether this base VM starts from btrfs. Only those have a freeldr.ini.
 on_btrfs() { [ -f "$LAB/vms/$1/freeldr.ini" ]; }
 
+# make_room VM: stops if the base VM exists, except when the same BUILD made it. Then it removes the old one.
+make_room() {
+    local dir="$LAB/vms/$1" disk
+    [ -e "$dir" ] || return 0
+    [ -n "${BUILD:-}" ] || die "$1 already exists. Give your build a name with BUILD=NAME, or remove that VM if you made it"
+    [ "$(cat "$dir/build" 2>/dev/null)" = "$BUILD" ] || die "$1 already exists, and BUILD=$BUILD did not make it"
+    for disk in "$LAB"/vms/*/disk.qcow2; do
+        [ "$(qemu-img info -U --output=json "$disk" | jq -r '."backing-filename" // empty')" != "$dir/disk.qcow2" ] ||
+            die "$(basename "$(dirname "$disk")") is made from $1: remove it first"
+    done
+    rm -rf "$dir"
+}
+
 # find_windows DISK.qcow2: sets WIN_NUMBER, WIN_START and WIN_SIZE to the first partition of the type "basic data",
 # and ESP_START and ESP_SIZE to the last boot partition in front of it. Another system may have its own before those.
 # Without a Windows on the disk, they are empty.

@@ -177,6 +177,8 @@ with `KEEP=1` to look at the disks. A test makes small disks on top of a base VM
   written in `system/driver/ntfs-checks.toml`. Run it on the NTFS VM too, to know that the checks are right.
 - **`ntfs-scan/test.sh`:** tests `system/driver/ntfs-scan.py` on small made-up programs. It must find the text and
   the functions that use it, and compare them with an inventory. A new file must never get "NTFS".
+- **`lab-builds/test.sh`:** checks that `tools/lab/update-driver.sh` gives each named build its own VM, and only
+  replaces a VM that the same name made. A small stand-in takes the place of Windows.
 - **`sysmain/job`:** lists volumes the way SysMain does, and C: must be in the list. Windows must show C:
   once, as a started device. SysMain must run after two boots and after 5 restarts. It fails without
   former patch 41, which makes the boot volume a device that Windows knows.

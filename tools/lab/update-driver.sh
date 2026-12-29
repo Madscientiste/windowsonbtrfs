@@ -1,17 +1,20 @@
 #!/usr/bin/env bash
 # Make a base VM that uses our build of the btrfs driver, on top of one from tests/install/test.sh or tools/lab/to-btrfs.sh.
-# Usage: tools/lab/update-driver.sh VM   (needs system/driver/build.sh first)
+# Usage: tools/lab/update-driver.sh VM   (needs system/driver/build.sh and system/bootloader/build.sh first)
 # BUILD=NAME takes the driver and the loader that were built with the same BUILD.
-# Output: base VM named VM-patched. It only stores its difference with VM, so keep both.
+# Output: base VM named VM-patched, or VM-NAME with BUILD=NAME. It only stores its difference with VM, so keep both.
+# With BUILD=NAME, running it again replaces that VM.
 set -euo pipefail
 . "$(dirname "$0")/env.sh"
 VM="${1:?usage: update-driver.sh VM}"
 BASE="$LAB/vms/$VM"
-DST="$BASE-patched"
+NEW_VM="$VM-${BUILD:-patched}"
+DST="$LAB/vms/$NEW_VM"
 SYS="$LAB/winbtrfs${BUILD:+-$BUILD}/btrfs.sys"
 [ -f "$BASE/freeldr.ini" ] || die "$VM has no freeldr.ini, so it does not start from btrfs"
 [ -f "$SYS" ] || die "run system/driver/build.sh first"
-[ ! -e "$DST" ] || die "$DST already exists"
+[ -f "$LAB/bootloader${BUILD:+-$BUILD}/quibble.efi" ] || die "run system/bootloader/build.sh first"
+make_room "$NEW_VM"
 
 TMP="$(mktemp -d -p "$LAB" patch-driver.XXXX)"
 trap 'rm -rf "$TMP"' EXIT
@@ -45,7 +48,7 @@ HYPERV=0 RUN_DIR="$TMP/run" "$ROOT/tools/lab/vm.sh" run "$VM" "$TMP/job"
 tr -d '\0' <"$TMP/run/out/status.txt" | grep -q exit-ok || die "the driver was not installed"
 
 mv "$TMP/run/disk.qcow2" "$TMP/run/vars.fd" "$TMP/run/tpm" "$TMP/new/"
-cp "$BASE/os.txt" "$TMP/new/"
+[ -z "${BUILD:-}" ] || echo "$BUILD" >"$TMP/new/build"
 if [ -e "$BASE/secure-boot" ]; then
     cp "$BASE/secure-boot" "$BASE/freeldr.ini" "$TMP/new/"
 else
@@ -53,7 +56,10 @@ else
     # The backup entry stays on our own loader.
     sed '/^Options=\/TESTSIGNING/d; /^\[Backup\]/,$ s|^SystemPath=.*|&\nOptions=/TESTSIGNING|; t; /^SystemPath=/a Options=/TESTSIGNING /MSLOADER' "$BASE/freeldr.ini" >"$TMP/new/freeldr.ini"
 fi
-mv "$TMP/new" "$DST"
+mv -T "$TMP/new" "$DST"
+# A VM without os.txt is not finished.
+trap 'rm -rf "$TMP"; [ -f "$DST/os.txt" ] || rm -rf "$DST"' EXIT
 chmod a-w "$DST/disk.qcow2" "$DST/vars.fd"
-"$ROOT/tools/lab/update-bootloader.sh" "$(basename "$DST")"
+"$ROOT/tools/lab/update-bootloader.sh" "$NEW_VM"
+cp "$BASE/os.txt" "$DST/"
 echo "Base VM ready: $DST"
