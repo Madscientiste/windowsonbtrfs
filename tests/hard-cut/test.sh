@@ -22,11 +22,11 @@ record() {
     echo 0 >"$RUN/job/round.txt"
     RECORD=1 RUN_DIR="$RUN/vm" "$ROOT/tools/lab/vm.sh" run "$VM" "$RUN/job" >"$RUN/vm.log" 2>&1 &
     local vm=$! watch t
-    until [ -s "$RUN/vm/writes.log" ] && [ -e "$RUN/vm/serial.log" ]; do
+    until [ -s "$RUN/vm/writes.raw" ] && [ -e "$RUN/vm/serial.log" ]; do
         kill -0 "$vm" 2>/dev/null || die "the VM did not start, see $RUN/vm.log"
         sleep 0.1
     done
-    python3 -I "$HERE/watch.py" "$RUN/vm/serial.log" "$RUN/vm/writes.log" "$RUN/safe-at.txt" &
+    python3 -I "$HERE/watch.py" "$RUN/vm/serial.log" "$RUN/vm/writes.raw" "$RUN/safe-at.txt" &
     watch=$!
     for ((t = 0; t < 1500; t++)); do
         sleep 0.2
@@ -47,7 +47,7 @@ safe_at() {
         END { for (f in to) print f, from[f], to[f] }' "$FROM/safe-at.txt"
 }
 
-# try ENTRY NAME [SAFE]: cuts there. Prints what is wrong, or nothing. SAFE: expect what was safe at that entry.
+# try ENTRY NAME [SAFE]: cuts there. Prints what is wrong, or "no error". SAFE: expect what was safe at that entry.
 try() {
     local entry="$1" dir="$RUN/$2" disk
     mkdir -p "$dir"
@@ -60,13 +60,17 @@ try() {
         echo "Linux could not read the disk, see $dir/linux.txt"
     elif ! python3 -I "$SAFE/check.py" "$dir/files.tar" "$dir/safe.txt" >"$dir/files.txt"; then
         echo "safe writes were lost, see $dir/files.txt"
+    elif ! "$ROOT/tools/lab/check-disk.sh" "$disk" >"$dir/check-linux.txt" 2>&1; then
+        echo "btrfs check found errors after Linux, see $dir/check-linux.txt"
+    else
+        echo "no error"
     fi
     # Only their space matters, and the entry number is enough to make them again.
     truncate -s 0 "$disk" "$dir/files.tar"
 }
 
 [ -n "${RECORDING:-}" ] || record
-python3 -I "$ROOT/tools/lab/lose-writes.py" info "$FROM/vm/writes.log"
+python3 -I "$ROOT/tools/lab/lose-writes.py" info "$FROM/vm/writes.raw"
 last="$(awk 'END { print $1 }' "$FROM/safe-at.txt")"
 first="$(awk '$3 == "ACK" { print $1; exit }' "$FROM/safe-at.txt")"
 [ "$last" -gt "$first" ] || die "Windows called nothing safe"
@@ -76,7 +80,8 @@ first="$(awk '$3 == "ACK" { print $1; exit }' "$FROM/safe-at.txt")"
 FORGET=300 try "$last" ignored-flushes >"$RUN/trap-1.txt" &
 try "$first" too-early "$last" >"$RUN/trap-2.txt" &
 wait
-grep -q 'btrfs check found' "$RUN/trap-1.txt" || die "FAIL: the test did not notice a disk that ignores flushes"
+# When every write after the last kept flush is lost, the disk is sound but old, and only the files tell.
+grep -qE 'btrfs check found|safe writes were lost' "$RUN/trap-1.txt" || die "FAIL: the test did not notice a disk that ignores flushes"
 grep -q 'safe writes were lost' "$RUN/trap-2.txt" || die "FAIL: the test did not notice that safe writes were missing"
 echo "Both traps are noticed: a disk that ignores flushes, and missing safe writes"
 
@@ -92,8 +97,8 @@ for ((i = 1; i <= CUTS; i += 3)); do
     wait
     for name in "${names[@]}"; do
         wrong="$(cat "$RUN/result-$name.txt")"
-        echo "$name: $(cat "$RUN/$name/lost.txt"): ${wrong:-no error}"
-        [ -z "$wrong" ] || failed=$((failed + 1))
+        echo "$name: $(cat "$RUN/$name/lost.txt"): ${wrong:-the check itself stopped}"
+        [ "$wrong" = "no error" ] || failed=$((failed + 1))
         ! grep -aqs '^LOG-REPLAYED' "$RUN/$name/linux.txt" || logs=$((logs + 1))
     done
 done
@@ -104,6 +109,7 @@ entry=$((first + (RANDOM * 32768 + RANDOM) % (last - first + 1)))
 mv "$FROM/vm/cut-$entry.qcow2" "$FROM/vm/disk.qcow2"
 safe_at "$entry" >"$RUN/windows-safe.txt"
 for file in round.txt last.txt; do echo 1 | mcopy -o -i "$FROM/vm/job.img@@1M" - "::/job/$file"; done
+mdel -i "$FROM/vm/job.img@@1M" ::/job/done 2>/dev/null || true # an earlier test of this recording left it
 mcopy -o -i "$FROM/vm/job.img@@1M" "$RUN/windows-safe.txt" ::/job/safe.txt
 "$ROOT/tools/lab/vm.sh" again "$FROM/vm" >"$RUN/windows.log" 2>&1 || die "FAIL: Windows did not finish, see $RUN/windows.log"
 tr -d '\r' <"$FROM/vm/serial.log" >"$RUN/windows-serial.log"

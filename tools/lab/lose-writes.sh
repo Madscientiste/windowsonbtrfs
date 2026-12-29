@@ -9,7 +9,7 @@ set -euo pipefail
 RUN="${1:?usage: lose-writes.sh RUNDIR [SEED [ENTRY]]}"
 SEED="${2:-1}"
 NEW="$RUN/cut-${3:-end}.qcow2"
-[ -f "$RUN/writes.log" ] || die "$RUN has no writes.log: run the VM with RECORD=1"
+[ -f "$RUN/writes.raw" ] || die "$RUN has no writes.raw: run the VM with RECORD=1"
 before="$(qemu-img info -U --output=json "$RUN/disk.qcow2" | python3 -I -c 'import json, sys; print(json.load(sys.stdin)["full-backing-filename"])')"
 TMP="$(mktemp -d)"
 DAEMON=
@@ -27,7 +27,7 @@ for _ in $(seq 50); do
     sleep 0.1
 done
 [ "$(stat -c %s "$TMP/disk")" = "$size" ] || { cat "$TMP/log" >&2; die "QEMU did not show the disk"; }
-python3 -I "$ROOT/tools/lab/lose-writes.py" cut "$RUN/writes.log" "$TMP/disk" "$SEED" ${3:+"$3"}
+python3 -I "$ROOT/tools/lab/lose-writes.py" cut "$RUN/writes.raw" "$TMP/disk" "$SEED" ${3:+"$3"}
 kill "$DAEMON"
 wait "$DAEMON" || true
 DAEMON=

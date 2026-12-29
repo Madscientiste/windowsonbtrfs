@@ -29,7 +29,7 @@ def read_log(path):
     if (magic, version, size) != (MAGIC, 1, SECTOR):
         sys.exit(f"{path} is not a write log")
     entries, at = [], SECTOR
-    # The count is only updated at a flush, so also take what follows: an empty header ends the log.
+    # The count is only updated at a flush, or after 4096 entries, so also take what follows: an empty header ends the log.
     while at + SECTOR <= len(log):
         sector, sectors, flags, _ = struct.unpack_from("<QQQQ", log, at)
         if len(entries) >= count and not (sectors or flags):
@@ -71,7 +71,8 @@ class Disk:
     def zero(self, offset, length):
         while length:
             n = min(length, 1 << 20)
-            os.pwrite(self.fd, bytes(n), offset)
+            if os.pwrite(self.fd, bytes(n), offset) != n:
+                sys.exit("the disk took only part of a write")
             offset, length = offset + n, length - n
 
 
@@ -90,6 +91,8 @@ def join(parts):
 
 def cut(log_path, disk_path, seed, last=None):
     log, entries = read_log(log_path)
+    if last and int(last) > len(entries):
+        sys.exit(f"{log_path} has only {len(entries)} entries")
     entries = entries[: int(last)] if last else entries
     flushes = [i for i, e in enumerate(entries) if e[2] & FLUSH]
     # FORGET=N plays a disk that ignored the last N flushes: a test can check that it notices.
@@ -107,7 +110,7 @@ def cut(log_path, disk_path, seed, last=None):
     os.fsync(disk.fd)
     os.close(disk.fd)
     total = sum(1 for e in tail for _ in pieces(e[0], e[1]))
-    print(f"{safe} entries were safe; of the {len(tail)} writes after them, {lost} of {total} pieces were lost")
+    print(f"{safe} entries were safe; of the {sum(1 for e in tail if not e[2] & FLUSH)} writes after them, {lost} of {total} pieces were lost")
 
 
 def info(log_path):
