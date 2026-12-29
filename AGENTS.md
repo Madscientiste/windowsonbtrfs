@@ -7,7 +7,8 @@ Then read only what your task needs:
 
 - **Driver or boot loader:** the README of [the driver](system/driver/README.md) or of
   [the boot loader](system/bootloader/README.md), then [the test layers](tests/README.md#the-layers).
-- **Installer:** [its README](apps/installer/README.md). Its tests are `install` and `install-laptop`.
+- **Installer:** [its README](apps/installer/README.md). Its tests are `install` and `install-laptop`. They
+  take the build from the USB stick, so `--vm` changes nothing there.
 - **Another tool:** the README in its folder. [The list of folders](docs/decisions/2026-12-28-repo-structure.md#the-folders)
   shows where it is.
 - **A test:** [the test page](tests/README.md).
@@ -20,10 +21,11 @@ Then read only what your task needs:
 
 - **Virtual disks only:** never write to a real disk.
 - **Test your own build:** `cargo wob test` uses the VM `win11-btrfs`, which holds an older driver and boot loader. So build
-  both parts, and put them in a VM with the steps of [the lab page](tools/lab/README.md#booting-windows-from-btrfs). Then
-  give that VM to the test: `cargo wob test boot --vm win11-btrfs-patched`.
-- **Check that the VM is yours:** `tools/lab/update-driver.sh VM` always calls its result `VM-patched`, and stops when that
-  exists. One that you did not make holds another agent's build. Don't test on it: say that it is in your way.
+  both parts and put them in a VM first, with the three commands of [Your builds](#the-shared-lab) below. Then give that
+  VM to the test: `cargo wob test boot --vm win11-btrfs-patched`.
+- **Check that the VM is yours:** `tools/lab/update-driver.sh VM` always calls its result `VM-patched`, and stops when a VM
+  of that name exists. If you did not make that VM, it holds another agent's build. Don't test on it: say that it is in
+  your way.
 - **A fix gets a test** that fails without it. Say what you did not check.
 - **Clean up:** `cargo wob test` removes the disks of a test when it ends, also when it fails. A script that you start
   yourself does not always do it, so check.
@@ -41,6 +43,8 @@ All worktrees and all agents on a computer use the same `.lab` folder, in the ma
   BUILD=sleep-fix cargo wob build bootloader
   BUILD=sleep-fix tools/lab/update-driver.sh win11-btrfs    # puts both in win11-btrfs-patched
   ```
+
+  The quick tests need one build of the boot loader. A named one is enough.
 
 - **Boot loader:** `tools/lab/update-bootloader.sh VM` writes into that VM. Only give it one that you made, never
   `win11-btrfs`.
