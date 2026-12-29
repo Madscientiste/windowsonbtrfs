@@ -6401,6 +6401,11 @@ NTSTATUS fsctl_request(PDEVICE_OBJECT DeviceObject, PIRP* Pirp, uint32_t type) {
             if (((device_extension*)DeviceObject->DeviceExtension)->type != VCB_TYPE_FS)
                 break;
 
+            // Each of these needs one of these rights, and a handle without them gets no note: the request refuses it.
+            if (Irp->RequestorMode == UserMode && (!IrpSp->FileObject || !IrpSp->FileObject->FsContext2 ||
+                !(((ccb*)IrpSp->FileObject->FsContext2)->access & (FILE_WRITE_DATA | FILE_WRITE_ATTRIBUTES))))
+                break;
+
             Status = txf_before_change(IrpSp->FileObject, &t);
             if (!NT_SUCCESS(Status))
                 return Status;

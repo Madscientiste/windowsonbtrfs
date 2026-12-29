@@ -497,6 +497,9 @@ public static class T {
     [DllImport("secur32.dll")] static extern int LsaConnectUntrusted(out IntPtr lsa);
     [DllImport("secur32.dll")] static extern int LsaLookupAuthenticationPackage(IntPtr lsa, ref LSA_STRING name, out uint pkg);
     [DllImport("secur32.dll")] static extern int LsaLogonUser(IntPtr lsa, ref LSA_STRING origin, int type, uint pkg, IntPtr info, uint len, IntPtr groups, ref TOKEN_SOURCE src, out IntPtr profile, out uint plen, out long luid, out IntPtr token, out QUOTA_LIMITS q, out int sub);
+    [DllImport("ktmw32.dll", SetLastError = true)] static extern IntPtr CreateTransaction(IntPtr sa, IntPtr uow, uint options, uint isolation, uint flags, uint timeout, string description);
+    [DllImport("ktmw32.dll", SetLastError = true)] static extern bool RollbackTransaction(IntPtr t);
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern IntPtr CreateFileTransactedW(string name, uint access, uint share, IntPtr sa, uint disp, uint flags, IntPtr templ, IntPtr t, IntPtr ver, IntPtr ext);
     const uint SYNC = 0x100000;
 
     // disp: 0 supersede, 1 open, 4 overwrite
@@ -630,6 +633,20 @@ public static class T {
         CloseHandle(h);
         return r + ", size " + Size(f);
     }
+    // A read-only handle inside a transaction, and a request that needs more. It must not mark the file as the transaction's.
+    public static string TxfMark() {
+        string f = Dir + @"\txf-mark.txt";
+        File.WriteAllText(f, "x");
+        IntPtr t = CreateTransaction(IntPtr.Zero, IntPtr.Zero, 0, 0, 0, 0, "lab");
+        IntPtr h = CreateFileTransactedW(f, 0x80000000, 7, IntPtr.Zero, OPEN_EXISTING, 0, IntPtr.Zero, t, IntPtr.Zero, IntPtr.Zero);
+        if (h == Bad) return "transacted open failed " + Marshal.GetLastWin32Error();
+        string r = "sparse on a read handle " + St(Fsctl(h, 0x900C4, IntPtr.Zero, 0, IntPtr.Zero, 0));
+        IntPtr w = CreateFileW(f, 0x40000000, 7, IntPtr.Zero, OPEN_EXISTING, 0, IntPtr.Zero);
+        r += ", then a writer outside " + (w == Bad ? "refused " + Marshal.GetLastWin32Error() : "allowed");
+        if (w != Bad) CloseHandle(w);
+        CloseHandle(h); RollbackTransaction(t); CloseHandle(t);
+        return r;
+    }
     // One thread asks for the disk usage while another writes a huge count into the answer.
     public static volatile bool Stop;
     public static string UsageRace(int seconds) {
@@ -706,6 +723,7 @@ switch ($Step) {
         Run 'reparse-broken' { [T]::Rewrite($true) }
         Run 'stream-rename' { [T]::StreamRename() }
         Run 'delete-reparse' { [T]::DeleteReparse() }
+        Run 'txf-mark' { [T]::TxfMark() }
     }
     'usage' { Run 'race' { [T]::UsageRace(90) } }
     'admin3' {
