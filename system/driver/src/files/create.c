@@ -4198,6 +4198,7 @@ static NTSTATUS open_file2(device_extension* Vcb, ULONG RequestedDisposition, fi
     file_ref* sf;
     bool readonly;
     PIO_STACK_LOCATION IrpSp = IoGetCurrentIrpStackLocation(Irp);
+    ACCESS_MASK implied = 0;
 
     if (RequestedDisposition == FILE_SUPERSEDE || RequestedDisposition == FILE_OVERWRITE || RequestedDisposition == FILE_OVERWRITE_IF) {
         LARGE_INTEGER zero;
@@ -4219,13 +4220,20 @@ static NTSTATUS open_file2(device_extension* Vcb, ULONG RequestedDisposition, fi
         }
     }
 
-    if (IrpSp->Parameters.Create.SecurityContext->DesiredAccess != 0) {
+    // As on NTFS, emptying a file needs the right to write it, and replacing it the right to delete it. The handle
+    // does not get these rights.
+    if (RequestedDisposition == FILE_SUPERSEDE)
+        implied = DELETE & ~IrpSp->Parameters.Create.SecurityContext->DesiredAccess;
+    else if (RequestedDisposition == FILE_OVERWRITE || RequestedDisposition == FILE_OVERWRITE_IF)
+        implied = FILE_WRITE_DATA & ~IrpSp->Parameters.Create.SecurityContext->DesiredAccess;
+
+    if (IrpSp->Parameters.Create.SecurityContext->DesiredAccess != 0 || implied != 0) {
         file_ref* sd_fileref = (fileref->fcb->ads || fileref->fcb == Vcb->dummy_fcb) ? fileref->parent : fileref;
         fcb* sd_fcb = sd_fileref->fcb;
         PSECURITY_SUBJECT_CONTEXT subjcont = &IrpSp->Parameters.Create.SecurityContext->AccessState->SubjectSecurityContext;
 
         KPROCESSOR_MODE mode = IrpSp->Flags & SL_FORCE_ACCESS_CHECK ? UserMode : Irp->RequestorMode;
-        ACCESS_MASK desired = IrpSp->Parameters.Create.SecurityContext->DesiredAccess, already = 0;
+        ACCESS_MASK desired = IrpSp->Parameters.Create.SecurityContext->DesiredAccess | implied, already = 0;
         BOOLEAN allowed;
 
         Status = current_linux_rules(sd_fileref, Irp);
@@ -4261,6 +4269,9 @@ static NTSTATUS open_file2(device_extension* Vcb, ULONG RequestedDisposition, fi
         }
 
         SeUnlockSubjectContext(subjcont);
+
+        if (!(desired & MAXIMUM_ALLOWED))
+            *granted_access &= ~implied;
     } else
         *granted_access = 0;
 
