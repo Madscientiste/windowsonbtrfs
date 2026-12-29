@@ -3,6 +3,7 @@ name = "wob-resize"
 version = "0.1.0"
 edition = "2024"
 description = "Grows or shrinks a btrfs volume, such as C:, and its partition, from the running Windows"
+license = "LGPL-3.0-or-later"
 publish = false
 
 [dependencies]

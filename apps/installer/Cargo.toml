@@ -3,6 +3,7 @@ name = "wob-install"
 version = "0.1.0"
 edition = "2024"
 description = "Installs Windows on btrfs, from the small Windows on the USB stick"
+license = "LGPL-3.0-or-later"
 publish = false
 
 [dependencies]

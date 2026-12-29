@@ -3,6 +3,7 @@ name = "wob-disk"
 version = "0.1.0"
 edition = "2024"
 description = "Partition tables and btrfs superblocks, for the installer and wob-resize"
+license = "LGPL-3.0-or-later"
 publish = false
 
 [dependencies]
