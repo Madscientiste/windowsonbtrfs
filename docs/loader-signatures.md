@@ -178,7 +178,6 @@ is on.
 
 ## Not proven yet
 
-- **Windows 10:** only Windows 11 was tested. The lab had no Windows 10 on btrfs at the time.
 - **A real computer:** drivers of other makers were only seen in the VM's `System32\drivers`, not loaded.
 - **A second Windows after a refusal:** the loader was not tried on a snapshot right after it refused one.
 - **Old drivers of other makers:** a boot driver that leads to Microsoft's old root for other companies
