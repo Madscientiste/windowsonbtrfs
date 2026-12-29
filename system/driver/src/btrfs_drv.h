@@ -1239,7 +1239,6 @@ extern uint32_t mount_no_barrier;
 extern uint32_t mount_no_trim;
 extern uint32_t mount_clear_cache;
 extern uint32_t mount_allow_degraded;
-extern uint32_t mount_readonly;
 extern uint32_t mount_no_root_dir;
 extern uint32_t mount_nodatacow;
 extern uint32_t no_pnp;
