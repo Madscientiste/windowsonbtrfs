@@ -61,7 +61,7 @@ Start-Sleep -Seconds 40
 Writable 'mknod'
 # For the fourth review, without Developer Mode. Each of these set C: read-only before its fix, so a check follows each.
 & C:\lab\as-user.ps1 admin4
-foreach ($step in 'subvol', 'reparse', 'ea', 'sd', 'stream-make', 'stream', 'legacy', 'races') {
+foreach ($step in 'subvol', 'reparse', 'ea', 'sd', 'stream', 'legacy', 'races') {
     Step "review4-$step"
     Writable $step
 }

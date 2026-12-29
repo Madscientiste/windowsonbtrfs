@@ -133,7 +133,7 @@ make each shutdown a hibernation, and Linux could then change the disk under the
 
 ## The boot menu and snapshots
 
-Quibble first shows each Windows, and the default one starts after 5 seconds. "Snapshots" opens a
+Quibble first shows each Windows, and the default one starts after 3 seconds. "Snapshots" opens a
 second page with the snapshots of each Windows, newest first. The arrow keys move, Enter starts or
 opens, and Esc goes back.
 
@@ -166,3 +166,11 @@ the disk, is called "Previous Windows". To go back, start it and run `--keep` th
   driver with Microsoft's Driver Verifier. Windows stops at the first wrong memory access. Run any
   test on that copy. It takes about 3 minutes to reach the desktop.
 - **Slowness:** `tools/lab/debug/profile.py` counts the functions where the processors spend their time.
+
+## Remove the lab
+
+Delete the `.lab` folder in the main checkout. It holds every virtual machine and download. Then remove the Docker images:
+
+```sh
+docker image rm lab-winbtrfs lab-installer windows-on-btrfs-stick
+```

@@ -9,13 +9,45 @@ Boot. The last part says what to do [when Windows doesn't start](#when-windows-d
 
 ## Install
 
-Follow the [quick start](../README.md#quick-start) first. Its last command installs Windows from our USB
-stick, in a VM named `win11-btrfs`:
+> [!WARNING]
+> We don't recommend converting an existing Windows from NTFS to btrfs. It mostly works, but it may cause unknown
+> issues or leave Windows in a bad state. Install a new Windows, as below.
 
-```sh
-mkdir -p .lab/vms
-tests/install/test.sh win11-btrfs
-```
+These steps install Windows on btrfs in a virtual machine named `win11-btrfs`, on your Linux computer.
+
+**You need:** Linux with KVM, [Docker](https://docs.docker.com/get-docker/), [Rust](https://rustup.rs),
+[uv](https://docs.astral.sh/uv/), `sgdisk` and free disk space. Plan for about 60 GB. KVM is the part of Linux that runs
+virtual machines. The package of `sgdisk` is `gptfdisk` on Arch and `gdisk` on Ubuntu.
+
+1. **Check your computer.** This says what is missing, and how to fix it. It doesn't check uv and `sgdisk` yet.
+
+   ```sh
+   cargo wob setup
+   ```
+
+2. **Get Windows 11.** This downloads it from Microsoft.
+
+   ```sh
+   tools/lab/fetch-windows.sh 11
+   ```
+
+3. **Build the three parts.** The last command makes the USB stick, as a file.
+
+   ```sh
+   cargo wob build driver
+   cargo wob build bootloader
+   cargo wob build installer
+   ```
+
+4. **Install.** This starts the stick in a virtual machine, and keeps the new Windows as `win11-btrfs`.
+
+   ```sh
+   mkdir -p .lab/vms
+   tests/install/test.sh win11-btrfs
+   ```
+
+5. **Watch it.** While step 4 runs, open a VNC viewer on `127.0.0.1:5901`. It shows the screen of the
+   virtual machine.
 
 The script answers Windows' questions for you. The account is `lab`, its password is `lab`, and the keyboard
 is French. The VM shuts down when the installation is finished.
@@ -134,6 +166,15 @@ tools/lab/update-driver.sh win11-btrfs
 It starts from the Windows you installed. What you changed in `my-windows` is not in it. The script
 stops if `win11-btrfs-patched` already exists.
 
+## Open your Linux files
+
+Windows shows the btrfs disks of a Linux as drives, and needs no setup for them. It can read them, but not write to
+them. [The installer's page](../apps/installer/README.md#what-happens-on-the-stick) says how to allow
+writes on one disk. Make a backup of that disk first.
+
+A private file of Linux stays private. The first account of a new Windows is linked to the first user of the Linux, so
+it can open that user's files. [This page](permissions.md) has all the rules.
+
 ## Resize C:
 
 Windows' own tools can't resize a btrfs `C:`. `wob-resize` does it instead. Open a terminal as administrator,
@@ -181,15 +222,14 @@ The order matters:
 3. Turn it **on** before Windows starts for the first time. Windows decides at that start whether it accepts
    the policy.
 
-In the lab, one command does all of this. First install [uv](https://docs.astral.sh/uv/), a tool that runs
-Python programs, and `xxd`, which often comes with the editor Vim. Without them, the command stops, and the error
-does not say why.
+In the lab, one command does all of this. First install `xxd`, which often comes with the editor Vim.
+Without it, the command stops, and the error does not say why.
 
 ```sh
 SECURE_BOOT=1 tests/install/test.sh win11-btrfs-sb
 ```
 
-These keys are for test VMs only. [The installer's page](../apps/installer/README.md#make-a-stick) says which
+These keys are for test VMs only. [The installer's page](../apps/installer/README.md#secure-boot-and-the-first-start) says which
 files go on a stick.
 
 ## When Windows doesn't start
