@@ -3589,7 +3589,7 @@ static EFI_STATUS boot(EFI_HANDLE image_handle, EFI_BOOT_SERVICES* bs, EFI_FILE_
     uint32_t version_ms, version_ls;
     uint16_t version;
     uint16_t build, revision;
-    uintptr_t* loader_pages_spanned;
+    uintptr_t* loader_pages_spanned = nullptr;
     unsigned int pathlen, pathwlen;
     wchar_t* pathw;
     KPCR* pcrva = NULL;
