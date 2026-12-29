@@ -1087,13 +1087,19 @@ void find_gid(struct _fcb* fcb, struct _fcb* parfcb, PSECURITY_SUBJECT_CONTEXT s
 NTSTATUS fcb_get_new_sd(fcb* fcb, file_ref* parfileref, ACCESS_STATE* as) {
     NTSTATUS Status;
     PSID owner;
-    BOOLEAN defaulted;
+    PACL dacl;
+    BOOLEAN defaulted, given;
+    ULONG flags = SEF_DACL_AUTO_INHERIT | SEF_SACL_AUTO_INHERIT;
 
     ExAcquireResourceSharedLite(parfileref->fcb->Header.Resource, true);
 
-    // As NTFS: what comes from the folder is marked inherited, so that icacls /inheritance:r can take it away.
+    // As NTFS: what comes from the folder is marked inherited, so that icacls /inheritance:r can take it away. Rules that
+    // the program gives stay as they are: Explorer calls its Recycle Bin corrupted when they come back in another form.
+    if (as->SecurityDescriptor && NT_SUCCESS(RtlGetDaclSecurityDescriptor(as->SecurityDescriptor, &given, &dacl, &defaulted)) && given)
+        flags &= ~SEF_DACL_AUTO_INHERIT;
+
     Status = SeAssignSecurityEx(parfileref->fcb->sd, as->SecurityDescriptor, (void**)&fcb->sd, NULL, fcb->type == BTRFS_FT_DIR,
-                                SEF_DACL_AUTO_INHERIT | SEF_SACL_AUTO_INHERIT, &as->SubjectSecurityContext, IoGetFileObjectGenericMapping(), PagedPool);
+                                flags, &as->SubjectSecurityContext, IoGetFileObjectGenericMapping(), PagedPool);
 
     ExReleaseResourceLite(parfileref->fcb->Header.Resource);
 

@@ -661,6 +661,13 @@ public static class T {
         File.SetAccessControl(f, fs);
         return File.GetAccessControl(f).GetAccessRules(true, true, typeof(System.Security.Principal.SecurityIdentifier)).Count + " rules left";
     }
+    // A new folder with rules of its own, as Explorer makes a user's Recycle Bin.
+    public static string Given(string d) {
+        System.Security.AccessControl.DirectorySecurity rules = new System.Security.AccessControl.DirectorySecurity();
+        rules.SetSecurityDescriptorSddlForm("D:P(A;OICI;GA;;;SY)(A;OICI;GA;;;WD)");
+        Directory.CreateDirectory(d, rules);
+        return Directory.GetAccessControl(d).GetSecurityDescriptorSddlForm(System.Security.AccessControl.AccessControlSections.Access);
+    }
     // A read-only handle inside a transaction, and a request that needs more. It must not mark the file as the transaction's.
     public static string TxfMark() {
         string f = Dir + @"\txf-mark.txt";
@@ -1039,6 +1046,7 @@ switch ($Step) {
         Run 'stream-rename' { [T]::StreamRename() }
         Run 'delete-reparse' { [T]::DeleteReparse() }
         Run 'inherited' { [T]::Inherited('C:\lab\results\inherited.txt') }
+        Run 'given-rules' { [T]::Given('C:\lab\results\given') }
         Run 'txf-mark' { [T]::TxfMark() }
     }
     'usage' { Run 'race' { [T]::UsageRace(90) } }
