@@ -50,7 +50,7 @@ Harmstone, and our fixes from December 2026 are on top.
 - `search.c`, `volume.c` and `pnp.c`: notice disks that come and go, and show them to Windows.
 - `refusals.c`: only for test builds with `DEFINE=LOG_REFUSALS`. The driver then writes each request that it
   refuses to the serial port, with the name of the program that asked. It shows what Windows misses.
-- `setup/`: WinBtrfs' setup files, and the version text inside the driver. The installer has its own `btrfs.inf`.
+- `setup/`: WinBtrfs' setup files, and the version text inside the driver. Our own driver needs no setup file.
 
 **In `src/` itself:** `btrfs_drv.h` is shared by every file. `btrfs.h` is the format on the disk, and
 `btrfsioctl.h` lists the requests that only btrfs has.

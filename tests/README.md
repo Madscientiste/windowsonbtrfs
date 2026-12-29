@@ -36,9 +36,8 @@ with `KEEP=1` to look at the disks. A test makes small disks on top of a base VM
 
 - **`install/test.sh [VM]`:** starts our USB stick in a VM, on a disk that already holds a Linux. Windows must
   install in the free space, start from its own entry in the firmware's list, and leave the Linux as it was.
-  That Linux spans two partitions and has crashed, so its last file is only in its log. If Windows
-  shows that Linux disk, it must read its files, and must be refused when it writes. Today Windows does not
-  show it, so that part is skipped.
+  That Linux spans two partitions and has crashed, so its last file is only in its log. Windows must
+  show that Linux disk once, read its files, and be refused when it writes.
   With `SECURE_BOOT=1`, Secure Boot is on from the first start of the new Windows. Windows must then accept our
   driver because of the policy on its boot partition, without test mode.
 - **`install-laptop/test.sh [VM]`:** the same installation on a computer with two disks. The first disk holds
@@ -47,9 +46,19 @@ with `KEEP=1` to look at the disks. A test makes small disks on top of a base VM
   and the older Windows must still start.
 - **`data-drive/test.sh VM`:** Linux makes an 8 GiB btrfs disk with zstd compression
   and 212 seed files. Windows reads the seed files, then writes, renames, deletes, links and
-  snapshots files. A VM on btrfs does this with our driver, one on NTFS with the original WinBtrfs 1.10. Linux then runs `btrfs check` with data
+  snapshots files. Our driver first gets `Readonly` 0 for this disk, because our installer allows writes to
+  Windows' own btrfs only. A VM on btrfs does this with our driver, one on NTFS with the original WinBtrfs 1.10. Linux then runs `btrfs check` with data
   checksums and reads every file back with `btrfs restore`. The report is `report.md` in
   the run folder.
+- **`linux-disks/test.sh VM`:** a second disk holds a Linux btrfs on two partitions, made by a real Linux. It has
+  owners and modes, and the subvolumes `root` and `home`. It also has names that Windows refuses, a link to a full
+  path, and a log left by a crash. Windows must show it as one drive, and no drive letter for its partitions. It must read
+  the files, refuse 12 kinds of writes, and keep private files private. The disk must be the same byte for byte afterwards, and
+  Linux must still replay its log. Needs a VM made by our installer, which sets `Readonly` to 1.
+- **`unplug/test.sh VM [HOW]`:** the disk of `linux-disks` goes away and comes back twice while Windows runs:
+  first with a file open on it, then with nothing open. Windows must not crash and must show the drive again.
+  By default Windows takes the disk offline. With `usb` or `nvme`, QEMU pulls it out, and the result records that
+  Windows shows no drive for a two-partition btrfs on a hot-plug disk.
 - **`reserved-space/test.sh VM`:** a program can reserve space for a file before it writes. The test makes 90
   such files, deletes them, and cuts the power while some are still open. The disk check must find no lost
   space, right after the cut and after the next start.

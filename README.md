@@ -22,7 +22,7 @@ Windows share my computer. I kept hearing "gotta reboot" just to get one file. A
 files helped, but it was never ideal.
 
 With Windows on btrfs too, both systems speak the same language. Linux can already read this Windows disk.
-Windows can't show the Linux disks yet.
+Windows shows the Linux disks too, read-only.
 
 I started this project a while ago and never got through it. I had some free time recently, so I picked it
 up again.
@@ -102,7 +102,7 @@ All of this was tested on Windows 11, in virtual machines. Windows 10 does not s
 - **Speed:** Windows starts in 38 seconds, against 33 on NTFS. A program that waits for each small write
   to reach the disk waits about ten times longer.
 - **NTFS-only features:** file encryption (EFS), shadow copies, NTFS compression and `chkdsk`.
-- **Linux disks:** the new Windows does not show the btrfs disks of a Linux yet.
+- **Linux disks on USB:** Windows does not show a Linux btrfs that spans two partitions of a USB disk.
 - **Docker Desktop:** it can fail at the second start after its installation. Later starts work.
 - **Crash dumps:** when Windows crashes, it can't save its memory for later study.
 - **Windows' own recovery screen:** the installer does not set it up.
