@@ -82,14 +82,13 @@ wob="$TMP/wob"
 mkdir -p "$wob/extra"
 # The first try fails, because the stick has no Windows number 99. It must give the free space back.
 # The stick itself can be disk 0 or 1, and has no free space.
-# Then half of the loader is missing beside this file. The installer must not take that half from another folder.
+# Then half of the loader is missing beside this file, if it is there at all. The installer must not take that half from another folder.
 # On a Ventoy stick, the program is on another drive than this file.
 printf '%s\r\n' '@for %%d in (C D E F G H I J K L M N O P) do @if exist %%d:\wob\wob-install.exe set program="%%d:\wob\wob-install.exe"' \
     "@set install=%program% install --free-space $FREE" \
     '@for %%d in (0 1) do @%install% --disk %%d --image 99 & type "%~dp0..\wob-install.log" >>"%~dp0first-try.log"' \
     '@for %%d in (0 1) do @%program% restore-partitions --disk %%d --file "%~dp0partition-table-disk%%d-1.gpt" && echo restored %%d >>"%~dp0restored.txt"' \
-    '@ren "%~dp0loader\btrfs.efi" btrfs.off' '@%install% --disk 0 --image 99 & type "%~dp0..\wob-install.log" >"%~dp0half-loader.log"' \
-    '@ren "%~dp0loader\btrfs.off" btrfs.efi' \
+    '@if exist "%~dp0loader\btrfs.efi" (ren "%~dp0loader\btrfs.efi" btrfs.off & %install% --disk 0 --image 99 & type "%~dp0..\wob-install.log" >"%~dp0half-loader.log" & ren "%~dp0loader\btrfs.off" btrfs.efi)' \
     '@%install% --size 68719476736 --disk 0 || (type "%~dp0..\wob-install.log" >>"%~dp0first-try.log" & %install% --size 68719476736 --disk 1)' '@wpeutil shutdown' >"$wob/start.cmd"
 cp "$ROOT/tools/lab/answer/autounattend.xml" "$wob/unattend.xml"
 cp "$ROOT"/tools/lab/answer/{specialize,finish,lab-runner}.ps1 "$wob/extra/"
@@ -136,7 +135,7 @@ fi
 cp "$TMP/results"/{wob/first-try.log,wob-install.log} "$RUN/" || die "FAIL: the installer left no log"
 grep -q '^removed the new partitions' "$RUN/first-try.log" || die "FAIL: the first try left its partitions, see $RUN/first-try.log"
 grep -q 'is the USB stick itself' "$RUN/first-try.log" || die "FAIL: the installer did not recognise its own stick"
-[ -z "${SECURE_BOOT:-}" ] || grep -q '^error: the stick misses .*btrfs.efi' "$TMP/results/wob/half-loader.log" ||
+[ ! -d "$TMP/results/wob/loader" ] || grep -q '^error: the stick misses .*btrfs.efi' "$TMP/results/wob/half-loader.log" ||
     die "FAIL: the installer took half of its loader from another folder"
 cp "$TMP/results"/wob/{partition-table-*,restored.txt} "$RUN/" || die "FAIL: the installer kept no partition table"
 for copy in "$RUN"/partition-table-*; do
