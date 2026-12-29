@@ -1628,6 +1628,7 @@ NTSTATUS retry_write(device_extension* Vcb, device* dev, PMDL mdl, void* buf, ui
 void writes_work(device_extension* Vcb);
 
 NTSTATUS do_tree_writes(device_extension* Vcb, LIST_ENTRY* tree_writes, bool no_free);
+void write_failed(device_extension* Vcb, NTSTATUS Status);
 NTSTATUS add_checksum_entry(device_extension* Vcb, uint64_t address, ULONG length,
                             void* csum, PIRP Irp);
 bool find_metadata_address_in_chunk(device_extension* Vcb, chunk* c, uint64_t* address);
