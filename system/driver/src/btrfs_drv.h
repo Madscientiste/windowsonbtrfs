@@ -355,6 +355,8 @@ typedef struct _fcb {
     bool ea_changed;
     bool kernel_ea_on_disk;     // trusted.EA is on the disk
     uint64_t kernel_ea_seq;     // the sequence in its stamp
+    bool write_counted;         // write_seq counts a cached write, so more writes may take the fast way
+    uint64_t write_seq;
     bool prop_compression_changed;
     bool xattrs_changed;
     bool created;
@@ -1629,6 +1631,8 @@ NTSTATUS answer_start(ULONG* len, void** buf);
 
 // in usn.c
 NTSTATUS usn_request(PIRP Irp, uint32_t code);
+void count_cached_write(fcb* fcb, file_ref* fileref);
+bool cached_write_counted(fcb* fcb, ccb* ccb);
 NTSTATUS answer_end(PIRP Irp, void* buf, ULONG len, NTSTATUS Status);
 NTSTATUS drop_volume(device_extension* Vcb, PVPB newvpb, PIRP Irp);
 
@@ -1901,9 +1905,7 @@ static __inline FAST_IO_POSSIBLE fast_io_possible(fcb* fcb) {
     if (!FsRtlOplockIsFastIoPossible(fcb_oplock(fcb)))
         return FastIoIsNotPossible;
 
-    if (!FsRtlAreThereCurrentFileLocks(&fcb->lock) && !fcb->Vcb->readonly)
-        return FastIoIsPossible;
-
+    // So each fast write asks fast_io_check_if_possible, which keeps the file's number up to date.
     return FastIoIsQuestionable;
 }
 

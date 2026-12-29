@@ -40,6 +40,42 @@ static int64_t file_usn(fcb* fcb) {
     return (int64_t)(fcb->inode_item.sequence << 3);
 }
 
+static struct btrfs_inode_item* written_item(fcb* fcb, file_ref* fileref) {
+    if (!fcb->ads)
+        return &fcb->inode_item;
+
+    return fileref && fileref->parent ? &fileref->parent->fcb->inode_item : NULL;
+}
+
+// The data of a cached write reaches the disk later, but as on NTFS the number changes and the purge marks go
+// at the write itself. Once that is done, more writes can take the fast way until the number changes again.
+void count_cached_write(fcb* fcb, file_ref* fileref) {
+    struct btrfs_inode_item* ii = written_item(fcb, fileref);
+    struct _fcb* changed;
+
+    if (!ii || (fcb->write_counted && fcb->write_seq == ii->sequence))
+        return;
+
+    if (!fcb->ads)
+        purge_kernel_eas(fcb);
+
+    ii->transid = fcb->Vcb->superblock.generation;
+    ii->sequence++;
+    fcb->write_counted = true;
+    fcb->write_seq = ii->sequence;
+
+    changed = fcb->ads ? fileref->parent->fcb : fcb;
+    changed->inode_item_changed = true;
+    mark_fcb_dirty(changed);
+}
+
+// Called with the file's lock held, before each fast write.
+bool cached_write_counted(fcb* fcb, ccb* ccb) {
+    struct btrfs_inode_item* ii = written_item(fcb, ccb ? ccb->fileref : NULL);
+
+    return ii && fcb->write_counted && fcb->write_seq == ii->sequence;
+}
+
 static NTSTATUS query_journal(device_extension* Vcb, fcb* fcb, PIRP Irp) {
     ULONG len = IoGetCurrentIrpStackLocation(Irp)->Parameters.FileSystemControl.OutputBufferLength;
     journal_answer j;

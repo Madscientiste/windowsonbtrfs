@@ -5048,6 +5048,8 @@ NTSTATUS write_file2(device_extension* Vcb, PIRP Irp, LARGE_INTEGER offset, void
     if (!no_cache) {
         Status = STATUS_SUCCESS;
 
+        count_cached_write(fcb, fileref);
+
         try {
             if (!FileObject->PrivateCacheMap || changed_length) {
                 CC_FILE_SIZES ccfs;
