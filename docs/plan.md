@@ -51,6 +51,8 @@ the SHA-256 of every file. You will see a report: what passed, what failed.
 
 **3. Baseline: Windows 10 booting from btrfs with Quibble**
 
+This was true in December 2026 with the older Quibble. Our boot loader does not start Windows 10.
+
 A Windows 10 VM is converted to btrfs with Ntfs2btrfs and booted with Quibble. It passes
 when Windows reaches the desktop and PowerShell reports Btrfs as the format of `C:`.
 WinBtrfs tells `fsutil` that the drive is NTFS, so `fsutil` can't be the proof. This gives a known-good boot to compare against later.
