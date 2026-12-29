@@ -456,7 +456,9 @@ static NTSTATUS copy_subvol(device_extension* Vcb, root* subvol, bool readonly, 
     return STATUS_SUCCESS;
 }
 
-static NTSTATUS do_create_snapshot(device_extension* Vcb, PFILE_OBJECT parent, fcb* subvol_fcb, PANSI_STRING utf8, PUNICODE_STRING name, bool readonly, PIRP Irp) {
+// changed says whether the trees in memory changed. After that, a failure leaves them half done.
+static NTSTATUS do_create_snapshot(device_extension* Vcb, PFILE_OBJECT parent, fcb* subvol_fcb, PANSI_STRING utf8, PUNICODE_STRING name, bool readonly,
+                                   bool* changed, PIRP Irp) {
     NTSTATUS Status;
     root *r, *subvol = subvol_fcb->subvol;
     struct btrfs_timespec now;
@@ -498,6 +500,8 @@ static NTSTATUS do_create_snapshot(device_extension* Vcb, PFILE_OBJECT parent, f
         ERR("do_write returned %08lx\n", Status);
         return Status;
     }
+
+    *changed = true;
 
     Status = copy_subvol(Vcb, subvol, readonly, &r, Irp);
     if (!NT_SUCCESS(Status))
@@ -843,7 +847,7 @@ static NTSTATUS create_snapshot(device_extension* Vcb, PFILE_OBJECT FileObject, 
     btrfs_create_snapshot* bcs = data;
     fcb* subvol_fcb;
     HANDLE subvolh;
-    bool readonly, posix;
+    bool readonly, posix, owner, changed = false;
     ANSI_STRING utf8;
     UNICODE_STRING nameus;
     ULONG len;
@@ -1015,6 +1019,16 @@ static NTSTATUS create_snapshot(device_extension* Vcb, PFILE_OBJECT FileObject, 
         goto end;
     }
 
+    // As in Linux: a snapshot copies files that only their owner may give away, such as the rights on them.
+    ExAcquireResourceSharedLite(subvol_fcb->Header.Resource, true);
+    owner = linux_owner(subvol_fcb, Irp->RequestorMode);
+    ExReleaseResourceLite(subvol_fcb->Header.Resource);
+
+    if (!owner) {
+        Status = STATUS_ACCESS_DENIED;
+        goto end;
+    }
+
     // clear unique flag on extents of open files in subvol
     if (!IsListEmpty(&subvol_fcb->subvol->fcbs)) {
         LIST_ENTRY* le = subvol_fcb->subvol->fcbs.Flink;
@@ -1037,7 +1051,7 @@ static NTSTATUS create_snapshot(device_extension* Vcb, PFILE_OBJECT FileObject, 
         }
     }
 
-    Status = do_create_snapshot(Vcb, FileObject, subvol_fcb, &utf8, &nameus, readonly, Irp);
+    Status = do_create_snapshot(Vcb, FileObject, subvol_fcb, &utf8, &nameus, readonly, &changed, Irp);
 
     if (NT_SUCCESS(Status)) {
         file_ref* fr;
@@ -1051,7 +1065,7 @@ static NTSTATUS create_snapshot(device_extension* Vcb, PFILE_OBJECT FileObject, 
             send_notification_fileref(fr, FILE_NOTIFY_CHANGE_DIR_NAME, FILE_ACTION_ADDED, NULL);
             free_fileref(fr);
         }
-    } else {
+    } else if (changed) {
         ERR("do_create_snapshot returned %08lx, dropping into readonly mode\n",
             Status);
         Vcb->readonly = true;
@@ -1676,15 +1690,15 @@ static NTSTATUS set_inode_info(PFILE_OBJECT FileObject, void* data, ULONG length
     if (!ccb)
         return STATUS_INVALID_PARAMETER;
 
-    if (bsii->flags_changed && !(ccb->access & FILE_WRITE_ATTRIBUTES)) {
+    // The owner, group and mode follow linux_change_allowed below, as chmod and chown do.
+    if ((bsii->flags_changed || bsii->compression_type_changed) && !(ccb->access & FILE_WRITE_ATTRIBUTES) &&
+        Irp->RequestorMode == UserMode) {
         WARN("insufficient privileges\n");
         return STATUS_ACCESS_DENIED;
     }
 
-    if ((bsii->mode_changed || bsii->uid_changed || bsii->gid_changed) && !(ccb->access & WRITE_DAC)) {
-        WARN("insufficient privileges\n");
-        return STATUS_ACCESS_DENIED;
-    }
+    if (bsii->flags_changed && bsii->flags & ~BTRFS_INODE_KNOWN)
+        return STATUS_INVALID_PARAMETER;
 
     if (bsii->compression_type_changed && bsii->compression_type > BTRFS_COMPRESS_ZSTD)
         return STATUS_INVALID_PARAMETER;
@@ -1726,7 +1740,8 @@ static NTSTATUS set_inode_info(PFILE_OBJECT FileObject, void* data, ULONG length
             goto end;
         }
 
-        fcb->inode_item.flags = bsii->flags;
+        // The others are the driver's own, such as the one for space that a file reserved.
+        fcb->inode_item.flags = (fcb->inode_item.flags & ~BTRFS_INODE_SETTABLE) | (bsii->flags & BTRFS_INODE_SETTABLE);
 
         if (fcb->inode_item.flags & BTRFS_INODE_NODATACOW)
             fcb->inode_item.flags |= BTRFS_INODE_NODATASUM;
@@ -2278,7 +2293,7 @@ static NTSTATUS set_zero_data(device_extension* Vcb, PFILE_OBJECT FileObject, vo
     LIST_ENTRY rollback, *le;
     LARGE_INTEGER time;
     struct btrfs_timespec now;
-    uint64_t start, end;
+    uint64_t start, end, offset, beyond;
     extent* ext;
     IO_STATUS_BLOCK iosb;
 
@@ -2293,7 +2308,7 @@ static NTSTATUS set_zero_data(device_extension* Vcb, PFILE_OBJECT FileObject, vo
     if (fzdi->BeyondFinalZero.QuadPart == fzdi->FileOffset.QuadPart)
         return STATUS_SUCCESS;
 
-    if (fzdi->BeyondFinalZero.QuadPart < fzdi->FileOffset.QuadPart) {
+    if (fzdi->FileOffset.QuadPart < 0 || fzdi->BeyondFinalZero.QuadPart < fzdi->FileOffset.QuadPart) {
         WARN("BeyondFinalZero was less than FileOffset (%I64x < %I64x)\n", fzdi->BeyondFinalZero.QuadPart, fzdi->FileOffset.QuadPart);
         return STATUS_INVALID_PARAMETER;
     }
@@ -2348,6 +2363,10 @@ static NTSTATUS set_zero_data(device_extension* Vcb, PFILE_OBJECT FileObject, vo
         goto end;
     }
 
+    // As NTFS: nothing past the end of the file. zero_data would write there, past its buffer.
+    offset = fzdi->FileOffset.QuadPart;
+    beyond = min((uint64_t)fzdi->BeyondFinalZero.QuadPart, fcb->inode_item.size);
+
     ext = NULL;
     le = fcb->extents.Flink;
     while (le != &fcb->extents) {
@@ -2367,36 +2386,36 @@ static NTSTATUS set_zero_data(device_extension* Vcb, PFILE_OBJECT FileObject, vo
     }
 
     if (ext->extent_data.type == BTRFS_FILE_EXTENT_INLINE) {
-        Status = zero_data(Vcb, fcb, fzdi->FileOffset.QuadPart, fzdi->BeyondFinalZero.QuadPart - fzdi->FileOffset.QuadPart, Irp, &rollback);
+        Status = zero_data(Vcb, fcb, offset, beyond - offset, Irp, &rollback);
         if (!NT_SUCCESS(Status)) {
             ERR("zero_data returned %08lx\n", Status);
             goto end;
         }
     } else {
-        start = sector_align(fzdi->FileOffset.QuadPart, Vcb->superblock.sectorsize);
+        start = sector_align(offset, Vcb->superblock.sectorsize);
 
-        if ((uint64_t)fzdi->BeyondFinalZero.QuadPart > fcb->inode_item.size)
+        if (beyond == fcb->inode_item.size)
             end = sector_align(fcb->inode_item.size, Vcb->superblock.sectorsize);
         else
-            end = (fzdi->BeyondFinalZero.QuadPart >> Vcb->sector_shift) << Vcb->sector_shift;
+            end = (beyond >> Vcb->sector_shift) << Vcb->sector_shift;
 
         if (end <= start) {
-            Status = zero_data(Vcb, fcb, fzdi->FileOffset.QuadPart, fzdi->BeyondFinalZero.QuadPart - fzdi->FileOffset.QuadPart, Irp, &rollback);
+            Status = zero_data(Vcb, fcb, offset, beyond - offset, Irp, &rollback);
             if (!NT_SUCCESS(Status)) {
                 ERR("zero_data returned %08lx\n", Status);
                 goto end;
             }
         } else {
-            if (start > (uint64_t)fzdi->FileOffset.QuadPart) {
-                Status = zero_data(Vcb, fcb, fzdi->FileOffset.QuadPart, start - fzdi->FileOffset.QuadPart, Irp, &rollback);
+            if (start > offset) {
+                Status = zero_data(Vcb, fcb, offset, start - offset, Irp, &rollback);
                 if (!NT_SUCCESS(Status)) {
                     ERR("zero_data returned %08lx\n", Status);
                     goto end;
                 }
             }
 
-            if (end < (uint64_t)fzdi->BeyondFinalZero.QuadPart) {
-                Status = zero_data(Vcb, fcb, end, fzdi->BeyondFinalZero.QuadPart - end, Irp, &rollback);
+            if (end < beyond) {
+                Status = zero_data(Vcb, fcb, end, beyond - end, Irp, &rollback);
                 if (!NT_SUCCESS(Status)) {
                     ERR("zero_data returned %08lx\n", Status);
                     goto end;
@@ -2413,7 +2432,7 @@ static NTSTATUS set_zero_data(device_extension* Vcb, PFILE_OBJECT FileObject, vo
         }
     }
 
-    CcPurgeCacheSection(FileObject->SectionObjectPointer, &fzdi->FileOffset, (ULONG)(fzdi->BeyondFinalZero.QuadPart - fzdi->FileOffset.QuadPart), false);
+    CcPurgeCacheSection(FileObject->SectionObjectPointer, &fzdi->FileOffset, (ULONG)(beyond - offset), false);
 
     KeQuerySystemTime(&time);
     win_time_to_unix(time, &now);
@@ -4270,7 +4289,7 @@ static NTSTATUS mknod(device_extension* Vcb, PFILE_OBJECT FileObject, void* data
     LARGE_INTEGER time;
     struct btrfs_timespec now;
     ANSI_STRING utf8;
-    ULONG len, i;
+    ULONG len;
     SECURITY_SUBJECT_CONTEXT subjcont;
     PSID owner;
     BOOLEAN defaulted;
@@ -4319,6 +4338,9 @@ static NTSTATUS mknod(device_extension* Vcb, PFILE_OBJECT FileObject, void* data
     if (bmn->inode != 0) {
         if (!SeSinglePrivilegeCheck(RtlConvertLongToLuid(SE_MANAGE_VOLUME_PRIVILEGE), Irp->RequestorMode))
             return STATUS_PRIVILEGE_NOT_HELD;
+
+        if (bmn->inode < BTRFS_FIRST_FREE_OBJECTID || bmn->inode > BTRFS_LAST_FREE_OBJECTID)
+            return STATUS_INVALID_PARAMETER;
     }
 
     // As mknod in Linux, a device is for root. A symbolic link here is one for Windows too.
@@ -4328,17 +4350,13 @@ static NTSTATUS mknod(device_extension* Vcb, PFILE_OBJECT FileObject, void* data
     if (bmn->type == BTRFS_FT_SYMLINK && !may_make_symlink(Irp->RequestorMode))
         return STATUS_PRIVILEGE_NOT_HELD;
 
-    for (i = 0; i < bmn->namelen / sizeof(WCHAR); i++) {
-        if (bmn->name[i] == 0 || bmn->name[i] == '/')
-            return STATUS_OBJECT_NAME_INVALID;
-    }
-
-    // don't allow files called . or ..
-    if (bmn->name[0] == '.' && (bmn->namelen == sizeof(WCHAR) || (bmn->namelen == 2 * sizeof(WCHAR) && bmn->name[1] == '.')))
-        return STATUS_OBJECT_NAME_INVALID;
-
     name.Buffer = bmn->name;
     name.Length = name.MaximumLength = bmn->namelen;
+
+    // The same names as a new file or subvolume may have: no \\, no stream, no "." or "..".
+    Status = check_file_name_valid(&name, false, false);
+    if (!NT_SUCCESS(Status))
+        return Status;
 
     if (txf_reserved(parfileref, &name))
         return STATUS_ACCESS_DENIED;
@@ -4474,6 +4492,7 @@ static NTSTATUS mknod(device_extension* Vcb, PFILE_OBJECT FileObject, void* data
 
     InterlockedIncrement(&parfcb->refcount);
     fcb->subvol = parfcb->subvol;
+    fcb->type = bmn->type;
 
     SeCaptureSubjectContext(&subjcont);
 
@@ -4517,12 +4536,13 @@ static NTSTATUS mknod(device_extension* Vcb, PFILE_OBJECT FileObject, void* data
         } else {
             uint32_t hash = calc_crc32c(0xffffffff, (uint8_t*)&bmn->inode, sizeof(uint64_t));
 
-            Status = check_inode_used(Vcb, subvol, bmn->inode, hash, Irp);
+            Status = check_inode_used(Vcb, parfcb->subvol, bmn->inode, hash, Irp);
             if (NT_SUCCESS(Status)) { // STATUS_SUCCESS means inode found
                 release_fcb_lock(Vcb);
                 ExReleaseResourceLite(&Vcb->fileref_lock);
 
                 WARN("inode collision\n");
+                reap_fcb(fcb);
                 Status = STATUS_INVALID_PARAMETER;
                 goto end;
             } else if (Status != STATUS_NOT_FOUND) {
@@ -4530,6 +4550,7 @@ static NTSTATUS mknod(device_extension* Vcb, PFILE_OBJECT FileObject, void* data
 
                 release_fcb_lock(Vcb);
                 ExReleaseResourceLite(&Vcb->fileref_lock);
+                reap_fcb(fcb);
                 goto end;
             }
 
@@ -4537,9 +4558,6 @@ static NTSTATUS mknod(device_extension* Vcb, PFILE_OBJECT FileObject, void* data
             fcb->hash = hash;
         }
     }
-
-    fcb->inode = inode;
-    fcb->type = bmn->type;
 
     if (fcb->type == BTRFS_FT_DIR) {
         fcb->hash_ptrs = ExAllocatePoolWithTag(PagedPool, sizeof(LIST_ENTRY*) * 256, ALLOC_TAG);
@@ -4717,6 +4735,45 @@ end:
     return Status;
 }
 
+#define has_prefix(name, len, prefix) ((len) >= sizeof(prefix) - 1 && RtlCompareMemory(name, prefix, sizeof(prefix) - 1) == sizeof(prefix) - 1)
+
+#define is_name(name, len, full) ((len) == sizeof(full) - 1 && RtlCompareMemory(name, full, sizeof(full) - 1) == sizeof(full) - 1)
+
+// Linux shows these to root only, and the notes of transactions are among them.
+static bool xattr_hidden(const char* name, USHORT len) {
+    return has_prefix(name, len, "trusted.") || has_prefix(name, len, "security.");
+}
+
+// What Linux lets a normal user set, besides the names that stand for something of Windows. Root may set any.
+static NTSTATUS xattr_allowed(fcb* fcb, ccb* ccb, const char* name, USHORT len, const uint8_t* value, USHORT valuelen,
+                              KPROCESSOR_MODE processor_mode) {
+    bool owner;
+
+    if (is_name(name, len, EA_DOSATTRIB) || is_name(name, len, EA_EA) || is_name(name, len, EA_CASE_SENSITIVE) ||
+        is_name(name, len, EA_PROP_COMPRESSION))
+        return STATUS_SUCCESS;
+
+    // Shown as streams, and refused below.
+    if (has_prefix(name, len, "user.") && !is_name(name, len, EA_REPARSE))
+        return STATUS_SUCCESS;
+
+    if (!is_name(name, len, "system.posix_acl_access") && !is_name(name, len, "system.posix_acl_default"))
+        return STATUS_ACCESS_DENIED;
+
+    // A version, then entries of 8 bytes, as Linux checks it.
+    if (valuelen < 4 || (valuelen - 4) % 8 || *(uint32_t*)value != 2)
+        return STATUS_INVALID_PARAMETER;
+
+    if (ccb->access & WRITE_DAC)
+        return STATUS_SUCCESS;
+
+    ExAcquireResourceSharedLite(fcb->Header.Resource, true);
+    owner = linux_owner(fcb, processor_mode);
+    ExReleaseResourceLite(fcb->Header.Resource);
+
+    return owner ? STATUS_SUCCESS : STATUS_ACCESS_DENIED;
+}
+
 static NTSTATUS fsctl_get_xattrs(device_extension* Vcb, PFILE_OBJECT FileObject, void* data, ULONG datalen, ULONG_PTR* retlen,
                                  KPROCESSOR_MODE processor_mode) {
     LIST_ENTRY* le;
@@ -4724,6 +4781,7 @@ static NTSTATUS fsctl_get_xattrs(device_extension* Vcb, PFILE_OBJECT FileObject,
     ULONG reqlen = (ULONG)offsetof(btrfs_set_xattr, data[0]);
     fcb* fcb;
     ccb* ccb;
+    bool root;
 
     if (!data || datalen < reqlen)
         return STATUS_INVALID_PARAMETER;
@@ -4739,13 +4797,15 @@ static NTSTATUS fsctl_get_xattrs(device_extension* Vcb, PFILE_OBJECT FileObject,
         return STATUS_ACCESS_DENIED;
     }
 
+    root = linux_root(processor_mode);
+
     ExAcquireResourceSharedLite(fcb->Header.Resource, true);
 
     le = fcb->xattrs.Flink;
     while (le != &fcb->xattrs) {
         xattr* xa = CONTAINING_RECORD(le, xattr, list_entry);
 
-        if (xa->valuelen > 0)
+        if (xa->valuelen > 0 && (root || !xattr_hidden(xa->data, xa->namelen)))
             reqlen += (ULONG)offsetof(btrfs_set_xattr, data[0]) + xa->namelen + xa->valuelen;
 
         le = le->Flink;
@@ -4763,7 +4823,7 @@ static NTSTATUS fsctl_get_xattrs(device_extension* Vcb, PFILE_OBJECT FileObject,
         while (le != &fcb->xattrs) {
             xattr* xa = CONTAINING_RECORD(le, xattr, list_entry);
 
-            if (xa->valuelen > 0) {
+            if (xa->valuelen > 0 && (root || !xattr_hidden(xa->data, xa->namelen))) {
                 bsxa->namelen = xa->namelen;
                 bsxa->valuelen = xa->valuelen;
                 memcpy(bsxa->data, xa->data, xa->namelen + xa->valuelen);
@@ -4784,8 +4844,6 @@ static NTSTATUS fsctl_get_xattrs(device_extension* Vcb, PFILE_OBJECT FileObject,
     return STATUS_SUCCESS;
 }
 
-#define has_prefix(name, len, prefix) ((len) >= sizeof(prefix) - 1 && RtlCompareMemory(name, prefix, sizeof(prefix) - 1) == sizeof(prefix) - 1)
-
 static NTSTATUS fsctl_set_xattr(device_extension* Vcb, PFILE_OBJECT FileObject, void* data, ULONG datalen, PIRP Irp) {
     NTSTATUS Status;
     btrfs_set_xattr* bsxa;
@@ -4798,8 +4856,6 @@ static NTSTATUS fsctl_set_xattr(device_extension* Vcb, PFILE_OBJECT FileObject, 
 
     static const char stream_pref[] = "user.";
     static const char txf_prefix[] = "trusted.txf.";
-    static const char security_prefix[] = "security.";
-    static const char trusted_prefix[] = "trusted.";
 
     TRACE("(%p, %p, %p, %lu)\n", Vcb, FileObject, data, datalen);
 
@@ -4809,6 +4865,10 @@ static NTSTATUS fsctl_set_xattr(device_extension* Vcb, PFILE_OBJECT FileObject, 
     bsxa = (btrfs_set_xattr*)data;
 
     if (datalen < offsetof(btrfs_set_xattr, data[0]) + bsxa->namelen + bsxa->valuelen)
+        return STATUS_INVALID_PARAMETER;
+
+    // As XATTR_NAME_MAX in Linux. btrfs check refuses a longer name.
+    if (bsxa->namelen == 0 || bsxa->namelen > 255)
         return STATUS_INVALID_PARAMETER;
 
     if (bsxa->namelen + bsxa->valuelen + sizeof(struct btrfs_header) + sizeof(struct btrfs_item) + sizeof(struct btrfs_dir_item) > Vcb->superblock.nodesize)
@@ -4838,11 +4898,13 @@ static NTSTATUS fsctl_set_xattr(device_extension* Vcb, PFILE_OBJECT FileObject, 
     is_ntacl = bsxa->namelen == sizeof(EA_NTACL) - 1 &&
                RtlCompareMemory(bsxa->data, EA_NTACL, sizeof(EA_NTACL) - 1) == sizeof(EA_NTACL) - 1;
 
-    // Linux keeps these for root, such as security.capability. user.reparse would make a reparse point unchecked.
-    if (!is_ntacl && !linux_root(Irp->RequestorMode) &&
-        (has_prefix(bsxa->data, bsxa->namelen, security_prefix) || has_prefix(bsxa->data, bsxa->namelen, trusted_prefix) ||
-         (bsxa->namelen == sizeof(EA_REPARSE) - 1 && RtlCompareMemory(bsxa->data, EA_REPARSE, sizeof(EA_REPARSE) - 1) == sizeof(EA_REPARSE) - 1)))
-        return STATUS_ACCESS_DENIED;
+    // Linux keeps most names for root, such as security.capability. user.reparse would make a reparse point unchecked.
+    if (!is_ntacl && !linux_root(Irp->RequestorMode)) {
+        Status = xattr_allowed(fcb, ccb, bsxa->data, bsxa->namelen, (uint8_t*)bsxa->data + bsxa->namelen, bsxa->valuelen,
+                               Irp->RequestorMode);
+        if (!NT_SUCCESS(Status))
+            return Status;
+    }
 
     ExAcquireResourceSharedLite(&Vcb->tree_lock, true);
 
@@ -6077,52 +6139,58 @@ static NTSTATUS get_csum_info(device_extension* Vcb, PFILE_OBJECT FileObject, bt
 
         buf->num_sectors = (fcb->inode_item.size + Vcb->superblock.sectorsize - 1) >> Vcb->sector_shift;
 
-        if (buflen < offsetof(btrfs_csum_info, data[0]) + (buf->csum_length * buf->num_sectors)) {
+        if (buf->num_sectors > (buflen - offsetof(btrfs_csum_info, data[0])) / buf->csum_length) {
             Status = STATUS_BUFFER_OVERFLOW;
             *retlen = offsetof(btrfs_csum_info, data[0]);
             leave;
         }
 
         ptr = buf->data;
-        last_off = 0;
+        last_off = 0; // in sectors
 
+        // A file may hold reserved extents past its end. Only its own sectors fit in the answer.
         le = fcb->extents.Flink;
         while (le != &fcb->extents) {
             extent* ext = CONTAINING_RECORD(le, extent, list_entry);
+            uint64_t start, end, skip;
 
             if (ext->ignore || ext->extent_data.type == BTRFS_FILE_EXTENT_INLINE) {
                 le = le->Flink;
                 continue;
             }
 
-            if (ext->offset > last_off) {
-                uint64_t sparse_extents = (ext->offset - last_off) >> Vcb->sector_shift;
+            start = ext->offset >> Vcb->sector_shift;
+            end = start + (ext->extent_data.num_bytes >> Vcb->sector_shift);
 
-                add_csum_sparse_extents(Vcb, sparse_extents, &ptr, sparse_hash_found, sparse_hash);
+            if (end > buf->num_sectors)
+                end = buf->num_sectors;
+
+            if (start >= end || end <= last_off) {
+                le = le->Flink;
+                continue;
+            }
+
+            if (start > last_off) {
+                add_csum_sparse_extents(Vcb, start - last_off, &ptr, sparse_hash_found, sparse_hash);
                 sparse_hash_found = true;
+                last_off = start;
             }
 
-            if (ext->extent_data.compression != BTRFS_COMPRESS_NONE)
-                memset(ptr, 0, (ext->extent_data.num_bytes >> Vcb->sector_shift) * Vcb->csum_size); // dummy value for compressed extents
-            else {
-                if (ext->csum)
-                    memcpy(ptr, ext->csum, (ext->extent_data.num_bytes >> Vcb->sector_shift) * Vcb->csum_size);
-                else
-                    memset(ptr, 0, (ext->extent_data.num_bytes >> Vcb->sector_shift) * Vcb->csum_size);
+            skip = last_off - start;
 
-                ptr += (ext->extent_data.num_bytes >> Vcb->sector_shift) * Vcb->csum_size;
-            }
+            if (ext->extent_data.compression == BTRFS_COMPRESS_NONE && ext->csum)
+                memcpy(ptr, (uint8_t*)ext->csum + (skip * Vcb->csum_size), (end - last_off) * Vcb->csum_size);
+            else
+                memset(ptr, 0, (end - last_off) * Vcb->csum_size); // dummy value for compressed extents
 
-            last_off = ext->offset + ext->extent_data.num_bytes;
+            ptr += (end - last_off) * Vcb->csum_size;
+            last_off = end;
 
             le = le->Flink;
         }
 
-        if (buf->num_sectors > last_off >> Vcb->sector_shift) {
-            uint64_t sparse_extents = buf->num_sectors - (last_off >> Vcb->sector_shift);
-
-            add_csum_sparse_extents(Vcb, sparse_extents, &ptr, sparse_hash_found, sparse_hash);
-        }
+        if (buf->num_sectors > last_off)
+            add_csum_sparse_extents(Vcb, buf->num_sectors - last_off, &ptr, sparse_hash_found, sparse_hash);
 
         *retlen = offsetof(btrfs_csum_info, data[0]) + (buf->csum_length * buf->num_sectors);
         Status = STATUS_SUCCESS;
