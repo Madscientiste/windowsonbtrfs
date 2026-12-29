@@ -22,6 +22,10 @@
 **Not tested:**
 <!-- What was not checked, and why. -->
 
+## AI
+
+<!-- Which model you used, and for what. Write "None" if you used none. CONTRIBUTING.md lists the models we accept. -->
+
 ## Review
 
 <!-- "Not reviewed yet". After a fresh review: the commit, and how each finding was resolved. -->
