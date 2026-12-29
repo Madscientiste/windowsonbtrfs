@@ -1143,6 +1143,7 @@ NTSTATUS create_root(_In_ _Requires_exclusive_lock_held_(_Curr_->tree_lock) devi
     r->treeholder.generation = Vcb->superblock.generation;
     r->treeholder.tree = NULL;
     r->lastinode = 0;
+    r->first_new_inode = 0;
     r->dirty = false;
     r->received = false;
     r->reserved = NULL;
@@ -2075,6 +2076,8 @@ void uninit(_In_ device_extension* Vcb) {
     ExDeleteResourceLite(&Vcb->scrub.stats_lock);
     ExDeleteResourceLite(&Vcb->send_load_lock);
 
+    FsRtlDeleteTunnelCache(&Vcb->old_names);
+
     ExDeletePagedLookasideList(&Vcb->tree_data_lookaside);
     ExDeletePagedLookasideList(&Vcb->traverse_ptr_lookaside);
     ExDeletePagedLookasideList(&Vcb->batch_item_lookaside);
@@ -2155,6 +2158,8 @@ NTSTATUS delete_fileref(_In_ file_ref* fileref, _In_ bool make_orphan, _In_opt_ 
     // delete INODE_ITEM (0x1)
 
     TRACE("nlink = %u\n", fileref->fcb->inode_item.nlink);
+
+    remember_identity(fileref);
 
     if (!fileref->fcb->ads) {
         if (fileref->parent->fcb->subvol == fileref->fcb->subvol) {
@@ -2973,6 +2978,7 @@ static NTSTATUS add_root(_Inout_ device_extension* Vcb, _In_ uint64_t id, _In_ u
     ExInitializeResourceLite(&r->nonpaged->load_tree_lock);
 
     r->lastinode = 0;
+    r->first_new_inode = 0;
 
     if (tp) {
         RtlCopyMemory(&r->root_item, tp->item->data, min(sizeof(struct btrfs_root_item), tp->item->size));
@@ -2987,6 +2993,8 @@ static NTSTATUS add_root(_Inout_ device_extension* Vcb, _In_ uint64_t id, _In_ u
 
         if (r->id == BTRFS_ROOT_TREE_OBJECTID && r->lastinode < 0x100)
             r->lastinode = 0x100;
+
+        r->first_new_inode = r->lastinode + 1;
     }
 
     InsertTailList(&Vcb->roots, &r->list_entry);
@@ -4206,6 +4214,17 @@ NTSTATUS get_device_pnp_name(_In_ PDEVICE_OBJECT DeviceObject, _Out_ PUNICODE_ST
     return STATUS_NOT_FOUND;
 }
 
+// Whether this is a partition that Windows' own volume manager announces to us.
+static bool is_announced(PDEVICE_OBJECT DeviceObject) {
+    UNICODE_STRING volmgr = RTL_CONSTANT_STRING(L"\\Driver\\volmgr");
+    PDEVICE_OBJECT base = IoGetDeviceAttachmentBaseRef(DeviceObject);
+    bool ret = RtlEqualUnicodeString(&base->DriverObject->DriverName, &volmgr, true);
+
+    ObDereferenceObject(base);
+
+    return ret;
+}
+
 _Success_(return>=0)
 static NTSTATUS check_mount_device(_In_ PDEVICE_OBJECT DeviceObject,
                                    _Out_ bool* direct_mount) {
@@ -4238,6 +4257,13 @@ static NTSTATUS check_mount_device(_In_ PDEVICE_OBJECT DeviceObject,
 
     if (should_ignore_volume_arrival(DeviceObject)) {
         *direct_mount = true;
+        Status = STATUS_SUCCESS;
+        goto end;
+    }
+
+    // Such a partition has no name for a moment while it arrives, and is mounted as part of its btrfs soon after. A
+    // second mount would write to the same disk with its own idea of what is free.
+    if (is_announced(DeviceObject)) {
         Status = STATUS_SUCCESS;
         goto end;
     }
@@ -4702,6 +4728,8 @@ static NTSTATUS mount_vol(_In_ PDEVICE_OBJECT DeviceObject, _In_ PIRP Irp) {
     InitializeListHead(&Vcb->scrub.errors);
 
     FsRtlNotifyInitializeSync(&Vcb->NotifySync);
+    FsRtlInitializeTunnelCache(&Vcb->old_names);
+    Vcb->rules_version = 1; // 0 is for rules that are not worked out yet
 
     ExInitializePagedLookasideList(&Vcb->tree_data_lookaside, NULL, NULL, 0, sizeof(tree_data), ALLOC_TAG, 0);
     ExInitializePagedLookasideList(&Vcb->traverse_ptr_lookaside, NULL, NULL, 0, sizeof(traverse_ptr), ALLOC_TAG, 0);

@@ -23,6 +23,7 @@ Start with the [README](../README.md) of the project. These pages go further.
   code of each one.
 - **[Windows checks for "NTFS"](ntfs-checks.md):** the parts of Windows that ask for the file system's name.
 - **[File transactions](transactions.md):** groups of file changes that all happen, or none does.
+- **[Shared permissions](permissions.md):** what Windows and Linux each allow on the same file.
 - **[Signature checks](loader-signatures.md):** what the boot loader checks with Secure Boot on.
 - **[Research](research/):** notes on tools and on how Windows starts.
 
