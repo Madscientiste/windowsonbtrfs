@@ -10,7 +10,7 @@ use std::{
     ptr::{null, null_mut},
 };
 
-use anyhow::{Context, Result, ensure};
+use anyhow::{Context, Result};
 use windows_sys::{
     Win32::{
         Foundation::{CloseHandle, HANDLE},
@@ -242,13 +242,11 @@ fn save_table_as(name: &str, disk: u32, folder: &Path) -> Result<PathBuf> {
     unreachable!("a number is always free")
 }
 
-/// Puts a copy back. Returns where the table from just before is, if there was one.
+/// Puts a copy back. Returns where the table from just before is, if that one was whole.
 pub fn restore_table(disk: u32, file: &Path, replace: bool) -> Result<Option<PathBuf>> {
     let copy = fs::read(file).with_context(|| format!("read {}", file.display()))?;
     let folder = file.parent().context("the copy is in no folder")?;
     let before = save_table_as("before-restore", disk, folder);
-    // Without it, a mistake could not be undone.
-    ensure!(before.is_ok() || replace, "the table of now can't be saved. Add --replace if you are sure");
     let mut file = open_disk(disk, true).context("open the disk")?;
     let (sector, size) = geometry(&file)?;
     backup::restore(&mut file, sector, size, &copy, replace, |file| file.sync_all())?;

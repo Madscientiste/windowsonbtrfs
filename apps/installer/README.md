@@ -80,7 +80,7 @@ removes its new partitions, so you can try again.
 The partition table is the list that says where each partition of a disk starts and ends. The installer saves it on the
 stick before it changes a disk. If something went wrong, this puts it back:
 
-1. Rename `wob\start.cmd` on the stick to `start.off`. The small Windows then stops at a command prompt.
+1. If the stick has a file `wob\start.cmd`, rename it to `start.off`. The small Windows then stops at a command prompt.
 2. Start the computer from the stick. Its letter is often `D:`, and `dir D:\wob` shows whether it is.
 3. `D:\wob\wob-install disks` shows the number of each disk. The number can differ from the one in the file's name.
 4. Run this with your own numbers:
@@ -93,9 +93,11 @@ stick before it changes a disk. If something went wrong, this puts it back:
   copy. `wob-install.log` names the copy of each installation.
 - **What it can't do:** it only brings back the list. After `--erase-disk`, the data is gone. The entry "Windows on
   btrfs" stays in the computer's boot list.
-- **When it refuses:** a partition newer than the copy would be lost, or the disk is not the one from the copy. It says
-  which. `--replace` does it anyway.
-- **Undo:** it first saves the table of that moment as `before-restore-disk0-1.gpt`, beside the copy.
+- **When it refuses:** a partition was made, moved or resized after the copy, or the disk is not the one from the copy. It
+  says which. `--replace` does it anyway. After a finished installation it always refuses at first, because its own two
+  partitions are newer. Check that it names only those.
+- **Undo:** it first saves the table of that moment as `before-restore-disk0-1.gpt`, beside the copy. It can't when that
+  table is damaged.
 
 From a Linux, `sgdisk --load-backup=FILE /dev/DISK` does the same, without these checks.
 

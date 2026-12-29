@@ -9,6 +9,13 @@ use anyhow::{Context, Result, bail, ensure};
 /// Where Windows writes the list.
 pub const LIST: u64 = 2;
 
+pub struct Partition {
+    pub id: [u8; 16],
+    pub first: u64,
+    pub last: u64,
+    pub name: String,
+}
+
 pub struct Header {
     bytes: Vec<u8>,
     size: usize,
@@ -71,15 +78,20 @@ impl Header {
             .context("the list of partitions has a strange size")
     }
 
-    /// The unique number and the name of each partition in the list.
-    pub fn partitions(&self, list: &[u8]) -> Vec<([u8; 16], String)> {
+    pub fn partitions(&self, list: &[u8]) -> Vec<Partition> {
         let size = (self.number(84) as usize).max(128);
         list.chunks_exact(size)
             .filter(|entry| entry[..16] != [0; 16])
             .map(|entry| {
                 let name = entry[56..128].as_chunks::<2>().0.iter();
                 let name: Vec<u16> = name.map(|&c| u16::from_le_bytes(c)).take_while(|&c| c != 0).collect();
-                (entry[16..32].try_into().expect("sixteen bytes"), String::from_utf16_lossy(&name))
+                let sector = |at: usize| u64::from_le_bytes(entry[at..at + 8].try_into().expect("eight bytes"));
+                Partition {
+                    id: entry[16..32].try_into().expect("sixteen bytes"),
+                    first: sector(32),
+                    last: sector(40),
+                    name: String::from_utf16_lossy(&name),
+                }
             })
             .collect()
     }
