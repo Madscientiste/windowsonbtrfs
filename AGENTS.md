@@ -8,7 +8,8 @@ Then read only what your task needs:
 - **Driver or boot loader:** the README of [the driver](system/driver/README.md) or of
   [the boot loader](system/bootloader/README.md), then [the test layers](tests/README.md#the-layers).
 - **Installer:** [its README](apps/installer/README.md). Its tests are `install` and `install-laptop`. They
-  take the build from the USB stick, so `--vm` changes nothing there.
+  take the build from the USB stick, so `--vm` changes nothing there. Put your `BUILD=NAME` in front of
+  `cargo wob build installer` too. Without it, the stick gets the driver and boot loader without a name.
 - **Another tool:** the README in its folder. [The list of folders](docs/decisions/2026-12-28-repo-structure.md#the-folders)
   shows where it is.
 - **A test:** [the test page](tests/README.md).
@@ -25,7 +26,8 @@ Then read only what your task needs:
   VM to the test: `cargo wob test boot --vm win11-btrfs-patched`.
 - **Check that the VM is yours:** `tools/lab/update-driver.sh VM` always calls its result `VM-patched`, and stops when a VM
   of that name exists. If you did not make that VM, it holds another agent's build. Don't test on it: say that it is in
-  your way. If it is yours but holds an older build, remove its folder in `.lab/vms` and run the script again.
+  your way. If it is yours but holds an older build, remove its folder in `.lab/vms`, and the VMs you made from
+  it. Then run the script again.
 - **A fix gets a test** that fails without it. Say what you did not check.
 - **Clean up:** `cargo wob test` removes the disks of a test when it ends, also when it fails. A script that you start
   yourself does not always do it, so check.

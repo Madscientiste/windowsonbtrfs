@@ -83,6 +83,7 @@ that you made.
 `tools/lab/secure-boot.sh win11-btrfs-patched` makes the base VM `win11-btrfs-patched-secureboot`.
 Its firmware has Secure Boot on, and only starts what our own key or Microsoft's signed. The script signs
 the boot loader and its btrfs reader, and turns test mode off. It needs `uv`.
+If you built with `BUILD=NAME`, put the same in front of it.
 
 - **The keys** are in `.lab/cache/secure-boot/`. They are for test VMs only.
 - **The loader's own check:** with Secure Boot on, Quibble checks the signature of each program it loads,

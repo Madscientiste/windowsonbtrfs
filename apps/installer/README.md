@@ -36,6 +36,9 @@ cargo wob build bootloader
 cargo wob build installer
 ```
 
+`BUILD=NAME` in front of all three commands makes the stick from your own driver and boot loader. The stick itself
+always has the same name, so a new one replaces the last.
+
 The result is `.lab/installer/stick.img`, about 9 GB. It holds Microsoft's files, so don't share it.
 
 The small Windows runs in test mode, because our driver has a test signature. Secure Boot must be off
