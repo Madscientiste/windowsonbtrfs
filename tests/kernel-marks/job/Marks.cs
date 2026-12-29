@@ -222,6 +222,33 @@ public static class Marks {
         }
     }
 
+    // A handle that writes while others read the file.
+    public static FileStream Writer(string path) {
+        return new FileStream(path, FileMode.Open, FileAccess.Write, FileShare.ReadWrite | FileShare.Delete);
+    }
+
+    // FSCTL_DUPLICATE_EXTENTS_TO_FILE: the first 4 KB of source become the first 4 KB of target, without a copy.
+    public static void Clone(string source, string target) {
+        using (var from = Open(source))
+        using (var to = Open(target, 0xC0000000)) {
+            var input = new byte[32];
+            BitConverter.GetBytes(from.DangerousGetHandle().ToInt64()).CopyTo(input, 0);
+            BitConverter.GetBytes(4096L).CopyTo(input, 24);
+            Ask(to, 0x98344, input, 0);
+        }
+    }
+
+    // FSCTL_BTRFS_SET_INODE_INFO with the NODATACOW flag, as chattr +C: the file's data is then written in place.
+    public static void NoCow(string path) {
+        var input = new byte[48];
+        BitConverter.GetBytes(2L).CopyTo(input, 0);
+        BitConverter.GetBytes(1).CopyTo(input, 8);
+        using (var file = Open(path, 0x120196)) {
+            uint result = Btrfs(file, 0x2220B5, input);
+            if (result != 0) throw new IOException("nodatacow: 0x" + result.ToString("X8"));
+        }
+    }
+
     // A change that NTFS answers by dropping the purge marks, or not.
     public static void Change(string change, string f) {
         switch (change) {
