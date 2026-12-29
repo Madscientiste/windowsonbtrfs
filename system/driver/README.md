@@ -14,7 +14,7 @@ Harmstone, and our fixes from December 2026 are on top.
 `git blame` on a line leads to the commit that says why it is there. For the time before the folders, use
 `git log --follow FILE`.
 
-**`src/start/`:** how the driver starts, and how Windows starts from btrfs.
+**`src/start/`:** how the driver starts, and how Windows starts, sleeps and wakes on btrfs.
 
 - `btrfs.c`: starts the driver, mounts a disk, and passes each request on.
 - `boot.c`: finds the disk and the snapshot that Windows starts from.
@@ -25,8 +25,9 @@ Harmstone, and our fixes from December 2026 are on top.
 
 - `create.c` opens files and makes new ones. `read.c` and `write.c` move their data.
 - `fileinfo.c`: sizes, dates, renames and deletes. `dirctrl.c` lists folders.
-- `cache.c`, `fastio.c` and `fsrtl.c`: work with Windows' file cache, and short ways for common requests.
-- `security.c`: who may do what. `reparse.c`: links.
+- `cache.c` and `fastio.c`: work with Windows' file cache, and short ways for common requests.
+- `security.c`: who may do what. `reparse.c` and `fsrtl.c`: links.
+- `worker-thread.c`: reads and writes that wait on another thread, so the program can go on.
 - `pagefile.c`: a map of the page file.
 - `txf.c`: undoes cancelled file transactions, which Windows uses to install its parts.
   [This page](../../docs/transactions.md) explains them.
@@ -35,9 +36,9 @@ Harmstone, and our fixes from December 2026 are on top.
 
 - `flushthread.c`: saves the changes. `treelog.c`: logs safe writes, and replays the log after a power cut.
 - `treefuncs.c`: finds and changes items in the index. `extent-tree.c`: tracks which file uses which space.
-- `free-space.c`: finds free space. `balance.c`: moves data, for example to shrink a disk.
+- `free-space.c`: keeps the map of free space. `balance.c`: moves data, for example to shrink a disk.
 - `compress.c`: compression. `scrub.c`: checks all data. `send.c`: writes a snapshot as a stream.
-- `calcthread.c` and `worker-thread.c`: work that runs beside the rest.
+- `calcthread.c`: runs checksums and compression on several threads.
 - `checksums/`: checksums, and the sums for disks in RAID.
 
 **`src/windows/`:** what Windows expects from a disk.
@@ -59,7 +60,8 @@ Harmstone, and our fixes from December 2026 are on top.
 - `src/tests/` is WinBtrfs' own test program.
 
 **`libs/`:** zstd and zlib, compression code from others, unchanged. Each has its own licence file. zstd can be
-used under two licences, and we use its BSD one. `zstd-shim.h` gives zstd the driver's memory functions.
+used under two licences, and we use its BSD one. `zstd-shim.h` keeps zstd
+away from the C library, which a driver does not have.
 
 **Beside them:**
 

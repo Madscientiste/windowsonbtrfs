@@ -114,7 +114,7 @@ set(SRC_FILES src/disk/balance.c
     src/files/pagefile.c
     src/start/sleep.c
     src/windows/volume.c
-    src/disk/worker-thread.c
+    src/files/worker-thread.c
     src/files/write.c
     ${CMAKE_CURRENT_BINARY_DIR}/btrfs.rc)
 
