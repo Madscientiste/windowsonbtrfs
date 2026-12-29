@@ -1,201 +1,113 @@
 # Windows on btrfs
 
-Windows 11 that starts from btrfs, the file system that many Linux computers use. When Windows breaks, start
-it again from a snapshot, a saved state of the disk.
+This project lets you install Windows 11 on btrfs, the file system that many Linux computers use, instead of
+Microsoft's NTFS. When an update breaks Windows, you restart the computer, open the boot menu, pick a
+snapshot that you took earlier, and continue from there.
 
-> [!WARNING]
-> **Virtual machines only.** Nothing was tried on a real computer yet. Don't install it on yours.
+Windows can't start from btrfs by itself, so the project comes with its own installer, boot loader and driver.
 
-<p align="center">
-  <img src="docs/images/boot-menu.png" width="826" alt="The boot menu of a new installation: Windows on btrfs, and its backup start">
-</p>
+## Screenshots
 
-[Why](#why-i-made-this) | [What works](#what-works) | [Quick start](#quick-start) | [Usage guide](docs/guide.md)
+| Boot menu | Snapshots | Installer |
+| :---: | :---: | :---: |
+| <img src="docs/images/boot-menu.png" width="400" alt="The boot menu, with a line for Windows and a line for the snapshots"> | <img src="docs/images/snapshot-list.png" width="400" alt="The list of snapshots, each with its date and its label"> | <img src="docs/images/installer-done.png" width="400" alt="The last page of the installer says that Windows is installed"> |
+| Choose Windows or one of its snapshots | Start Windows as it was on that day | Install Windows from a USB stick |
 
 ## Why I made this
 
-I have used Linux for a while. When I installed Arch, a Linux system, it offered me btrfs, and I never
-left it. An install feels less risky when I can go back if something breaks.
+I built this to recover more easily when Windows breaks, and to share storage better with Linux.
 
-**A file system** is the way a disk stores files. Windows uses one called NTFS. I also dual boot: Linux and
-Windows share my computer. I kept hearing "gotta reboot" just to get one file. A separate drive for shared
-files helped, but it was never ideal.
+Bad updates happen too often, which makes it feel risky. Last year I lost files twice, and some were not in my
+backups yet. I still have PTSD from that, lol. On btrfs, a snapshot saves the state of the disk and barely uses
+extra space, making rollbacks almost free. It sits on the same disk, though, so it never replaces a real backup.
+But btrfs can also send a snapshot to my NAS or another disk, for an easy restore later. After the first full copy,
+it only sends what changed.
 
-With Windows on btrfs too, both systems speak the same language. Linux can already read this Windows disk.
-Windows shows the Linux disks too, read-only.
+I also want both systems to work better together. I still use Ableton, Traktor, and FL Studio, and not having them
+on Linux is a pain. Running Windows on btrfs is a first step toward making that split easier. Linux can already
+read that disk, and Windows now shows Linux's btrfs disks too, read-only for now.
 
-I started this project a while ago and never got through it. I had some free time recently, so I picked it
-up again.
+### Bigger ideas
 
-### What I like about btrfs
+A shared file system opens the door to some wild ideas, even if none of them exist yet.
 
-- **Snapshots:** a saved state of the disk, made in a moment. It only takes space for what changes later.
-- **Checksums:** btrfs keeps a small fingerprint of your data. It notices when the disk returns wrong bytes.
-- **Safe changes:** it writes new data beside the old, not over it. A power cut then does less harm.
-- **Compression:** it can make files smaller on the disk, and programs don't notice.
-- **Instant copies:** a copied file can share its data with the original until one of them changes.
+What if a shared partition held one program with both a Linux and a Windows binary, reading the same config? One
+piece of software, two OSes. Or what if WSL let me resume my Arch session from Windows, instead of rebooting for a
+quick task? When I just need to focus, I stay on Linux.
 
-### Why it has its own installer
-
-Windows expects NTFS in many places, and its installer only accepts NTFS. Patching Microsoft's installer
-made less sense than making my own. The same goes for the recovery tools, which are not ready yet.
-
-### What I hope for
-
-I would love to make it more stable, and to try it on many kinds of computers. Maybe one day Microsoft will
-support it better.
+There are limits, of course. Most companies will not take on the extra work to support Linux, though better gaming
+support could change a lot. Still, I believe both can coexist. We need to try crazy things and push what software
+can do. Who knows, we might end up with more control over our devices.
 
 ## How it works
 
-- **The installer:** a USB stick that puts Windows straight on btrfs.
-- **The boot loader:** shows the menu when the computer starts. Then Microsoft's own loader starts Windows, and
-  ours helps it read btrfs.
-- **The driver:** lets Windows read and write btrfs.
+Neither Windows nor Microsoft's boot loader can read btrfs, so this project adds that ability at each step.
 
-## How it looks
+When you turn the computer on, our boot loader starts first and shows the menu. After you choose, it gives
+Microsoft's own loader access to btrfs, and that loader starts Windows as usual. If you chose a snapshot,
+Microsoft's loader sees that snapshot as if it were the whole disk.
 
-### Install from a USB stick
+Once Windows runs, our driver handles every file on the drive where Windows is installed. It also adds what Windows
+expects from NTFS and btrfs doesn't have. For example, Windows installs its own parts in groups of changes that must
+all succeed or all be undone. The driver adds these groups.
 
-<p align="center">
-  <img src="docs/images/installer-done.png" width="760" alt="The last page of the installer: Windows is installed">
-</p>
+The installer runs from a USB stick, on the same small Windows that Microsoft's installer uses. It makes a btrfs
+partition in the free space of your disk and unpacks Windows there, so the new Windows never touches NTFS.
 
-The stick installs Windows 11 into the free space of a disk, beside a Linux. The Linux files stay the
-same. In a virtual machine, the copy takes about 8 minutes.
+The boot loader and the driver are written in C and C++, and the installer in Rust. We test them on a real Windows 11
+in virtual machines. Some tests cut the power while Windows writes, then check that no saved file was lost. The
+[docs](docs/README.md) explain each part in detail.
 
-The screens are [a separate program](apps/installer/screens/README.md). The quick start below installs without
-them.
+## How to use
 
-### Go back to a snapshot
+For now, everything runs in a virtual machine on a Linux computer. We have not tried it on a real computer yet.
 
-<p align="center">
-  <img src="docs/images/snapshot-list.png" width="826" alt="The list of snapshots, each with its date and its label">
-</p>
+> [!WARNING]
+> We don't recommend converting an existing Windows from NTFS to btrfs. It mostly works, but it may cause unknown
+> issues or leave Windows in a bad state. Install a new Windows with our installer instead.
 
-Take a snapshot before a risky change. If Windows breaks, choose that snapshot in the boot menu. Windows
-starts as it was then.
+You need [Docker](https://docs.docker.com/get-docker/), [Rust](https://rustup.rs), [uv](https://docs.astral.sh/uv/) and
+about 60 GB of free disk space. You also need `sgdisk`, from the package `gptfdisk` on Arch or `gdisk` on Ubuntu. The
+first command checks the rest, such as KVM, the part of Linux that runs virtual machines.
 
-Your files go back in time too. A document made after the snapshot is not in it.
+```sh
+cargo wob setup                      # check your computer
+tools/lab/fetch-windows.sh 11        # download Windows 11 from Microsoft
+cargo wob build driver
+cargo wob build bootloader
+cargo wob build installer            # make the USB stick, as a file
+mkdir -p .lab/vms
+tests/install/test.sh win11-btrfs    # install Windows from that stick
+```
 
-## What works
+The last command ends with "PASS: Windows is installed". You now have a virtual machine named `win11-btrfs`. This stick
+works without the screens in the picture above, which are [a separate program](apps/installer/screens/README.md).
 
-All of this was tested on Windows 11, in virtual machines. Windows 10 does not start.
+The [usage guide](docs/guide.md#open-your-windows) shows how to open it and copy our snapshot tool into
+it. Then take a snapshot before each risky change, from a terminal opened as administrator.
 
-- **Install:** the USB stick installs Windows beside a Linux, and the Linux does not change.
-- **Snapshots:** a broken Windows starts again from an older state.
-- **Windows Update:** the December 2026 update installs.
-- **Power cuts:** a test stopped the VM 20 times during writes. No saved file was lost. A second test
-  also throws away what a real disk may lose from its own memory: 36 cuts, and no saved write was lost.
-- **Hibernation:** Windows goes on where it was.
-- **Security:** memory integrity, which protects the core of Windows, and Secure Boot with your own keys.
-- **Virtual machines inside Windows:** Hyper-V and WSL 2, which runs a Linux in Windows.
-- **Resize:** `wob-resize` shrinks and grows `C:`.
-- **Programs:** Chrome, VS Code, VLC and FL Studio.
+```bat
+C:\snapshot.exe "Before the update"
+```
 
-## What doesn't work yet
+If Windows breaks, restart it, choose **Snapshots** in the boot menu, and pick the one you made. Your own files go
+back to that moment too, so keep a backup of the new ones. The menu also has a "backup start" line, for when the normal
+start fails.
 
-- **The installer's screens:** they only install into free space. They can't delete an old Windows or load a
-  driver yet.
-- **Secure Boot:** this setting of the computer only lets signed programs start. It must be off during the
-  installation. Turn it on before Windows starts for the first time. The
-  [guide](docs/guide.md#use-secure-boot) explains how.
-- **Speed:** Windows starts in 38 seconds, against 33 on NTFS. A program that waits for each small write
-  to reach the disk waits about ten times longer.
-- **NTFS-only features:** file encryption (EFS), shadow copies, NTFS compression and `chkdsk`.
-- **Linux disks on USB:** Windows does not show a Linux btrfs that spans two partitions of a USB disk.
-- **Docker Desktop:** it can fail at the second start after its installation. Later starts work.
-- **Crash dumps:** when Windows crashes, it can't save its memory for later study.
-- **Windows' own recovery screen:** the installer does not set it up.
-
-### Not tested yet
-
-- A real computer.
-- A yearly Windows version upgrade.
-- A power cut on a real disk.
-- The light sleep of recent laptops (Modern Standby).
-
-The full list, with the numbers, is in [docs/status.md](docs/status.md).
-
-## Quick start
-
-These steps install Windows on btrfs in a virtual machine, on your Linux computer.
-
-**You need:** Linux with KVM, [Docker](https://docs.docker.com/get-docker/), [Rust](https://rustup.rs) and
-free disk space. Plan for about 60 GB. KVM is the part of Linux that runs virtual machines.
-
-1. **Check your computer.** This says what is missing, and how to fix it.
-
-   ```sh
-   cargo wob setup
-   ```
-
-2. **Get Windows 11.** This downloads it from Microsoft.
-
-   ```sh
-   tools/lab/fetch-windows.sh 11
-   ```
-
-3. **Build the three parts.** The last command makes the USB stick, as a file.
-
-   ```sh
-   cargo wob build driver
-   cargo wob build bootloader
-   cargo wob build installer
-   ```
-
-4. **Install.** This starts the stick in a virtual machine, and keeps the new Windows as `win11-btrfs`.
-
-   ```sh
-   mkdir -p .lab/vms
-   tests/install/test.sh win11-btrfs
-   ```
-
-5. **Watch it.** While step 4 runs, open a VNC viewer on `127.0.0.1:5901`. It shows the screen of the
-   virtual machine.
-
-What comes next:
-
-- **Use it:** the [usage guide](docs/guide.md) shows how to update, go back to a snapshot, resize, and
-  what to do when Windows doesn't start.
-- **Test it:** `cargo wob test` lists the tests. The [test guide](tests/README.md) explains them.
-- **Look inside the lab:** the [lab guide](tools/lab/README.md) explains the virtual machines.
-
-## The folders
-
-- **[`apps/`](apps): programs a person runs**
-  - [`wob/`](apps/wob/README.md): `wob`, the command that builds and tests everything
-  - [`installer/`](apps/installer/README.md): the USB stick that installs Windows on btrfs
-  - [`resize/`](apps/resize/README.md): `wob-resize`, which grows or shrinks `C:`
-  - [`recovery/`](apps/recovery/README.md): takes snapshots from inside Windows
-- **[`system/`](system): what runs under Windows**
-  - [`driver/`](system/driver/README.md): the btrfs driver for Windows
-  - [`bootloader/`](system/bootloader/README.md): starts Windows from btrfs, with the menu
-- **[`crates/`](crates): Rust code that the apps share**
-  - [`disk/`](crates/disk): reads partition tables and btrfs disks
-- **[`tools/`](tools): what builds and tests the rest**
-  - [`lab/`](tools/lab/README.md): makes and runs the Windows virtual machines
-  - [`converter/`](tools/converter/README.md): turns an NTFS disk into btrfs
-- **[`tests/`](tests/README.md): one folder per test**
-- **[`docs/`](docs/README.md): what to read**
-  - [`guide.md`](docs/guide.md): how to use it
-  - [`status.md`](docs/status.md): what works, the speed, and each bug we fixed
-  - [`plan.md`](docs/plan.md): where the project goes
-  - [`decisions/`](docs/decisions): why things are the way they are
+The guide also explains how to update Windows, resize its drive, use Secure Boot, and repair a Windows that doesn't
+start.
 
 ## Credits
 
-This project stands on three programs by **Mark Harmstone**:
+This project builds on three programs by Mark Harmstone.
 
-- **[WinBtrfs](https://github.com/maharmstone/btrfs):** the btrfs driver for Windows. Our driver is
-  WinBtrfs with our fixes.
-- **[Quibble](https://github.com/maharmstone/quibble):** the boot loader that starts Windows from btrfs.
-  Ours is Quibble with [Windows 11 support](https://github.com/maharmstone/quibble/pull/144)
-  by Jorgen Lundman and others, and our fixes.
-- **[Ntfs2btrfs](https://github.com/maharmstone/ntfs2btrfs):** turns an NTFS disk into btrfs. Our
-  converter is Ntfs2btrfs with our fixes.
+- [WinBtrfs](https://github.com/maharmstone/btrfs) lets Windows read and write btrfs. Our driver is WinBtrfs with
+  our fixes.
+- [Quibble](https://github.com/maharmstone/quibble) starts Windows from btrfs. Our boot loader adds our fixes to it,
+  and the [Windows 11 support](https://github.com/maharmstone/quibble/pull/144) by Jorgen Lundman and others.
+- [Ntfs2btrfs](https://github.com/maharmstone/ntfs2btrfs) turns an NTFS disk into btrfs. We use it with our fixes.
 
-The full source of our driver and of our boot loader is here. For the converter, this repository only holds our
-changes.
+This repository holds the full source of our driver and boot loader. For the converter, it only holds our changes.
 
 Windows is a trademark of Microsoft. Microsoft did not make this project.
 

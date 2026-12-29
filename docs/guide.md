@@ -9,13 +9,41 @@ Boot. The last part says what to do [when Windows doesn't start](#when-windows-d
 
 ## Install
 
-Follow the [quick start](../README.md#quick-start) first. Its last command installs Windows from our USB
-stick, in a VM named `win11-btrfs`:
+These steps install Windows on btrfs in a virtual machine named `win11-btrfs`, on your Linux computer.
 
-```sh
-mkdir -p .lab/vms
-tests/install/test.sh win11-btrfs
-```
+**You need:** Linux with KVM, [Docker](https://docs.docker.com/get-docker/), [Rust](https://rustup.rs),
+[uv](https://docs.astral.sh/uv/), `sgdisk` and free disk space. Plan for about 60 GB. KVM is the part of Linux that runs
+virtual machines. The package of `sgdisk` is `gptfdisk` on Arch and `gdisk` on Ubuntu.
+
+1. **Check your computer.** This says what is missing, and how to fix it. It doesn't check uv and `sgdisk` yet.
+
+   ```sh
+   cargo wob setup
+   ```
+
+2. **Get Windows 11.** This downloads it from Microsoft.
+
+   ```sh
+   tools/lab/fetch-windows.sh 11
+   ```
+
+3. **Build the three parts.** The last command makes the USB stick, as a file.
+
+   ```sh
+   cargo wob build driver
+   cargo wob build bootloader
+   cargo wob build installer
+   ```
+
+4. **Install.** This starts the stick in a virtual machine, and keeps the new Windows as `win11-btrfs`.
+
+   ```sh
+   mkdir -p .lab/vms
+   tests/install/test.sh win11-btrfs
+   ```
+
+5. **Watch it.** While step 4 runs, open a VNC viewer on `127.0.0.1:5901`. It shows the screen of the
+   virtual machine.
 
 The script answers Windows' questions for you. The account is `lab`, its password is `lab`, and the keyboard
 is French. The VM shuts down when the installation is finished.
@@ -181,9 +209,8 @@ The order matters:
 3. Turn it **on** before Windows starts for the first time. Windows decides at that start whether it accepts
    the policy.
 
-In the lab, one command does all of this. First install [uv](https://docs.astral.sh/uv/), a tool that runs
-Python programs, and `xxd`, which often comes with the editor Vim. Without them, the command stops, and the error
-does not say why.
+In the lab, one command does all of this. First install `xxd`, which often comes with the editor Vim.
+Without it, the command stops, and the error does not say why.
 
 ```sh
 SECURE_BOOT=1 tests/install/test.sh win11-btrfs-sb
