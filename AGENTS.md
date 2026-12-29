@@ -25,7 +25,7 @@ Then read only what your task needs:
   VM to the test: `cargo wob test boot --vm win11-btrfs-patched`.
 - **Check that the VM is yours:** `tools/lab/update-driver.sh VM` always calls its result `VM-patched`, and stops when a VM
   of that name exists. If you did not make that VM, it holds another agent's build. Don't test on it: say that it is in
-  your way.
+  your way. If it is yours but holds an older build, remove its folder in `.lab/vms` and run the script again.
 - **A fix gets a test** that fails without it. Say what you did not check.
 - **Clean up:** `cargo wob test` removes the disks of a test when it ends, also when it fails. A script that you start
   yourself does not always do it, so check.
@@ -44,10 +44,10 @@ All worktrees and all agents on a computer use the same `.lab` folder, in the ma
   BUILD=sleep-fix tools/lab/update-driver.sh win11-btrfs    # puts both in win11-btrfs-patched
   ```
 
-  The quick tests need one build of the boot loader. A named one is enough.
+  The quick tests only work once the boot loader was built on this computer. A build with a name counts.
 
-- **Boot loader:** `tools/lab/update-bootloader.sh VM` writes into that VM. Only give it one that you made, never
-  `win11-btrfs`.
+- **Boot loader:** `BUILD=sleep-fix tools/lab/update-bootloader.sh VM` writes your boot loader into that VM. Without
+  `BUILD`, it takes the build without a name. Only give it a VM that you made, never `win11-btrfs`.
 - **Small disks:** put an overlay on a base VM, as `tools/lab/vm.sh run` does. Never copy a whole disk.
 - **Load:** at most 4 VMs at the same time, those of other agents included. More of them make tests fail for no real
   reason. This counts them: `pgrep -fc '^qemu-system.*-name lab-'`. When 4 run, wait.
