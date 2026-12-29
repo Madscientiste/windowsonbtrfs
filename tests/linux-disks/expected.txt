@@ -1,0 +1,46 @@
+readonly rule: 1
+volumes named linuxdata: 1
+partitions: 2, with a drive letter: 0
+devices: 2, status: OK OK
+read-only volume: True
+top folders: home root
+hostname: linux-lab
+public: all
+private, as administrator: mine
+photos.bin: same hash as in Linux
+last file, only in Linux's log: not shown
+link: SymbolicLink to \home\ada\notes.txt
+odd [CON]: CON
+odd [README]: Readme
+odd [Readme]: Readme
+odd [a:b.txt]: refused, error 2
+odd [back\slash.txt]: refused, error 3
+odd [dot.]: dot.
+odd [lt<gt>.txt]: refused, error 123
+odd [nul.txt]: nul.txt
+odd [pipe|.txt]: refused, error 123
+odd [plain.txt]: plain.txt
+odd [quote".txt]: refused, error 123
+odd [space ]: space 
+odd [star*.txt]: refused, error 123
+odd [what?.txt]: refused, error 123
+write, new file: refused
+write, new file at the top: refused
+write, new folder: refused
+write, append: refused
+write, open for writing: refused
+write, delete: refused
+write, rename: refused
+write, attributes: refused
+write, times: refused
+write, permissions: refused
+write, new link: refused
+write, label: refused
+label after: linuxdata
+stranger, home\shared\public.txt all
+stranger, home\ada\private.txt refused
+stranger, home\ada\notes.txt refused
+stranger, root\etc\shadow refused
+stranger, root\etc\hostname linux-lab
+stranger, list home\ada refused
+stranger, new file refused
