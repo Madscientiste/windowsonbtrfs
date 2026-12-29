@@ -2826,9 +2826,9 @@ static NTSTATUS finish_removing_device(_Requires_exclusive_lock_held_(_Curr_->tr
 
     // remove entry in volume list
 
-    vde = Vcb->vde;
+    vde = Vcb->vde; // NULL when the volume was dropped meanwhile
 
-    if (dev->devobj) {
+    if (dev->devobj && vde) {
         pdo_device_extension* pdode = vde->pdode;
 
         ExAcquireResourceExclusiveLite(&pdode->child_lock, true);

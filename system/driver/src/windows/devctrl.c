@@ -306,6 +306,13 @@ NTSTATUS __stdcall drv_device_control(IN PDEVICE_OBJECT DeviceObject, IN PIRP Ir
             break;
     }
 
+    // Such as a trim. The requests of the volume itself, such as taking it online, ask for write access too.
+    if (Vcb->readonly && IrpSp->Parameters.DeviceIoControl.IoControlCode & (FILE_WRITE_ACCESS << 14) &&
+        DEVICE_TYPE_FROM_CTL_CODE(IrpSp->Parameters.DeviceIoControl.IoControlCode) != 'V') {
+        Status = STATUS_MEDIA_WRITE_PROTECTED;
+        goto end;
+    }
+
     IoSkipCurrentIrpStackLocation(Irp);
 
     Status = IoCallDriver(Vcb->Vpb->RealDevice, Irp);

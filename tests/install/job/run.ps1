@@ -1,4 +1,4 @@
-# Windows may show the Linux beside it, and then it may read there but must not be able to write.
+# Windows must show the Linux beside it, read there, and be refused when it writes.
 param([string]$Out)
 $ErrorActionPreference = 'Stop'
 & {
@@ -12,10 +12,7 @@ $linux = @(Get-CimInstance Win32_Volume | Where-Object { $_.Label -eq 'arch' -an
 Get-CimInstance Win32_Volume | Format-Table DriveLetter, Label, FileSystem, DeviceID | Out-File -Encoding ascii "$Out\volumes.txt"
 [IO.File]::WriteAllText('C:\lab\own-disk.txt', 'x')
 if ($linux.Count -gt 1) { throw "Windows sees $($linux.Count) volumes named arch" }
-if ($linux.Count -eq 0) {
-    'Windows does not show the Linux disk' | Out-File -Encoding ascii "$Out\results.txt"
-    return
-}
+if ($linux.Count -eq 0) { throw 'Windows does not show the Linux disk' }
 $root = $linux[0].DeviceID
 $size = ([IO.FileInfo]"${root}photos").Length
 if ($size -ne 200MB) { throw "photos has $size bytes" }

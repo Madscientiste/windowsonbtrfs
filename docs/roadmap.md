@@ -1,0 +1,29 @@
+# Roadmap
+
+What we want later, and why it waits. What works today is in [status.md](status.md).
+
+## When `C:` becomes read-only
+
+Our driver stops writing when it can't be sure that a save reached the disk. The disk stays sound, but programs can't
+save until a restart. Shaade's rule (2026-12-29): when our own driver causes it, we fix it now. When the drive or the
+user causes it, stopping is safe enough for now, and the items below come later.
+
+- **Warn about a drive that gets worse:** Windows should show a notification before the drive dies. For example: "This
+  drive refused 12 writes this week. Make a backup." The driver already counts the errors of each drive, as Linux does.
+  Windows shows no message from a driver by itself, so this needs a small program in the user's session.
+- **Say why `C:` is read-only:** the same program can say it when it happens, and what to do.
+- **Too little memory during a save:** `C:` becomes read-only at once, although the drive is fine. The driver should wait
+  and try again, as it does for a refused write.
+- **Saves that Linux left unfinished:** when our driver can't read them, `C:` starts read-only without a word. Starting
+  Linux once finishes them.
+
+## Sharing files between Linux and Windows
+
+- **One shared btrfs drive that both can write:** for example with a work folder and a music folder. Until then, Windows
+  shows the disks of Linux read-only.
+
+## Bigger projects
+
+- **Speed of small writes and of many small files:** the numbers are in [status.md](status.md#speed).
+- **Signing by Microsoft:** so that Windows trusts the driver without our own policy file.
+- **Our own driver and boot loader in Rust:** see [plan.md](plan.md).
