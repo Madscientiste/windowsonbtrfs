@@ -357,7 +357,7 @@ static bool test_vol(PDEVICE_OBJECT DeviceObject, PFILE_OBJECT FileObject,
     if (NT_SUCCESS(Status) && ((struct btrfs_super_block*)data)->magic == BTRFS_MAGIC) {
         struct btrfs_super_block* sb = (struct btrfs_super_block*)data;
 
-        if (check_superblock_checksum(sb)) {
+        if (find_good_superblock(DeviceObject, FileObject, toread, sb)) {
             TRACE("volume found\n");
 
             if (length >= superblock_addrs[1] + toread) {

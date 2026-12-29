@@ -61,6 +61,7 @@ target_link_options(quibble PRIVATE -nostartfiles -shared -Wl,--subsystem,10 -ee
 target_link_libraries(quibble freetype harfbuzz mbedcrypto)
 
 add_executable(btrfs src/btrfs/btrfs.c
+    src/btrfs/check.c
     src/btrfs/crc32c.c
     src/btrfs/misc.c
     libs/zlib/adler32.c

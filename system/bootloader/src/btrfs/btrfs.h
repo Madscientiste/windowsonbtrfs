@@ -177,6 +177,8 @@ typedef struct {
     BTRFS_UUID fs_uuid;
 } DEV_ITEM;
 
+#define CSUM_TYPE_CRC32C 0
+
 #define SYS_CHUNK_ARRAY_SIZE 0x800
 #define BTRFS_NUM_BACKUP_ROOTS 4
 
