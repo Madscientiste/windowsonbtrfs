@@ -2,11 +2,12 @@
 # Start a small Linux on a lab VM's disk and run a script in it, to see what a real Linux kernel makes of our btrfs.
 # Usage: tools/lab/linux-vm.sh DISK.qcow2 SCRIPT [OUT]   (the Windows VM must be off; Linux may change the disk)
 # The Windows partition is $WINDOWS, not mounted yet. What SCRIPT writes to /dev/vdb ends up in the file OUT.
+# "linux-vm.sh prepare" only makes the kernel and the first files of that Linux, in .lab/cache/linux-vm.
 # SCRIPT's text goes to this script's output, kernel messages included. The exit code is SCRIPT's.
 set -euo pipefail
 . "$(dirname "$0")/env.sh"
 DISK="${1:?usage: linux-vm.sh DISK.qcow2 SCRIPT [OUT]}"
-SCRIPT="${2:?usage: linux-vm.sh DISK.qcow2 SCRIPT [OUT]}"
+[ "$DISK" = prepare ] || SCRIPT="${2:?usage: linux-vm.sh DISK.qcow2 SCRIPT [OUT]}"
 CACHE="$LAB/cache/linux-vm"
 if [ ! -f "$CACHE/base.cpio" ]; then
     mkdir -p "$CACHE"
@@ -27,6 +28,7 @@ if [ ! -f "$CACHE/base.cpio" ]; then
         mv /out/base.cpio.new /out/base.cpio
         chown '"$(id -u):$(id -g)"' /out/*'
 fi
+[ "$DISK" != prepare ] || exit 0
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 find_windows "$DISK"
