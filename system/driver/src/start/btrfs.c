@@ -1879,6 +1879,9 @@ void uninit(_In_ device_extension* Vcb) {
     LARGE_INTEGER time;
     bool disk_owns_vpb;
 
+    if (InterlockedExchange(&Vcb->uninit_started, 1))
+        return;
+
     if (!Vcb->removing) {
         ExAcquireResourceExclusiveLite(&Vcb->tree_lock, true);
         Vcb->removing = true;
@@ -6073,6 +6076,7 @@ NTSTATUS __stdcall AddDevice(PDRIVER_OBJECT DriverObject, PDEVICE_OBJECT Physica
     volume_device_extension* vde;
     UNICODE_STRING arc_name_us;
     WCHAR* anp;
+    ULONG instance = 0;
 
     static const WCHAR arc_name_prefix[] = L"\\ArcName\\btrfs(";
 
@@ -6149,14 +6153,15 @@ NTSTATUS __stdcall AddDevice(PDRIVER_OBJECT DriverObject, PDEVICE_OBJECT Physica
 
     // The device of an unplugged disk stays until its last file is closed, so the disk may come back before that.
     if (Status == STATUS_OBJECT_NAME_COLLISION && !pdode->boot) {
-        static LONG instance = 0;
-        ULONG n = (ULONG)InterlockedIncrement(&instance);
+        static LONG instances = 0;
+
+        instance = (ULONG)InterlockedIncrement(&instances);
 
         volname.Buffer[volname.Length / sizeof(WCHAR)] = '#';
         volname.Length += sizeof(WCHAR);
 
         for (int shift = 28; shift >= 0; shift -= 4) {
-            volname.Buffer[volname.Length / sizeof(WCHAR)] = hex_digit((n >> shift) & 0xf);
+            volname.Buffer[volname.Length / sizeof(WCHAR)] = hex_digit((instance >> shift) & 0xf);
             volname.Length += sizeof(WCHAR);
         }
 
@@ -6194,6 +6199,7 @@ NTSTATUS __stdcall AddDevice(PDRIVER_OBJECT DriverObject, PDEVICE_OBJECT Physica
     vde->removing = false;
     vde->dead = false;
     vde->open_count = 0;
+    vde->instance = instance;
 
     // A device interface's link leads to the device that Plug and Play knows. Programs like SysMain compare that
     // name with the one behind C:, so it has to be this device, as it is in Windows' own volume manager. It gets its
