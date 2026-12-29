@@ -43,14 +43,20 @@ fetch() {
     mv "$file.part" "$file"
 }
 
+# source_at NAME URL TAG COMMIT: puts the source of a library in .lab/cache/NAME, and stops if the tag has moved.
+source_at() {
+    local dir="$LAB/cache/$1"
+    [ ! -d "$dir" ] || return 0
+    git -c advice.detachedHead=false clone -q --depth 1 --branch "$3" "$2" "$dir.part"
+    [ "$(git -C "$dir.part" rev-parse HEAD)" = "$4" ] || die "$1 has moved: $3 is no longer $4"
+    mv "$dir.part" "$dir"
+}
+
 # Sets MBEDTLS to the source of Mbed TLS, which does the cryptography of the boot loader's signature check.
 # 3.6 is its long-term branch.
 use_mbedtls() {
     MBEDTLS="$LAB/cache/mbedtls-3.6.8"
-    [ ! -d "$MBEDTLS" ] || return 0
-    git -c advice.detachedHead=false clone -q --depth 1 --branch v3.6.8 https://github.com/Mbed-TLS/mbedtls "$MBEDTLS.part"
-    [ "$(git -C "$MBEDTLS.part" rev-parse HEAD)" = 82e69999f91126589a28b70dd75b69fbcabe2711 ] || die "Mbed TLS 3.6.8 has moved"
-    mv "$MBEDTLS.part" "$MBEDTLS"
+    source_at mbedtls-3.6.8 https://github.com/Mbed-TLS/mbedtls v3.6.8 82e69999f91126589a28b70dd75b69fbcabe2711
 }
 
 # Puts a btrfs-progs on PATH whose mkfs.btrfs can compress a --rootdir. Ubuntu 22.04 ships

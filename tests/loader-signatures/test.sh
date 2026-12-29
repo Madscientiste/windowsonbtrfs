@@ -15,7 +15,7 @@ trap 'rm -rf "$TMP"' EXIT
 "$HERE/build.sh" "$TMP"
 
 mkdir "$TMP/all" "$TMP/microsoft" "$TMP/ours"
-openssl x509 -in "$ROOT/system/bootloader/keys/microsoft-root-2010.pem" -outform DER -out "$TMP/microsoft/root.der"
+openssl x509 -in "$ROOT/system/bootloader/src/signatures/keys/microsoft-root-2010.pem" -outform DER -out "$TMP/microsoft/root.der"
 openssl x509 -in "$DRIVER_CERT" -outform DER -out "$TMP/ours/driver.der"
 cp "$TMP/microsoft/root.der" "$TMP/ours/driver.der" "$TMP/all/"
 
