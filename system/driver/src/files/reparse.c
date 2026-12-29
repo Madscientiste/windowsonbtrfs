@@ -24,6 +24,13 @@ typedef struct {
     char name[1];
 } REPARSE_DATA_BUFFER_LX_SYMLINK;
 
+// A reparse point is kept as an xattr, so that the data of the file stays its own, as on NTFS. Older versions kept the
+// reparse point of a file as its data, and such a file still reads the same.
+bool reparse_in_data(fcb* fcb) {
+    return fcb->type == BTRFS_FT_REG_FILE && fcb->atts & FILE_ATTRIBUTE_REPARSE_POINT &&
+           (!fcb->reparse_xattr.Buffer || fcb->reparse_xattr.Length == 0);
+}
+
 NTSTATUS get_reparse_point(PFILE_OBJECT FileObject, void* buffer, DWORD buflen, ULONG_PTR* retlen) {
     USHORT subnamelen, printnamelen, i;
     ULONG stringlen;
@@ -140,17 +147,18 @@ NTSTATUS get_reparse_point(PFILE_OBJECT FileObject, void* buffer, DWORD buflen, 
 
         Status = STATUS_SUCCESS;
     } else if (fcb->atts & FILE_ATTRIBUTE_REPARSE_POINT) {
-        if (fcb->type == BTRFS_FT_REG_FILE) {
+        if (reparse_in_data(fcb)) {
             ULONG len;
 
             Status = read_file(fcb, buffer, 0, buflen, &len, NULL);
 
             if (!NT_SUCCESS(Status)) {
                 ERR("read_file returned %08lx\n", Status);
-            }
+            } else if (len < fcb->inode_item.size)
+                Status = STATUS_BUFFER_OVERFLOW;
 
             *retlen = len;
-        } else if (fcb->type == BTRFS_FT_DIR) {
+        } else if (fcb->type == BTRFS_FT_DIR || fcb->type == BTRFS_FT_REG_FILE) {
             if (!fcb->reparse_xattr.Buffer || fcb->reparse_xattr.Length < sizeof(ULONG)) {
                 Status = STATUS_NOT_A_REPARSE_POINT;
                 goto end;
@@ -383,43 +391,32 @@ NTSTATUS set_reparse_point2(fcb* fcb, REPARSE_DATA_BUFFER* rdb, ULONG buflen, cc
 
         fcb->atts |= FILE_ATTRIBUTE_REPARSE_POINT;
     } else {
-        LARGE_INTEGER offset, time;
+        LARGE_INTEGER time;
         struct btrfs_timespec now;
+        ANSI_STRING buf;
 
-        if (fcb->type == BTRFS_FT_DIR || fcb->type == BTRFS_FT_CHRDEV || fcb->type == BTRFS_FT_BLKDEV) { // store as xattr
-            ANSI_STRING buf;
-
-            buf.Buffer = ExAllocatePoolWithTag(PagedPool, buflen, ALLOC_TAG);
-            if (!buf.Buffer) {
-                ERR("out of memory\n");
-                return STATUS_INSUFFICIENT_RESOURCES;
-            }
-            buf.Length = buf.MaximumLength = (uint16_t)buflen;
-
-            if (fcb->reparse_xattr.Buffer)
-                ExFreePool(fcb->reparse_xattr.Buffer);
-
-            fcb->reparse_xattr = buf;
-            RtlCopyMemory(buf.Buffer, rdb, buflen);
-
-            fcb->reparse_xattr_changed = true;
-
-            Status = STATUS_SUCCESS;
-        } else { // otherwise, store as file data
+        if (reparse_in_data(fcb)) {
             Status = truncate_file(fcb, 0, Irp, rollback);
             if (!NT_SUCCESS(Status)) {
                 ERR("truncate_file returned %08lx\n", Status);
                 return Status;
             }
-
-            offset.QuadPart = 0;
-
-            Status = write_file2(fcb->Vcb, Irp, offset, rdb, &buflen, false, true, true, false, false, rollback);
-            if (!NT_SUCCESS(Status)) {
-                ERR("write_file2 returned %08lx\n", Status);
-                return Status;
-            }
         }
+
+        buf.Buffer = ExAllocatePoolWithTag(PagedPool, buflen, ALLOC_TAG);
+        if (!buf.Buffer) {
+            ERR("out of memory\n");
+            return STATUS_INSUFFICIENT_RESOURCES;
+        }
+        buf.Length = buf.MaximumLength = (uint16_t)buflen;
+
+        if (fcb->reparse_xattr.Buffer)
+            ExFreePool(fcb->reparse_xattr.Buffer);
+
+        fcb->reparse_xattr = buf;
+        RtlCopyMemory(buf.Buffer, rdb, buflen);
+
+        fcb->reparse_xattr_changed = true;
 
         KeQuerySystemTime(&time);
         win_time_to_unix(time, &now);
@@ -632,43 +629,28 @@ NTSTATUS delete_reparse_point(PIRP Irp) {
 
         fileref->fcb->subvol->root_item.ctransid = fcb->Vcb->superblock.generation;
         fileref->fcb->subvol->root_item.ctime = now;
-    } else if (fcb->type == BTRFS_FT_REG_FILE) {
+    } else {
         LARGE_INTEGER time;
         struct btrfs_timespec now;
 
-        // FIXME - do we need to check that the reparse tags match?
-
-        Status = truncate_file(fcb, 0, Irp, &rollback);
-        if (!NT_SUCCESS(Status)) {
-            ERR("truncate_file returned %08lx\n", Status);
+        // As on NTFS: only the reparse point that is there, of the tag the caller names.
+        if (!(fcb->atts & FILE_ATTRIBUTE_REPARSE_POINT)) {
+            Status = STATUS_NOT_A_REPARSE_POINT;
             goto end;
         }
 
-        fcb->atts &= ~FILE_ATTRIBUTE_REPARSE_POINT;
-        fcb->atts_changed = true;
+        if (get_reparse_tag_fcb(fcb) != rdb->ReparseTag) {
+            Status = STATUS_IO_REPARSE_TAG_MISMATCH;
+            goto end;
+        }
 
-        KeQuerySystemTime(&time);
-        win_time_to_unix(time, &now);
-
-        fcb->inode_item.transid = fcb->Vcb->superblock.generation;
-        fcb->inode_item.sequence++;
-
-        if (!ccb->user_set_change_time)
-            fcb->inode_item.ctime = now;
-
-        if (!ccb->user_set_write_time)
-            fcb->inode_item.mtime = now;
-
-        fcb->inode_item_changed = true;
-        mark_fcb_dirty(fcb);
-
-        fcb->subvol->root_item.ctransid = fcb->Vcb->superblock.generation;
-        fcb->subvol->root_item.ctime = now;
-    } else if (fcb->type == BTRFS_FT_DIR) {
-        LARGE_INTEGER time;
-        struct btrfs_timespec now;
-
-        // FIXME - do we need to check that the reparse tags match?
+        if (reparse_in_data(fcb)) {
+            Status = truncate_file(fcb, 0, Irp, &rollback);
+            if (!NT_SUCCESS(Status)) {
+                ERR("truncate_file returned %08lx\n", Status);
+                goto end;
+            }
+        }
 
         fcb->atts &= ~FILE_ATTRIBUTE_REPARSE_POINT;
         fcb->atts_changed = true;
@@ -676,6 +658,7 @@ NTSTATUS delete_reparse_point(PIRP Irp) {
         if (fcb->reparse_xattr.Buffer) {
             ExFreePool(fcb->reparse_xattr.Buffer);
             fcb->reparse_xattr.Buffer = NULL;
+            fcb->reparse_xattr.Length = fcb->reparse_xattr.MaximumLength = 0;
         }
 
         fcb->reparse_xattr_changed = true;
@@ -697,10 +680,6 @@ NTSTATUS delete_reparse_point(PIRP Irp) {
 
         fcb->subvol->root_item.ctransid = fcb->Vcb->superblock.generation;
         fcb->subvol->root_item.ctime = now;
-    } else {
-        ERR("unsupported file type %u\n", fcb->type);
-        Status = STATUS_INVALID_PARAMETER;
-        goto end;
     }
 
     Status = STATUS_SUCCESS;

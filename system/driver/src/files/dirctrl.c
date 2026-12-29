@@ -80,7 +80,7 @@ ULONG get_reparse_tag_fcb(fcb* fcb) {
 
     if (fcb->type == BTRFS_FT_SYMLINK)
         return IO_REPARSE_TAG_SYMLINK;
-    else if (fcb->type == BTRFS_FT_DIR) {
+    else if (!reparse_in_data(fcb)) {
         if (!fcb->reparse_xattr.Buffer || fcb->reparse_xattr.Length < sizeof(ULONG))
             return 0;
 
