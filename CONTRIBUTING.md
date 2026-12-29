@@ -13,7 +13,7 @@ Each issue gets two kinds of labels:
 - **Its state:** `status: triage` means that nobody has checked it yet. `status: ready` means that the maintainer agrees
   with it, and that you can build it.
 
-For a large change, wait for `status: ready` before you write the code. A small fix needs no issue.
+A small fix needs no issue. For a new feature, open an issue first, and wait for `status: ready` before you write the code.
 
 ## Set up the project
 
@@ -39,15 +39,30 @@ The [usage guide](docs/guide.md#install) shows how to install Windows on btrfs i
 5. Write commit messages like `fix(driver): keep the messages about one disk in order`.
 6. Open a pull request and fill in its template. Say what you did not test. If there is an issue, name it on the first line.
 
+## Keep it small
+
+A pull request changes at most **700 lines**. Added and removed lines both count. GitHub shows them at the top of the pull
+request, such as `+420 -130`, which makes 550.
+
+When a change is larger, split it into pull requests that each work on their own. For example, send the driver's part with
+its test first, then the installer's part.
+
+Only two kinds of change may be larger:
+
+- **A useful refactor:** the code gets a better structure, and does the same as before.
+- **Many renames or moves:** for example, after the folders were restructured.
+
+Such a pull request holds nothing else, so no fix and no new feature. Its "Why" says what makes it larger.
+
 ## How a pull request is handled
 
 1. **Review:** someone who did not write the change reads all of it, at its last commit. This can be a person or an AI.
-2. **What blocks it:** a bug, a missing part, something nobody asked for, or a broken rule. So does a "Tested" line
-   with nothing behind it. Taste does not block.
+2. **What blocks it:** a bug, a missing part, something nobody asked for, or a broken rule, such as the size limit. So does a
+   "Tested" line without its command and result. Taste does not block.
 3. **Fixes:** each finding gets a fix, or the maintainer decides to keep it as it is. The Review part of the pull request
    says which.
 4. **New commits:** a review counts for one commit only. After a new commit, the change gets a new review.
-5. **Merge:** the maintainer merges it with a merge commit, once the last commit has passed its review.
+5. **Merge:** only the maintainer merges, with a merge commit, once the last commit has passed its review.
 
 The label `hold` means that a pull request waits for a decision of the maintainer. Nobody merges it until the label is
 gone.

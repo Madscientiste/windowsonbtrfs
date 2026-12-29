@@ -4,7 +4,7 @@ labels: ["type: feature", "status: triage"]
 body:
   - type: markdown
     attributes:
-      value: One idea per issue. Give the title as what a person can do, such as "Take a snapshot before each Windows update".
+      value: 'One idea per issue. In the title, say what you want to do. Example: "Take a snapshot before each Windows update".'
   - type: textarea
     id: today
     attributes:
