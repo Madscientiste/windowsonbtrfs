@@ -1121,8 +1121,8 @@ NTSTATUS fcb_get_new_sd(fcb* fcb, file_ref* parfileref, ACCESS_STATE* as) {
     return STATUS_SUCCESS;
 }
 
-// The rules of a file are saved as the xattr security.NTACL. New rules can be larger than the folder's, because each
-// CREATOR OWNER entry may become two.
+// The rules of a file are saved as the xattr security.NTACL. New rules can be larger than the folder's: an entry for
+// CREATOR OWNER can become two.
 bool sd_fits(device_extension* Vcb, PSECURITY_DESCRIPTOR sd) {
     return xattr_fits(Vcb, sizeof(EA_NTACL) - 1, RtlLengthSecurityDescriptor(sd));
 }
