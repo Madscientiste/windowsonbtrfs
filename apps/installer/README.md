@@ -14,7 +14,8 @@ does seven steps:
 4. **Driver:** adds our btrfs driver to the new Windows.
 5. **Boot loader:** puts our boot loader on the new boot partition, in front of Microsoft's.
 6. **Settings:** copies an answer file, if the stick has one.
-7. **Boot entry:** adds "Windows on btrfs" to the computer's own boot list.
+7. **Boot entry:** adds "Windows on btrfs" to the computer's own boot list, after the systems that are there. So the
+   computer keeps starting what it started before. Only the next start goes to the new Windows by itself.
 
 The first account that signs in is linked to the first user of a Linux: see
 [permissions.md](../../docs/permissions.md).
@@ -46,6 +47,15 @@ accepts such a policy, so turn Secure Boot on right after the installation, befo
 The boot menu gets two entries for the new Windows. The normal one uses Microsoft's loader. "Backup start" uses only
 ours, for when the normal one stops on an error screen.
 
+The new Windows comes after the other systems in the computer's boot list, so the computer still starts what it started
+before. Only the first start goes to the new Windows by itself. Windows restarts during its setup: pick "Windows on
+btrfs" in the computer's boot menu each time, until you see the desktop. The key for that menu is often F12, F11 or
+Esc. If the other system starts instead, nothing is lost: restart and pick again.
+
+When there are two Windows, the one that starts removes the other's line "Windows Boot Manager" from the boot list. An
+ordinary Windows on NTFS does the same. Limine keeps its place, also after Windows updates its boot manager. The other
+Windows still starts from its file `\EFI\Microsoft\Boot\bootmgfw.efi`, which a menu such as Limine can open.
+
 The installer turns off Fast Startup. With it, each shutdown is a hibernation: Linux could change the disk under the
 saved session, and a snapshot could come back at the next normal start.
 
@@ -64,10 +74,36 @@ wob-install install --disk 0 --free-space 3221225472
 - **`--image N`:** picks the Windows edition in the install file. The default is 1.
 
 With `--json`, each line is one JSON object, for a program that shows the progress. Its `event` field is
-`disk`, `step`, `progress`, `done` or `error`.
+`disk`, `step`, `progress`, `done`, `restored` or `error`.
 
 The log is `wob-install.log`, on the stick and on the new boot partition. When something fails, the installer
 removes its new partitions, so you can try again.
+
+## Put the old partition table back
+
+The partition table is the list that says where each partition of a disk starts and ends. The installer saves it on the
+stick before it changes a disk. If something went wrong, this puts it back:
+
+1. If the stick has a file `wob\start.cmd`, rename it to `start.off`. The small Windows then stops at a command prompt.
+2. Start the computer from the stick. Its letter is often `D:`, and `dir D:\wob` shows whether it is.
+3. `D:\wob\wob-install disks` shows the number of each disk. The number can differ from the one in the file's name.
+4. Run this with your own numbers:
+
+   ```sh
+   D:\wob\wob-install restore-partitions --disk 0 --file D:\wob\partition-table-disk0-1.gpt
+   ```
+
+- **The file's name:** `disk0` is the number that the disk had that day. The last number counts up, so 1 is the oldest
+  copy. `wob-install.log` names the copy of each installation.
+- **What it can't do:** it only brings back the list. After `--erase-disk`, the data is gone. The entry "Windows on
+  btrfs" stays in the computer's boot list.
+- **When it refuses:** a partition was made, moved or resized after the copy, or the disk is not the one from the copy. It
+  says which. `--replace` does it anyway. After a finished installation it always refuses at first, because its own two
+  partitions are newer. Check that it names only those.
+- **Undo:** it first saves the table of that moment as `before-restore-disk0-1.gpt`, beside the copy. It can't when that
+  table is damaged.
+
+From a Linux, `sgdisk --load-backup=FILE /dev/DISK` does the same, without these checks.
 
 ## The code
 

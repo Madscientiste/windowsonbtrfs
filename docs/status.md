@@ -25,7 +25,8 @@ know the layout of the data that the loader passes.
 - **Damaged index:** btrfs keeps two copies of its index. A test damages the first copy of each of its 43,000
   blocks. Later it damages the first superblock (the block that the rest is found from). Windows starts each time,
   and every file is right. A file's own data has one copy only. When that is damaged, the boot loader gives an
-  error, and never wrong data.
+  error instead of wrong data. The page file and the hibernation file have no checksums, so nothing can check them.
+  When the disk can't read its first superblock at all, Windows does not start, and Linux refuses the disk too.
 - **Microsoft's own loader:** our loader shows the menu, then Microsoft's starts Windows. Windows then runs
   memory integrity and Hyper-V, and gets processor fixes and a random kernel address. See
   [the boot loader](../system/bootloader/README.md).
@@ -34,6 +35,12 @@ know the layout of the data that the loader passes.
   [custom-driver-signers.md](research/custom-driver-signers.md). The backup start uses our own loader. It
   checks the signature of each program it loads, and refuses a driver with one changed byte. The registry and
   older signed files are not protected there: see [loader-signatures.md](loader-signatures.md).
+- **A disk that stops answering for a moment:** the driver sends a failed write again for up to a minute, and
+  programs wait. An NVMe disk that refused every write for 15 seconds cost nothing. After a minute, `C:` becomes
+  read-only, so the disk stays sound. One bad sector that btrfs has to write does the same. When the disk fails a
+  flush (the request to really keep what it was sent), that happens at once, because a second flush cannot prove
+  that nothing was lost. Programs then get the error "The media is write protected", but Windows itself shows no
+  warning. Only a restart ends that.
 - **Linux's permissions:** a private file of Linux stays private in Windows, and keeps its owner, group and mode when
   a Windows program saves it. See [permissions.md](permissions.md).
 - **Hibernation:** Windows hibernates and goes on where it was, even while programs write. If Linux
@@ -167,6 +174,10 @@ Each fix has its own commit in `system/driver/`. The numbers below are those of 
   first write destroyed what Linux had written. The driver now holds every write back until it has
   compared the disk with what it wrote last. If they differ, the computer restarts and Windows starts
   fresh.
+- **Sleep with a write unfinished:** the driver waited one minute for the disk to finish its writes, then went
+  to sleep anyway. A late write could land after another system had changed the disk. The driver now waits
+  until every write is done. If the disk never answers, Windows stops with an error after ten minutes, and
+  the disk is as after a power cut.
 - **Windows freezes when a file is closed and opened at once** (32): when its last program closed a file,
   the driver dropped the file from memory without a lock. If another program opened it at that moment,
   Windows lost track of it. The next program that shortened the file then waited for ever, with the
@@ -198,6 +209,10 @@ Each fix has its own commit in `system/driver/`. The numbers below are those of 
 - **Big writes lost speed to that copy** (47): the driver asked Windows for a new block of memory for each
   large write, and Windows is slow at that. It now reuses a few blocks. Writing a big file went from about
   470 to 816 MB/s in a VM, close to the 935 from before the copy.
+- **The Windows partition opened twice:** at start-up, our driver makes the partition leave and arrive again,
+  and it has no name for a moment. If a program opened it right then, the driver took it for a disk of its own
+  and opened a second copy, beside `C:`. That copy failed at its first save, and `C:` was not harmed. We saw
+  it in 2 of about 19 starts. The driver now leaves such a partition to the normal way.
 - **Windows sometimes waited for its own disk at start-up** (41): this only happened with a second btrfs
   disk in the computer, such as a Linux. Windows asked for our list of disks while the driver was still
   preparing the boot disk. Windows then marked that disk as "not started" and refused to open it. After

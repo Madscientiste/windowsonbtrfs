@@ -1,6 +1,6 @@
 //! The order of a resize, with a check after each change.
 
-use std::{thread::sleep, time::Duration};
+use std::{path::Path, thread::sleep, time::Duration};
 
 use anyhow::{Result, bail, ensure};
 
@@ -18,21 +18,21 @@ pub fn show(drive: &str, reporter: &Reporter) -> Result<()> {
     Ok(())
 }
 
-pub fn grow(drive: &str, size: Option<u64>, reporter: &Reporter) -> Result<()> {
+pub fn grow(drive: &str, size: Option<u64>, copy_to: Option<&Path>, reporter: &Reporter) -> Result<()> {
     let volume = Volume::open(drive)?;
     let (state, _) = windows::state(&volume)?;
     let steps = state.grow(size)?;
-    run(&volume, &steps, reporter)
+    run(&volume, &steps, copy_to, reporter)
 }
 
-pub fn shrink(drive: &str, size: u64, reporter: &Reporter) -> Result<()> {
+pub fn shrink(drive: &str, size: u64, copy_to: Option<&Path>, reporter: &Reporter) -> Result<()> {
     let volume = Volume::open(drive)?;
     let (state, _) = windows::state(&volume)?;
     let steps = state.shrink(size)?;
-    run(&volume, &steps, reporter)
+    run(&volume, &steps, copy_to, reporter)
 }
 
-fn run(volume: &Volume, steps: &[Step], reporter: &Reporter) -> Result<()> {
+fn run(volume: &Volume, steps: &[Step], copy_to: Option<&Path>, reporter: &Reporter) -> Result<()> {
     let (mut state, mut device) = windows::state(volume)?;
     ensure!(
         !matches!(volume.balance()?, Balance::Running { .. }),
@@ -42,6 +42,12 @@ fn run(volume: &Volume, steps: &[Step], reporter: &Reporter) -> Result<()> {
     if steps.is_empty() {
         reporter.say(&Event::Step {
             name: &format!("Nothing to change: {} has this size already", state.drive),
+        });
+    }
+    if steps.iter().any(|step| matches!(step, Step::Partition(_))) {
+        let copy = windows::save_table(&state, copy_to)?;
+        reporter.say(&Event::Step {
+            name: &format!("The old partition table is saved in {}", copy.display()),
         });
     }
     for step in steps {
