@@ -70,9 +70,9 @@ pub struct Crash {
 pub fn put_together(loader: Vec<LoaderStart>, events: Vec<Event>, running: bool) -> Vec<Start> {
     let mut starts = merge(loader, windows_starts(events));
     let oldest_clock = starts.iter().find_map(|s| s.windows.as_ref()?.clock);
-    let last = starts.len().saturating_sub(1);
+    let last = starts.iter().rposition(|s| s.windows.is_some());
     for (i, start) in starts.iter_mut().enumerate() {
-        start.end = own_end(start, i == last, running, oldest_clock);
+        start.end = own_end(start, Some(i) == last, running, oldest_clock);
     }
     for i in 1..starts.len() {
         let report = starts[i].windows.as_ref().and_then(|w| bad_end(&w.events));
@@ -88,6 +88,16 @@ pub fn put_together(loader: Vec<LoaderStart>, events: Vec<Event>, running: bool)
         }
     }
     starts
+}
+
+/// Adds the events of another log, such as the one of the updates, each to the start in which it happened.
+pub fn add_events(starts: &mut [Start], events: Vec<Event>) {
+    for event in events {
+        let mut windows = starts.iter_mut().rev().filter_map(|s| s.windows.as_mut());
+        if let Some(start) = windows.find(|w| w.began <= event.time) {
+            start.events.push(event);
+        }
+    }
 }
 
 impl Start {

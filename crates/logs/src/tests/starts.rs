@@ -204,3 +204,23 @@ fn a_log_that_begins_in_the_middle_says_so() {
     assert!(!starts[0].windows.as_ref().unwrap().whole);
     assert!(put_together(vec![], vec![], true).is_empty());
 }
+
+#[test]
+fn a_windows_that_never_came_back_is_open_too() {
+    let loader = vec![loader(58, "14:20:00", "linking files")];
+    let ends = ends(loader, begin("13:03:30"), false);
+    assert_eq!(ends[0], End::Open);
+}
+
+#[test]
+fn events_of_another_log_join_their_start() {
+    let events = [begin("13:03:30"), begin("13:20:10")].concat();
+    let mut starts = put_together(vec![], events, true);
+    let update = |time| event(time, "Microsoft-Windows-Servicing", 2, &[]);
+    add_events(
+        &mut starts,
+        vec![update("12:00:00"), update("13:05:00"), update("13:30:00")],
+    );
+    let count = |i: usize| starts[i].windows.as_ref().unwrap().events.len();
+    assert_eq!((count(0), count(1)), (3, 3));
+}
