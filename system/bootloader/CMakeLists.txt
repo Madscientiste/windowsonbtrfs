@@ -37,6 +37,7 @@ configure_file(src/config.h.in config.h)
 add_executable(quibble src/start/apiset.cpp
     src/start/boot.cpp
     src/start/debug.cpp
+    src/start/fault.cpp
     src/start/funcoverride.cpp
     src/start/hw.cpp
     src/start/hivelog.cpp

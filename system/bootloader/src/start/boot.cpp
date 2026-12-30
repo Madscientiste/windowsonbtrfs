@@ -26,6 +26,7 @@
 #include "quibble.h"
 #include "funcoverride.h"
 #include "reg.h"
+#include "fault.h"
 #include "peload.h"
 #include "misc.h"
 #include "win.h"
@@ -157,13 +158,6 @@ typedef void (EFIAPI* change_stack_cb) (
 );
 
 static const wchar_t system_root[] = L"\\SystemRoot\\";
-
-extern "C"
-void abort() {
-    // won't ever be called, but defined so GCC won't pull in msvcrt
-
-    while (1) { }
-}
 
 // FIXME - calls to protocols should include pointer to callback to display any errors (and also TRACE etc.?)
 
@@ -1050,100 +1044,6 @@ static void initialize_gdt(gdt_entry* gdt, KTSS* tss, KTSS* nmitss, KTSS* dftss,
 
     set_gdt_entry(gdt, KGDT_R3_CMTEB, 0, 0xfff, TYPE_DATA, 3, false, 2, false);
     set_gdt_entry(gdt, KGDT_R0_LDT, 0, 0xffffffff, TYPE_CODE, 0, true, 2, false);
-#endif
-}
-
-#ifdef __x86_64__
-static void page_fault(uintptr_t error_code, uintptr_t rip, uintptr_t cs/*, uintptr_t* stack*/) {
-    if (framebuffer) {
-        char s[255], *p;
-
-        print_string("Page fault!\n");
-
-        p = stpcpy(s, "cr2: ");
-        p = hex_to_str(p, __readcr2());
-        p = stpcpy(p, "\n");
-        print_string(s);
-
-        s[0] = 0;
-        p = stpcpy(s, "error code: ");
-        p = hex_to_str(p, error_code);
-        p = stpcpy(p, "\n");
-        print_string(s);
-
-        s[0] = 0;
-        p = stpcpy(s, "rip: ");
-        p = hex_to_str(p, rip);
-        p = stpcpy(p, "\n");
-        print_string(s);
-
-        s[0] = 0;
-        p = stpcpy(s, "cs: ");
-        p = hex_to_str(p, cs);
-        p = stpcpy(p, "\n");
-        print_string(s);
-
-        // draw_text("stack:\n", &p);
-        // for (unsigned int i = 0; i < 16; i++) {
-        //     draw_text_hex(stack[i+3], &p);
-        //     draw_text("\n", &p);
-        // }
-    }
-
-    halt();
-}
-
-__attribute__((naked))
-static void page_fault_wrapper() {
-    __asm__ __volatile__ (
-        "pop %%rcx\n\t"
-        "mov (%%rsp), %%rdx\n\t"
-        "mov 0x8(%%rsp), %%r8\n\t"
-        // "mov %%rsp, %%r9\n\t"
-        "call *%0\n\t"
-        "iretq\n\t"
-        :
-        : "a" (page_fault)
-    );
-}
-#endif
-
-static void initialize_idt(idt_entry* idt) {
-    GDTIDT old;
-
-#ifdef _MSC_VER
-    __sidt(&old);
-#else
-    __asm__ __volatile__ (
-        "sidt %0\n\t"
-        :
-        : "m" (old)
-    );
-#endif
-
-#pragma GCC diagnostic push
-#pragma GCC diagnostic ignored "-Wuninitialized"
-    memcpy(idt, (void*)(uintptr_t)old.Base, old.Limit + 1);
-#pragma GCC diagnostic pop
-
-#ifdef __x86_64__
-    uintptr_t func = (uintptr_t)(void*)page_fault_wrapper;
-    uint16_t cs;
-
-    __asm__ __volatile__ (
-        "mov %%cs, %0\n\t"
-        :
-        : "m" (cs)
-    );
-
-    // page fault
-    idt[0xe].offset_1 = func & 0xffff;
-    idt[0xe].selector = cs;
-    idt[0xe].ist = 0;
-    idt[0xe].type_attr = 0x8f;
-    idt[0xe].offset_2 = (func >> 16) & 0xffff;
-    idt[0xe].offset_3 = func >> 32;
-    idt[0xe].zero = 0;
 #endif
 }
 
@@ -3641,8 +3541,11 @@ static EFI_STATUS boot(EFI_HANDLE image_handle, EFI_BOOT_SERVICES* bs, EFI_FILE_
     std::optional<extension_block_variant> extension_block_opt;
     extension_block_variant extension_block;
     uint32_t hive_recovery[5] = {};
+    unsigned int image_number = 0;
 
     static const wchar_t drivers_dir_path[] = L"system32\\drivers";
+
+    boot_step("loading files");
 
     pathlen = strlen(path);
 
@@ -4011,6 +3914,8 @@ static EFI_STATUS boot(EFI_HANDLE image_handle, EFI_BOOT_SERVICES* bs, EFI_FILE_
     while (le != &images) {
         image* img = _CR(le, image, list_entry);
 
+        image_number++;
+
         if (!img->import_list) {
             le = le->Flink;
             continue;
@@ -4046,6 +3951,22 @@ static EFI_STATUS boot(EFI_HANDLE image_handle, EFI_BOOT_SERVICES* bs, EFI_FILE_
                     image* img2 = _CR(le2, image, list_entry);
 
                     if (!wcsicmp(s, img2->name)) {
+                        {
+                            char t[600], *p;
+
+                            p = stpcpy(t, "linking file ");
+                            p = dec_to_str(p, image_number);
+                            p = stpcpy(p, ", ");
+                            p = stpcpy_utf16(p, img->name);
+                            p = stpcpy(p, ", to ");
+                            p = stpcpy_utf16(p, s);
+                            boot_step({t, (size_t)(p - t)});
+                        }
+#ifdef TEST_FAULT // tests/loader-fault: nothing is mapped at this address
+                        if (image_number == TEST_FAULT)
+                            (void)*(volatile char*)0x700000000000;
+#endif
+
                         Status = img->img->ResolveImports(img->img, name, img2->img, resolve_forward);
                         if (EFI_ERROR(Status)) {
                             char t[255], *p;
@@ -4071,6 +3992,8 @@ static EFI_STATUS boot(EFI_HANDLE image_handle, EFI_BOOT_SERVICES* bs, EFI_FILE_
 
         le = le->Flink;
     }
+
+    boot_step("placing the files in memory");
 
     Status = make_images_contiguous(bs, &images);
     if (EFI_ERROR(Status)) {
@@ -4384,7 +4307,7 @@ static EFI_STATUS boot(EFI_HANDLE image_handle, EFI_BOOT_SERVICES* bs, EFI_FILE_
         idt_pa = (idt_entry*)(idtgdt + (3 << EFI_PAGE_SHIFT));
         idt = (idt_entry*)((uint8_t*)va + (3 << EFI_PAGE_SHIFT));
 
-        initialize_idt(idt_pa);
+        copy_faults(idt_pa);
 
         va = (uint8_t*)va + (IDTGDT_PAGES << EFI_PAGE_SHIFT);
     }
@@ -4628,6 +4551,7 @@ static EFI_STATUS boot(EFI_HANDLE image_handle, EFI_BOOT_SERVICES* bs, EFI_FILE_
 #ifndef DEBUG
     print_string("Booting Windows " ELLIPSIS "\n");
 #endif
+    boot_step("the hand-over to Windows");
 
     std::visit([&](auto&& b) {
         if (build >= WIN11_BUILD_24H2) {
@@ -4669,9 +4593,7 @@ static EFI_STATUS boot(EFI_HANDLE image_handle, EFI_BOOT_SERVICES* bs, EFI_FILE_
         goto end;
     }
 
-#ifdef __x86_64__
-    idt[0xe].selector = KGDT_R0_CODE;
-#endif
+    fault_entries(idt, KGDT_R0_CODE);
 
     store = (loader_store*)store_va;
     store2 = store;
@@ -6058,9 +5980,11 @@ static void EFIAPI stack_changed(EFI_BOOT_SERVICES* bs, EFI_HANDLE image_handle)
         }
     }
 
+    catch_faults();
     Status = boot(image_handle, bs, root, opt->options, path, arc_name, pe, reg, &cmdline, fs_driver);
 
     // shouldn't return
+    release_faults(); // the firmware frees our memory, and the table in it
 
     print_error("boot", Status);
 
