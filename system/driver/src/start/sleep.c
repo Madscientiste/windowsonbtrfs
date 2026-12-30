@@ -173,8 +173,8 @@ PDEVICE_OBJECT disk_for_write(device* dev, PDEVICE_OBJECT devobj) {
 
 // What the volume still has in memory is older than the disk, so none of it may reach the disk.
 static void cut_off(device_extension* Vcb) {
+    Vcb->failed = true;
     Vcb->readonly = true;
-    Vcb->failed |= Vcb->need_write;
 
     for (LIST_ENTRY* le = Vcb->devices.Flink; le != &Vcb->devices; le = le->Flink) {
         device* dev = CONTAINING_RECORD(le, device, list_entry);

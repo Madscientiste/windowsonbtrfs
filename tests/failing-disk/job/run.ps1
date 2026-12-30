@@ -1,5 +1,5 @@
 # Start 1 (on SATA): makes Windows load its NVMe driver at startup, because the disk is an NVMe one from then on.
-# The other starts: saves a numbered file every 200 ms, and says over the serial port which ones Windows called safe.
+# The other starts: saves numbered files, and says over the serial port which ones Windows called safe.
 param([string]$Out)
 $ErrorActionPreference = 'Stop'
 $job = Split-Path -Parent $MyInvocation.MyCommand.Path
@@ -26,11 +26,13 @@ if ($round -eq '4') {
     $count = 1000
     foreach ($i in 0..($count - 1)) { [IO.File]::WriteAllBytes("$folder\$i.bin", $data) }
 }
-$open = New-Object IO.FileStream "$folder\open.bin", 'Create', 'Write', 'None'
+$open = New-Object IO.FileStream "$folder\open.bin", 'Create', 'Write', 'ReadWrite'
 $open.Flush($true)
+# This handle has nothing of its own to write, so its question always reaches the driver.
+$ask = New-Object IO.FileStream "$folder\open.bin", 'Open', 'Write', 'ReadWrite'
 $clock = [Diagnostics.Stopwatch]::StartNew()
 $failed = 0
-$seconds = if ($round -eq "1") { 40 } else { 600 } # the host cuts the power in round 2
+$seconds = if ($round -eq "1") { 40 } else { 600 } # the host cuts the power in the later rounds
 $port.Write("`nWRITING`n")
 for ($i = 0; $i -lt $count -and $clock.Elapsed.TotalSeconds -lt $seconds; $i++) {
     for ($b = 0; $b -lt $data.Length; $b++) { $data[$b] = $i % 251 + 1 }
@@ -48,7 +50,7 @@ for ($i = 0; $i -lt $count -and $clock.Elapsed.TotalSeconds -lt $seconds; $i++) 
         if ($failed -eq 1) {
             # Changes were lost, so each later question must get a no too.
             foreach ($n in 1..3) {
-                $answer = try { $open.Flush($true); 'yes' } catch { 'no' }
+                $answer = try { $ask.Flush($true); 'yes' } catch { 'no' }
                 $port.Write("`nASKED $answer`n")
                 Start-Sleep 1
             }

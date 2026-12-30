@@ -8461,13 +8461,15 @@ end:
 }
 
 void write_failed(device_extension* Vcb, NTSTATUS Status) {
+    bool first = !Vcb->failed;
+
     ERR("write failed with %08lx, dropping into readonly mode\n", Status);
+
+    Vcb->failed = true; // before readonly: a flush that sees readonly then looks at this
     Vcb->readonly = true;
 
-    if (!Vcb->failed) {
-        Vcb->failed = true;
+    if (first)
         FsRtlNotifyVolumeEvent(Vcb->root_file, FSRTL_VOLUME_FORCED_CLOSED);
-    }
 }
 
 NTSTATUS do_write(device_extension* Vcb, PIRP Irp) {

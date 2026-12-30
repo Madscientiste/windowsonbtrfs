@@ -839,7 +839,7 @@ typedef struct _device_extension {
     struct btrfs_super_block superblock;
     unsigned int sector_shift;
     unsigned int csum_size;
-    bool readonly;
+    volatile bool readonly;
     bool removing;
     bool stale; // Linux changed this read-only volume while Windows slept
     struct _device_extension* next_stale;

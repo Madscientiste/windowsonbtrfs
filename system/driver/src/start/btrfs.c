@@ -584,8 +584,8 @@ static NTSTATUS __stdcall drv_flush_buffers(_In_ PDEVICE_OBJECT DeviceObject, _I
     }
 
     if (fcb == Vcb->volume_fcb) {
-        Status = Vcb->failed ? STATUS_MEDIA_WRITE_PROTECTED : Vcb->readonly || Vcb->locked ? STATUS_SUCCESS : do_flush(Vcb);
-        goto end;
+        Status = Vcb->readonly || Vcb->locked ? STATUS_SUCCESS : do_flush(Vcb);
+        goto check;
     }
 
     FsRtlCheckOplock(fcb_oplock(fcb), Irp, NULL, NULL, NULL);
@@ -611,10 +611,13 @@ static NTSTATUS __stdcall drv_flush_buffers(_In_ PDEVICE_OBJECT DeviceObject, _I
     // The data is on the disk now, but nothing there points to it until the trees and the
     // superblock are written. Minor functions 2 (data only) and 3 (no sync) don't ask for that. The
     // registry flushes with 1 (IRP_MN_FLUSH_AND_PURGE), which does.
+    if (NT_SUCCESS(Status) && IrpSp->MinorFunction != 2 && IrpSp->MinorFunction != 3 && !Vcb->readonly && !Vcb->locked)
+        Status = IrpSp->MinorFunction == 1 ? do_flush(Vcb) : flush_file(Vcb, FileObject, Irp);
+
+check:
+    // Last, because another save may have failed while this one was skipped.
     if (NT_SUCCESS(Status) && Vcb->failed)
         Status = STATUS_MEDIA_WRITE_PROTECTED;
-    else if (NT_SUCCESS(Status) && IrpSp->MinorFunction != 2 && IrpSp->MinorFunction != 3 && !Vcb->readonly && !Vcb->locked)
-        Status = IrpSp->MinorFunction == 1 ? do_flush(Vcb) : flush_file(Vcb, FileObject, Irp);
 
 end:
     Irp->IoStatus.Status = Status;
