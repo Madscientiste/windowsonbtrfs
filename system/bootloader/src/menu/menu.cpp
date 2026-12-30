@@ -722,7 +722,7 @@ static void add_spare() {
         EFI_ERROR(systable->BootServices->AllocatePool(EfiLoaderData, sizeof(boot_option) * (num_options + 1), (void**)&all)))
         return;
     memcpy(all, options, sizeof(boot_option) * num_options);
-    all[num_options++] = {spare_name, name, nullptr, nullptr, detail, false};
+    all[num_options++] = { spare_name, name, nullptr, nullptr, detail, false };
     options = all;
 }
 

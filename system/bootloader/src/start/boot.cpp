@@ -5801,8 +5801,7 @@ static void EFIAPI stack_changed(EFI_BOOT_SERVICES* bs, EFI_HANDLE image_handle)
     if (Status == EFI_ABORTED) {
         bootlog_end("left the menu");
         return;
-    }
-    else if (EFI_ERROR(Status)) {
+    } else if (EFI_ERROR(Status)) {
         print_error("show_menu", Status);
         return;
     }
@@ -6092,7 +6091,7 @@ static void get_edid(EFI_BOOT_SERVICES* bs, EFI_HANDLE image_handle) {
 
 extern "C"
 EFI_STATUS EFIAPI efi_main(EFI_HANDLE ImageHandle, EFI_SYSTEM_TABLE* SystemTable) {
-    EFI_STATUS Status;
+    EFI_STATUS Status, pe_left = EFI_SUCCESS, reg_left;
 
     systable = SystemTable;
     image_handle = ImageHandle;
@@ -6162,12 +6161,16 @@ EFI_STATUS EFIAPI efi_main(EFI_HANDLE ImageHandle, EFI_SYSTEM_TABLE* SystemTable
     // FIXME - unload drivers
 
 end:
-    pe_unregister();
+    pe_left = pe_unregister();
+    if (EFI_ERROR(pe_left))
+        print_error("pe_unregister", pe_left);
 
 end2:
-    reg_unregister();
+    reg_left = reg_unregister();
+    if (EFI_ERROR(reg_left))
+        print_error("reg_unregister", reg_left);
     bootlog_end("stopped: the boot loader gave up");
-    start_chosen_spare();
+    start_chosen_spare(EFI_ERROR(pe_left) ? pe_left : reg_left);
 
     return Status;
 }

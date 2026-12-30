@@ -43,7 +43,7 @@ check() {
 }
 
 qemu-img create -q -f qcow2 -b "$BASE/disk.qcow2" -F qcow2 "$RUN/vm/disk.qcow2"
-cp -r "$BASE/vars.fd" "$BASE/tpm" "$RUN/vm/"
+cp -R "$BASE/vars.fd" "$BASE/tpm" "$RUN/vm/"
 chmod u+w "$RUN/vm/vars.fd"
 [ ! -e "$BASE/secure-boot" ] || cp "$BASE/secure-boot" "$RUN/vm/"
 find_windows "$RUN/vm/disk.qcow2"
@@ -84,7 +84,7 @@ pid=$!
 for _ in $(seq 60); do
     sleep 2
     get_esp
-    ! mtype -i "$RUN/esp.raw" ::/EFI/WindowsOnBtrfs/boot.log 2>/dev/null | grep -q 'still busy' || break
+    ! grep -q 'still busy' <(mtype -i "$RUN/esp.raw" ::/EFI/WindowsOnBtrfs/boot.log 2>/dev/null) || break
 done
 python3 -I "$ROOT/tools/lab/qmp.py" "$RUN/vm/qmp.sock" quit # the power goes
 wait "$pid" || true

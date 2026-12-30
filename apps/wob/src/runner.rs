@@ -19,6 +19,10 @@ pub struct Script {
     pub path: PathBuf,
     pub args: Vec<String>,
     pub env: Vec<(&'static str, String)>,
+    /// Exact command to run this task again alone.
+    pub rerun: Option<String>,
+    /// Show the script's output on pass too (used for benchmarks).
+    pub show_output: bool,
 }
 
 impl Script {
@@ -28,6 +32,8 @@ impl Script {
             path,
             args,
             env: Vec::new(),
+            rerun: None,
+            show_output: false,
         }
     }
 
@@ -72,12 +78,25 @@ impl Script {
         stop::watch(child.id());
 
         let task = &self.task;
-        ui.emit(&Event::Started { task });
+        let log_text = log_path.to_string_lossy().into_owned();
+        ui.emit(&Event::Started {
+            task,
+            log: &log_text,
+            rerun: self.rerun.as_deref(),
+        });
+        let mut shown = Vec::new();
         for line in BufReader::new(reader).split(b'\n') {
             // Windows writes some of its files with two bytes per character.
             let line = String::from_utf8_lossy(&line?).replace(['\0', '\r'], "");
             writeln!(log, "{line}")?;
-            ui.emit(&Event::Output { line: &line });
+            if self.show_output && !line.trim().is_empty() {
+                shown.push(line.clone());
+            }
+            ui.emit(&Event::Output {
+                task,
+                log: &log_text,
+                line: &line,
+            });
         }
         let ok = child.wait()?.success();
         stop::unwatch(child.id());
@@ -89,8 +108,14 @@ impl Script {
             task,
             ok,
             seconds: start.elapsed().as_secs(),
-            log: &log_path.to_string_lossy(),
+            log: &log_text,
+            rerun: self.rerun.as_deref(),
         });
+        if self.show_output && ok && !shown.is_empty() {
+            ui.emit(&Event::Result {
+                text: &shown.join("\n"),
+            });
+        }
         Ok(ok)
     }
 }

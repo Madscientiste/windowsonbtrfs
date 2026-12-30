@@ -39,7 +39,7 @@ void choose_spare() {
     bootlog_end("starting the older boot loader");
 }
 
-void start_chosen_spare() {
+void start_chosen_spare(EFI_STATUS services) {
     EFI_BOOT_SERVICES* bs = systable->BootServices;
     EFI_GUID guid = EFI_DEVICE_PATH_PROTOCOL_GUID;
     EFI_DEVICE_PATH *partition, *path;
@@ -49,8 +49,10 @@ void start_chosen_spare() {
     if (!chosen)
         return;
 
-    EFI_STATUS Status = bs->HandleProtocol(own_partition(), &guid, (void**)&partition);
+    EFI_STATUS Status = services;
 
+    if (!EFI_ERROR(Status))
+        Status = bs->HandleProtocol(own_partition(), &guid, (void**)&partition);
     if (!EFI_ERROR(Status))
         Status = create_file_device_path(bs, partition, spare_path, &path);
     // The firmware checks the signature here when Secure Boot is on.
