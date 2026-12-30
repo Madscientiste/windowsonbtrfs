@@ -180,7 +180,7 @@ fn events_on_the_wrong_side_of_a_start_go_back_to_their_own() {
             .collect::<Vec<_>>()
     };
     assert_eq!(ids(&starts[0]), [12, 238, 6005, 6006, 13]);
-    assert_eq!(ids(&starts[1]), [12, 238, 6008, 6005]);
+    assert_eq!(ids(&starts[1]), [6008, 6005, 12, 238]);
 }
 
 #[test]
@@ -193,6 +193,7 @@ fn a_clock_that_was_set_back_does_not_mix_two_starts() {
     events.extend(begin("13:19:00"));
     let starts = put_together(vec![], events, true);
     assert_eq!(starts[0].windows.as_ref().unwrap().events.len(), 5);
+    assert_eq!(starts[0].end, End::Clean);
     assert_eq!(starts[1].windows.as_ref().unwrap().events.len(), 3);
 }
 
