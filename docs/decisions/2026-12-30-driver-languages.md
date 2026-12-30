@@ -18,7 +18,7 @@ sleep. Rust can't catch the exceptions that Windows' cache functions raise, so s
 ## The choice
 
 Rust for btrfs, C for Windows, built on Linux as today. We tried the build: a Rust library for the target
-`x86_64-pc-windows-gnu` links into `btrfs.sys`, without unwinding code. Windows has not loaded that file yet. [Step
-1](../architecture.md#the-order-of-work) does that first.
+`x86_64-pc-windows-gnu` links into `btrfs.sys`, without unwinding code. Since [step
+1](../architecture.md#the-order-of-work), Windows starts with such a driver: see `tests/core-checks`.
 
 The C code that stays gets [one home for each job](../homes.md).

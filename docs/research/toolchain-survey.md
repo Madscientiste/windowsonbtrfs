@@ -98,7 +98,7 @@ UEFI (Unified Extensible Firmware Interface) is the modern PC firmware that repl
 
 `windows-drivers-rs` only supports building on Windows with an installed WDK or Enterprise WDK (eWDK). `wdk-build` searches Windows `WDKContentRoot` paths, runs `libclang` over MSVC headers, and links WDK import libraries. `cargo-wdk` invokes Windows tools such as `inf2cat`, `infverif`, and `signtool`. `ext4-win` runs portable unit tests on Linux, but builds its `.sys` driver strictly on Windows runners ([DEVELOPMENT.md](https://github.com/jungamer-64/ext4-win/blob/main/DEVELOPMENT.md)). Whether a custom Linux cross-compile setup using extracted WDK files can build a `wdk-sys` WDM driver is unverified and unsupported.
 
-**Without `wdk-sys`, Linux works.** Our C driver is already built on Linux. On 2026-12-30, a Rust library for the target `x86_64-pc-windows-gnu`, with `panic=abort`, linked into that `btrfs.sys`. Windows has not loaded the result yet.
+**Without `wdk-sys`, Linux works.** Our C driver is already built on Linux. On 2026-12-30, a Rust library for the target `x86_64-pc-windows-gnu`, with `panic=abort`, linked into that `btrfs.sys`. Windows starts with it, see `tests/core-checks`.
 
 ## 4. Zig as an alternative
 

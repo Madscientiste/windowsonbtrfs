@@ -839,6 +839,9 @@ typedef struct _device_extension {
     struct btrfs_super_block superblock;
     unsigned int sector_shift;
     unsigned int csum_size;
+    LONG64 core_checked, core_refused; // see FSCTL_BTRFS_GET_CORE_CHECKS
+    uint64_t core_last_address;
+    const char* core_last_reason;
     volatile bool readonly;
     bool removing;
     bool stale; // Linux changed this read-only volume while Windows slept

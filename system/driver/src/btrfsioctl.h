@@ -39,6 +39,7 @@
 #define FSCTL_BTRFS_RESIZE CTL_CODE(FILE_DEVICE_UNKNOWN, 0x848, METHOD_IN_DIRECT, FILE_ANY_ACCESS)
 #define IOCTL_BTRFS_UNLOAD CTL_CODE(FILE_DEVICE_UNKNOWN, 0x849, METHOD_NEITHER, FILE_ANY_ACCESS)
 #define FSCTL_BTRFS_GET_CSUM_INFO CTL_CODE(FILE_DEVICE_UNKNOWN, 0x84a, METHOD_BUFFERED, FILE_READ_ACCESS)
+#define FSCTL_BTRFS_GET_CORE_CHECKS CTL_CODE(FILE_DEVICE_UNKNOWN, 0x84b, METHOD_OUT_DIRECT, FILE_ANY_ACCESS) // not in WinBtrfs
 
 typedef struct {
     uint64_t subvol;
@@ -288,3 +289,12 @@ typedef struct {
     uint64_t num_sectors;
     uint8_t data[1];
 } btrfs_csum_info;
+
+// How often the btrfs core in Rust checked an index block that the C code had accepted, since the mount.
+// Both numbers count reads: a block that is read twice counts twice.
+typedef struct {
+    uint64_t checked;
+    uint64_t refused;
+    uint64_t last_address; // of the last block that the core refused
+    char last_reason[40];
+} btrfs_core_checks;

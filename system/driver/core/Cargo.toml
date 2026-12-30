@@ -1,0 +1,23 @@
+[package]
+name = "driver-core"
+version = "0.1.0"
+edition = "2024"
+description = "The border of the driver: turns its C calls into calls of the btrfs core"
+license = "LGPL-3.0-or-later"
+publish = false
+
+# Only system/driver/build.sh builds it. A profile counts only in a workspace of its own.
+[workspace]
+
+[lib]
+crate-type = ["staticlib"]
+test = false
+doctest = false
+
+[dependencies]
+btrfs-format = { path = "../../../crates/btrfs-format" }
+
+[profile.release]
+codegen-units = 1
+lto = true
+panic = "abort"
