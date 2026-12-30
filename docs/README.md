@@ -18,6 +18,12 @@ Start with the [README](../README.md) of the project. These pages go further.
 - **[Roadmap](roadmap.md):** what comes later, and why it waits.
 - **[Repository structure](decisions/2026-12-28-repo-structure.md):** why the folders are the way they are.
 
+## Where it goes
+
+- **[Architecture](architecture.md):** the plan for our own driver and boot loader, its order, and the way back.
+- **[The details](architecture-details.md):** who owns what, and how the parts talk, for whoever builds them.
+- **[One home for each job](homes.md):** where each job of the driver belongs.
+
 ## How it works
 
 - **[The driver](../system/driver/README.md)** and **[the boot loader](../system/bootloader/README.md):** the

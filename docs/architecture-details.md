@@ -1,0 +1,240 @@
+# Architecture: the details
+
+For the people and agents who build [the architecture](architecture.md). It says who owns what, how the parts talk,
+and which rules the code follows. [Another page](homes.md) gives each job its home. Names in the sketches may change,
+but not who asks whom.
+
+## The parts
+
+```mermaid
+flowchart TD
+    subgraph apps ["Programs that a person runs"]
+        tools["Installer, resize, wob"]
+        helper["Helper: warnings, snapshots, updates"]
+    end
+    subgraph system ["What runs under Windows"]
+        loader["Boot loader, Rust"]
+        windows["Windows part of the driver, C"]
+        border["Border of the driver, Rust"]
+    end
+    subgraph core ["The core, no operating system"]
+        write["btrfs-write"] --> read["btrfs-read"] --> format["btrfs-format"]
+    end
+    subgraph shared ["Shared, not btrfs"]
+        contract["contract"]
+        codec["codec"]
+    end
+    tools --> read
+    tools --> contract
+    helper --> contract
+    loader --> read
+    loader --> shared
+    windows --> border
+    border --> write
+    border --> shared
+    sim["simdisk, only in tests"] --> write
+```
+
+An arrow means "uses". The core has no arrow to anything outside itself. That is the most important rule on this page.
+
+| Part | What it does | Never knows |
+| --- | --- | --- |
+| `crates/btrfs-format` | Layouts, checksums, the check of one block, names, unknown features | what a disk request is |
+| `crates/btrfs-read` | Which disk holds an address, the index, files, snapshots, Linux's log | that writing exists |
+| `crates/btrfs-write` | Changes, free space, saves, our log | threads, Windows, what a program is |
+| `crates/contract` | The boot note, the numbers of the driver's requests, shared names | who uses it |
+| `crates/codec` | zlib and zstd in C, LZO in Rust | btrfs |
+| `system/driver/core` | The border: turns C calls into core calls | requests, users |
+| `system/driver/src` | Requests, cache, rights, sleep, disk requests, locks | how a block looks inside |
+| `system/loader` | Menu, snapshots, the note, start of Microsoft's loader | how to save |
+| `system/backup-loader` | Quibble, with its own old btrfs reader | the core |
+
+- **Packed data:** the core says where it is and how it is packed. The host unpacks it with `codec`.
+- **Panic:** the finished library must not contain Rust's panic functions. A build check looks for their names.
+- **The C headers** of the border and of `contract` are made at each build, by `cbindgen`. Nobody edits them.
+- **The boot note never changes,** because an old driver ignores another size. New content needs a note with a new
+  name.
+
+## Who owns what in the driver
+
+- **`tree_lock`** is for the whole disk. Many threads can hold it "shared", or one thread holds it "alone".
+- **The file's lock,** `Header.Resource`, has the same two forms. Each open file has one.
+- **A short lock** is held for a few steps in memory, never while a disk works.
+
+| State | Its home | Lock |
+| --- | --- | --- |
+| The index and its blocks in memory, the number of the next save | core, `Volume` | `tree_lock`: shared to search and to add a block, alone to save or to forget blocks |
+| The list of changed files | core, `Volume` | its own short lock |
+| Which disk places belong to an address | core, `Map` | its own short lock, and the answer is copied out |
+| Free space, promised space, the waiting list | core, `Space` | its own short lock |
+| An open file: pieces, checksums, size, names in a folder, number of its last change | core, `File` | the file's lock to read. To change it, `tree_lock` shared too |
+| The log, for files that must be safe at once | core, `Log` | `commit_lock`, plus `tree_lock` shared |
+| A save that is planned or running | core, `Plan`, then `Save` | `commit_lock` |
+| The health of the disk: good, read-only or failed | C | one atomic value |
+| Handles, sharing rights, cache sections, transactions, the page file, the gate for sleep | C | as today |
+
+**Rules for the locks**
+
+1. **One order:** `commit_lock`, `tree_lock`, the lock for a file's size, the list of open names, the file's lock,
+   `Map`, then `Space`.
+2. **No memory is requested under a short lock.** Otherwise a write of the page file can wait for itself.
+3. **Whoever changes a file holds `tree_lock` shared too.** Then no change can come between a plan and its `seal`. At
+   least five places in C don't do that yet: `set_basic_information`, `drv_set_ea`, `set_file_security`,
+   `set_inode_info` and `mknod`. That is safe with the old save, which takes each file's lock. Step 5 must fix them
+   before the switch.
+4. **Reading a file takes no `tree_lock`.** So a read may still run while a save holds it alone. A save may read a
+   `File` freely, but it changes one only with that file's lock.
+5. **The border asks Windows how `tree_lock` is held,** before each call that needs it. Rust checks this for its own
+   code, but not for C.
+
+The core never takes `tree_lock` or a file's lock. For the short locks it uses a small trait, `Short`. The driver
+gives it a Windows lock, and the tests a plain one.
+
+## How the parts talk
+
+### Reading: ask, fetch, ask again
+
+```rust
+pub enum Look<T> { Found(T), Absent, Need(Need) }        // Need: "read this block, then ask me again"
+pub enum Given { Kept, Next(Need), Damaged }             // Next: "that copy is bad, read this one"
+
+impl Volume {
+    pub fn find(&self, tree: TreeId, key: &Key) -> Result<Look<Item<'_>>, Error>;
+    pub fn give(&self, need: Need, block: Option<&[u8]>) -> Result<Given, Error>;   // None: the disk gave an error
+    pub fn forget(&mut self, most: usize);               // remove blocks from memory, down to a limit
+}
+```
+
+A `Need` names one place on one disk, and how to check what comes back. `File` has the same two calls for its data.
+
+- **One loop in C** asks, reads and gives. Its caller holds `tree_lock` shared from before the loop until the end of
+  its whole operation. So the index can't move, no block leaves memory, and the loop ends after one question per level
+  and copy.
+- **Adding a block needs no lock alone.** It is one atomic step. A thread that asked for the lock alone would wait for
+  itself.
+- **`forget` runs every 30 seconds,** also without a save. Otherwise a read-only disk fills the memory. It never
+  removes a block that the disk doesn't have yet.
+- **The good copy repairs the bad one,** as today. The core never uses a bad copy.
+
+### Writing into a file
+
+1. **`Space` gives a free place,** and sets aside what a later save needs. A full disk gives an error here.
+2. **C writes the data** to that place.
+3. **`File` takes the new piece** and gives back the old one. The old one goes on the waiting list.
+
+When the write fails, the place goes back and the file stays as it was.
+
+### Saving: plan, tell, execute
+
+```rust
+impl Volume { pub fn plan(&mut self, extra: &[Extra], now: Time) -> Plan<'_>; }
+pub enum Planned<'a> {
+    Need(Need),                                          // read a block, then `give`
+    Copy { to: &'a [Place], data: &'a [u8] },            // moved data of a shrink, into free space
+    NoRoom, Ready,                                       // no memory, or complete
+}
+impl Plan<'_> {
+    pub fn next(&mut self) -> Result<Planned<'_>, Error>;
+    pub fn give(&self, need: Need, block: Option<&[u8]>) -> Result<Given, Error>;
+    pub fn seal(self) -> Sealed;                         // only after Ready, and it can't fail
+}
+impl Sealed {
+    pub fn tell(&self, file: &mut File);                 // each open file with a moved piece, under its own lock
+    pub fn told(self) -> Save;
+}
+pub enum Step<'a> {
+    Write { to: &'a [Place], data: &'a [u8] },
+    Flush,                                               // wait for all writes, then flush every disk
+    Publish { to: &'a [Place], block: &'a [u8] },        // the superblock
+    Saved,                                               // only now may anyone say "it is safe"
+}
+impl Save {
+    pub fn next(&mut self) -> Step<'_>;
+    pub fn done(&mut self, result: Outcome);
+    pub fn finish(self, vol: &Volume);                   // the waiting space of this save is free now
+}
+```
+
+- **A plan is all or nothing.** Until `seal`, the index and the files are unchanged. When memory is missing, C throws
+  the whole plan away, lets `tree_lock` go, waits, and plans again. Half a plan would store a file without its name.
+- **"Unsaved" is only a number.** Each change carries the number of the next save, and `seal` moves that number on. A
+  change is safe when the save with its number has finished, or its log.
+- **Moved pieces are told before anyone else runs.** The data is already on its new place then. If a file heard it
+  later, the next save would store the old place again.
+- **After `told`,** `tree_lock` can change from alone to shared until `finish`. The first version keeps it alone while
+  it writes the index, as today. Step 9 changes that, because it is new behaviour.
+- **`Extra`** is work that must be in the same save, such as a new snapshot. Nobody starts a save inside other work.
+
+**The waiting list** holds each freed place and each removed area, with the number of its save. Until that save has
+finished, nobody uses or erases them. An area whose free space is loaded from the index leaves them out too. Without
+this, a power cut finds the old index with new data under it.
+
+**When a write or a flush fails for good,** the disk is failed. It stays readable, but each later question "is it
+safe?" gets an error until the disk is mounted again. The same holds after a minute without memory. A failed flush is
+never tried again.
+
+**The log** is a small save for one file. A full save that starts in the meantime answers the waiting programs too.
+
+### Hard cases
+
+- **Windows' cache writes a page** on a thread that already holds `tree_lock` shared and the file's lock. So no write
+  may need `tree_lock` alone.
+- **The page file never enters the core.** C keeps its real places in memory that is never paged out. The core
+  promises that this space doesn't move.
+- **The undo of a transaction** reads the old checksums first. Only then does it change the file and remove the note,
+  in one hold of `tree_lock`. So a save sees both or neither.
+- **Before sleep,** the save tries for its locks for about a second and plans once. Otherwise it gives up, and the
+  disk is as after a power cut. A save that is running stops at the gate and goes on after waking up.
+- **A balance that Linux left unfinished** stays paused. A cut shrink leaves nothing to finish.
+
+## The new boot loader
+
+- **It gives Microsoft's loader a file interface,** because the firmware can't read btrfs.
+- **It guards a hibernated session.** It marks the session as used before anything else starts. When Windows refuses
+  to wake up, it discards the session and restarts.
+- **That mark is its only write.** It overwrites the first page of `hiberfil.sys` in every copy, then flushes. It
+  refuses a file with checksums, compression or holes, and a copy on another disk.
+- **It starts Quibble** for the backup start. First it takes its own file interface away, because Quibble brings the
+  same one. A test must show that this works.
+
+## Rules for the code
+
+- **Damaged data is an error, never a panic.** Raw bytes become a type only after all checks.
+- **Few kinds of errors:** `Damaged`, `Unsupported`, `NoMemory`, `NoSpace`, and `Bug` with a line number. After a
+  `Bug`, that disk is failed and Windows goes on.
+- **The core refuses in `clippy`:** `unwrap`, `expect`, `panic!`, `list[i]`, plain `+` on numbers from a disk, and
+  each call that requests memory without an error, such as `push`.
+- **Reserve, then change:** each step first finds its blocks and its memory.
+- **Refuse early:** what a save can't store is refused when the program asks.
+- **`unsafe` stays in five places:** the border, the loader's firmware file, `codec`, one list type, and the table of
+  blocks.
+- **Memory of a program:** Rust never makes a slice of it, because the program can change it. C copies it first.
+- **Exceptions:** C catches all of them before it calls Rust or returns to it. Rust calls Windows only for memory,
+  short locks, the question about `tree_lock`, and a panic.
+- **Stack:** no recursion, and no local buffer over 512 bytes. A kernel thread has about 24 KB.
+- **No `async`,** because it hides where the code waits. **No clock,** so a test always gives the same result.
+- **What we write must stay readable** for the last C driver and for Quibble. This covers log items and both kinds of
+  features: an unknown "read-only" one makes the disk read-only, and then a snapshot can't start.
+
+## More about the steps
+
+`tests/resize` and `tests/resize-cut` pass after each step. Nothing is deleted while a later step needs it.
+
+- **Step 1:** the core checks each index block beside the C code, and reports a difference.
+- **Step 4:** one changed file, one save, one log entry. It fixes the header that step 5 builds, and counts the writes
+  and flushes of a safe write.
+- **Step 5,** in this order:
+  1. The list of words from [the homes page](homes.md#how-it-stays-that-way), in `wob check`. One header for each
+     folder.
+  2. The small homes that all others need: disk requests, health, save, errors.
+  3. The table of requests, first with the 20 simplest ones. If they don't get shorter, the table is wrong and we
+     stop.
+  4. The missing locks from above. Then changes, sizes, streams, attributes and new files.
+  5. The header of the core as the only door. A thin C file answers it for the old engine.
+- **Step 6:** the same changes also go to the C driver in a virtual machine, and both disks must match.
+- **Step 7:** RAID5 and RAID6 become read-only, and requests that we leave out answer "not supported". Two tests come
+  first: the new driver writes, the power is cut, and a snapshot with the old driver starts. The other one puts the
+  old file back from Linux.
+
+**We stop and ask** when `btrfs check` finds an error that the simulated disk missed. Then the simulation is wrong,
+and comes first.
