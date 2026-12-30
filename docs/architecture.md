@@ -1,24 +1,25 @@
 # Architecture
 
-Where the code is going. Shaade approved this plan on 30 December 2026. Most of it isn't built yet: the
-[roadmap](roadmap.md) says what works today.
+Where the code is going. Most of it isn't built yet: the [roadmap](roadmap.md) says what works today.
 
-Whoever builds a part also needs [the details](architecture-details.md) and [the home of each job](homes.md).
+If you build a part, you also need [the details](architecture-details.md) and [the home of each job](homes.md).
 
 ## The idea
 
-Today btrfs is written four times: in the driver, the boot loader, a library for our tools, and the program that
-formats a disk. We write it once, in Rust. We call that part **the core**.
+Today the rules of btrfs are written four times. The driver, the boot loader, a library for my tools and the program
+that formats a disk each have a copy. When one copy gets a fix, the others don't. I write them once, in Rust. I call
+that part **the core**.
 
 The core never touches a disk by itself. It says "I need this block", or "write these, then flush". The driver, the
-loader or a test does it. So the same code runs in Windows, before Windows, and on Linux in seconds.
+boot loader or a test does it. So the same code runs in Windows, before Windows starts, and on Linux. There, a test
+takes seconds.
 
-What talks to Windows stays in C, because Rust can't catch the exceptions of Windows' file cache. That C code gets
-cleaned: each job gets one home.
+The code that talks to Windows stays in C, because Rust can't catch the exceptions of Windows' file cache. I clean
+that C code: each job gets one home.
 
 ```mermaid
 flowchart TD
-    tools["Our programs: installer, resize, helper"] --> core
+    tools["My programs: installer, resize, helper"] --> core
     loader["New boot loader, Rust"] --> core
     windows["Windows part of the driver, C"] --> core
     tests["Tests on Linux, with a simulated disk"] --> core
@@ -42,30 +43,29 @@ You save `notes.txt` in Notepad.
 
 Each step is useful or can be undone, and `C:` can still shrink after each one.
 
-| Step | What happens | How we see that it works |
+| Step | What happens | How I see that it works |
 | --- | --- | --- |
 | 1 | A small piece of Rust runs inside today's driver. It only checks blocks | Windows starts, and nothing is slower |
-| 2 | The core can read btrfs, in our tools on Linux | It reads the same as Linux, also on damaged disks |
+| 2 | The core can read btrfs, in my tools on Linux | It reads the same as Linux, also on damaged disks |
 | 3 | The new boot loader uses it | All start tests pass. The old loader stays in the firmware's list |
 | 4 | The core can write a little, on Linux only | It shows what the driver must ask the core |
 | 5 | The C code is cleaned: one home for each job, one door to btrfs | Every test passes, because nothing may change |
-| 6 | The core can do everything we keep, on Linux only | Each possible power cut is tried, and Linux checks the disk |
-| 7 | **The switch:** the driver gets the core instead of the old C code | First a data disk, then `C:` in a virtual machine, then the laptop, only with Shaade's go |
-| 8 | The old C code is deleted | `C:` ran four weeks on the laptop without a problem |
+| 6 | The core can do everything I keep, on Linux only | Each possible power cut is tried, and Linux checks the disk |
+| 7 | **The switch:** the driver gets the core instead of the old C code | First a data disk, then `C:` in a virtual machine, then my laptop, only when I say so |
+| 8 | The old C code is deleted | `C:` ran four weeks on my laptop without a problem |
 | 9 | Programs wait less during a save | The speed test, and all power cut tests again |
 
 **A driver holds one engine,** the old C code or the core. There is no setting for it, and no line in the boot menu.
 
-**The laptop, only with Shaade's go.** This holds for each step and each new driver or loader, also when all tests
-pass. The approval of this plan is not that go.
+**My laptop, only when I say so.** This holds for each step and each new driver or loader, also when all tests pass.
 
-## What we decided
+## Limits I set
 
 - **The new driver leaves some things out.** It reads RAID5 and RAID6 when all disks are there, and never writes them,
   because [btrfs itself](https://btrfs.readthedocs.io/en/latest/Status.html) calls them unstable. It can't send a
   snapshot, run a full balance, or add and remove disks. Linux can do all of these.
-- **Until the core is in, today's driver gets fixes for bugs that can lose files or turn `C:` read-only.**
-  Other bugs in it wait.
+- **Until the core is in, today's driver gets fixes for two kinds of bugs:** those that can lose files, and those that
+  turn `C:` read-only. Other bugs in it wait.
 - **No new features in the old save code from step 5 on.** Each one would be written twice. This also stops faster
   safe writes until the core has them. Features everywhere else go on.
 - **No step makes the driver more than 10 percent slower.** Five runs of `tests/benchmark` on the driver from before
@@ -73,43 +73,102 @@ pass. The approval of this plan is not that go.
 
 ## What I chose, and why
 
-- **One btrfs core, with no operating system inside.** It never calls out for data. It answers "I need this block", and
-  the driver reads it and asks again. A core that waits for its host is easier to write, but it would wait inside
-  Windows, often with a lock held. It comes in three crates: the layouts, the reader and the writer. The loader only
-  gets the first two, so it can't write by mistake. The core stays under the LGPL, because its code may come from the C
-  driver.
-- **The Windows part of the driver stays in C,** about 38,000 lines. Microsoft's Rust library for drivers calls itself
-  not ready for production. Bindings of my own would copy each structure of Windows by hand, and one wrong field
-  damages memory without a message. I tried the build: a Rust library for `x86_64-pc-windows-gnu` links into
-  `btrfs.sys` on Linux, without unwinding code. Windows has not loaded that file yet.
-- **The core replaces the old engine in one piece,** about 44,000 lines of C. The index, the free space and the saves
-  share their structures, so half of them in Rust would give the same data two owners. A driver with both engines and
-  a setting would be an easier way back. I left it out, because there is one laptop and one tester.
-- **A small Rust loader, with Quibble as the backup.** Quibble can start Windows without Microsoft's loader. That
-  takes about 16,600 lines that depend on private parts of Windows, so I don't write them again. Quibble needs one
-  small change: it must accept the choice that was made in the first menu.
-- **When Quibble can go:** when nobody needed it for six months, and its two special cases have another answer. The
-  first is a snapshot that was hibernated. Hiding its `hiberfil.sys` may solve that one. The second is Secure Boot
-  without the policy file for the driver.
-- **Quibble's reader limits `C:`.** It refuses a disk with a feature that it doesn't know. So `C:` gets no new btrfs
-  feature as long as Quibble may have to start it.
-- **The core is tested on a simulated disk, and Linux is the judge.** Such a test can cut the power after any step, in
-  seconds. My own reader never judges my own writer alone, because both could share a mistake. Three rules make it
-  honest:
-  - Every write, flush and erase goes through the plan of the core. The test can't see one outside it.
-  - The test remembers every "yes, your file is safe", and compares the disk with it after each power cut.
-  - Other work runs between two steps of a save, in random order: readers, writes, a shrink, and failed writes.
+### One btrfs core, with no operating system inside
 
-  It doesn't test the C code around the core, so the tests in a real Windows stay.
-- **One background program, `apps/helper`.** It warns when `C:` becomes read-only, takes snapshots and updates the
-  driver. A driver can't show a message, and a snapshot needs administrator rights. So Windows' Task Scheduler starts
-  the same program twice: once with rights for the work, and once without them for the messages. The driver tells it how
-  the disk is doing. A snapshot before each new driver must exist before the new core reaches the laptop, at least as a
-  script. I don't know yet how to notice a Windows update before it starts.
-- **One folder, `ntfs-compat`, for what only NTFS has.** The core never knows NTFS. A piece goes in there only when a
-  real program needs it, and Linux can still read the disk. A complete NTFS on top of btrfs would be far more code, and
-  most of it would help nobody. Named streams, rights, links and the marks of Windows' kernel stay outside the folder,
-  because every open or every write has to look at them.
+The core never calls out for data. It answers "I need this block", and the driver reads it and asks again. A core that
+calls its host and waits is easier to write.
+
+But it would wait inside Windows, often with a lock held. I also looked at `lambutter`, a crate that reads btrfs in a
+boot loader. It doesn't check the data of files, and almost nobody uses it.
+
+### Three crates: layouts, reader and writer
+
+A crate is a Rust library. The loader only gets the first two, so it can't write by mistake. The core's code may come
+from the C driver, so the core stays under the LGPL.
+
+### The Windows part of the driver stays in C
+
+That is about 38,000 lines: requests, the file cache, rights and sleep. Microsoft's Rust library for drivers calls
+itself not ready for production. It has only raw bindings for file systems, and it builds only on Windows. Bindings of
+my own would copy each structure of Windows by hand, and one wrong field damages memory without a message.
+
+So a small border connects Rust and C, and the build stays on Linux.
+
+### The core replaces the old engine in one piece
+
+The old engine is about 44,000 lines of C. The index, the free space and the saves share their structures in memory.
+Half of them in Rust would give the same data two owners. A second driver beside the old one would need each fix in
+the Windows part twice.
+
+### One engine in each driver
+
+The build picks the engine. Both engines in one driver, with a setting for each disk, would be an easier way back.
+That needs the setting, a second note from the boot loader, and a line in the boot menu. I left it out, because there
+is one laptop and one tester.
+
+Everything that I keep moves before the switch, also the scrub and the shrink of `C:`.
+
+### A small Rust loader, with Quibble as the backup
+
+Quibble is today's loader, and it starts Windows in two ways. Normally it lets the firmware read btrfs, and
+Microsoft's loader starts Windows. As a backup, it loads Windows alone.
+
+Two starts need the backup: a snapshot that was hibernated, and Secure Boot without the policy file for my driver. The
+backup is about 16,600 of Quibble's 29,000 lines. They depend on private structures of Windows, which change with new
+versions. So I write only the normal way again, and Quibble stays as a second file.
+
+It needs one small change: it must accept the choice from the first menu.
+
+### What Quibble costs, and when it can go
+
+Quibble's reader limits `C:`. It refuses a disk with a feature that it doesn't know. So `C:` gets no new btrfs feature
+as long as Quibble may have to start it. Quibble can go when both starts have another way, and nobody needed it for
+six months.
+
+For the snapshot, I can try to hide its `hiberfil.sys`, so that Microsoft's loader starts it fresh.
+
+### A simulated disk, with Linux as the judge
+
+`tests/hard-cut` cuts the power at 12 moments in about 10 minutes, and a wrong order of two writes can hide between
+them. On a simulated disk, a test stops after any step and loses any write that was not flushed, in seconds. A formal
+model such as TLA+ would be a second copy that the real code can differ from.
+
+Linux judges with `btrfs check` and a mount. My own reader never judges my own writer alone, because both could share
+a mistake. The C code around the core is not tested this way, so `hard-cut` and `failing-disk` stay required.
+
+### One background program, `apps/helper`
+
+It warns when `C:` becomes read-only, takes snapshots and updates the driver. A driver can't show a message, and a
+snapshot needs administrator rights. A service with a separate window would be two programs to install, sign and
+update.
+
+So Windows' Task Scheduler starts one program twice. The worker has the rights: it takes snapshots, checks the disks
+and installs updates. The messenger has none, and shows what the worker wrote to a file. `apps/recovery` becomes a
+command of this program.
+
+The driver tells the program how each disk is doing.
+
+I don't know yet how it can notice a Windows update before that one starts.
+
+### One folder, `ntfs-compat`, for what only NTFS has
+
+One example is the change journal, a list of the files that changed. Today that code sits between the rest. The core
+never knows NTFS. A piece goes in only when [a real program needs it](roadmap.md#what-i-skip-for-now), and what it
+stores is a normal file or attribute that Linux can ignore.
+
+A complete NTFS on top of btrfs would be far more code, and most of it would help nobody. Named streams, rights and
+reparse points stay outside, because every open looks for them. The marks
+of Windows' kernel stay outside too, because each write must check them.
+
+Each piece in the folder has a test, and the test names the program that needs it.
+
+### The driver says "Btrfs"
+
+That is the honest answer to a program that asks for the file system's name. A Windows part on [my
+list](ntfs-checks.md) hears "NTFS", because it compares the name and then works the same way. A new name on the list
+needs proof of what the program does next. A backup tool that hears "NTFS" may write NTFS structures to the disk.
+
+All 32-bit programs hear "NTFS" today without such proof, and that is an open risk.
 
 ## The way back
 
@@ -122,15 +181,17 @@ pass. The approval of this plan is not that go.
 
 - **The old driver must be able to read what the new one wrote.** So the new driver adds nothing to the disk that the
   last C driver doesn't know. A test proves it, with a power cut.
-- **An update makes the snapshot itself,** or it stops.
-- **Wrong data is a known and accepted risk.** A snapshot doesn't help, because all snapshots share one disk and one
-  index. Only a full copy on another disk would. Shaade accepts this risk, so step 7 doesn't wait for a copy.
+- **An update takes the snapshot itself,** or it stops. This must exist before the core reaches my laptop, at least as
+  a script.
+- **Wrong data is a known risk, and I accept it.** A snapshot doesn't help, because all snapshots share one disk and
+  one index. Only a full copy on another disk would. So step 7 doesn't wait for such a copy.
 
 ## The largest risks
 
 - **Step 5 changes old code that works,** and nobody sees anything new. It starts with the smallest part. If that
-  doesn't get simpler, we stop.
-- **On the laptop, all btrfs disks switch at the same moment.** That is why the virtual machines run the new driver
+  doesn't get simpler, I stop.
+- **On a computer, all btrfs disks switch at the same moment.** That is why the virtual machines run the new driver
   first.
-- **Windows may refuse Rust in the driver.** Step 1 finds that out, for little work.
-- **It takes long.** Steps 1 to 3 already give a smaller loader and faster tests, even if we stop there.
+- **Windows may refuse Rust in the driver.** A Rust library already links into `btrfs.sys`, but Windows has not loaded
+  that file yet. Step 1 finds it out, for little work.
+- **It takes long.** Steps 1 to 3 already give a smaller loader and faster tests, even if I stop there.

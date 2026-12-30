@@ -84,7 +84,7 @@ test shows it yet.
     *Proof:* `benchmark`, once I have [a target](#what-i-havent-decided-yet).
 18. **My own core and loader replace today's parts,** as the [architecture](architecture.md) says. Nothing changes for
     you.
-    *Proof:* every test, except for [what the new driver leaves out](architecture.md#what-we-decided).
+    *Proof:* every test, except for [what the new driver leaves out](architecture.md#limits-i-set).
 19. **Someone new can build and test it on their own computer.**
     *Missing:* a fresh Linux that passes the quick tests with three commands.
 
