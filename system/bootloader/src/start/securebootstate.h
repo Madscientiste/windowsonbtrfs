@@ -1,9 +1,13 @@
 #pragma once
 
 #include <string.h>
+#include <iterator>
+#include <span>
 #include <efi.h>
+#include "peload.h"
 #include "reg.h"
 #include "win.h"
+#include "menu/print.h"
 #include "signatures/sigload.h"
 
 #pragma pack(push, 1)
@@ -28,8 +32,6 @@ typedef struct {
         uint32_t ManifestOffset;
         uint32_t ManifestSize;
     } SecureBootPolicy;
-    // Each longer version moved SecureBootPolicy further back. The next one then reads zeros, which it accepts.
-    uint8_t zeros[0x100];
 } LOADER_PARAMETER_CI_EXTENSION_24H2;
 
 static_assert(offsetof(LOADER_PARAMETER_CI_EXTENSION_24H2, WhqlEnforcementDate) == 0x8, "LOADER_PARAMETER_CI_EXTENSION_24H2 WhqlEnforcementDate");
@@ -58,16 +60,39 @@ static bool has_signer_choice(EFI_REGISTRY_HIVE* hive, HKEY root) {
            type == REG_DWORD;
 }
 
+// Whether this kernel reads SecureBootPolicy where the block has it. Updates of Windows moved it twice, and a kernel
+// that reads it somewhere else can stop with bugcheck 0x145.
+static bool reads_our_layout(std::span<const uint8_t> kernel) {
+    // In SeCodeIntegrityInitializePolicy, rbx is the block, and start is where the policies begin (-1: any byte):
+    // mov edx, [rbx+0x40]; test edx, edx; je; mov ecx, [rbx+0x3c]; add rcx, start; add rcx, rbx
+    static const int16_t code[] = { 0x8b, 0x53, 0x40, 0x85, 0xd2, 0x74, -1, 0x8b, 0x4b, 0x3c,
+                                    0x48, 0x81, 0xc1, -1, -1, -1, -1, 0x48, 0x03, 0xcb };
+    uint32_t found = 0, start = 0;
+
+    for (size_t i = 0; i + std::size(code) <= kernel.size(); i++) {
+        size_t n = 0;
+
+        while (n < std::size(code) && (code[n] < 0 || kernel[i + n] == code[n]))
+            n++;
+        if (n == std::size(code)) {
+            found++;
+            memcpy(&start, &kernel[i + 13], sizeof(start));
+        }
+    }
+    return found == 1 && start == offsetof(LOADER_PARAMETER_CI_EXTENSION_24H2, SecureBootPolicy);
+}
+
 // Fills in the block that tells Windows whether the firmware has Secure Boot on. False: Windows must not get it.
-static bool fill_secure_boot_state(LOADER_PARAMETER_CI_EXTENSION_24H2& ci, uint16_t build, uint16_t revision,
-                                   bool signer_choice_made, bool has_secure_boot, bool secure_boot) {
-    // Revisions 8328 to 8457 look for SecureBootPolicy 8 bytes earlier, and would stop with bugcheck 0x145.
-    if (build != WIN11_BUILD_24H2 || revision < 8521)
-        return false;
+static bool fill_secure_boot_state(LOADER_PARAMETER_CI_EXTENSION_24H2& ci, uint16_t build,
+                                   std::span<const uint8_t> kernel, bool signer_choice_made, bool has_secure_boot, bool secure_boot) {
     // With this block, ci.dll writes CustomKernelSignerLockedEnabled = 0 when that value is missing. Microsoft's
     // loader would then refuse our driver, also with our policy on the boot partition.
-    if (!signer_choice_made || !has_secure_boot)
+    if (build != WIN11_BUILD_24H2 || !signer_choice_made || !has_secure_boot)
         return false;
+    if (!reads_our_layout(kernel)) {
+        print_string("Windows will call Secure Boot unsupported: this loader does not know its kernel.\n");
+        return false;
+    }
 
     memset(&ci, 0, sizeof(ci));
     // What the kernel and ci.dll use without this block.
@@ -83,9 +108,12 @@ static bool fill_secure_boot_state(LOADER_PARAMETER_CI_EXTENSION_24H2& ci, uint1
 
 // Windows makes its SecureBoot\State key from this.
 template <typename T>
-static void report_secure_boot(T& extblock, LOADER_PARAMETER_CI_EXTENSION_24H2& ci, uint16_t build, uint16_t revision) {
+static void report_secure_boot(T& extblock, LOADER_PARAMETER_CI_EXTENSION_24H2& ci, uint16_t build,
+                               EFI_PE_IMAGE* kernel) {
     if constexpr (requires { T::CodeIntegrityData; }) {
-        if (!fill_secure_boot_state(ci, build, revision, signer_choice_made, sig_has_secure_boot(), sig_secure_boot()))
+        std::span bytes((const uint8_t*)kernel->Data, kernel->GetSize(kernel));
+
+        if (!fill_secure_boot_state(ci, build, bytes, signer_choice_made, sig_has_secure_boot(), sig_secure_boot()))
             return;
 
         extblock.CodeIntegrityData = (LOADER_PARAMETER_CI_EXTENSION*)&ci;

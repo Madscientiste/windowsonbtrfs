@@ -32,4 +32,24 @@ loaded="$(grep -c '^Loaded ' "$TMP/165.txt")"
 [ "$loaded" -ge 50 ] || fail "only $loaded files were loaded"
 # This driver has the table that the loader once read past the end.
 grep -q '^step: linking .*, btrfs' "$TMP/165.txt" || fail "our btrfs driver was not linked"
+
+# The loader tells Windows about Secure Boot, except when the kernel looks for it elsewhere: then it prints a line.
+# With the registry value missing, it prints nothing. For this, the kernel gets 0x90 in place of 0x88.
+unsupported='Windows will call Secure Boot unsupported'
+code='\x8b\x4b\x3c\x48\x81\xc1'
+! LC_ALL=C grep -qaP "$code\x88" "$FILES/Windows/System32/ntoskrnl.exe" || ! grep -q "$unsupported" "$TMP/165.txt" ||
+    fail "a kernel that the loader knows was not told about Secure Boot"
+cp -Rs "$(realpath "$FILES")" "$TMP/other"
+cd "$TMP/other/Windows/System32"
+# change FILE FROM TO: changes these bytes in a copy of the file.
+change() { LC_ALL=C sed "s/$2/$3/" "$(readlink "$1")" >"$TMP/new" && mv "$TMP/new" "$1"; }
+start() { ASAN_OPTIONS=detect_leaks=0 timeout 60 "$TMP/build/test" "$TMP/other" 90 2>/dev/null || true; }
+change ntoskrnl.exe "$code\x88" "$code\x90"
+if LC_ALL=C grep -qa CustomKernelSignerLockedEnabled config/SYSTEM; then
+    start | grep "$unsupported" || fail "the loader missed the registry value"
+    change config/SYSTEM CustomKernelSignerLockedEnabled XustomKernelSignerLockedEnabled
+fi
+start >"$TMP/missing.txt"
+grep -q '^COMPLETE' "$TMP/missing.txt" || fail "the loader stopped with a changed registry"
+! grep "$unsupported" "$TMP/missing.txt" || fail "the loader did not see that the registry value is missing"
 echo "PASS: $loaded files loaded and linked"
