@@ -89,9 +89,9 @@ public static class Busy {
         return reader;
     }
 
-    // Changes the start of a file in a transaction and cancels it, while Defender scans the file. Returns the first
-    // error, or nothing.
-    public static string Cancel(string dir, int rounds) {
+    // Changes the start of a file and makes it longer in a transaction, and cancels that while Defender scans the file.
+    // `late` looks once the scans have ended. Returns the first error, or nothing.
+    public static string Cancel(string dir, int rounds, bool late) {
         string path = Path.Combine(dir, "cancel.exe");
         var data = new byte[Size];
         new Random(1).NextBytes(data);
@@ -99,6 +99,7 @@ public static class Busy {
         File.WriteAllBytes(path, data);
         var sevens = new byte[60 * Page];
         for (int k = 0; k < sevens.Length; k++) sevens[k] = 7;
+        Opens = 0;
         var reader = Scans(path);
         try {
             using (var cached = new FileStream(path, FileMode.Open, FileAccess.Read, (FileShare)7, 1))
@@ -107,16 +108,39 @@ public static class Busy {
                     Need(transaction != (IntPtr)(-1), "start a transaction");
                     using (var h = CreateFileTransacted(path, 0xC0000000, 7, IntPtr.Zero, 3, 0, IntPtr.Zero, transaction, IntPtr.Zero, IntPtr.Zero)) {
                         Need(!h.IsInvalid, "open in a transaction");
-                        using (var file = new FileStream(h, FileAccess.ReadWrite, 1)) { file.Position = Page; file.Write(sevens, 0, sevens.Length); }
+                        using (var file = new FileStream(h, FileAccess.ReadWrite, 1)) {
+                            file.Position = Page; file.Write(sevens, 0, sevens.Length);
+                            file.Position = Size; file.Write(sevens, 0, sevens.Length);
+                        }
                     }
                     Thread.Sleep(round % 20);
                     Need(RollbackTransaction(transaction), "cancel");
                     CloseHandle(transaction);
+                    if (late) { stop = true; reader.Join(); Thread.Sleep(2000); }
                     for (int i = 1; i <= 60; i++) Same(cached, data, i * Page);
+                    using (var file = new FileStream(path, FileMode.Open, FileAccess.ReadWrite, (FileShare)7, 1)) {
+                        if (file.Length != Size) throw new Exception("the file has " + file.Length + " bytes");
+                        Resize(file, Size + sevens.Length);
+                        file.Position = Size;
+                        var end = new byte[sevens.Length];
+                        file.Read(end, 0, end.Length);
+                        foreach (byte b in end) if (b != 0) throw new Exception("the cancelled end of the file is back");
+                        Resize(file, Size);
+                    }
+                    if (late) reader = Scans(path);
                 }
         } catch (Exception e) { return e.Message; }
         finally { stop = true; reader.Join(); }
-        return null;
+        return Opens < rounds ? "only " + Opens + " scans were asked for" : null;
+    }
+
+    // NTFS refuses a new size while a scan has the file mapped (error 1224).
+    static void Resize(FileStream file, long size) {
+        for (int tries = 0; ; tries++) {
+            try { file.SetLength(size); return; }
+            catch (IOException e) { if ((e.HResult & 0xffff) != 1224 || tries == 500) throw; }
+            Thread.Sleep(10);
+        }
     }
 
     // At once: later, Windows may have dropped an old page by itself.

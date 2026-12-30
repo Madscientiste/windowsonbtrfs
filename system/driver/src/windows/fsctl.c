@@ -2395,7 +2395,7 @@ static NTSTATUS set_purge_failure_mode(PIRP Irp) {
     else
         Status = STATUS_INVALID_PARAMETER;
 
-    late_purge = fcb->purge_after_scan && !fcb->scans;
+    late_purge = fcb->purge_to && !fcb->scans;
 
     ExReleaseResourceLite(fcb->Header.Resource);
     ExReleaseResourceLite(&fcb->nonpaged->size_lock);
@@ -2406,10 +2406,9 @@ static NTSTATUS set_purge_failure_mode(PIRP Irp) {
         ExAcquireResourceExclusiveLite(&fcb->nonpaged->size_lock, true);
         ExAcquireResourceExclusiveLite(fcb->Header.Resource, true);
 
-        if (!fcb->scans) {
-            fcb->purge_after_scan = false;
-            drop_pages(fcb, 0, max(fcb->Header.FileSize.QuadPart, fcb->Header.AllocationSize.QuadPart));
-        }
+        // If another program has it mapped, the next scan tries again.
+        if (!fcb->scans && drop_pages(fcb, 0, fcb->purge_to))
+            fcb->purge_to = 0;
 
         ExReleaseResourceLite(fcb->Header.Resource);
         ExReleaseResourceLite(&fcb->nonpaged->size_lock);

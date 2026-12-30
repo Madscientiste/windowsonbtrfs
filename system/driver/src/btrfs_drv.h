@@ -361,7 +361,7 @@ typedef struct _fcb {
     bool xattrs_changed;
     bool created;
     ULONG scans; // virus scans that have the file in memory now, see set_purge_failure_mode
-    bool purge_after_scan; // the cache has pages that are not the file's any more
+    uint64_t purge_to; // the cache has old pages before this offset, to drop when the last scan ends; 0 if it has none
 
     bool ads;
     uint32_t adshash;
