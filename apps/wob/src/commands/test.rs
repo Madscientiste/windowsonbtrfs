@@ -306,14 +306,13 @@ fn run_one(
         }
         Ok(ok)
     };
-    let task = format!("test {}", test.name);
-    if try_it(task.clone())? {
+    if try_it(format!("test {}", test.name))? {
         return Ok(Shown::Passed);
     }
     if args.once {
         return Ok(Shown::Failed);
     }
-    Ok(if try_it(format!("{task} again"))? {
+    Ok(if try_it(format!("test {} again", test.name))? {
         Shown::SecondTry
     } else {
         Shown::Failed

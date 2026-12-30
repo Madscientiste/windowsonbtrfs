@@ -131,10 +131,7 @@ pub fn run(project: &Project, ui: &dyn Ui, args: &ProveArgs) -> Result<bool> {
         extra: &args.extra,
         seed: test::seed(None),
     };
-    let work = |step| {
-        let record = Recorder::beside(ui);
-        do_step(&copy, &record, &tests, &all, &same, &broken, step)
-    };
+    let work = |step| do_step(&copy, ui, &tests, &all, &same, &broken, step);
     lanes::each(args.jobs, steps, work, |done| match done {
         Ok(done) => {
             for (test, side, run) in done {
@@ -186,7 +183,7 @@ struct Same<'a> {
 /// Does nothing more once `broken` is set, and sets it when the step fails.
 fn do_step(
     project: &Project,
-    record: &Recorder,
+    ui: &dyn Ui,
     tests: &[Test],
     sides: &[&Side],
     same: &Same,
@@ -201,12 +198,12 @@ fn do_step(
         return Ok(Vec::new());
     }
     let done = match step {
-        Step::MakeVm(side) => make_vm(project, record, side).map(|()| Vec::new()),
+        Step::MakeVm(side) => make_vm(project, ui, side).map(|()| Vec::new()),
         Step::Run { tests: group, side } => {
             let chosen: Vec<_> = group.iter().map(|test| &tests[*test]).collect();
             let runs = match chosen[..] {
-                [test] => run_test(project, record, test, sides[side], same).map(|run| vec![run]),
-                _ => run_group(project, record, chosen, sides[side], same),
+                [test] => run_test(project, ui, test, sides[side], same).map(|run| vec![run]),
+                _ => run_group(project, ui, chosen, sides[side], same),
             };
             let pairs = |runs| group.into_iter().zip(runs);
             runs.map(|runs| pairs(runs).map(|(test, run)| (test, side, run)).collect())
@@ -216,9 +213,9 @@ fn do_step(
     done
 }
 
-fn make_vm(project: &Project, record: &Recorder, side: &Side) -> Result<()> {
+fn make_vm(project: &Project, ui: &dyn Ui, side: &Side) -> Result<()> {
     let build = side.build.as_ref().context("this side has its VM")?;
-    let made = build.make_vm(project, record);
+    let made = build.make_vm(project, &Recorder::beside(ui));
     let made = made.map_err(|error| format!("no VM for the {} driver: {error:#}", side.name));
     // The tests wait for this, also when it is an error.
     let _ = side.vm.set(made.map(|lock| (build.vm(), lock)));
@@ -228,12 +225,13 @@ fn make_vm(project: &Project, record: &Recorder, side: &Side) -> Result<()> {
 /// A test that did not pass in the shared Windows runs again alone, and that result counts.
 fn run_group(
     project: &Project,
-    record: &Recorder,
+    ui: &dyn Ui,
     tests: Vec<&Test>,
     side: &Side,
     same: &Same,
 ) -> Result<Vec<Run>> {
     let vm = side.vm()?;
+    let record = Recorder::default();
     let together = Shared {
         task: format!("tests together {}", side.name),
         tests,
@@ -243,8 +241,8 @@ fn run_group(
         rerun: None,
     };
     let found = {
-        let _lane = Lane::wait(project, record, 1)?;
-        together.run(project, record)?
+        let _lane = Lane::wait(project, ui, 1)?;
+        together.run(project, &record)?
     };
     if stop::requested() {
         bail!("stopped");
@@ -255,7 +253,7 @@ fn run_group(
         if known && answer == Answer::Passed {
             return Ok((Outcome::Passed, record.log()));
         }
-        let (outcome, log) = run_test(project, record, test, side, same)?;
+        let (outcome, log) = run_test(project, ui, test, side, same)?;
         Ok(match (answer, outcome) {
             (Answer::Failed(why), Outcome::Passed) => {
                 let why = format!("it only fails beside other tests: {why}");
@@ -267,15 +265,10 @@ fn run_group(
     pairs.map(judge).collect()
 }
 
-fn run_test(
-    project: &Project,
-    record: &Recorder,
-    test: &Test,
-    side: &Side,
-    same: &Same,
-) -> Result<Run> {
+fn run_test(project: &Project, ui: &dyn Ui, test: &Test, side: &Side, same: &Same) -> Result<Run> {
     let vm = side.vm()?;
-    let _lane = Lane::wait(project, record, test.about.vms)?;
+    let record = Recorder::default();
+    let _lane = Lane::wait(project, ui, test.about.vms)?;
     let alone = Alone {
         task: format!("test {} {}", test.name, side.name),
         vm,
@@ -283,7 +276,7 @@ fn run_test(
         seed: same.seed,
         rerun: None,
     };
-    let (ok, run) = test::start(project, record, test, alone)?;
+    let (ok, run) = test::start(project, &record, test, alone)?;
     if stop::requested() {
         bail!("stopped");
     }

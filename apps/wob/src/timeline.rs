@@ -155,8 +155,8 @@ pub fn answer(moments: &[Moment], name: &str, lost: bool) -> Answer {
         let part = said
             .iter()
             .rev()
-            .find_map(|text| text.strip_prefix("START "));
-        let part = part.unwrap_or("its start");
+            .find_map(|text| text.strip_prefix("START "))
+            .unwrap_or("its start");
         return Answer::Failed(format!("FAIL Windows or the test stopped during {part}"));
     }
     let count = |word| said.iter().filter(|text| text.starts_with(word)).count();
@@ -229,25 +229,18 @@ mod tests {
         assert_eq!(answer(&[]), Answer::DidNotRun);
         let failed = |lines: &[&str]| matches!(answer(lines), Answer::Failed(_));
         assert!(failed(&good[..3]), "Windows stopped");
-        assert!(
-            failed(&["START Change", "PASS one", "DONE"]),
-            "the part died"
-        );
+        // The part died, it checked nothing, and it found something.
+        assert!(failed(&["START Change", "PASS one", "DONE"]));
         assert!(failed(&["START Change", "END Change 0 0", "DONE"]));
-        assert!(failed(&[
-            "START Change",
-            "FAIL two",
-            "END Change 0 1",
-            "DONE"
-        ]));
+        assert!(failed(&["START Change", "FAIL two", "DONE"]));
     }
 
     #[test]
     fn a_lost_line_is_no_answer() {
-        let lost = ["START Change", "PASS one", "END Change 2 0", "DONE"];
-        assert!(matches!(answer(&lost), Answer::Unclear(_)));
-        let lost = ["START Change", "PASS one", "END Change 1 1", "DONE"];
-        assert!(matches!(answer(&lost), Answer::Unclear(_)));
+        for end in ["END Change 2 0", "END Change 1 1"] {
+            let lost = answer(&["START Change", "PASS one", end, "DONE"]);
+            assert!(matches!(lost, Answer::Unclear(_)));
+        }
 
         let run = tempfile::tempdir().unwrap();
         let mut timeline = Timeline::new(run.path()).unwrap();
