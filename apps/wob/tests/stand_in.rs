@@ -530,17 +530,9 @@ fn a_test_in_one_file_must_reach_its_end() {
     repository.write("tests/a/test.toml", about);
     repository.write("tests/a/test.ps1", "");
     for (says, code, told) in [
-        (
-            "START Change\nPASS one\nEND Change 1 0\nDONE\n",
-            0,
-            "PASS one",
-        ),
-        (
-            "START Change\nFAIL two\nEND Change 0 1\nDONE\n",
-            1,
-            "FAIL two",
-        ),
-        ("START Change\nPASS one\nSTOP\n", 1, "Windows crashed"),
+        ("START A\nPASS one\nEND A 1 0\nDONE\n", 0, "PASS one"),
+        ("START A\nFAIL two\nEND A 0 1\nDONE\n", 1, "FAIL two"),
+        ("START A\nPASS one\nSTOP\n", 1, "Windows crashed"),
     ] {
         repository.write("tests/a/says.txt", says);
         let _ = fs::remove_dir_all(repository.path().join(".lab/runs"));
