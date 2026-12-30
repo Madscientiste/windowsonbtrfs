@@ -1,0 +1,3 @@
+summary = "A Linux hibernates with a btrfs mounted, another system writes to it, and freeze_filesystems keeps it whole"
+layer = "damage"
+args = []

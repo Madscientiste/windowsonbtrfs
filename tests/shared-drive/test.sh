@@ -39,17 +39,23 @@ windows() {
     sed "s/^/windows $1: /" "$RUN/windows-$1.txt"
 }
 
-mkdir "$TMP/job"
-cp "$HERE/job/"*.ps1 "$TMP/job/"
+mkdir -p "$TMP/job" "$TMP/sys/@/.snapshots/1/snapshot/etc"
+cp "$HERE/job/"*.ps1 "$ROOT/tools/share-drive.ps1" "$TMP/job/"
+echo 'ID=arch' >"$TMP/sys/@/.snapshots/1/snapshot/etc/os-release"
 disk "$TMP/shared.raw" shared 3G
+disk "$TMP/linuxsys.raw" linuxsys 300M "$TMP/sys"
 {
     linux seed
-    ASLEEP=1 RUN_DIR="$RUN/vm" "$ROOT/tools/lab/vm.sh" run "$VM" "$TMP/job" "$TMP/shared.raw" >"$RUN/vm.log" 2>&1 ||
+    ASLEEP=1 RUN_DIR="$RUN/vm" "$ROOT/tools/lab/vm.sh" run "$VM" "$TMP/job" "$TMP/shared.raw" "$TMP/linuxsys.raw" >"$RUN/vm.log" 2>&1 ||
         echo "FAIL: the first Windows run failed; see $RUN/vm.log"
     windows 1
+    grep -q '^ENABLE ' "$RUN/windows-1.txt" || echo "FAIL: share-drive.ps1 did not share the drive"
+    grep -q '^REFUSED linuxsys: .*snapshot.etc.os-release' "$RUN/windows-1.txt" || echo "FAIL: a Linux system was not refused"
+    grep -q '^REFUSED wrong label' "$RUN/windows-1.txt" || echo "FAIL: a wrong label was not refused"
+    grep -q '^OFF write refused: .*protect' "$RUN/windows-1.txt" || echo "FAIL: the drive stayed writable after -Off"
     grep -q '^READY' "$RUN/windows-1.txt" || echo "FAIL: Windows did not hibernate"
     linux asleep
-    "$ROOT/tools/lab/vm.sh" again "$RUN/vm" "$TMP/shared.raw" >>"$RUN/vm.log" 2>&1 ||
+    "$ROOT/tools/lab/vm.sh" again "$RUN/vm" "$TMP/shared.raw" "$TMP/linuxsys.raw" >>"$RUN/vm.log" 2>&1 ||
         echo "FAIL: Windows did not finish after waking up; see $RUN/vm.log"
     windows 2
     grep -q '^RESUMED' "$RUN/windows-2.txt" || echo "FAIL: Windows did not go on after waking up"

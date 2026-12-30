@@ -8,6 +8,7 @@ Start with the [README](../README.md) of the project. These pages go further.
   what to do when Windows doesn't start.
 - **[Status](status.md):** what works, what doesn't, the speed, and the test machines.
 - **[NTFS tools we replace](alternatives.md):** what to use instead of tools such as `chkdsk`.
+- **[A drive for Linux and Windows](shared-drive.md):** share one btrfs drive that both write.
 
 ## Work on it
 
