@@ -18,8 +18,16 @@ within() { # within SECONDS COMMAND...
 }
 sums() { (cd "$1" && find "$2" -type f | sort | xargs sha256sum); }
 
-if [ "$case" = other ]; then
+if [[ "$case" = other* ]]; then
     mount LABEL=shared /mnt
+    if [ "$case" = other-cut ]; then
+        # Saved for sure, but only in the log of btrfs. Then the power goes.
+        echo precious >/mnt/other/keep
+        sync /mnt/other/keep && say "OTHER-WROTE one file, then lost power"
+        sleep 0.5
+        echo b >/proc/sysrq-trigger
+        sleep 60
+    fi
     dd if=/dev/urandom of=/mnt/other/big bs=1M count=100
     for i in {1..50}; do echo "$i" >"/mnt/other/f$i"; done
     sums /mnt other >/tmp/other.sums
@@ -64,6 +72,21 @@ case "$case" in
 busy*)
     as_ada --unit=player "$PWD/music-player" "$at"
     [ "$case" != busy-changed ] || as_ada --unit=editor "$PWD/music-player" "$at" stubborn
+    # A system service that saves all the time, so also as Linux wakes up.
+    [ "$case" != busy-log ] || systemd-run -q --unit=saver bash -c "while echo x && sync $at/linux/saver; do sleep 0.02; done >$at/linux/saver"
+    if [ "$case" = busy-container ]; then
+        systemd-run -q --unit=box unshare -m sh -c "mount --bind $at/linux /mnt && umount $at && cd / && exec sleep 6003"
+        systemd-run -q --unit=rootjob -p WorkingDirectory="$at/linux" sleep 6004
+    fi
+    if [ "$case" = busy-outside ]; then
+        systemctl --user -M ada@ stop player
+        mkdir "$at/inner"
+        mount -t tmpfs none "$at/inner"
+        as_ada --unit=inner --working-directory="$at/inner" sleep 6005
+        as_ada --unit=private unshare -rm sh -c "mount -t tmpfs none $at && cd $at && exec sleep 6006"
+        sleep 1
+    fi
+    [ "$case" != busy-session ] || as_ada --unit=desktop --slice=session.slice --working-directory="$at/linux" sleep 6001
     within 10 test -s "$at/linux/open.txt"
     ;;
 absent)
@@ -88,8 +111,51 @@ program_writes() {
     within 5 test -s /tmp/written
     say PROGRAM-WRITES "$(cat /tmp/written)"
 }
+waits_for() { within 15 journal "read-only until this lets go of it: $1" || say NOT-IN-JOURNAL "$1"; }
+# spares TEXT NAME PATTERN: the journal names TEXT, and neither PATTERN nor the music player ended.
+spares() {
+    waits_for "$1"
+    sleep 1
+    runs "$3" && runs music-player && ! is_rw && say SPARED "$2"
+}
 case "$case" in
 idle-auto) ls /data ;;
+busy-session)
+    spares 'sleep ([0-9]*)\.' "a desktop service" 'sleep 6001'
+    # A terminal session, whose login shell has its working folder on the drive.
+    systemd-run -q --unit=terminal -p User=ada -p PAMName=login -p WorkingDirectory="$at/linux" \
+        bash -c 'exec -a -bash bash -c "while sleep 1; do : 6002; done"'
+    # Listens where programs look for their screen, as a Wayland desktop does.
+    as_ada --unit=screen --working-directory="$at/linux" systemd-socket-activate -l /run/user/1000/wayland-0 true
+    sleep 2
+    cat "/proc/$(pgrep -o -f 'do : 6002')/cgroup" >/dev/ttyS0
+    systemctl --user -M ada@ stop desktop
+    systemctl stop "shared-drive-open-$uuid"
+    systemd-run -q --collect --unit="shared-drive-open-$uuid" /usr/local/lib/shared-drive-sleep.sh open "$uuid"
+    spares 'bash ([0-9]*), systemd-socket-' "a login shell and a screen" 'do : 6002'
+    program_writes
+    systemctl stop terminal
+    systemctl --user -M ada@ stop screen
+    sleep 3
+    is_rw || say WAITS for the last program
+    pkill -f music-player
+    ;;
+busy-outside)
+    waits_for 'unshare\|sleep'
+    sleep 6
+    runs 'sleep 6005' && runs 'sleep 6006' && say SPARED programs that only have the path in common
+    systemctl --user -M ada@ stop inner private
+    sleep 3
+    umount "$at/inner"
+    ;;
+busy-container)
+    waits_for 'sleep ([0-9]*), sleep ([0-9]*)\.'
+    sleep 6
+    ls "$at/linux/big" && ! touch "$at/new" && runs music-player && say VISIBLE and read-only
+    systemctl stop box
+    waits_for 'sleep ([0-9]*)\.'
+    systemctl stop rootjob
+    ;;
 busy-same | busy-unprotected)
     sleep 5
     program_writes
@@ -97,7 +163,7 @@ busy-same | busy-unprotected)
 absent) echo 1 >/sys/bus/pci/rescan ;;
 esac
 same() { (cd "$at" && sha256sum --quiet -c "$1"); }
-fresh() { is_rw && [ -e "$at/other/f50" ]; }
+fresh() { is_rw && { [ -e "$at/other/f50" ] || grep precious "$at/other/keep"; }; }
 case "$case" in
 absent)
     sleep 5
@@ -106,7 +172,7 @@ absent)
 busy-same | busy-unprotected) either DRIVE writable read-only is_rw ;;
 *)
     either DRIVE writable "$(findmnt -rn -M "$at" -o OPTIONS)" within 20 fresh
-    either OTHER-FILES right wrong same other/sums
+    [ "$case" = busy-log ] || either OTHER-FILES right wrong same other/sums
     ;;
 esac
 # Before the script writes again, because a drive that stayed frozen would stop it here.
