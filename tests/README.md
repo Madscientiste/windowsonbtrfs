@@ -119,8 +119,9 @@ with `KEEP=1` to look at the disks. A test makes small disks on top of a base VM
   give an error, never wrong data. It then reads disks with made-up contents, to catch crashes. It takes about
   20 seconds, and needs the boot loader's sources from one build.
 - **`failing-disk/test.sh VM`:** an NVMe disk refuses every write. When it comes back after 15 seconds, no save may
-  have failed. When it stays away, or when one sector stays bad, the program must get an error, and Linux must find every
-  file that Windows called safe.
+  have failed. When it stays away, or when one sector stays bad, the program must get an error. The same holds when the
+  disk only once refuses to confirm what it kept. After such an error, Windows must not call any file safe. Linux must
+  find every file that Windows called safe before.
 - **`linux-permissions/test.sh VM`:** Linux makes private and public files on the Windows disk. In Windows, the account
   that is linked to the Linux user must have the same rights as there, and another account must not get more. The
   linked user then saves files in the ways that programs do, and Linux must find its owner, group and mode again.
@@ -183,6 +184,12 @@ with `KEEP=1` to look at the disks. A test makes small disks on top of a base VM
   After the restart, the files must be whole, and the same shrink must work.
 - **`random-writes/test.sh VM [SECONDS]`:** four programs change files at random, and compare
   each file with a copy in memory. Then again after a reboot.
+- **`growing-file/test.sh VM [SECONDS]`:** two threads make the same file longer at the same moment, over and
+  over, while a third one saves it. The file must keep the longer size, and each block must reach the disk. The bad
+  moments are so short that only a driver from `DEFINE=SLOW_SIZE=20 system/driver/build.sh` shows them: that one
+  waits 20 microseconds there.
+- **`new-nodes/test.sh VM [SECONDS]`:** three threads create pipes for Linux, while a fourth one takes
+  snapshots. No snapshot may hold a file without its name.
 - **`shrink-while-reading/test.sh VM [SECONDS]`:** 16 programs open, read, shorten and close the same
   files, over and over. No program may get stuck, and what was cut off must come back as zeros.
 - **`changing-memory/job`:** writes files while another thread changes the same memory. Windows must

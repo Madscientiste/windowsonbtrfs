@@ -3797,27 +3797,22 @@ static NTSTATUS open_file3_inner(device_extension* Vcb, PIRP Irp, ACCESS_MASK gr
         if (!fileref->fcb->ads && fileref->fcb->atts & ~IrpSp->Parameters.Create.FileAttributes & (FILE_ATTRIBUTE_HIDDEN | FILE_ATTRIBUTE_SYSTEM))
             return STATUS_ACCESS_DENIED;
 
-        if (fileref->fcb->ads) {
-            Status = stream_set_end_of_file_information(Vcb, 0, fileref->fcb, fileref, false);
-            if (!NT_SUCCESS(Status)) {
-                ERR("stream_set_end_of_file_information returned %08lx\n", Status);
-                return Status;
-            }
-        } else {
-            Status = truncate_file(fileref->fcb, 0, Irp, rollback);
-            if (!NT_SUCCESS(Status)) {
-                ERR("truncate_file returned %08lx\n", Status);
-                return Status;
-            }
-        }
+        // Else a page that is written now could give the file its old size back.
+        ExAcquireResourceExclusiveLite(fileref->fcb->Header.Resource, true);
 
-        if (Irp->Overlay.AllocationSize.QuadPart > 0) {
+        if (fileref->fcb->ads)
+            Status = stream_set_end_of_file_information(Vcb, 0, fileref->fcb, fileref, false);
+        else
+            Status = truncate_file(fileref->fcb, 0, Irp, rollback);
+
+        if (NT_SUCCESS(Status) && Irp->Overlay.AllocationSize.QuadPart > 0)
             Status = extend_file(fileref->fcb, fileref, Irp->Overlay.AllocationSize.QuadPart, true, NULL, rollback);
 
-            if (!NT_SUCCESS(Status)) {
-                ERR("extend_file returned %08lx\n", Status);
-                return Status;
-            }
+        ExReleaseResourceLite(fileref->fcb->Header.Resource);
+
+        if (!NT_SUCCESS(Status)) {
+            ERR("could not empty the file: %08lx\n", Status);
+            return Status;
         }
 
         if (!fileref->fcb->ads) {
