@@ -12,8 +12,8 @@ The script refuses a drive whose label and UUID don't both match. It also refuse
 several partitions, and a drive with a Linux system. `tests/shared-drive` checks the refusal of a Linux system and of a
 wrong label, but not the other refusals.
 
-`tools\share-drive.ps1 -Uuid 0b1c... -Off` makes the drive read-only again. It checks only the UUID, since read-only
-is always safe.
+`tools\share-drive.ps1 -Uuid 0b1c... -Off` makes the drive read-only again. It checks the UUID and two more things:
+the drive is not the Windows drive, and the script shared it before.
 
 ## When Windows sleeps or hibernates
 
