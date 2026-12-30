@@ -17,7 +17,7 @@ use crate::{
     event::Event,
     project::{Project, Test},
     runner::{Script, remove_disks},
-    timeline::{Answer, Timeline},
+    timeline::{Answer, Plan, Timeline},
     ui::{Recorder, Ui},
 };
 
@@ -31,6 +31,7 @@ pub struct Shared<'a> {
     pub vm: String,
     /// Instead of the seconds in each `test.toml`.
     pub seconds: Option<u64>,
+    pub seed: u32,
 }
 
 pub struct Found {
@@ -65,7 +66,8 @@ impl Shared<'_> {
         };
         ui.emit(&Event::Started { task: &self.task });
         let names: Vec<_> = self.tests.iter().map(|test| test.name.as_str()).collect();
-        told.host(format!("start of {}, tests: {}", self.vm, names.join(", ")))?;
+        let start = told.timeline.start(self.plan())?.line();
+        told.show(&start)?;
         let trouble = self.windows_and_disk(project, &run, &mut told);
         if env::var_os("KEEP").is_none() {
             remove_disks(&run)?;
@@ -84,6 +86,18 @@ impl Shared<'_> {
         Ok(Found { answers, run })
     }
 
+    fn plan(&self) -> Plan {
+        let seconds = |test: &&Test| self.seconds.or(test.about.seconds).unwrap_or(0);
+        let tests = self.tests.iter();
+        Plan {
+            vm: self.vm.clone(),
+            seed: self.seed,
+            tests: tests
+                .map(|test| (test.name.clone(), seconds(test)))
+                .collect(),
+        }
+    }
+
     fn make_job(&self, project: &Project, job: &Path) -> Result<()> {
         copy(&project.root.join("tools/lab/guest"), job)?;
         fs::rename(job.join("run-tests.ps1"), job.join("run.ps1"))?;
@@ -97,8 +111,9 @@ impl Shared<'_> {
                 let error = String::from_utf8_lossy(&done.stderr);
                 anyhow::ensure!(done.status.success(), "{}: {error}", prepare.display());
             }
-            let seconds = self.seconds.or(test.about.seconds).unwrap_or(0);
-            plan += &format!("{} {seconds}\r\n", test.name);
+        }
+        for (name, seconds) in self.plan().tests {
+            plan += &format!("{name} {seconds} {}\r\n", self.seed);
         }
         Ok(fs::write(job.join("plan.txt"), plan)?)
     }

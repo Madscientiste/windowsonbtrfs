@@ -34,6 +34,8 @@ pub enum Command {
     Test(TestArgs),
     /// Show that a test fails on the old driver and passes on yours
     Prove(ProveArgs),
+    /// Repeat a failed run of `test --together`, and find the smallest group of tests that still fails
+    Replay(ReplayArgs),
     /// Run a PowerShell script in a throwaway Windows, and show what it prints
     Try(TryArgs),
     /// Work with the test VMs
@@ -80,6 +82,9 @@ pub struct TestArgs {
     /// Run the tests that can share a Windows in one, one after the other
     #[arg(long)]
     pub together: bool,
+    /// Number behind the random choices of the tests, to make the same ones again
+    #[arg(long)]
+    pub seed: Option<u32>,
     /// More arguments for the test itself
     #[arg(last = true)]
     pub extra: Vec<String>,
@@ -103,12 +108,30 @@ pub struct ProveArgs {
     /// How many VMs may run at once. It always waits when the whole computer runs 4
     #[arg(long, default_value_t = LIMIT)]
     pub jobs: usize,
+    /// Run the tests that can share a Windows in one for each driver
+    #[arg(long, conflicts_with = "extra")]
+    pub together: bool,
     /// VM on btrfs that gets both drivers
     #[arg(long, default_value = DEFAULT_VM)]
     pub vm: String,
     /// More arguments for the tests
     #[arg(last = true)]
     pub extra: Vec<String>,
+}
+
+#[derive(Args)]
+pub struct ReplayArgs {
+    /// Name of the run in `.lab/runs`, or a part of it
+    pub run: String,
+    /// How often each try runs, because two runs never have the same timing
+    #[arg(long, default_value_t = 2, value_parser = clap::builder::RangedU64ValueParser::<usize>::new().range(1..=20))]
+    pub times: usize,
+    /// Another VM than the one of the run
+    #[arg(long)]
+    pub vm: Option<String>,
+    /// Build the driver and the boot loader from your files, and put them in a VM on top of `--vm`
+    #[arg(long, requires = "vm")]
+    pub mine: bool,
 }
 
 #[derive(Args)]

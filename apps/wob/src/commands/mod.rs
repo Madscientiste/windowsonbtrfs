@@ -2,6 +2,7 @@
 
 pub mod build;
 pub mod prove;
+pub mod replay;
 pub mod setup;
 pub mod test;
 pub mod try_script;

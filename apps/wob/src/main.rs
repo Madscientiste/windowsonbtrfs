@@ -32,6 +32,7 @@ fn main() -> ExitCode {
         Command::Build { part } => commands::build::run(&project, &*ui, *part),
         Command::Test(args) => commands::test::run(&project, &*ui, args),
         Command::Prove(args) => commands::prove::run(&project, &*ui, args),
+        Command::Replay(args) => commands::replay::run(&project, &*ui, args),
         Command::Try(args) => commands::try_script::run(&project, &*ui, args),
         Command::Vm { action } => commands::vm::run(&project, &*ui, action),
     });

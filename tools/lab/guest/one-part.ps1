@@ -1,5 +1,5 @@
-# Runs one part of one test, in a PowerShell of its own. A test uses these functions, and $Dir and $Seconds.
-param([string]$Name, [string]$Part, [int]$Seconds)
+# Runs one part of one test, in a PowerShell of its own. A test uses these functions, and $Dir, $Seconds and $Seed.
+param([string]$Name, [string]$Part, [int]$Seconds, [int]$Seed)
 $ErrorActionPreference = 'Stop'
 $Dir = "C:\lab\$Name"
 New-Item -ItemType Directory -Force $Dir | Out-Null

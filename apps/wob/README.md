@@ -14,6 +14,7 @@ cargo wob test power-cut -- 10  # with 10 power cuts
 cargo wob test power-cut --mine # on the driver and boot loader of your files
 cargo wob prove defender --ntfs # show that a driver fix works
 cargo wob test same-name new-nodes --together # in one Windows
+cargo wob replay 1798654656     # repeat a run of --together that failed
 cargo wob try -c 'Get-Volume'   # run a line of PowerShell in a throwaway Windows
 cargo wob vm list
 ```
@@ -29,7 +30,7 @@ on each side.
 is told as such, and it still counts as a failure. `--once` leaves the second try out.
 
 **Several tests in one Windows:** `--together` starts Windows once for all the tests that allow it. A test that did not
-pass there runs again alone, so no other test can be to blame.
+pass there runs again alone, so no other test can be to blame. `replay` finds the tests that such a failure needs.
 [The page of the tests](../../tests/README.md#several-tests-in-one-windows) has the rules.
 
 **A disk that is almost full:** no VM starts with less than 25 GB free. For a limit on the lab as a whole, write it in

@@ -51,7 +51,7 @@ function Change { Pass "$([SameName]::Run($Dir, $Seconds)) created once" }
 It has up to three functions, and each one runs in a new PowerShell. `Change` changes files. `Check` looks at the
 result, also when `Change` failed or died. `Clean` always runs, and takes back what lies outside the test's own folder.
 
-They get `$Dir` (that folder) and `$Seconds` (from `test.toml`, or the number after `--`).
+They get `$Dir` (that folder), `$Seconds` (from `test.toml`, or the number after `--`) and `$Seed` for random choices.
 They answer with `Pass TEXT`, `Fail TEXT` and `Note TEXT`. `Must TEXT { ... }` passes when its block throws no error.
 
 What has to be made on Linux first comes from `prepare.sh FOLDER`, in the same place.
@@ -65,6 +65,7 @@ A test that starts Windows more than once, or that checks the disk from Linux, k
 
 ```sh
 cargo wob test same-name new-nodes link-list --together
+cargo wob prove same-name new-nodes --together
 ```
 
 Only a test in one file can do this. Windows starts once and runs them one after the other, in your order. The disk is
@@ -77,6 +78,12 @@ checked once, at the end. The right test gets the blame:
 **Something left behind is a failure.** Before and after each test, `wob` lists the user's files, programs, apps,
 services, tasks, users and the driver's settings. The test's own folder stays until the end. A file that is gone can't
 be checked, and the disk check comes after the last test.
+
+With `prove`, a test that only fails beside others is "unclear", and never a proof.
+
+**Which tests does a failure need?** `cargo wob replay RUN` finds out. It repeats the failed test alone, then the whole
+group. When only the group fails, it leaves out tests until no smaller group fails. The order, the seed and the seconds
+stay the same. The timing never does, so each try runs twice. `--times 5` tries more.
 
 A run before a release still gives each test its own Windows.
 

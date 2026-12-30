@@ -2,6 +2,7 @@ use std::{
     fs::File,
     path::PathBuf,
     sync::atomic::{AtomicBool, Ordering},
+    time::{SystemTime, UNIX_EPOCH},
 };
 
 use anyhow::{Context, Result, bail};
@@ -39,7 +40,7 @@ pub fn run(project: &Project, ui: &dyn Ui, args: &TestArgs) -> Result<bool> {
         bail!("a benchmark runs alone, so leave out --jobs");
     }
     let named = choose(&all, args)?;
-    let (vm, _lock) = choose_vm(project, ui, args)?;
+    let (vm, _lock) = choose_vm(project, ui, &args.vm, args.mine)?;
     if !named.is_empty() {
         return run_all(project, ui, &named, &vm, args, "");
     }
@@ -123,11 +124,11 @@ fn of_layer<'a>(ui: &dyn Ui, all: &'a [Test], layer: Layer) -> Vec<&'a Test> {
 }
 
 /// The VM of the tests, and the lock that keeps it.
-fn choose_vm(project: &Project, ui: &dyn Ui, args: &TestArgs) -> Result<(String, File)> {
-    if args.mine {
-        return builds::mine(project, ui, &args.vm);
+pub fn choose_vm(project: &Project, ui: &dyn Ui, vm: &str, mine: bool) -> Result<(String, File)> {
+    if mine {
+        return builds::mine(project, ui, vm);
     }
-    Ok((args.vm.clone(), builds::keep(project, &args.vm)?))
+    Ok((vm.to_owned(), builds::keep(project, vm)?))
 }
 
 fn list(ui: &dyn Ui, tests: &[Test]) {
@@ -228,10 +229,11 @@ fn run_group(
         tests: group.to_vec(),
         vm: vm.into(),
         seconds: None,
+        seed: seed(args.seed),
     };
-    let answers = {
+    let found = {
         let _lane = Lane::wait(project, ui)?;
-        together.run(project, ui)?.answers
+        together.run(project, ui)?
     };
     let alone = |(test, answer): (&&Test, Answer)| {
         if stop::requested() {
@@ -245,14 +247,27 @@ fn run_group(
             Answer::Failed(_) => {
                 let task = format!("test {} alone", test.name);
                 let _lane = Lane::wait(project, ui)?;
-                match start(project, ui, test, &task, vm, &args.extra)?.0 {
+                match start(project, ui, test, &task, vm, &args.extra, together.seed)?.0 {
                     true => Ok(Shown::SecondTry),
                     false => Ok(Shown::Failed),
                 }
             }
         }
     };
-    group.iter().zip(answers).map(alone).collect()
+    let failed = |answer: &Answer| matches!(answer, Answer::Failed(_));
+    let failed: Vec<_> = found.answers.iter().map(failed).collect();
+    let shown: Vec<_> = group
+        .iter()
+        .zip(found.answers)
+        .map(alone)
+        .collect::<Result<_>>()?;
+    let only_together = |(failed, shown): (&bool, &Shown)| *failed && *shown == Shown::SecondTry;
+    if failed.iter().zip(&shown).any(only_together) {
+        let run = found.run.file_name().unwrap_or_default().to_string_lossy();
+        let line = format!("Failed only beside other tests. Find out which: wob replay {run}");
+        ui.emit(&Event::Output { line: &line });
+    }
+    Ok(shown)
 }
 
 fn run_one(
@@ -265,13 +280,14 @@ fn run_one(
     if test.uses_vm() {
         project.check_vm(vm)?;
     }
+    let seed = seed(args.seed);
     let try_it = |task: &str| {
         // The quick tests start no VM.
         let _lane = match test.about.layer {
             Layer::Quick => None,
             _ => Some(Lane::wait(project, ui)?),
         };
-        let (ok, _) = start(project, ui, test, task, vm, &args.extra)?;
+        let (ok, _) = start(project, ui, test, task, vm, &args.extra, seed)?;
         if stop::requested() {
             bail!("stopped");
         }
@@ -291,6 +307,14 @@ fn run_one(
     })
 }
 
+/// The given number, or another one each time.
+pub fn seed(given: Option<u32>) -> u32 {
+    given.unwrap_or_else(|| {
+        let now = SystemTime::now().duration_since(UNIX_EPOCH);
+        now.unwrap_or_default().subsec_nanos() % 100_000
+    })
+}
+
 /// Runs one test alone, whatever its shape. Returns whether it passed, and the folder of the run.
 pub fn start(
     project: &Project,
@@ -299,6 +323,7 @@ pub fn start(
     task: &str,
     vm: &str,
     extra: &[String],
+    seed: u32,
 ) -> Result<(bool, PathBuf)> {
     if test.can_share() {
         let seconds = extra.first().map(|word| word.parse());
@@ -309,6 +334,7 @@ pub fn start(
             seconds: seconds
                 .transpose()
                 .context("after -- goes a number of seconds")?,
+            seed,
         };
         let found = alone.run(project, ui)?;
         return Ok((found.answers == [Answer::Passed], found.run));

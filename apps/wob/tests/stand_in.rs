@@ -18,15 +18,21 @@ const SCRIPTS: &[(&str, &str)] = &[
     (
         "tools/lab/vm.sh",
         // For a test with a `test.ps1`, `says.txt` has what it sends. The word STOP ends Windows.
+        // `says-after-a.txt` takes its place when the test "a" ran before it, on the bad driver only.
         r#"mkdir -p "$RUN_DIR/out"; touch "$RUN_DIR/disk.qcow2"
 [ -f "$3/plan.txt" ] || { cp "$3/results.txt" "$RUN_DIR/out/"; exit; }
+echo "sha256 $(sha256sum <"$LAB/vms/$2/btrfs.sys")" >"$RUN_DIR/out/driver.txt"
+bad=; ! grep -q bad "$LAB/vms/$2/btrfs.sys" || bad=yes
 sed 's/ .*//' "$3/plan.txt" | tr '\n' ' ' >>"$LAB/shared"; echo >>"$LAB/shared"
-n=0
+n=0; ran=
 while read -r name _; do
+    says="$3/$name/says.txt"
+    [ -z "$bad" ] || for one in $ran alone; do [ ! -f "$3/$name/says-after-$one.txt" ] || says="$3/$name/says-after-$one.txt"; done
+    ran="$ran $name"
     while read -r line; do
         [ "$line" != STOP ] || { echo "error: Windows crashed"; exit 1; }
         n=$((n + 1)); echo "WOB $n $name $line" >>"$RUN_DIR/serial.log"
-    done <"$3/$name/says.txt"
+    done <"$says"
 done <"$3/plan.txt""#,
     ),
     ("tools/lab/linux-vm.sh", ""),
@@ -569,16 +575,70 @@ fn a_test_in_one_file_must_reach_its_end() {
     ] {
         sharing(&repository, "a", says);
         let _ = fs::remove_dir_all(repository.path().join(".lab/runs"));
-        let (given, text) = repository.wob(&["test", "a", "--once"]);
+        let (given, text) = repository.wob(&["test", "a", "--once", "--seed", "7"]);
         assert_eq!(given, Some(code), "{text}");
         assert!(text.contains(told), "{text}");
         let runs = fs::read_dir(repository.path().join(".lab/runs")).unwrap();
         let run = runs.last().unwrap().unwrap().path();
         let timeline = fs::read_to_string(run.join("timeline.jsonl")).unwrap();
-        assert!(timeline.contains("tests: a"), "{timeline}");
+        assert!(timeline.contains("seed 7, tests: a"), "{timeline}");
         assert!(timeline.contains(told), "{timeline}");
         assert!(!run.join("vm/disk.qcow2").exists());
     }
+}
+
+#[test]
+fn a_replay_finds_the_tests_that_a_failure_needs() {
+    let repository = Repository::new();
+    let names = ["a", "b", "c", "d", "e"];
+    for name in names {
+        sharing(&repository, name, GOOD);
+    }
+    repository.write("tests/d/says-after-b.txt", &format!("{BAD}\n"));
+    let (_, text) = repository.wob(&[&["test", "--together"], &names[..]].concat());
+    assert!(text.contains("passed only at the second try: d"), "{text}");
+    let run = text.split("wob replay ").nth(1).unwrap();
+    let run = run.split_whitespace().next().unwrap();
+    shared(&repository);
+
+    let (code, text) = repository.wob(&["replay", run, "--times", "1"]);
+    assert_eq!(code, Some(0), "{text}");
+    assert!(
+        text.contains("the smallest group that still fails: b, d"),
+        "{text}"
+    );
+    assert!(shared(&repository).starts_with("d; a b c d e; "));
+
+    repository.write("tests/d/says-after-b.txt", &format!("{GOOD}\n"));
+    let (code, text) = repository.wob(&["replay", run]);
+    assert_eq!(code, Some(1), "{text}");
+    assert!(text.contains("nothing failed again"), "{text}");
+    assert_eq!(shared(&repository), "d; d; a b c d e; a b c d e; ");
+
+    let (code, text) = repository.wob(&["replay", "nothing-like-it"]);
+    assert_eq!(code, Some(2), "{text}");
+}
+
+#[test]
+fn tests_that_share_a_windows_prove_a_fix_without_wrong_blame() {
+    let repository = Repository::new();
+    for name in ["a", "b", "c"] {
+        sharing(&repository, name, GOOD);
+    }
+    repository.write("tests/a/says-after-alone.txt", &format!("{BAD}\n"));
+    repository.write("tests/c/says-after-a.txt", &format!("{BAD}\n"));
+    repository.write("system/driver/driver.c", "good\n");
+    let prove = ["prove", "a", "b", "c", "--together", "--jobs", "1"];
+    let (code, text) = repository.wob(&prove);
+    assert_eq!(code, Some(1), "{text}");
+    assert!(text.contains("a: proven"), "{text}");
+    assert!(text.contains("b: PROVES NOTHING"), "{text}");
+    assert!(text.contains("c: UNCLEAR"), "{text}");
+    assert!(
+        text.contains("it only fails beside other tests: FAIL two"),
+        "{text}"
+    );
+    assert_eq!(shared(&repository), "a b c; a; c; a b c; ");
 }
 
 #[test]

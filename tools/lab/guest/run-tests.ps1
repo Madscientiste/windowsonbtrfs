@@ -1,5 +1,5 @@
 # Runs tests in this Windows, one after the other, and tells the host everything over the serial port.
-# apps/wob/src/shared.rs makes the folder: plan.txt has a line "NAME SECONDS" for each test.
+# apps/wob/src/shared.rs makes the folder: plan.txt has a line "NAME SECONDS SEED" for each test.
 param([string]$Out)
 $ErrorActionPreference = 'Stop'
 $job = Split-Path -Parent $MyInvocation.MyCommand.Path
@@ -12,9 +12,9 @@ function Say($name, $text) {
     $script:number++
     $port.Write("`nWOB $script:number $name $text`n")
 }
-function Start-Part($name, $part, $seconds) {
+function Start-Part($name, $part, $seconds, $seed) {
     $info = New-Object Diagnostics.ProcessStartInfo 'powershell.exe'
-    $info.Arguments = "-NoProfile -ExecutionPolicy Bypass -File `"$job\one-part.ps1`" $name $part $seconds"
+    $info.Arguments = "-NoProfile -ExecutionPolicy Bypass -File `"$job\one-part.ps1`" $name $part $seconds $seed"
     $info.UseShellExecute = $false
     $info.RedirectStandardOutput = $true
     Say $name "START $part"
@@ -32,7 +32,7 @@ foreach ($test in $plan) {
     $name = $test[0]
     $text = Get-Content -Raw "$job\$name\test.ps1"
     foreach ($part in 'Change', 'Check', 'Clean') {
-        if ($text -match "(?m)^function $part\b") { Start-Part $name $part $test[1] }
+        if ($text -match "(?m)^function $part\b") { Start-Part $name $part $test[1] $test[2] }
     }
     $after = Get-State $names
     Compare-State $before $after | ForEach-Object { Say $name "FAIL left behind: $_" }
