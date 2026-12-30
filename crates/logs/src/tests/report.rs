@@ -7,6 +7,7 @@ use crate::{
 };
 
 const DONE: &str = "handed over to Windows";
+const RUNS: &str = "The last start went well, and Windows runs now.";
 
 fn made(loader: Vec<LoaderStart>, events: Vec<Event>, running: bool) -> Report {
     let starts = put_together(loader, events, running);
@@ -85,31 +86,24 @@ fn a_crash_is_told_after_windows_runs_again() {
     let report = made(vec![], after("126", "0"), true);
     assert_eq!(
         report.answer,
-        "The last start went well, but an earlier one did not. \
-         Windows crashed some time after 14:12 on 30 December: 0x7E (SYSTEM_THREAD_EXCEPTION_NOT_HANDLED)."
+        "Windows crashed some time after 14:12 on 30 December: 0x7E (SYSTEM_THREAD_EXCEPTION_NOT_HANDLED). \
+         The last start went well, and Windows runs now."
     );
     assert_eq!(report.about, Some(1));
     assert!(report.note.unwrap().contains("not the driver"));
     let report = made(vec![], after("4660", "0"), true);
-    assert!(report.answer.ends_with("0x1234."));
+    assert!(report.answer.contains(": 0x1234."));
 }
 
 #[test]
 fn a_power_loss_gets_no_made_up_cause() {
-    let report = made(vec![], after("0", "0"), true);
-    assert!(
-        report
-            .answer
-            .ends_with("Windows stopped without a shutdown some time after 14:12 on 30 December.")
-    );
+    let report = made(both(), after("0", "0"), true);
+    let text = "Windows stopped without a shutdown some time after 14:12 on 30 December.";
+    assert!(report.answer.starts_with(text), "{report:?}");
     assert!(!report.sure && report.note.unwrap().contains("a blue screen"));
-    let report = made(vec![], after("0", "134111111111111111"), true);
-    assert!(
-        report
-            .answer
-            .ends_with("somebody pressed the power button.")
-            && report.sure
-    );
+    let report = made(both(), after("0", "134111111111111111"), true);
+    let text = format!("{text} Somebody pressed the power button.");
+    assert!(report.answer.starts_with(&text) && report.sure);
 }
 
 /// Two starts that the loader saw too.
@@ -120,51 +114,120 @@ fn both() -> Vec<LoaderStart> {
 #[test]
 fn a_good_start_with_and_without_problems() {
     let report = made(both(), [good_start(), begin("13:20:10")].concat(), true);
-    assert_eq!(report.answer, "Nothing went wrong in the last start.");
+    assert_eq!(report.answer, RUNS);
     assert!(report.sure && report.outcome == Outcome::Good);
     let bad = event("13:21:00", "disk", 7, &[]);
     let events = [good_start(), begin("13:20:10"), vec![bad.clone()]].concat();
     assert_eq!(
         made(both(), events, true).answer,
-        "The last start went well, but Windows reported 1 problem."
+        format!("{RUNS} But Windows reported 1 problem.")
     );
     // The good start before had it too.
     let first = [begin("13:03:30"), vec![bad.clone(), shutdown("13:10:00")]].concat();
     let report = made(both(), [first, begin("13:20:10"), vec![bad]].concat(), true);
-    assert_eq!(report.answer, "Nothing went wrong in the last start.");
+    assert_eq!(report.answer, RUNS);
     assert!(report.starts[0].problems[0].usual);
 }
 
 #[test]
 fn without_the_loaders_log_nothing_is_called_good() {
-    let events = [good_start(), begin("13:20:10")].concat();
+    let two = || [good_start(), begin("13:20:10")].concat();
     let gap = vec![loader(1, "14:03:21", DONE), loader(3, "14:20:02", DONE)];
     let no_other = vec![loader(7, "14:20:02", DONE)];
-    for (log, running) in [
-        (vec![], true),
-        (vec![], false),
-        (gap, true),
-        (no_other, true),
+    let menu = vec![
+        loader(1, "14:03:21", DONE),
+        loader(3, "15:02:00", "left the menu"),
+    ];
+    for (log, events, running) in [
+        (vec![], two(), true),
+        (vec![], good_start(), false),
+        (gap, two(), true),
+        (no_other, two(), true),
+        (menu, good_start(), false),
     ] {
-        let given = log.is_empty();
-        let events = if running {
-            events.clone()
-        } else {
-            good_start()
-        };
-        let report = made(log, events, running);
-        assert!(
-            !report.sure && report.outcome == Outcome::Unknown,
-            "{report:?}"
-        );
-        assert!(
-            report
-                .answer
-                .contains("another start can have stopped there")
-        );
-        let help = report.note.is_some_and(|n| n.contains("--boot-log FILE"));
-        assert_eq!(help, given);
+        let help = log.is_empty();
+        let starts = put_together(log, events, running);
+        let seen = |ago| report(&starts, vec![], ago, &TimeZone::UTC, &Private::default());
+        // The newest one that tried Windows has the same doubt, also when somebody asks for it by its number.
+        let about = seen(None).about;
+        for report in [seen(None), seen(about)] {
+            assert!(
+                !report.sure && report.outcome == Outcome::Unknown,
+                "{report:?}"
+            );
+            let entry = &report.starts[about.unwrap()];
+            assert!(!entry.sure && entry.outcome == Outcome::Unknown);
+            let note = report.note.unwrap();
+            assert!(note.contains("another start can have failed without a trace"));
+            assert_eq!(note.contains("--boot-log FILE"), help);
+        }
     }
+}
+
+#[test]
+fn a_failure_after_a_shutdown_names_both_starts_that_can_have_it() {
+    let events = |code| {
+        let told = event("13:20:12", POWER, 41, &[("BugcheckCode", code)]);
+        [good_start(), begin("13:20:10"), vec![told]].concat()
+    };
+    let report = made(vec![], events("123"), true);
+    let text = "Windows crashed at the end of its shutdown on 30 December at 14:10, or in a later start: 0x7B";
+    assert!(
+        report.answer.starts_with(text) && !report.sure,
+        "{report:?}"
+    );
+    let report = made(vec![], events("0"), true);
+    let text = "Windows began to shut down on 30 December at 14:10. That did not finish, or a later start failed.";
+    assert!(
+        report.answer.starts_with(text) && !report.sure,
+        "{report:?}"
+    );
+    // The doubt about the missing log is told once.
+    assert_eq!(report.note.unwrap().matches("--boot-log").count(), 1);
+
+    let report = made(both(), events("0"), true);
+    let text = "Windows began to shut down on 30 December at 14:10, but it did not finish.";
+    assert!(report.answer.starts_with(text), "{report:?}");
+    assert!(made(both(), events("123"), true).sure);
+}
+
+#[test]
+fn inside_a_snapshot_the_start_before_was_in_the_normal_windows() {
+    let mut events = begin("13:03:30");
+    events.extend(begin("16:00:10"));
+    events.push(event("16:00:12", POWER, 41, &[("BugcheckCode", "0")]));
+    let mut snapshot = loader(3, "17:00:00", DONE);
+    snapshot.choice = Some("snapshot 257".into());
+    let mut log = both();
+    log.push(snapshot);
+    let report = made(log, events, true);
+    assert_eq!(
+        report.answer,
+        format!(
+            "The start on 30 December at 14:20 was in the normal Windows. Its log is there, \
+             and this one is of a snapshot. {RUNS}"
+        )
+    );
+    assert!(!report.sure && report.outcome == Outcome::Unknown);
+    assert_eq!(report.about, Some(1));
+}
+
+#[test]
+fn a_time_in_summer_has_its_own_zone() {
+    let mut summer = begin("13:03:30");
+    for event in &mut summer {
+        event.time = "2026-07-01T13:03:30Z".parse().unwrap();
+    }
+    let starts = put_together(vec![], [summer, begin("13:20:10")].concat(), true);
+    let paris = TimeZone::posix("CET-1CEST,M3.5.0,M10.5.0/3").unwrap();
+    let report = report(&starts, vec![], None, &paris, &Private::default());
+    assert_eq!(report.time_zone, "UTC+1");
+    let began: Vec<_> = report
+        .starts
+        .iter()
+        .filter_map(|s| s.began.as_deref())
+        .collect();
+    assert_eq!(began, ["2026-12-30 14:20:10", "2026-07-01 15:03:30 UTC+2"]);
 }
 
 #[test]
@@ -187,16 +250,18 @@ fn a_visit_to_the_menu_does_not_hide_the_start_before() {
     let report = made(vec![one.clone(), froze, menu(3)], good_start(), false);
     assert_eq!(
         report.answer,
-        "The last start ended in the boot menu. The start on 30 December at 19:40 froze in the boot loader, \
-         which was busy with: linking file 47."
+        "The start on 30 December at 19:40 froze in the boot loader, which was busy with: linking file 47. \
+         The last start ended in the boot menu. That is no failure."
     );
     assert_eq!((report.about, report.outcome), (Some(1), Outcome::Stopped));
 
     let report = made(vec![one.clone(), menu(2)], good_start(), false);
     assert_eq!(
         report.answer,
-        "The last start ended in the boot menu. Nothing went wrong in the one before."
+        "The start on 30 December at 14:03 went well, and Windows shut down on 30 December at 14:10. \
+         The last start ended in the boot menu. That is no failure."
     );
+    assert!(report.sure && report.outcome == Outcome::Good);
 
     // The menu came between a crash and the start that tells about it.
     let log = vec![
@@ -205,11 +270,7 @@ fn a_visit_to_the_menu_does_not_hide_the_start_before() {
         loader(3, "14:20:02", DONE),
     ];
     let report = made(log, after("126", "0"), true);
-    assert!(
-        report
-            .answer
-            .contains("an earlier one did not. Windows crashed")
-    );
+    assert!(report.answer.starts_with("Windows crashed"));
     assert_eq!((report.about, report.outcome), (Some(2), Outcome::Crashed));
 
     let report = made(vec![menu(1)], vec![], false);
@@ -227,8 +288,10 @@ fn a_step_of_the_loader_that_failed_is_told_too() {
     let report = made(log.clone(), events.clone(), true);
     assert_eq!(
         report.answer,
-        "The last start went well, but Microsoft's loader failed, so ours started Windows \
-         (start_with_microsoft returned EFI_LOAD_ERROR)."
+        format!(
+            "{RUNS} But Microsoft's loader failed, so ours started Windows \
+             (start_with_microsoft returned EFI_LOAD_ERROR)."
+        )
     );
     assert!(
         report.starts[0]
@@ -249,7 +312,7 @@ fn a_crash_that_two_starts_can_have_is_not_sure() {
     log.push(loader(3, "15:20:00", DONE));
     let report = made(log, events, true);
     assert_eq!((report.about, report.outcome), (Some(2), Outcome::Crashed));
-    assert!(!report.sure && report.note.unwrap().contains("from that one too"));
+    assert!(!report.sure && report.note.unwrap().contains("a later start"));
 }
 
 #[test]
