@@ -1114,6 +1114,7 @@ name = "wob-logs"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "console",
  "evtx",
  "jiff",
  "serde",

@@ -2,6 +2,7 @@ mod facts;
 mod privacy;
 mod report;
 mod starts;
+mod text;
 
 use jiff::Timestamp;
 

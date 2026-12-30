@@ -1,0 +1,47 @@
+use jiff::tz::TimeZone;
+
+use super::*;
+use crate::{privacy::Private, report::report, text::Screen};
+
+fn screen(color: bool) -> String {
+    let events = [begin("13:03:30"), vec![shutdown("13:10:00")]].concat();
+    let starts = put_together(vec![loader(58, "19:40:02", "linking files")], events, false);
+    let missing = vec!["Setup.evtx is not there.".into()];
+    let report = report(&starts, missing, None, &TimeZone::UTC, &Private::default());
+    Screen { width: 80, color }.one(&report)
+}
+
+#[test]
+fn plain_text_has_no_colour_and_starts_with_the_answer() {
+    let text = screen(false);
+    assert!(text.is_ascii(), "{text}");
+    let first = "\n  [STOPPED]  The last start stopped in the boot loader, at the step: linking\n             files.\n";
+    assert!(text.starts_with(first), "{text}");
+    for line in [
+        "                     4.00 s  linking files\n",
+        "    0  2026-12-30 19:40:02  [STOPPED]  boot loader: linking files\n",
+        "    1  2026-12-30 13:03:30  [  OK   ]  Windows shut down at 13:10\n",
+        "  Setup.evtx is not there.\n",
+    ] {
+        assert!(text.contains(line), "{line} is not in {text}");
+    }
+    assert!(text.lines().all(|line| line.len() <= 80), "{text}");
+}
+
+#[test]
+fn a_terminal_gets_the_same_words_with_colour() {
+    let words = |text: &str| {
+        text.split_whitespace()
+            .filter(|w| w.is_ascii() && !w.starts_with("--"))
+            .collect::<String>()
+    };
+    let colour = screen(true);
+    assert!(colour.contains("\u{1b}["));
+    let bare = console::strip_ansi_codes(&colour)
+        .replace("STOPPED", "[STOPPED]")
+        .replace(" OK ", "[OK]");
+    assert_eq!(
+        words(&bare),
+        words(&screen(false).replace("[  OK   ]", "[OK]"))
+    );
+}
