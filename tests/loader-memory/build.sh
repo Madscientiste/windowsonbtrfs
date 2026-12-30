@@ -18,7 +18,7 @@ loader=(-std=c++20 -ffreestanding -fshort-wchar -fno-exceptions -w "-D__stdcall=
 
 # print.cpp and boot.cpp have stand-ins for parts of the C library. Here they would clash with the real ones.
 cp -r "$SRC" "$OUT/src"
-sed -i -E 's/\b(_setjmp|getenv|strrchr|strncpy|strtoul|abort)\(/loader\1(/' "$OUT/src/menu/print.cpp"
+sed -i -E 's/\b_setjmp\b/loader_setjmp/; s/\b(getenv|strrchr|strncpy|strtoul|abort)\(/loader\1(/' "$OUT/src/menu/print.cpp"
 sed -i '/^void print_string(/a test_log(s.data(), s.size());' "$OUT/src/menu/print.cpp"
 
 # The fonts' libraries never change, and HarfBuzz alone takes half a minute.
@@ -27,6 +27,14 @@ if [ ! -d "$LIBS" ]; then
     parts="$(mktemp -d -p "$CACHE" loader-memory-fonts.XXXX)"
     printf 'FT_USE_MODULE( %s )\n' 'FT_Module_Class, autofit_module_class' 'FT_Driver_ClassRec, tt_driver_class' \
         'FT_Module_Class, sfnt_module_class' 'FT_Renderer_Class, ft_smooth_renderer_class' >"$parts/ftmodule.h"
+    # FreeType jumps with the loader's own code, not with that of Linux (main.cpp).
+    cat >"$parts/setjmp.h" <<'END'
+typedef long long jmp_buf[32];
+int font_setjmp(jmp_buf) __attribute__((returns_twice));
+void font_longjmp(jmp_buf, int) __attribute__((noreturn));
+#define setjmp font_setjmp
+#define longjmp font_longjmp
+END
     jobs=()
     for f in base/ftbase base/ftinit base/ftbitmap base/ftglyph base/ftdebug gzip/ftgzip autofit/autofit truetype/truetype sfnt/sfnt smooth/smooth; do
         gcc "${sanitize[@]}" -w -DFT2_BUILD_LIBRARY '-DFT_CONFIG_MODULES_H=<ftmodule.h>' "-I$parts" "${fonts[@]}" \
@@ -37,8 +45,6 @@ if [ ! -d "$LIBS" ]; then
         -Dhb_realloc_impl=hb_realloc_impl2 -Dhb_free_impl=hb_free_impl2 -c "$HB/src/harfbuzz.cc" -o "$parts/hb.o" &
     jobs+=($!)
     for job in "${jobs[@]}"; do wait "$job" || die "the font libraries do not build"; done
-    # When a letter does not fit in its memory, FreeType jumps out. The loader has no such jump.
-    for f in "$parts"/ft-*.o; do objcopy --redefine-sym _setjmp=no_setjmp --redefine-sym longjmp=no_longjmp "$f"; done
     mv -T "$parts" "$LIBS"
 fi
 

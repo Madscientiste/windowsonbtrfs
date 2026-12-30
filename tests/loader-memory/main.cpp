@@ -184,11 +184,11 @@ void sig_report() {
     longjmp(finished, 1);
 }
 
-extern "C" int no_setjmp(void*, void*) { return 0; }
-extern "C" void no_longjmp(void*, int) {
-    puts("FAIL: FreeType gave up on a letter, and the loader would hang here");
-    exit(1);
-}
+// FreeType's calls to the loader's own setjmp and longjmp, which take their arguments the Windows way.
+int font_jumps;
+asm("font_setjmp: mov %rdi, %rcx\njmp loader_setjmp\n"
+    "font_longjmp: incl font_jumps(%rip)\nmov %rdi, %rcx\nmov %esi, %edx\njmp *__imp_longjmp(%rip)\n"
+    ".global font_setjmp, font_longjmp\n");
 
 // Stand-ins for start/fault.cpp, which needs the real processor. The step must still fit on the screen.
 void boot_step(std::string_view what) {
