@@ -15,6 +15,26 @@ These are new `wob` commands, in the order to build them. Each gain is calculate
 
 Building the driver takes 15 seconds, so it is not the problem.
 
+## The rule: each layer trusts the one below
+
+Shaade's rule (2026-12-30): a layer is tested once, in its own place. The layer above starts from its finished result
+and doesn't test it again. A test loads only what it needs, and a stand-in plays the rest.
+
+| Layer | Its own test | The next layer then trusts |
+| --- | --- | --- |
+| One block of btrfs | Rust on Linux, in milliseconds | that a bad block is refused |
+| Reading and saving a disk | a simulated disk on Linux, in seconds. It also plays the power cuts | that a save is whole |
+| The Windows part of the driver | one short Windows start for each promise | that files work as programs expect |
+| Whole Windows: start, sleep, updates | a few long tests, before a merge or a release | |
+
+- **The lowest layer gets the most tests,** because a mistake there loses files, and a test there costs almost nothing.
+- **Cheap tests run first.** When one fails, the layers above don't start.
+- **One test for each seam.** A stand-in can be wrong about the real thing. So a few real power cuts, a real failing
+  disk and a real Windows stay.
+- **No second test for the same promise.** A new test names what no other test shows. If it can't, it isn't added.
+- **Today's C driver has no such low layer.** Its save code only runs inside Windows, so its tests stay slow until the
+  core replaces it.
+
 ## The tools
 
 ### 1. `wob clean`: remove old things safely
