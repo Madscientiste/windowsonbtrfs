@@ -211,15 +211,14 @@ def measure(files, gone):
     return counts, texts, errors
 
 
-def read_baseline():
+def read_baseline(errors):
     counts = {}
     path = Path("/repo", BASELINE)
     for line in path.read_text().splitlines() if path.exists() else ():
-        if line and not line.startswith("#"):
-            file, numbers = line.split("\t")
-            for number in numbers.split():
-                check, count = number.split("=")
-                counts[file, check] = int(count)
+        if match := re.fullmatch(r"([^\t]+)\t([\w-]+=\d+(?: [\w-]+=\d+)*)", line):
+            counts.update({(match[1], check): int(count) for check, count in re.findall(r"([\w-]+)=(\d+)", match[2])})
+        elif line and not line.startswith("#"):
+            errors.append(f"{BASELINE}: this line is not a path, a tab and check=N: {line!r}")
     return counts
 
 
@@ -237,7 +236,7 @@ def main():
     files = [name for name in names if Path("/repo", name).is_file() and not Path("/repo", name).is_symlink()]
     started = time.monotonic()
     counts, texts, errors = measure(files, set(names) - set(files))
-    old = read_baseline()
+    old = read_baseline(errors)
     # A commit answers for its own files only. A change in one Rust file can break another one, so those all count.
     mine = set(files)
     counts = {key: count for key, count in counts.items() if mode != "staged" or key[0] in mine or key[1] == "clippy"}

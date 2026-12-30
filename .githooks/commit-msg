@@ -1,5 +1,1 @@
-#!/usr/bin/env bash
-# Only here for the commit-msg that a person has for all repositories.
-set -euo pipefail
-. "$(dirname "$0")/global.sh"
-global_hook commit-msg "$@"
+pre-commit
