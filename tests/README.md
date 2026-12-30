@@ -20,6 +20,8 @@ For a quick try, no test is needed. This runs one line in a throwaway Windows an
 cargo wob try -c 'Get-Volume -DriveLetter C'
 ```
 
+Ideas for faster and smaller tests are on [their own page](planned-tools.md).
+
 ## The layers
 
 `cargo wob test --layer NAME` runs all the tests of a layer, one after the other. With `--jobs 3`,
@@ -43,13 +45,14 @@ with `KEEP=1` to look at the disks. A test makes small disks on top of a base VM
 
 ## What each test does
 
-- **`install/test.sh [VM]`:** starts our USB stick in a VM, on a disk that already holds a Linux. Windows must
+- **`install/test.sh [VM]`:** starts my USB stick in a VM, on a disk that already holds a Linux. Windows must
   install in the free space, start from its own entry in the firmware's list, and leave the Linux as it was.
   That Linux spans two partitions and has crashed, so its last file is only in its log. Windows must
   show that Linux disk once, read its files, and be refused when it writes.
-  With `SECURE_BOOT=1`, Secure Boot is on from the first start of the new Windows. Windows must then accept our
+  With `SECURE_BOOT=1`, Secure Boot is on from the first start of the new Windows. Windows must then accept my
   driver because of the policy on its boot partition, without test mode.
-  With `VENTOY=1`, a real Ventoy starts our ISO, and the answers come from the `wob` folder beside it.
+  It needs the first half of that policy: run `tools/lab/policy-template.sh VM` once before.
+  With `VENTOY=1`, a real Ventoy starts my ISO, and the answers come from the `wob` folder beside it.
   `install/ventoy.sh` makes that stick.
 - **`install-laptop/test.sh [VM]`:** the same installation on a computer with two disks. The first disk holds
   an older Windows on NTFS and a free space. The second disk holds an Arch Linux and the only boot
@@ -59,8 +62,8 @@ with `KEEP=1` to look at the disks. A test makes small disks on top of a base VM
   the test leaves that one start out.
 - **`data-drive/test.sh VM`:** Linux makes an 8 GiB btrfs disk with zstd compression
   and 212 seed files. Windows reads the seed files, then writes, renames, deletes, links and
-  snapshots files. Our driver first gets `Readonly` 0 for this disk, because the driver allows writes to
-  Windows' own btrfs only. A VM on btrfs does this with our driver, one on NTFS with the original WinBtrfs 1.10. Linux then runs `btrfs check` with data
+  snapshots files. My driver first gets `Readonly` 0 for this disk, because the driver allows writes to
+  Windows' own btrfs only. A VM on btrfs does this with my driver, one on NTFS with the original WinBtrfs 1.10. Linux then runs `btrfs check` with data
   checksums and reads every file back with `btrfs restore`. The report is `report.md` in
   the run folder.
 - **`linux-disks/test.sh VM`:** a second disk holds a Linux btrfs on two partitions, made by a real Linux. It has
@@ -138,7 +141,7 @@ with `KEEP=1` to look at the disks. A test makes small disks on top of a base VM
 - **`damaged-copies/test.sh VM`:** the same with a real Windows. It damages the first copy of every index block of
   the disk, then the first superblock (the block that the rest is found from). Each time, Windows must start and
   find its files as they were.
-- **`secure-boot/test.sh VM`:** needs a VM with Secure Boot on, and tests our own loader. A good Windows must start. Then
+- **`secure-boot/test.sh VM`:** needs a VM with Secure Boot on, and tests my own loader. A good Windows must start. Then
   Windows asks for test mode, and the loader must ignore that. Windows also makes a driver without a
   signature inside a boot driver, and the loader must find it in a catalog. Last, Linux changes one
   byte of a boot driver, and the loader must refuse to start.
@@ -147,8 +150,8 @@ with `KEEP=1` to look at the disks. A test makes small disks on top of a base VM
 - **`snapshot/test.sh VM`:** takes snapshots, breaks Windows on purpose, then picks a
   snapshot in the boot menu. The old state must be back.
 - **`boot-manager-update/test.sh VM`:** Windows writes a new boot manager on the boot partition, as it does for
-  Secure Boot. Our loader must still be there, and Windows must start twice more.
-- **`backup-start/test.sh VM`:** picks "backup start" in the boot menu. Our own loader must start Windows alone.
+  Secure Boot. My loader must still be there, and Windows must start twice more.
+- **`backup-start/test.sh VM`:** picks "backup start" in the boot menu. My own loader must start Windows alone.
 - **`snapshot-asleep/test.sh VM`:** hibernates a snapshot, then writes 500 MB from the normal Windows. The snapshot
   must then start fresh. Its old session would write with an old idea of the disk.
 - **`snapshot-after-cut/test.sh VM`:** cuts the power while Windows writes safely, then starts
@@ -216,13 +219,13 @@ with `KEEP=1` to look at the disks. A test makes small disks on top of a base VM
   once, as a started device. SysMain must run after two boots and after 5 restarts. It fails without
   former patch 41, which makes the boot volume a device that Windows knows.
 - **`kernel-marks/test.sh VM`:** a program writes named marks on files. Its own must stay, and those of Windows' kernel
-  must be dropped, from an administrator, a normal user, a new file or our own requests. Code integrity then marks
+  must be dropped, from an administrator, a normal user, a new file or the driver's own requests. Code integrity then marks
   copies of a signed program. Each change that drops the mark on NTFS must drop it here, and the others must not. Windows
   restarts, and on btrfs a real Linux first changes one marked file and copies a mark to two others. Windows must then
   drop every mark that no longer fits. Run it on the NTFS VM too: both must pass.
 - **`store-install/test.sh VM`:** installs Windows Terminal Preview from its package file, without internet. The host
   downloads the file once. Windows must check every file of the package and mark it, and keep the marks over a restart.
-  A small app of our own must then start, and its file must land in its own copy of `AppData`.
+  A small app of my own must then start, and its file must land in its own copy of `AppData`.
   Run it on the NTFS VM too: both must pass.
 - **`defender/test.sh VM`:** the EICAR test file, a harmless text that virus scanners report, arrives on `C:` as a new
   file, a write and a mapped write. Windows Defender must find it each time. Then a program changes 40 large files, 41
