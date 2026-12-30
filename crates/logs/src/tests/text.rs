@@ -5,7 +5,7 @@ use crate::{privacy::Private, report::report, text::Screen};
 
 fn screen(color: bool) -> String {
     let events = [begin("13:03:30"), vec![shutdown("13:10:00")]].concat();
-    let starts = put_together(vec![loader(58, "19:40:02", "linking files")], events, false);
+    let starts = put_together(vec![loader(1, "19:40:02", "linking files")], events, false);
     let missing = vec!["Setup.evtx is not there.".into()];
     let report = report(&starts, missing, None, &TimeZone::UTC, &Private::default());
     Screen { width: 80, color }.one(&report)
@@ -21,11 +21,28 @@ fn plain_text_has_no_colour_and_starts_with_the_answer() {
         "                     4.00 s  linking files\n",
         "    0  2026-12-30 18:40:02  [STOPPED]  boot loader: linking files\n",
         "    1  2026-12-30 13:03:30  [  OK   ]  Windows shut down at 13:10\n",
+        "  All times are in UTC.\n",
         "  Setup.evtx is not there.\n",
     ] {
         assert!(text.contains(line), "{line} is not in {text}");
     }
     assert!(text.lines().all(|line| line.len() <= 80), "{text}");
+}
+
+#[test]
+fn a_doubt_is_not_shown_as_ok() {
+    let events = [begin("13:03:30"), vec![shutdown("13:10:00")]].concat();
+    let starts = put_together(vec![], events, false);
+    let report = report(&starts, vec![], None, &TimeZone::UTC, &Private::default());
+    let screen = Screen {
+        width: 80,
+        color: false,
+    };
+    assert!(
+        screen
+            .one(&report)
+            .starts_with("\n  [UNCLEAR]  Nothing went wrong in the last start that we can see.")
+    );
 }
 
 #[test]
