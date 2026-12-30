@@ -179,7 +179,7 @@ elseif(CMAKE_CXX_COMPILER_ID STREQUAL "GNU" AND WIN32)
 endif()
 
 add_library(btrfs SHARED ${SRC_FILES})
-target_link_libraries(btrfs zstd zlib ${CORE_LIBRARY}) # build.sh makes it, from core/
+target_link_libraries(btrfs zstd zlib)
 target_include_directories(btrfs PRIVATE src libs)
 
 if(CMAKE_BUILD_TYPE STREQUAL "Debug")
@@ -227,8 +227,9 @@ else()
         target_compile_options(btrfs PUBLIC -Wno-pragma-pack) # ignore warning in mingw headers
     endif()
 
-    target_link_libraries(btrfs ntoskrnl hal gcc)
-    target_link_options(btrfs PUBLIC -nostdlib -Wl,--subsystem,native -Wl,--file-alignment,0x1000 -Wl,--section-alignment,0x1000 -Wl,--exclude-all-symbols)
+    # build.sh makes the core library, from core/. GCC goes first, because both have the same small helpers.
+    target_link_libraries(btrfs gcc ${CORE_LIBRARY} ntoskrnl hal gcc)
+    target_link_options(btrfs PUBLIC -nostdlib -Wl,-Map=btrfs.map -Wl,--subsystem,native -Wl,--file-alignment,0x1000 -Wl,--section-alignment,0x1000 -Wl,--exclude-all-symbols)
 
     if(CMAKE_SYSTEM_PROCESSOR STREQUAL "x86")
         target_link_options(btrfs PUBLIC -Wl,--entry,_DriverEntry@8)

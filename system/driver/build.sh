@@ -26,6 +26,8 @@ docker run --rm --network none --cpus 4 --memory 4g --user "$(id -u):$(id -g)" -
         -DCMAKE_BUILD_TYPE=Release -DWITH_TEST=OFF "-DCORE_LIBRARY=$core" \
         "-DCMAKE_C_FLAGS=-fms-extensions -fasync-exceptions -I/usr/share/mingw-w64/include/ddk -I/tmp/made -include /src/compat.h $DEFINE" >/dev/null
     ninja -C /tmp/build btrfs.sys >/tmp/build.log 2>&1 || { grep -A8 "error:\|undefined reference\|bin/ld:" /tmp/build.log | head -60; tail -n 4 /tmp/build.log | cut -c1-1500; exit 1; }
+    # Rust brings its own copy of small helpers that GCC has too. The driver takes the ones of GCC.
+    ! grep -o "libdriver_core\.a([^)]*)" /tmp/build/btrfs.map | grep -v "(driver_core-" || { echo "error: the driver holds helpers of the Rust compiler" >&2; exit 1; }
     if [ ! -f /key/key.pem ]; then
         openssl req -x509 -newkey rsa:2048 -nodes -days 3650 -subj "/CN=Windows on btrfs lab" \
             -addext extendedKeyUsage=codeSigning -keyout /key/key.pem -out /key/cert.pem 2>/dev/null
