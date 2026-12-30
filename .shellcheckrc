@@ -1,0 +1,3 @@
+# Follow each sourced file, from the folder of the script that sources it.
+external-sources=true
+source-path=SCRIPTDIR

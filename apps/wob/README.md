@@ -38,7 +38,8 @@ pass there runs again alone, so no other test can be to blame.
 
 **A disk that is almost full:** no VM starts with less than 25 GB free. For a limit on the lab as a whole, write it in
 GB in `.lab/disk-limit`, with the other folders that count. The worktrees always count, and each folder must exist.
-Example: `120 /home/me/scratch`.
+Example: `120 /home/me/scratch`. A part of the lab can be a link to a second disk, such as `.lab/vms`. It still counts,
+and that disk needs 25 GB free too.
 
 **When 4 VMs run already:** a test waits for its turn, because more VMs at once make tests fail for no real reason. VMs
 that were started without `wob` count too. The first in line gets the next free place.

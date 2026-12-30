@@ -1,0 +1,31 @@
+id: wob-output
+language: rust
+severity: error
+message: Only apps/wob/src/ui prints. Send an event to it instead.
+files: ["apps/wob/src/**"]
+ignores: ["apps/wob/src/ui/**"]
+rule:
+  any:
+    - kind: macro_invocation
+      has:
+        field: macro
+        regex: ^((::)?std::)?(print|println|eprint|eprintln|dbg)$
+    - kind: call_expression
+      has:
+        field: function
+        regex: ^(::)?(\w+::)*(stdout|stderr)$
+      # Asking whether a person reads along prints nothing.
+      not:
+        any:
+          - inside: { kind: field_expression, has: { field: field, regex: ^is_terminal$ } }
+          - inside: { kind: arguments, stopBy: end, follows: { regex: "is_terminal$" } }
+    # The tools see the inside of a macro as loose words.
+    - kind: identifier
+      regex: ^(stdout|stderr)$
+      inside: { kind: token_tree }
+      precedes: { kind: token_tree, regex: ^\(\)$ }
+      not:
+        any:
+          - follows: { regex: ^\.$ }
+          - precedes: { kind: identifier, regex: ^is_terminal$, stopBy: end }
+          - inside: { kind: token_tree, follows: { kind: identifier, regex: ^is_terminal$ } }
