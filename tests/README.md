@@ -67,8 +67,8 @@ A test that starts Windows more than once, or that checks the disk from Linux, k
 cargo wob test same-name new-nodes link-list --together
 ```
 
-Only a test in one file can do this. Windows starts once and runs them one after the other, in your order. The disk is
-checked once, at the end. The right test gets the blame:
+Only a test in one file can do this. Windows starts once and runs them one after the other, in your order. A test with
+`last = "why"` in its `test.toml` goes after the others. The disk is checked once, at the end. The right test gets the blame:
 
 - **A test that failed** runs again alone. When it passes there, it still counts as a failure.
 - **A test that did not run,** because Windows stopped before it, runs alone too. That is its first try.
