@@ -67,7 +67,7 @@ for _ in range(samples):
         for start, size, module in modules:
             if start <= rip < start + size:
                 name = module
-                if (key := "driver" if module.startswith("btrfs-lab") else module) in known:
+                if (key := "driver" if module.startswith("btrfs-") else module) in known:
                     name += "!" + known[key][1][bisect.bisect_right(known[key][0], rip - start) - 1]
         count[name] += 1
     time.sleep(0.03)

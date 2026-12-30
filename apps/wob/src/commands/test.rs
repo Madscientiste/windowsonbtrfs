@@ -1,4 +1,7 @@
-use std::fs::File;
+use std::{
+    fs::File,
+    sync::atomic::{AtomicBool, Ordering},
+};
 
 use anyhow::{Result, bail};
 use clap::ValueEnum;
@@ -7,36 +10,108 @@ use crate::{
     builds,
     cli::TestArgs,
     event::Event,
-    lanes::Lane,
+    lanes::{self, Lane},
     project::{DEFAULT_VM, Layer, Project, Test},
     runner::Script,
     stop,
     ui::Ui,
 };
 
+/// What a test showed, with a second try after a failure.
+#[derive(Clone, Copy, PartialEq)]
+enum Shown {
+    Passed,
+    /// Not a pass: the test or the driver is not stable.
+    SecondTry,
+    Failed,
+}
+
 pub fn run(project: &Project, ui: &dyn Ui, args: &TestArgs) -> Result<bool> {
-    let tests = project.tests()?;
-    match (&args.name, args.layer) {
-        (Some(name), _) => {
-            let Some(test) = tests.iter().find(|test| test.name == *name) else {
-                bail!("there is no test named {name}. `wob test` lists them");
-            };
-            test.check_extra(&args.extra)?;
-            if args.mine && !test.uses_vm() {
-                bail!("{name} takes no VM, so --mine would change nothing");
-            }
-            let (vm, _lock) = choose_vm(project, ui, args)?;
-            run_one(project, ui, test, &vm, args)
+    let all = project.tests()?;
+    if args.names.is_empty() && args.layer.is_empty() {
+        list(ui, &all);
+        return Ok(true);
+    }
+    if args.jobs > 1 && args.layer.contains(&Layer::Speed) {
+        bail!("a benchmark runs alone, so leave out --jobs");
+    }
+    let named = choose(&all, args)?;
+    let (vm, _lock) = choose_vm(project, ui, args)?;
+    if !named.is_empty() {
+        return run_all(project, ui, &named, &vm, args, "");
+    }
+    let mut layers = args.layer.clone();
+    layers.sort();
+    layers.dedup();
+    let mut ok = true;
+    for layer in layers {
+        let name = format!("{layer:?}").to_lowercase();
+        if !ok && !args.keep_going {
+            ui.emit(&Event::Skipped {
+                task: &name,
+                reason: "a layer before it failed. --keep-going runs it too",
+            });
+            continue;
         }
-        (None, Some(layer)) => {
-            let (vm, _lock) = choose_vm(project, ui, args)?;
-            run_layer(project, ui, &tests, layer, &vm, args)
+        let tests = of_layer(ui, &all, layer);
+        ok &= run_all(project, ui, &tests, &vm, args, &format!("{name}: "))?;
+    }
+    Ok(ok)
+}
+
+fn run_all(
+    project: &Project,
+    ui: &dyn Ui,
+    tests: &[&Test],
+    vm: &str,
+    args: &TestArgs,
+    title: &str,
+) -> Result<bool> {
+    let shown = if args.jobs > 1 {
+        side_by_side(project, ui, tests, vm, args)?
+    } else {
+        let run = |test: &&Test| run_one(project, ui, test, vm, args);
+        tests.iter().map(run).collect::<Result<_>>()?
+    };
+    Ok(tell(ui, tests, &shown, title))
+}
+
+fn choose<'a>(all: &'a [Test], args: &TestArgs) -> Result<Vec<&'a Test>> {
+    let mut tests = Vec::new();
+    for name in &args.names {
+        let Some(test) = all.iter().find(|test| test.name == *name) else {
+            bail!("there is no test named {name}. `wob test` lists them");
+        };
+        test.check_extra(&args.extra)?;
+        if args.mine && !test.uses_vm() {
+            bail!("{name} takes no VM, so --mine would change nothing");
         }
-        (None, None) => {
-            list(ui, &tests);
-            Ok(true)
+        tests.push(test);
+    }
+    if tests.len() > 1 && !args.extra.is_empty() {
+        bail!(
+            "arguments after -- are for one test, and you named {}",
+            tests.len()
+        );
+    }
+    if args.jobs > 1 && tests.iter().any(|test| test.about.layer == Layer::Speed) {
+        bail!("a benchmark runs alone, so leave out --jobs");
+    }
+    Ok(tests)
+}
+
+fn of_layer<'a>(ui: &dyn Ui, all: &'a [Test], layer: Layer) -> Vec<&'a Test> {
+    let mut tests = Vec::new();
+    for test in all.iter().filter(|test| test.about.layer == layer) {
+        match &test.about.needs {
+            None => tests.push(test),
+            Some(needs) => ui.emit(&Event::Skipped {
+                task: &test.name,
+                reason: &format!("it needs {needs}"),
+            }),
         }
     }
+    tests
 }
 
 /// The VM of the tests, and the lock that keeps it.
@@ -68,58 +143,100 @@ fn list(ui: &dyn Ui, tests: &[Test]) {
     }
 }
 
-fn run_layer(
+/// Runs tests side by side, streaming directly to the live UI.
+fn side_by_side(
     project: &Project,
     ui: &dyn Ui,
-    tests: &[Test],
-    layer: Layer,
+    tests: &[&Test],
     vm: &str,
     args: &TestArgs,
-) -> Result<bool> {
-    let mut passed = 0;
-    let mut failed = Vec::new();
-    for test in tests.iter().filter(|test| test.about.layer == layer) {
-        if let Some(needs) = &test.about.needs {
-            ui.emit(&Event::Skipped {
-                task: &test.name,
-                reason: &format!("it needs {needs}"),
-            });
-        } else if run_one(project, ui, test, vm, args)? {
-            passed += 1;
-        } else {
-            failed.push(test.name.as_str());
+) -> Result<Vec<Shown>> {
+    let mut shown = vec![Shown::Failed; tests.len()];
+    let mut error = None;
+    let broken = AtomicBool::new(false);
+    let work = |(index, test): (usize, &&Test)| {
+        if broken.load(Ordering::SeqCst) {
+            return None;
         }
-        if stop::requested() {
-            bail!("stopped");
-        }
-    }
-    let message = match failed.as_slice() {
-        [] => format!("{passed} passed"),
-        names => format!(
-            "{passed} passed, {} failed: {}",
-            names.len(),
-            names.join(", ")
-        ),
+        let done = run_one(project, ui, test, vm, args);
+        broken.fetch_or(done.is_err(), Ordering::SeqCst);
+        Some((index, done))
     };
-    ui.emit(&Event::Summary {
-        ok: failed.is_empty(),
-        message: &message,
+    let items = tests.iter().enumerate().collect();
+    lanes::each(args.jobs, items, work, |done| {
+        let Some((index, done)) = done else {
+            return;
+        };
+        match done {
+            Ok(result) => shown[index] = result,
+            Err(problem) => error = error.take().or(Some(problem)),
+        }
     });
-    Ok(failed.is_empty())
+    error.map_or(Ok(shown), Err)
 }
 
-fn run_one(project: &Project, ui: &dyn Ui, test: &Test, vm: &str, args: &TestArgs) -> Result<bool> {
+/// Returns whether every test passed at its first try.
+fn tell(ui: &dyn Ui, tests: &[&Test], shown: &[Shown], title: &str) -> bool {
+    let names = |wanted: Shown| -> Vec<&str> {
+        let pairs = tests.iter().zip(shown);
+        let pairs = pairs.filter(|(_, shown)| **shown == wanted);
+        pairs.map(|(test, _)| test.name.as_str()).collect()
+    };
+    let mut message = format!("{title}{} passed", names(Shown::Passed).len());
+    for (what, names) in [
+        ("failed", names(Shown::Failed)),
+        ("passed only at the second try", names(Shown::SecondTry)),
+    ] {
+        if !names.is_empty() {
+            message += &format!(", {} {what}: {}", names.len(), names.join(", "));
+        }
+    }
+    let ok = shown.iter().all(|shown| *shown == Shown::Passed);
+    if !title.is_empty() || tests.len() > 1 || shown.contains(&Shown::SecondTry) {
+        ui.emit(&Event::Summary {
+            ok,
+            message: &message,
+        });
+    }
+    ok
+}
+
+fn run_one(
+    project: &Project,
+    ui: &dyn Ui,
+    test: &Test,
+    vm: &str,
+    args: &TestArgs,
+) -> Result<Shown> {
+    let mut script = script(project, test, vm, &args.extra)?;
+    script.rerun = Some(rerun_command(&test.name, args));
     if test.uses_vm() {
         project.check_vm(vm)?;
     }
-    // The quick tests start no VM.
-    let _lane = match test.about.layer {
-        Layer::Quick => None,
-        _ => Some(Lane::wait(project, ui)?),
+    let try_it = |script: &Script| {
+        // The quick tests start no VM.
+        let _lane = match test.about.layer {
+            Layer::Quick => None,
+            _ => Some(Lane::wait(project, ui)?),
+        };
+        let ok = script.run(project, ui)?;
+        if stop::requested() {
+            bail!("stopped");
+        }
+        Ok(ok)
     };
-    let mut cmd = script(project, test, vm, &args.extra);
-    cmd.rerun = Some(rerun_command(&test.name, args));
-    cmd.run(project, ui)
+    if try_it(&script)? {
+        return Ok(Shown::Passed);
+    }
+    if args.once {
+        return Ok(Shown::Failed);
+    }
+    script.task += " again";
+    Ok(if try_it(&script)? {
+        Shown::SecondTry
+    } else {
+        Shown::Failed
+    })
 }
 
 fn rerun_command(name: &str, args: &TestArgs) -> String {
@@ -137,7 +254,7 @@ fn rerun_command(name: &str, args: &TestArgs) -> String {
     parts.join(" ")
 }
 
-pub fn script(project: &Project, test: &Test, vm: &str, extra: &[String]) -> Script {
+pub fn script(project: &Project, test: &Test, vm: &str, extra: &[String]) -> Result<Script> {
     let (script, mut args) = match test.own_script() {
         Some(script) => (script, fill_in(&test.about.args, vm)),
         None => {
@@ -149,7 +266,23 @@ pub fn script(project: &Project, test: &Test, vm: &str, extra: &[String]) -> Scr
         }
     };
     args.extend_from_slice(extra);
-    Script::new(format!("test {}", test.name), script, args)
+    let mut script = Script::new(format!("test {}", test.name), script, args);
+    if test.own_script().is_none() {
+        // Those checks are about btrfs.
+        let on_btrfs = project
+            .lab
+            .join("vms")
+            .join(vm)
+            .join("freeldr.ini")
+            .is_file();
+        let known = if on_btrfs {
+            test.known(&project.root)?
+        } else {
+            Vec::new()
+        };
+        script.only_job = Some(known);
+    }
+    Ok(script)
 }
 
 fn fill_in(args: &[String], vm: &str) -> Vec<String> {

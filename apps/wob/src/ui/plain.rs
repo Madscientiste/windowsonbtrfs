@@ -38,9 +38,12 @@ impl Ui for Plain {
                 let lines = self.tasks.lock().unwrap().remove(*task).unwrap_or_default();
                 let time = duration(*seconds);
                 if *ok {
-                    println!("PASS  {task} ({time})");
+                    println!("{task}: passed in {time}");
+                    for line in lines.iter().filter(|line| line.starts_with("known: ")) {
+                        println!("  {line}");
+                    }
                 } else {
-                    println!("FAIL  {task} ({time})");
+                    println!("{task}: FAILED in {time}");
                     for line in lines {
                         println!("  {line}");
                     }
@@ -63,7 +66,7 @@ impl Ui for Plain {
             }
             Event::Item { name, summary, .. } => println!("{name:<24} {summary}"),
             Event::Group { name, summary } => println!("{name}: {summary}"),
-            Event::Skipped { task, reason } => println!("SKIP  {task} ({reason})"),
+            Event::Skipped { task, reason } => println!("{task}: skipped, {reason}"),
             Event::Result { text } => println!("\n{text}"),
             Event::Verdict(report) => println!("{}", report.lines().join("\n")),
             Event::Summary { ok, message } => {

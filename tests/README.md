@@ -7,7 +7,11 @@ A test has three parts:
 
 - **`test.toml`:** one line that says what the test proves, its layer, and the arguments of its script.
 - **`job/run.ps1`:** what runs inside Windows.
-- **`test.sh`:** starts and stops the VM, then checks the result. A test without one only runs its job.
+- **`test.sh`:** starts and stops the VM, then checks the result. A test without one only runs its job,
+  and fails when the job throws an error or writes a line that starts with `FAIL` in `results.txt`.
+
+Some checks fail on btrfs on purpose, such as `chkdsk`. `test.toml` names them in `known`, each with the page in `docs`
+that decided it. When such a check passes one day, the test fails too, so the list stays true.
 
 For a quick try, no test is needed. This runs one line in a throwaway Windows and prints the answer:
 
@@ -17,7 +21,11 @@ cargo wob try -c 'Get-Volume -DriveLetter C'
 
 ## The layers
 
-`cargo wob test --layer NAME` runs all the tests of a layer, one after the other.
+`cargo wob test --layer NAME` runs all the tests of a layer, one after the other. With `--jobs 3`,
+up to 3 run side by side.
+
+`--layer quick,features,damage` runs three layers, the quickest first. When a test of one layer fails, the
+next layer doesn't start, unless you add `--keep-going`.
 
 | Layer | What it needs | When to run it |
 | --- | --- | --- |

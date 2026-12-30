@@ -15,7 +15,10 @@ const SCRIPTS: &[(&str, &str)] = &[
     ),
     ("tools/lab/sign-efi.sh", ""),
     ("tools/lab/update-bootloader.sh", ""),
-    ("tools/lab/vm.sh", ""),
+    (
+        "tools/lab/vm.sh",
+        r#"mkdir -p "$RUN_DIR/out"; cp "$3/results.txt" "$RUN_DIR/out/""#,
+    ),
     ("tools/lab/linux-vm.sh", ""),
     ("tools/lab/loaded-driver.cs", ""),
     ("tools/lab/answer/lab-runner.ps1", ""),
@@ -26,7 +29,8 @@ echo "$BUILD" >"$vm/build"; echo "OsName: Windows" >"$vm/os.txt"; echo ready >>"
     ),
     (
         "tools/lab/swap-driver.sh",
-        r#"[ -f "$LAB/vms/$1/os.txt" ]; vm="$LAB/vms/$2"; mkdir "$vm"; cp "$DRIVER_DIR/btrfs.sys" "$vm/"
+        r#"if flock -n "$LAB/locks/$1" true; then echo "error: FAIL: anybody could remove $1 now"; exit 1; fi
+[ -f "$LAB/vms/$1/os.txt" ]; vm="$LAB/vms/$2"; mkdir "$vm"; cp "$DRIVER_DIR/btrfs.sys" "$vm/"
 echo "$BUILD" >"$vm/build"; echo "OsName: Windows" >"$vm/os.txt"; echo vm >>"$LAB/made""#,
     ),
     (
@@ -107,15 +111,15 @@ impl Repository {
     }
 
     fn wob(&self, args: &[&str]) -> (Option<i32>, String) {
-        self.start(args, "")
+        self.start(args, &[])
     }
 
     /// The test starts another `wob` while it runs.
     fn wob_inside(&self, args: &[&str]) -> (Option<i32>, String) {
-        self.start(args, "1")
+        self.start(args, &[("INSIDE", "1")])
     }
 
-    fn start(&self, args: &[&str], inside: &str) -> (Option<i32>, String) {
+    fn start(&self, args: &[&str], env: &[(&str, &str)]) -> (Option<i32>, String) {
         let Output {
             status,
             stdout,
@@ -124,9 +128,11 @@ impl Repository {
             .current_dir(self.path())
             .env("LAB", self.path().join(".lab"))
             .env("WOB_COUNT_VMS", "0")
-            .env("INSIDE", inside)
+            .env("WOB_FREE_GB", "0")
+            .env("INSIDE", "")
             .env("WOB", env!("CARGO_BIN_EXE_wob"))
             .env_remove("DEFINE")
+            .envs(env.iter().copied())
             .args(args)
             .output()
             .unwrap();
@@ -389,5 +395,133 @@ fn a_test_gives_its_exit_code_and_keeps_only_its_logs() {
     for vm in runs {
         assert!(vm.join("serial.log").is_file());
         assert!(!vm.join("disk.qcow2").exists());
+    }
+}
+
+/// The test passes only when its count in `.lab/tries` is this one or higher.
+fn passes_at(repository: &Repository, name: &str, good: u32) {
+    let about = "summary = \"A test\"\nlayer = \"damage\"\n";
+    repository.write(&format!("tests/{name}/test.toml"), about);
+    let script = format!(
+        "#!/usr/bin/env bash\necho {name} >>\"$LAB/tries\"\n\
+         [ \"$(grep -c '^{name}$' \"$LAB/tries\")\" -ge {good} ] || {{ echo \"FAIL: {name} broke\"; exit 1; }}\n"
+    );
+    let path = format!("tests/{name}/test.sh");
+    repository.write(&path, &script);
+    let mode = fs::Permissions::from_mode(0o755);
+    fs::set_permissions(repository.path().join(path), mode).unwrap();
+}
+
+#[test]
+fn a_second_try_is_never_a_plain_pass() {
+    let repository = Repository::new();
+    passes_at(&repository, "shaky", 2);
+    let (code, text) = repository.wob(&["test", "shaky"]);
+    assert_eq!(code, Some(1), "{text}");
+    assert!(text.contains("FAIL: shaky broke"), "{text}");
+    assert!(
+        text.contains("0 passed, 1 passed only at the second try: shaky"),
+        "{text}"
+    );
+
+    passes_at(&repository, "once", 2);
+    let (code, text) = repository.wob(&["test", "once", "--once"]);
+    assert_eq!(code, Some(1), "{text}");
+    assert!(!text.contains("second try"), "{text}");
+}
+
+#[test]
+fn tests_that_run_side_by_side_are_all_told() {
+    for jobs in ["1", "3"] {
+        let repository = Repository::new();
+        passes_at(&repository, "good", 1);
+        passes_at(&repository, "shaky", 2);
+        passes_at(&repository, "broken", 9);
+        let (code, text) = repository.wob(&["test", "--layer", "damage", "--jobs", jobs]);
+        assert_eq!(code, Some(1), "{text}");
+        let sum = "1 passed, 1 failed: broken, 1 passed only at the second try: shaky";
+        assert!(text.contains(sum), "{text}");
+        assert_eq!(text.matches("FAIL: broken broke").count(), 2, "{text}");
+        assert!(text.contains("test shaky again: passed"), "{text}");
+    }
+}
+
+#[test]
+fn a_layer_only_starts_when_the_one_below_passed() {
+    let repository = Repository::new();
+    repository.write("system/driver/driver.c", "good\n");
+    passes_at(&repository, "last", 1);
+    let layers = ["test", "--layer", "damage,features", "--mine", "--once"];
+    let (code, text) = repository.wob(&layers);
+    assert_eq!(code, Some(0), "{text}");
+    let order = text.find("features: 2 passed").unwrap();
+    assert!(order < text.find("damage: 1 passed").unwrap(), "{text}");
+
+    let layers = ["test", "--layer", "damage,features", "--once"];
+    let (code, text) = repository.wob(&layers);
+    assert_eq!(code, Some(1), "{text}");
+    assert!(text.contains("features: 1 passed, 1 failed: fix"), "{text}");
+    assert!(text.contains("damage: skipped"), "{text}");
+    assert!(!text.contains("test last"), "{text}");
+
+    let (code, text) = repository.wob(&[&layers[..], &["--keep-going"]].concat());
+    assert_eq!(code, Some(1), "{text}");
+    assert!(text.contains("damage: 1 passed"), "{text}");
+}
+
+#[test]
+fn a_fail_line_of_a_job_fails_the_test() {
+    let repository = Repository::new();
+    let about = "summary = \"A test\"\nlayer = \"features\"\n";
+    for (name, results) in [
+        (
+            "job-good",
+            "PASS  one\r\nPASS  FAIL is only a word here\r\n",
+        ),
+        ("job-bad", "PASS  one\r\nFAIL  two  it broke\r\n"),
+    ] {
+        repository.write(&format!("tests/{name}/test.toml"), about);
+        repository.write(&format!("tests/{name}/job/results.txt"), results);
+    }
+    assert_eq!(repository.wob(&["test", "job-good"]).0, Some(0));
+    let (code, text) = repository.wob(&["test", "job-bad", "--once"]);
+    assert_eq!(code, Some(1), "{text}");
+    assert!(text.contains("FAIL  two  it broke"), "{text}");
+    assert!(text.contains("FAILED"), "{text}");
+
+    // The same failure, on purpose. That is only true on btrfs, and only with a page that says why.
+    let known = format!("{about}known = [\"two: left out, see docs/why.md\"]\n");
+    repository.write("tests/job-bad/test.toml", &known);
+    repository.write(".lab/vms/win11-btrfs/freeldr.ini", "");
+    let (code, text) = repository.wob(&["test", "job-bad", "--once"]);
+    assert_eq!(code, Some(2), "{text}");
+    assert!(text.contains("no page in docs"), "{text}");
+    repository.write("docs/why.md", "");
+    let (code, text) = repository.wob(&["test", "job-bad", "--once"]);
+    assert_eq!(code, Some(0), "{text}");
+    assert!(text.contains("known: two: left out"), "{text}");
+    let ntfs = ["test", "job-bad", "--once", "--vm", "win11"];
+    assert_eq!(repository.wob(&ntfs).0, Some(1));
+}
+
+#[test]
+fn nothing_starts_on_a_full_computer() {
+    let repository = Repository::new();
+    repository.write(".lab/big", &"x".repeat(3 << 20));
+    repository.write(".lab/disk-limit", "1000 /no/such/folder\n");
+    let (code, text) = repository.wob(&["test", "other"]);
+    assert_eq!(code, Some(0), "{text}");
+
+    let (code, text) = repository.start(&["test", "other"], &[("WOB_FREE_GB", "9999999")]);
+    assert_eq!(code, Some(2), "{text}");
+    assert!(text.contains("a run needs 9999999 GB"), "{text}");
+    assert!(!text.contains("started"), "{text}");
+
+    repository.write(".lab/disk-limit", "0");
+    repository.write("system/driver/driver.c", "good\n");
+    for args in [["test", "other"], ["prove", "fix"], ["try", "-cdir"]] {
+        let (code, text) = repository.wob(&args);
+        assert_eq!(code, Some(2), "{text}");
+        assert!(text.contains("over the limit of 0 GB"), "{text}");
     }
 }

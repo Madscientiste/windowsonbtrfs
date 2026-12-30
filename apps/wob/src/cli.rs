@@ -57,17 +57,26 @@ pub enum Part {
 
 #[derive(Args)]
 pub struct TestArgs {
-    /// Name of the test
-    pub name: Option<String>,
-    /// Run all the tests of one layer, one after the other
-    #[arg(long, conflicts_with_all = ["name", "extra"])]
-    pub layer: Option<Layer>,
+    /// Names of the tests
+    pub names: Vec<String>,
+    /// Run all the tests of a layer, or of more, such as quick,features. The quickest layer goes first
+    #[arg(long, value_delimiter = ',', conflicts_with_all = ["names", "extra"])]
+    pub layer: Vec<Layer>,
+    /// Go on with the next layer after a failure
+    #[arg(long, requires = "layer")]
+    pub keep_going: bool,
     /// VM to run it in
     #[arg(long, default_value = DEFAULT_VM)]
     pub vm: String,
     /// Build the driver and the boot loader from your files, and run it on a copy of the VM with both
     #[arg(long)]
     pub mine: bool,
+    /// How many tests may run at once. It always waits when the whole computer runs 4 VMs
+    #[arg(long, default_value_t = 1)]
+    pub jobs: usize,
+    /// Don't run a failed test a second time
+    #[arg(long)]
+    pub once: bool,
     /// More arguments for the test itself
     #[arg(last = true)]
     pub extra: Vec<String>,

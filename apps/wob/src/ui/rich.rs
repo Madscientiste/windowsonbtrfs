@@ -170,6 +170,21 @@ impl Rich {
     }
 }
 
+impl Drop for Rich {
+    fn drop(&mut self) {
+        if let Some(multi) = &self.multi
+            && let Ok(mut state) = self.state.lock()
+        {
+            for live in state.active.drain(..) {
+                if let Some(bar) = live.bar {
+                    bar.finish_and_clear();
+                    multi.remove(&bar);
+                }
+            }
+        }
+    }
+}
+
 fn visible_tail(active_count: usize) -> usize {
     if active_count <= 1 { 4 } else { 2 }
 }
@@ -304,6 +319,11 @@ impl Ui for Rich {
                 }
                 let lines = format_summary(theme, &state, *ok, message);
                 self.emit_lines(&mut state, &lines);
+                state.passed = 0;
+                state.failed.clear();
+                state.skipped = 0;
+                state.seconds = 0;
+                state.started_at = None;
             }
             Event::Error { message } => {
                 let wrapped = wrap(message, theme.line_width().saturating_sub(8));

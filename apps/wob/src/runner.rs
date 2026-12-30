@@ -21,6 +21,9 @@ pub struct Script {
     pub env: Vec<(&'static str, String)>,
     /// Exact command to run this task again alone.
     pub rerun: Option<String>,
+    /// A job without a script of its own: a line with FAIL in its `results.txt` counts as a failure, except for the
+    /// checks named here, with their reasons.
+    pub only_job: Option<Vec<(String, String)>>,
 }
 
 impl Script {
@@ -31,6 +34,7 @@ impl Script {
             args,
             env: Vec::new(),
             rerun: None,
+            only_job: None,
         }
     }
 
@@ -82,7 +86,16 @@ impl Script {
             writeln!(log, "{line}")?;
             ui.emit(&Event::Output { task, line: &line });
         }
-        let ok = child.wait()?.success();
+        let mut ok = child.wait()?.success();
+        if let Some(known) = &self.only_job {
+            let text = fs::read(run_dir.join("out/results.txt")).unwrap_or_default();
+            let text = String::from_utf8_lossy(&text).replace(['\0', '\u{feff}'], "");
+            for line in judge(&text, known) {
+                ok &= !line.starts_with("FAIL");
+                writeln!(log, "{line}")?;
+                ui.emit(&Event::Output { task, line: &line });
+            }
+        }
         stop::unwatch(child.id());
         // They are large, and the logs say what happened. KEEP=1 leaves them for a closer look.
         if env::var_os("KEEP").is_none() {
@@ -97,6 +110,29 @@ impl Script {
         });
         Ok(ok)
     }
+}
+
+/// The failures of a job. A known one that does not fail any more is one too, so that the list stays true.
+fn judge(results: &str, known: &[(String, String)]) -> Vec<String> {
+    let is = |line: &str, word: &str, name: &str| {
+        let rest = line.strip_prefix(word).map(str::trim_start);
+        let rest = rest.and_then(|rest| rest.strip_prefix(name));
+        rest.is_some_and(|rest| rest.is_empty() || rest.starts_with("  "))
+    };
+    let mut told = Vec::new();
+    for line in results.lines().filter(|line| line.starts_with("FAIL")) {
+        if !known.iter().any(|(name, _)| is(line, "FAIL", name)) {
+            told.push(line.to_owned());
+        }
+    }
+    for (name, why) in known {
+        told.push(if results.lines().any(|line| is(line, "FAIL", name)) {
+            format!("known: {name}: {why}")
+        } else {
+            format!("FAIL  {name}  no longer fails, so take it off the list in test.toml")
+        });
+    }
+    told
 }
 
 /// Removes the virtual disks in a run's folder, and in the folders inside it.
@@ -166,6 +202,18 @@ mod tests {
             .map(|entry| entry.unwrap().file_name())
             .collect();
         assert_eq!(left, ["serial.log"]);
+    }
+
+    #[test]
+    fn only_a_known_failure_is_no_failure() {
+        let known = [("chkdsk".to_owned(), "see docs/x.md".to_owned())];
+        let judge = |results| super::judge(results, &known).join("; ");
+        let good = "known: chkdsk: see docs/x.md";
+        assert_eq!(judge("PASS  one\nFAIL  chkdsk  exit 3"), good);
+        let new = judge("FAIL  chkdsk  exit 3\nFAIL  chkdsk two  no");
+        assert_eq!(new, format!("FAIL  chkdsk two  no; {good}"));
+        assert!(judge("PASS  chkdsk  ").starts_with("FAIL  chkdsk  no longer"));
+        assert!(judge("").starts_with("FAIL  chkdsk  no longer"));
     }
 
     #[test]

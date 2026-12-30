@@ -187,7 +187,7 @@ fn run_test(project: &Project, test: &Test, side: &Side, extra: &[String]) -> Re
     let vm = side.vm()?;
     let record = Recorder::default();
     let _lane = Lane::wait(project, &record)?;
-    let mut script = test::script(project, test, vm, extra);
+    let mut script = test::script(project, test, vm, extra)?;
     script.task += &format!(" {}", side.name);
     let ok = script.run(project, &record)?;
     if stop::requested() {

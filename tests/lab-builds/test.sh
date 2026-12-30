@@ -92,6 +92,7 @@ loaders() { [ "$(wc -l <"$LAB/loaders")" = "$1" ] || fail "$2"; }
 build -ready first
 build -five fifth
 BUILD=ready DRIVER_NAME=btrfs-swap.sys update || fail "no prepared VM: $(cat "$TMP/log")"
+! swap ready || fail "it put a VM on top of itself"
 : >"$LAB/loaders"
 swap five || fail "no VM with a swapped driver: $(cat "$TMP/log")"
 loaders 0 "it wrote the same boot loader again"

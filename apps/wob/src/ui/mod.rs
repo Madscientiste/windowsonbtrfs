@@ -15,7 +15,7 @@ pub use record::Recorder;
 use crate::event::Event;
 
 /// One way to show what happens.
-pub trait Ui {
+pub trait Ui: Send + Sync {
     fn emit(&self, event: &Event);
 }
 
