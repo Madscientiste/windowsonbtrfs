@@ -25,6 +25,32 @@ public static class Label {
 '@
 function Marks($path) { (fsutil file queryEA $path 2>&1 | Select-String 'Ea Name: (.*)' | ForEach-Object { $_.Matches[0].Groups[1].Value.Trim() }) -join ' ' }
 
+# Windows gives such an app its own view of AppData through the filter bindflt, which must accept C:.
+function Try-OwnAppData {
+    $dir = 'C:\lab\own-appdata'
+    New-Item -ItemType Directory -Force $dir | Out-Null
+    Add-Type -OutputType WindowsApplication -OutputAssembly "$dir\app.exe" -TypeDefinition @'
+using System; using System.IO;
+static class App { static void Main() {
+    File.WriteAllText(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "wob-own.txt"), "x"); } }
+'@
+    Add-Type -AssemblyName System.Drawing
+    (New-Object Drawing.Bitmap 44, 44).Save("$dir\logo.png")
+    Copy-Item "$job\AppxManifest.xml" $dir
+    $key = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\AppModelUnlock'
+    New-Item $key -Force | Out-Null
+    Set-ItemProperty $key AllowDevelopmentWithoutDevLicense 1 -Type DWord # or Windows refuses a package without a signature
+    Add-AppxPackage -Register "$dir\AppxManifest.xml"
+    $family = (Get-AppxPackage WobOwnAppData).PackageFamilyName
+    Start-Process explorer.exe "shell:AppsFolder\$family!App"
+    $end = (Get-Date).AddSeconds(30)
+    while (-not (Test-Path "$env:LOCALAPPDATA\Packages\$family\LocalCache\Local\wob-own.txt")) {
+        Need (-not (Test-Path "$env:LOCALAPPDATA\wob-own.txt")) 'its file is in the AppData of everybody'
+        Need ((Get-Date) -lt $end) 'it wrote nothing in 30 seconds, so it did not start'
+        Start-Sleep 1
+    }
+}
+
 $id = 'Microsoft.WindowsTerminalPreview'
 # The label that the app service gives each file of a package that passed its check.
 $label = 'S-1-19-512-4096'
@@ -34,6 +60,7 @@ if (Test-Path "$job\check.txt") {
     Check 'the package is still there after a restart' { Need $p 'missing' }
     Check 'it is not flagged as changed after a restart' { Need ($p -and "$($p.Status)" -notmatch 'Modified|Tampered|NeedsRemediation') "$($p.Status)" }
     Check 'its program keeps the mark of the check' { Need ((Marks "$($p.InstallLocation)\WindowsTerminal.exe") -match 'APPXFICACHE') 'no mark' }
+    Check 'a packaged app gets its own AppData' { Try-OwnAppData }
     Say 'STORE done'
     return
 }

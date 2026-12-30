@@ -4925,24 +4925,6 @@ NTSTATUS write_file2(device_extension* Vcb, PIRP Irp, LARGE_INTEGER offset, void
     if (!wait && no_cache)
         return STATUS_PENDING;
 
-    if (no_cache && !paging_io && FileObject->SectionObjectPointer->DataSectionObject) {
-        IO_STATUS_BLOCK iosb;
-
-        ExAcquireResourceExclusiveLite(fcb->Header.PagingIoResource, true);
-
-        CcFlushCache(FileObject->SectionObjectPointer, &offset, *length, &iosb);
-
-        if (!NT_SUCCESS(iosb.Status)) {
-            ExReleaseResourceLite(fcb->Header.PagingIoResource);
-            ERR("CcFlushCache returned %08lx\n", iosb.Status);
-            return iosb.Status;
-        }
-
-        paging_lock = true;
-
-        CcPurgeCacheSection(FileObject->SectionObjectPointer, &offset, *length, false);
-    }
-
     if (paging_io) {
         if (!ExAcquireResourceSharedLite(fcb->Header.PagingIoResource, wait)) {
             Status = STATUS_PENDING;
@@ -4982,6 +4964,24 @@ NTSTATUS write_file2(device_extension* Vcb, PIRP Irp, LARGE_INTEGER offset, void
             goto end;
         } else
             acquired_fcb_lock = true;
+    }
+
+    // With the file's lock, which every read of a page needs too. So no old page can come back before the write ends.
+    if (no_cache && !paging_io && FileObject->SectionObjectPointer->DataSectionObject) {
+        IO_STATUS_BLOCK iosb;
+
+        CcFlushCache(FileObject->SectionObjectPointer, &offset, *length, &iosb);
+
+        if (!NT_SUCCESS(iosb.Status)) {
+            ERR("CcFlushCache returned %08lx\n", iosb.Status);
+            Status = iosb.Status;
+            goto end;
+        }
+
+        if (!CcPurgeCacheSection(FileObject->SectionObjectPointer, &offset, *length, false) && fcb->scans) {
+            Status = STATUS_PURGE_FAILED;
+            goto end;
+        }
     }
 
     newlength = fcb->ads ? fcb->adsdata.Length : fcb->inode_item.size;

@@ -1,0 +1,87 @@
+using System; using System.ComponentModel; using System.IO; using System.Runtime.InteropServices; using System.Threading;
+using Microsoft.Win32.SafeHandles;
+
+// One thread opens a large file again and again, so Defender scans it. Another changes the file through a handle that it
+// opened before.
+public static class Busy {
+    [DllImport("kernel32", SetLastError = true, CharSet = CharSet.Unicode)]
+    static extern SafeFileHandle CreateFileW(string name, uint access, uint share, IntPtr sa, uint how, uint flags, IntPtr t);
+    [DllImport("kernel32", SetLastError = true)]
+    static extern bool WriteFile(SafeFileHandle h, IntPtr data, int length, out int done, IntPtr o);
+    [DllImport("kernel32", SetLastError = true)]
+    static extern bool SetFilePointerEx(SafeFileHandle h, long to, IntPtr now, uint from);
+    [DllImport("kernel32", SetLastError = true)]
+    static extern bool SetEndOfFile(SafeFileHandle h);
+    [DllImport("kernel32", SetLastError = true)]
+    static extern bool DeviceIoControl(SafeFileHandle h, uint code, long[] input, int length, IntPtr o, int m, out int done, IntPtr ov);
+    [DllImport("kernel32")]
+    static extern IntPtr VirtualAlloc(IntPtr a, IntPtr n, uint type, uint protect);
+
+    const int Size = 48 << 20, Page = 4096;
+    public static int Opens, Changes;
+    static volatile bool stop;
+
+    static void Need(bool ok, string what) {
+        if (!ok) throw new Exception(what + ": " + new Win32Exception().Message);
+        Changes++;
+    }
+
+    // Returns the first error, or nothing.
+    public static string Run(string dir, int rounds) {
+        string path = Path.Combine(dir, "busy.exe");
+        IntPtr sevens = VirtualAlloc(IntPtr.Zero, (IntPtr)Page, 0x3000, 4);
+        for (int k = 0; k < Page; k++) Marshal.WriteByte(sevens, k, 7);
+        try { for (int round = 0; round < rounds; round++) Round(path, sevens, round); }
+        catch (Exception e) { return e.Message; }
+        return null;
+    }
+
+    static void Round(string path, IntPtr sevens, int round) {
+        var data = new byte[Size];
+        new Random(round).NextBytes(data);
+        data[0] = (byte)'M'; data[1] = (byte)'Z';
+        File.WriteAllBytes(path, data);
+        stop = false;
+        using (var direct = CreateFileW(path, 0xC0000000, 7, IntPtr.Zero, 3, 0x20000000, IntPtr.Zero)) {
+            if (direct.IsInvalid) throw new Exception("open: " + new Win32Exception().Message);
+            var reader = new Thread(() => {
+                while (!stop) {
+                    try { using (new FileStream(path, FileMode.Open, FileAccess.Read, (FileShare)7)) Interlocked.Increment(ref Opens); }
+                    catch (IOException) { }
+                }
+            });
+            reader.Start();
+            using (var cached = new FileStream(path, FileMode.Open, FileAccess.Read, (FileShare)7, 1))
+            try {
+                int n;
+                for (int i = 0; i < 20; i++) {
+                    long at = (1 + 3 * i) * Page; // near the start, which every scan reads
+                    Need(SetFilePointerEx(direct, at, IntPtr.Zero, 0) && WriteFile(direct, sevens, Page, out n, IntPtr.Zero), "write without the cache");
+                    Fill(data, at, 7);
+                    Same(cached, data, at);
+                    Thread.Sleep(round % 5);
+                    at += 2 * Page;
+                    // FSCTL_SET_ZERO_DATA
+                    Need(DeviceIoControl(direct, 0x980C8, new[] { at, at + Page }, 16, IntPtr.Zero, 0, out n, IntPtr.Zero), "zero a part");
+                    Fill(data, at, 0);
+                    Same(cached, data, at);
+                    Thread.Sleep(round % 5);
+                }
+                Need(SetFilePointerEx(direct, Size / 2, IntPtr.Zero, 0) && SetEndOfFile(direct), "shorten");
+            } finally { stop = true; reader.Join(); }
+        }
+        var now = File.ReadAllBytes(path);
+        if (now.Length != Size / 2) throw new Exception("the file has " + now.Length + " bytes");
+        for (int k = 0; k < now.Length; k++) if (now[k] != data[k]) throw new Exception("wrong content at " + k + " in round " + round);
+    }
+
+    // At once: later, Windows may have dropped an old page by itself.
+    static void Same(FileStream file, byte[] data, long at) {
+        var now = new byte[Page];
+        file.Position = at;
+        file.Read(now, 0, Page);
+        for (int k = 0; k < Page; k++) if (now[k] != data[at + k]) throw new Exception("a program still reads old content at " + (at + k));
+    }
+
+    static void Fill(byte[] data, long at, byte value) { for (int k = 0; k < Page; k++) data[at + k] = value; }
+}

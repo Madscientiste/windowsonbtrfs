@@ -30,6 +30,15 @@
 #define FSCTL_QUERY_VOLUME_CONTAINER_STATE CTL_CODE(FILE_DEVICE_FILE_SYSTEM, 228, METHOD_BUFFERED, FILE_ANY_ACCESS)
 #endif
 
+#ifndef FSCTL_SET_PURGE_FAILURE_MODE
+#define FSCTL_SET_PURGE_FAILURE_MODE CTL_CODE(FILE_DEVICE_FILE_SYSTEM, 156, METHOD_BUFFERED, FILE_ANY_ACCESS)
+#endif
+
+#ifndef SET_PURGE_FAILURE_MODE_ENABLED
+#define SET_PURGE_FAILURE_MODE_ENABLED 1
+#define SET_PURGE_FAILURE_MODE_DISABLED 2
+#endif
+
 #define DOTDOT ".."
 
 #define SEF_AVOID_PRIVILEGE_CHECK 0x08 // on MSDN but not in any header files(?)
@@ -2335,6 +2344,64 @@ static NTSTATUS zero_data(device_extension* Vcb, fcb* fcb, uint64_t start, uint6
     return STATUS_SUCCESS;
 }
 
+// Windows Defender maps a file to scan it, after this request. While it does, a change that the mapped pages would not
+// show must fail with STATUS_PURGE_FAILED. The filter manager then ends the scan and tries the change again.
+static NTSTATUS set_purge_failure_mode(PIRP Irp) {
+    PIO_STACK_LOCATION IrpSp = IoGetCurrentIrpStackLocation(Irp);
+    fcb* fcb = IrpSp->FileObject->FsContext;
+    NTSTATUS Status = STATUS_SUCCESS;
+    ULONG flags;
+
+    if (Irp->RequestorMode != KernelMode)
+        return STATUS_INVALID_PARAMETER;
+
+    if (fcb->type == BTRFS_FT_DIR && !fcb->ads)
+        return STATUS_FILE_IS_A_DIRECTORY;
+
+    if (IrpSp->Parameters.FileSystemControl.InputBufferLength < sizeof(ULONG) || !Irp->AssociatedIrp.SystemBuffer)
+        return STATUS_BUFFER_TOO_SMALL;
+
+    flags = *(ULONG*)Irp->AssociatedIrp.SystemBuffer;
+
+    // A shrink keeps size_lock until the cache has dropped the old pages. No scan may map them before.
+    ExAcquireResourceExclusiveLite(&fcb->nonpaged->size_lock, true);
+    ExAcquireResourceExclusiveLite(fcb->Header.Resource, true);
+
+    if (flags == SET_PURGE_FAILURE_MODE_ENABLED)
+        fcb->scans++;
+    else if (flags == SET_PURGE_FAILURE_MODE_DISABLED && fcb->scans)
+        fcb->scans--;
+    else
+        Status = STATUS_INVALID_PARAMETER;
+
+    ExReleaseResourceLite(fcb->Header.Resource);
+    ExReleaseResourceLite(&fcb->nonpaged->size_lock);
+
+    return Status;
+}
+
+// Whether this part of the file can change now: no scan has it, or its pages could be dropped first.
+static bool scan_lets_go(fcb* fcb, uint64_t start, uint64_t length) {
+    IO_STATUS_BLOCK iosb;
+    LARGE_INTEGER offset;
+
+    if (!fcb->scans)
+        return true;
+
+    // In parts, because the size is a ULONG here and 0 means the whole file.
+    for (uint64_t done = 0; done < length; done += 0x40000000) {
+        ULONG part = (ULONG)min(length - done, 0x40000000);
+
+        offset.QuadPart = start + done;
+        CcFlushCache(&fcb->nonpaged->segment_object, &offset, part, &iosb);
+
+        if (!NT_SUCCESS(iosb.Status) || !CcPurgeCacheSection(&fcb->nonpaged->segment_object, &offset, part, false))
+            return false;
+    }
+
+    return true;
+}
+
 static NTSTATUS set_zero_data(device_extension* Vcb, PFILE_OBJECT FileObject, void* data, ULONG length, PIRP Irp) {
     FILE_ZERO_DATA_INFORMATION* fzdi = data;
     NTSTATUS Status;
@@ -2417,6 +2484,11 @@ static NTSTATUS set_zero_data(device_extension* Vcb, PFILE_OBJECT FileObject, vo
     // As NTFS: nothing past the end of the file. zero_data would write there, past its buffer.
     offset = fzdi->FileOffset.QuadPart;
     beyond = min((uint64_t)fzdi->BeyondFinalZero.QuadPart, fcb->inode_item.size);
+
+    if (!scan_lets_go(fcb, offset, beyond - offset)) {
+        Status = STATUS_PURGE_FAILED;
+        goto end;
+    }
 
     ext = NULL;
     le = fcb->extents.Flink;
@@ -3976,6 +4048,11 @@ static NTSTATUS duplicate_extents(device_extension* Vcb, PFILE_OBJECT FileObject
 
     if (!FsRtlFastCheckLockForRead(&sourcefcb->lock, &ded->SourceFileOffset, &ded->ByteCount, 0, FileObject, PsGetCurrentProcess())) {
         Status = STATUS_FILE_LOCK_CONFLICT;
+        goto end;
+    }
+
+    if (!scan_lets_go(fcb, ded->TargetFileOffset.QuadPart, ded->ByteCount.QuadPart)) {
+        Status = STATUS_PURGE_FAILED;
         goto end;
     }
 
@@ -6365,6 +6442,7 @@ static bool needs_file(uint32_t type) {
         case FSCTL_QUERY_ALLOCATED_RANGES:
         case FSCTL_DUPLICATE_EXTENTS_TO_FILE:
         case FSCTL_CHECK_FOR_SECTION:
+        case FSCTL_SET_PURGE_FAILURE_MODE:
         case FSCTL_BTRFS_GET_FILE_IDS:
         case FSCTL_BTRFS_CREATE_SUBVOL:
         case FSCTL_BTRFS_CREATE_SNAPSHOT:
@@ -6683,6 +6761,10 @@ NTSTATUS fsctl_request(PDEVICE_OBJECT DeviceObject, PIRP* Pirp, uint32_t type) {
         case FSCTL_CREATE_USN_JOURNAL:
             WARN("STUB: FSCTL_CREATE_USN_JOURNAL\n");
             Status = STATUS_INVALID_DEVICE_REQUEST;
+            break;
+
+        case FSCTL_SET_PURGE_FAILURE_MODE:
+            Status = set_purge_failure_mode(Irp);
             break;
 
         case FSCTL_READ_FILE_USN_DATA:

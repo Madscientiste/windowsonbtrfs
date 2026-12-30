@@ -192,6 +192,10 @@ static NTSTATUS set_symlink(PIRP Irp, file_ref* fileref, fcb* fcb, ccb* ccb, REP
     LARGE_INTEGER offset, time;
     struct btrfs_timespec now;
 
+    // The write of the target would fail, after the old content is gone.
+    if (fcb->scans)
+        return STATUS_PURGE_FAILED;
+
     if (rdb->ReparseTag == IO_REPARSE_TAG_SYMLINK) {
         UNICODE_STRING subname;
         ULONG minlen, len;
