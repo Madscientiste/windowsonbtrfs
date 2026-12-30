@@ -12,12 +12,9 @@ tell_trouble
 DISK="${1:?usage: linux-vm.sh DISK.qcow2 SCRIPT [OUT]}"
 [ "$DISK" = prepare ] || SCRIPT="${2:?usage: linux-vm.sh DISK.qcow2 SCRIPT [OUT]}"
 CACHE="$LAB/cache/linux-vm-2"
-if [ ! -f "$CACHE/base.cpio" ]; then
+make_linux() {
+    [ ! -f "$CACHE/base.cpio" ] || return 0
     mkdir -p "$CACHE"
-    exec 9>"$CACHE/lock" # another run may be making it now
-    flock 9
-fi
-if [ ! -f "$CACHE/base.cpio" ]; then
     docker run --rm --cpus 2 -v "$CACHE:/out" debian:trixie bash -euc '
         cd /tmp
         apt-get update -qq
@@ -34,8 +31,8 @@ if [ ! -f "$CACHE/base.cpio" ]; then
         cp k/boot/vmlinuz-* /out/vmlinuz
         mv /out/base.cpio.new /out/base.cpio
         chown '"$(id -u):$(id -g)"' /out/*'
-fi
-exec 9>&-
+}
+[ -f "$CACHE/base.cpio" ] || one_at_a_time linux-vm-2 make_linux
 [ "$DISK" != prepare ] || exit 0
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT

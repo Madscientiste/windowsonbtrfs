@@ -5,9 +5,13 @@ use crate::event::Event;
 
 /// Shows nothing, and keeps what a script said. For scripts that run side by side.
 #[derive(Default)]
-pub struct Recorder {
+pub struct Recorder<'a> {
     said: RefCell<Vec<Said>>,
+    waiting: Option<&'a Waiting<'a>>,
 }
+
+/// Hears why a script does not start yet.
+pub type Waiting<'a> = dyn Fn(&str) + Sync + 'a;
 
 enum Said {
     Started(String),
@@ -20,7 +24,23 @@ enum Said {
     },
 }
 
-impl Recorder {
+impl<'a> Recorder<'a> {
+    /// `waiting` hears at once why a script does not start yet.
+    pub fn new(waiting: &'a Waiting<'a>) -> Self {
+        Self {
+            waiting: Some(waiting),
+            ..Self::default()
+        }
+    }
+
+    /// What it heard, for another thread.
+    pub fn kept(self) -> Recorder<'static> {
+        Recorder {
+            said: self.said,
+            waiting: None,
+        }
+    }
+
     pub fn lines(&self) -> Vec<String> {
         let line = |said: &Said| match said {
             Said::Output(line) => Some(line.clone()),
@@ -64,7 +84,7 @@ impl Recorder {
     }
 }
 
-impl Ui for Recorder {
+impl Ui for Recorder<'_> {
     fn emit(&self, event: &Event) {
         let said = match *event {
             Event::Started { task } => Said::Started(task.into()),
@@ -80,6 +100,14 @@ impl Ui for Recorder {
                 seconds,
                 log: log.into(),
             },
+            Event::Item {
+                kind: "queue",
+                summary,
+                ..
+            } => {
+                self.waiting.inspect(|waiting| waiting(summary));
+                return;
+            }
             _ => return,
         };
         self.said.borrow_mut().push(said);

@@ -38,13 +38,14 @@ pass there runs again alone, so no other test can be to blame. `replay` finds th
 [The page of the tests](../../tests/README.md#several-tests-in-one-windows) has the rules.
 
 **A disk that is almost full:** no VM starts with less than 25 GB free. For a limit on the lab as a whole, write it in
-GB in `.lab/disk-limit`, with the other folders that count. The worktrees always count. Example: `120 /home/me/scratch`.
+GB in `.lab/disk-limit`, with the other folders that count. The worktrees always count, and each folder must exist.
+Example: `120 /home/me/scratch`.
 
 **When 4 VMs run already:** a test waits for its turn, because more VMs at once make tests fail for no real reason. VMs
 that were started without `wob` count too. The first in line gets the next free place.
 
-`hard-cut` does not wait for places for its extra Linux VMs, so the computer can go over 4. While they run, they count
-for everyone who waits.
+A test that starts more VMs of its own waits for a place for each of them, with `vms` in its `test.toml`. Example:
+`vms = 3` for `hard-cut`.
 
 `VNC=20` in front of a command gives its VM a screen number of 20 or higher.
 

@@ -511,18 +511,27 @@ fn a_fail_line_of_a_job_fails_the_test() {
     assert!(text.contains("FAILED"), "{text}");
 
     // The same failure, on purpose. That is only true on btrfs, and only with a page that says why.
-    let known = format!("{about}known = [\"two: left out, see docs/why.md\"]\n");
-    repository.write("tests/job-bad/test.toml", &known);
+    let known = |says| {
+        let known = "\n[[known]]\ncheck = \"two\"\npage = \"docs/why.md\"\n";
+        let known = format!("{about}{known}says = \"{says}\"\n");
+        repository.write("tests/job-bad/test.toml", &known);
+    };
+    known("it broke");
     repository.write(".lab/vms/win11-btrfs/freeldr.ini", "");
     let (code, text) = repository.wob(&["test", "job-bad", "--once"]);
     assert_eq!(code, Some(2), "{text}");
-    assert!(text.contains("no page in docs"), "{text}");
+    assert!(text.contains("a page in docs"), "{text}");
     repository.write("docs/why.md", "");
     let (code, text) = repository.wob(&["test", "job-bad", "--once"]);
     assert_eq!(code, Some(0), "{text}");
-    assert!(text.contains("known: two: left out"), "{text}");
+    assert!(text.contains("known: two: it broke"), "{text}");
     let ntfs = ["test", "job-bad", "--once", "--vm", "win11"];
     assert_eq!(repository.wob(&ntfs).0, Some(1));
+
+    known("something else");
+    let (code, text) = repository.wob(&["test", "job-bad", "--once"]);
+    assert_eq!(code, Some(1), "{text}");
+    assert!(text.contains("FAIL  two  it broke"), "{text}");
 }
 
 fn sharing(repository: &Repository, name: &str, says: &str) {
@@ -666,10 +675,17 @@ fn tests_that_share_a_windows_prove_a_fix_without_wrong_blame() {
 fn nothing_starts_on_a_full_computer() {
     let repository = Repository::new();
     repository.write(".lab/big", &"x".repeat(3 << 20));
-    repository.write(".lab/disk-limit", "1000 /no/such/folder\n");
+    let limit = |text: &str| repository.write(".lab/disk-limit", text);
+    limit("1000 /tmp\n");
     let (code, text) = repository.wob(&["test", "other"]);
     assert_eq!(code, Some(0), "{text}");
 
+    limit("1000 /no/such/folder\n");
+    let (code, text) = repository.wob(&["test", "other"]);
+    assert_eq!(code, Some(2), "{text}");
+    assert!(text.contains("the folder /no/such/folder"), "{text}");
+
+    limit("1000 /tmp\n");
     let (code, text) = repository.start(&["test", "other"], &[("WOB_FREE_GB", "9999999")]);
     assert_eq!(code, Some(2), "{text}");
     assert!(text.contains("a run needs 9999999 GB"), "{text}");
