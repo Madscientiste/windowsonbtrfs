@@ -82,6 +82,7 @@ impl Script {
         ui.emit(&Event::Started {
             task,
             log: &log_text,
+            rerun: self.rerun.as_deref(),
         });
         let mut shown = Vec::new();
         for line in BufReader::new(reader).split(b'\n') {
@@ -91,7 +92,11 @@ impl Script {
             if self.show_output && !line.trim().is_empty() {
                 shown.push(line.clone());
             }
-            ui.emit(&Event::Output { task, line: &line });
+            ui.emit(&Event::Output {
+                task,
+                log: &log_text,
+                line: &line,
+            });
         }
         let ok = child.wait()?.success();
         stop::unwatch(child.id());

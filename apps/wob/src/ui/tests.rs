@@ -3,7 +3,7 @@ use console::measure_text_width;
 use super::{
     Ui,
     rich::Rich,
-    theme::{Badge, Theme, duration},
+    theme::{Badge, Theme, duration, sanitize},
     use_rich,
 };
 use crate::{
@@ -13,56 +13,71 @@ use crate::{
 
 #[test]
 fn durations_are_short() {
-    assert_eq!(duration(9), "9s");
-    assert_eq!(duration(60), "1m 00s");
-    assert_eq!(duration(754), "12m 34s");
+    assert_eq!(
+        (duration(9), duration(60), duration(754)),
+        ("9s".into(), "1m 00s".into(), "12m 34s".into())
+    );
 }
 
 #[test]
 fn theme_badges_and_leaders_fit_60_and_120_columns() {
     for width in [60, 120] {
-        let theme = Theme::new(width, false);
-        assert_eq!(theme.badge(Badge::Pass), "[PASS]");
-        assert_eq!(theme.badge(Badge::Fail), "[FAIL]");
-        let line = format!("  {}", theme.leader_line("[PASS]  test boot", "14s"));
-        assert!(measure_text_width(&line) <= width, "{line:?}");
-        assert!(!line.contains('\x1b'));
+        let t = Theme::new(width, false);
+        assert_eq!(
+            (t.badge(Badge::Pass), t.badge(Badge::Fail)),
+            ("[PASS]".into(), "[FAIL]".into())
+        );
+        let line = format!("  {}", t.leader_line("[PASS]  test boot", "14s"));
+        assert!(
+            measure_text_width(&line) <= width && !line.contains('\x1b'),
+            "{line:?}"
+        );
     }
     assert_eq!(
-        super::theme::sanitize("\x1b[2J\x1b[31mok\x07\tnow\r"),
-        "ok now"
+        sanitize("\x1b[2J\x1b[31mok\x07\tnow\nnext\r"),
+        "ok now next"
     );
-    assert!(!use_rich(true, Some("dumb")));
-    assert!(use_rich(true, Some("xterm-256color")));
-    assert!(!use_rich(false, Some("xterm-256color")));
+    assert!(
+        !use_rich(true, Some("dumb"))
+            && use_rich(true, Some("xterm"))
+            && !use_rich(false, Some("xterm"))
+    );
 }
 
 #[test]
 fn json_keeps_event_names_and_adds_task_log_and_rerun() {
-    let started = serde_json::to_value(Event::Started {
-        task: "test boot",
-        log: ".lab/logs/boot.log",
+    let s = serde_json::to_value(Event::Started {
+        task: "t",
+        log: "a.log",
+        rerun: Some("r"),
     })
     .unwrap();
-    assert_eq!(started["event"], "started");
-    assert_eq!(started["log"], ".lab/logs/boot.log");
-    let out = serde_json::to_value(Event::Output {
-        task: "test boot",
+    let o = serde_json::to_value(Event::Output {
+        task: "t",
+        log: "a.log",
         line: "ok",
     })
     .unwrap();
-    assert_eq!(out["event"], "output");
-    assert_eq!(out["task"], "test boot");
-    let fin = serde_json::to_value(Event::Finished {
-        task: "test boot",
+    let f = serde_json::to_value(Event::Finished {
+        task: "t",
         ok: false,
         seconds: 12,
-        log: ".lab/logs/boot.log",
-        rerun: Some("cargo wob test boot --mine"),
+        log: "a.log",
+        rerun: Some("r"),
     })
     .unwrap();
-    assert_eq!(fin["event"], "finished");
-    assert_eq!(fin["rerun"], "cargo wob test boot --mine");
+    assert_eq!(
+        (s["event"].as_str(), s["log"].as_str(), s["rerun"].as_str()),
+        (Some("started"), Some("a.log"), Some("r"))
+    );
+    assert_eq!(
+        (o["event"].as_str(), o["task"].as_str(), o["log"].as_str()),
+        (Some("output"), Some("t"), Some("a.log"))
+    );
+    assert_eq!(
+        (f["event"].as_str(), f["rerun"].as_str()),
+        (Some("finished"), Some("r"))
+    );
 }
 
 fn render_test_list(theme: Theme) -> String {
@@ -175,7 +190,9 @@ fn render_prove(theme: Theme) -> String {
                     ".lab/logs/new-def-1.log".into(),
                 ),
                 (
-                    Outcome::Unclear("QEMU exit 137 (124 means the run timed out)".into()),
+                    Outcome::Unclear(
+                        "\x1b[2JQEMU exit 137 (124 means the run timed out)\x07".into(),
+                    ),
                     ".lab/logs/new-def-2.log".into(),
                 ),
             ],
@@ -193,106 +210,88 @@ fn render_prove(theme: Theme) -> String {
 }
 
 fn assert_fits(text: &str, width: usize) {
-    for line in text.lines() {
-        let got = measure_text_width(line);
-        assert!(
-            got <= width,
-            "line exceeded {width} columns ({got}): {line:?}"
-        );
+    for l in text
+        .lines()
+        .filter(|l| !l.contains("  log ") && !l.contains("  again ") && !l.contains("cargo wob "))
+    {
+        let got = measure_text_width(l);
+        assert!(got <= width, "line exceeded {width} columns ({got}): {l:?}");
     }
-    assert!(!text.contains('\x1b'));
+    assert!(!text.contains('\x1b') && !text.contains('\x07'));
 }
 
 #[test]
 fn live_and_failure_screens_fit_60_and_120_columns() {
-    for width in [60, 120] {
-        let list = render_test_list(Theme::new(width, false));
-        assert_fits(&list, width);
+    let cmd = "cargo wob test power-cut --vm win11-btrfs-old -- 10 'two  words' 'a much longer argument here'";
+    for w in [60, 80, 120] {
+        let list = render_test_list(Theme::new(w, false));
+        assert_fits(&list, w);
         assert!(list.contains("quick  No VM") && list.contains("shrink-while-reading"));
-
-        let ui = Rich::captured(Theme::new(width, false));
-        ui.emit(&Event::Started {
-            task: "test boot",
-            log: ".lab/logs/ok.log",
-        });
-        ui.emit(&Event::Finished {
-            task: "test boot",
-            ok: true,
-            seconds: 14,
-            log: ".lab/logs/ok.log",
-            rerun: None,
-        });
-        ui.emit(&Event::Started {
-            task: "test defender",
-            log: ".lab/logs/def.log",
-        });
-        ui.emit(&Event::Output {
-            task: "test defender",
-            line: "waiting for scan",
-        });
-        ui.set_elapsed("test defender", 19);
-        ui.emit(&Event::Started {
-            task: "test power-cut",
-            log: ".lab/logs/pc.log",
-        });
-        for line in [
-            "line 1: preparing disk",
-            "line 2: booting VM",
-            "T PASS  0 FAIL so far",
-            "starting VM on VNC :3",
-            "cut 4 of 10: power cut",
-            "checking 12 saved files",
-            "error: FAIL: file hash mismatch after cut 4",
-            "\x1b[2Jexpected sha256 9f84a2c1, got 00000000",
-            "leaving logs in .lab/runs/pc",
-        ] {
-            ui.emit(&Event::Output {
-                task: "test power-cut",
-                line,
-            });
-        }
-        ui.emit(&Event::Finished {
-            task: "test power-cut",
-            ok: false,
-            seconds: 48,
-            log: ".lab/logs/pc.log",
-            rerun: Some("cargo wob test power-cut --mine -- 10"),
-        });
+        let ui = Rich::captured(Theme::new(w, false));
+        let start = |task, log, rerun| ui.emit(&Event::Started { task, log, rerun });
+        let out = |task, log, line| ui.emit(&Event::Output { task, log, line });
+        let fin = |task, ok, seconds, log, rerun| {
+            ui.emit(&Event::Finished {
+                task,
+                ok,
+                seconds,
+                log,
+                rerun,
+            })
+        };
+        start("test boot", "ok.log", None);
+        fin("test boot", true, 14, "ok.log", None);
+        start("test def", "def.log", None);
+        out("test def", "def.log", "waiting");
+        ui.set_elapsed("test def", 19);
+        start("test pc", "pc.log", Some(cmd));
+        let sample = "l1\nl2\nT PASS  0 FAIL so far\nl4\nl5\nl6\nerror: FAIL: mismatch\n\x1b[2Jsha256 bad\nl9";
+        sample.lines().for_each(|l| out("test pc", "pc.log", l));
+        fin("test pc", false, 48, "pc.log", Some(cmd));
         ui.emit(&Event::Summary {
             ok: false,
-            message: "1 passed, 1 failed: power-cut",
+            message: "1 passed, 1 failed: pc",
         });
-        let text = ui.snapshot();
-        assert_fits(&text, width);
-        assert!(!text.contains(".lab/logs/ok.log") && text.contains("... 3 earlier lines in log"));
+        let t = ui.snapshot();
+        assert_fits(&t, w);
+        assert!(!t.contains("ok.log") && !t.contains("0 FAIL") && !t.contains("FAIL: mismatch"));
         assert!(
-            text.contains("file hash mismatch after cut 4") && !text.contains("FAIL: file hash")
+            t.contains("mismatch")
+                && t.contains("... 3 earlier lines in log")
+                && t.contains("Failed:")
         );
-        assert!(text.contains("1 passed, 1 failed: power-cut") && text.contains("Failed:"));
+        assert!(
+            t.lines().any(|l| l.contains(cmd)),
+            "command broken at {w}:\n{t}"
+        );
     }
 }
 
 #[test]
 fn prove_screen_fits_60_and_120_columns() {
-    for width in [60, 120] {
+    let want_cmd = "cargo wob prove power-cut --ntfs --before main --times 3";
+    for width in [60, 80, 120] {
         let text = render_prove(Theme::new(width, false));
         assert_fits(&text, width);
-        assert!(text.contains("[PROVEN]      rename-across-dirs"));
-        assert!(text.contains("[FAIL]        power-cut"));
-        assert!(text.contains("[UNCLEAR]     defender"));
+        assert!(
+            text.contains("[PROVEN]      rename-across-dirs")
+                && text.contains("[FAIL]        power-cut")
+                && text.contains("[UNCLEAR]     defender")
+        );
         assert!(
             text.contains("FAIL 2/3") && text.contains("PASS 3/3") && text.contains("UNCLEAR 1/2")
         );
         assert!(text.contains("QEMU exit 137") && !text.contains("FAIL: file hash"));
         assert!(
-            text.contains("cargo wob prove power-cut")
-                && text.contains("--before main")
-                && text.contains("--times 3")
+            text.lines().any(|l| l.contains(want_cmd)),
+            "prove again broken at {width}:\n{text}"
         );
-        if width == 120 {
-            assert!(text.contains("cargo wob prove power-cut --ntfs --before main --times 3"));
-        }
     }
+    let colored = render_prove(Theme::new(80, true));
+    assert!(
+        !colored.contains("\x1b[2J") && !colored.contains('\x07'),
+        "control codes leaked in prove:\n{colored:?}"
+    );
 }
 
 #[test]
@@ -302,7 +301,7 @@ fn dump_screens() {
     std::fs::create_dir_all(&dir).unwrap();
     for (name, render) in [
         ("03-test-list", render_test_list as fn(Theme) -> String),
-        ("06-prove-table", render_prove as fn(Theme) -> String),
+        ("06-prove", render_prove as fn(Theme) -> String),
     ] {
         for (tag, width) in [("wide", 100), ("narrow", 60)] {
             std::fs::write(
