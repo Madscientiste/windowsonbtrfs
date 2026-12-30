@@ -38,7 +38,7 @@ fn after(code: &str, button: &str) -> Vec<Event> {
 /// The answer when the last start of the loader ended with this step.
 fn loader_answer(last: &str) -> Report {
     made(
-        vec![loader(57, "14:03:21", DONE), loader(58, "19:40:02", last)],
+        vec![loader(1, "14:03:21", DONE), loader(2, "19:40:02", last)],
         good_start(),
         false,
     )
@@ -59,18 +59,12 @@ fn a_loader_that_did_not_finish() {
     );
     assert_eq!(
         loader_answer("stopped: no disk.").answer,
-        "Our boot loader gave up: no disk."
+        "The last start ended in our boot loader, with this message: no disk."
     );
 }
 
 #[test]
 fn ends_that_are_no_failure_or_not_known() {
-    let report = loader_answer("waiting for a choice");
-    assert_eq!(
-        report.answer,
-        "The last start ended in the boot menu. That is no failure."
-    );
-    assert_eq!(report.starts[0].outcome, Outcome::Menu);
     let report = loader_answer("log pauses here: the block is full");
     assert_eq!(
         report.answer,
@@ -91,8 +85,8 @@ fn a_crash_is_told_after_windows_runs_again() {
     let report = made(vec![], after("126", "0"), true);
     assert_eq!(
         report.answer,
-        "The last start went well, but the one before did not. \
-         Windows crashed on 30 December at 14:12: 0x7E (SYSTEM_THREAD_EXCEPTION_NOT_HANDLED)."
+        "The last start went well, but an earlier one did not. \
+         Windows crashed some time after 14:12 on 30 December: 0x7E (SYSTEM_THREAD_EXCEPTION_NOT_HANDLED)."
     );
     assert_eq!(report.about, Some(1));
     assert!(report.note.unwrap().contains("not the driver"));
@@ -106,7 +100,7 @@ fn a_power_loss_gets_no_made_up_cause() {
     assert!(
         report
             .answer
-            .ends_with("Windows stopped without a shutdown on 30 December at 14:12.")
+            .ends_with("Windows stopped without a shutdown some time after 14:12 on 30 December.")
     );
     assert!(!report.sure && report.note.unwrap().contains("a blue screen"));
     let report = made(vec![], after("0", "134111111111111111"), true);
@@ -118,33 +112,155 @@ fn a_power_loss_gets_no_made_up_cause() {
     );
 }
 
+/// Two starts that the loader saw too.
+fn both() -> Vec<LoaderStart> {
+    vec![loader(1, "14:03:21", DONE), loader(2, "14:20:02", DONE)]
+}
+
 #[test]
 fn a_good_start_with_and_without_problems() {
-    let report = made(vec![], [good_start(), begin("13:20:10")].concat(), true);
+    let report = made(both(), [good_start(), begin("13:20:10")].concat(), true);
     assert_eq!(report.answer, "Nothing went wrong in the last start.");
+    assert!(report.sure && report.outcome == Outcome::Good);
     let bad = event("13:21:00", "disk", 7, &[]);
-    let report = made(
-        vec![],
-        [good_start(), begin("13:20:10"), vec![bad.clone()]].concat(),
-        true,
-    );
+    let events = [good_start(), begin("13:20:10"), vec![bad.clone()]].concat();
     assert_eq!(
-        report.answer,
+        made(both(), events, true).answer,
         "The last start went well, but Windows reported 1 problem."
     );
     // The good start before had it too.
     let first = [begin("13:03:30"), vec![bad.clone(), shutdown("13:10:00")]].concat();
-    let again = Event {
-        time: at("13:21:00"),
-        ..bad
-    };
-    let report = made(
-        vec![],
-        [first, begin("13:20:10"), vec![again]].concat(),
-        true,
-    );
+    let report = made(both(), [first, begin("13:20:10"), vec![bad]].concat(), true);
     assert_eq!(report.answer, "Nothing went wrong in the last start.");
     assert!(report.starts[0].problems[0].usual);
+}
+
+#[test]
+fn without_the_loaders_log_nothing_is_called_good() {
+    let events = [good_start(), begin("13:20:10")].concat();
+    let gap = vec![loader(1, "14:03:21", DONE), loader(3, "14:20:02", DONE)];
+    let no_other = vec![loader(7, "14:20:02", DONE)];
+    for (log, running) in [
+        (vec![], true),
+        (vec![], false),
+        (gap, true),
+        (no_other, true),
+    ] {
+        let given = log.is_empty();
+        let events = if running {
+            events.clone()
+        } else {
+            good_start()
+        };
+        let report = made(log, events, running);
+        assert!(
+            !report.sure && report.outcome == Outcome::Unknown,
+            "{report:?}"
+        );
+        assert!(
+            report
+                .answer
+                .contains("another start can have stopped there")
+        );
+        let help = report.note.is_some_and(|n| n.contains("--boot-log FILE"));
+        assert_eq!(help, given);
+    }
+}
+
+#[test]
+fn the_newest_part_of_the_loaders_log_is_damaged() {
+    let mut starts = put_together(both(), [good_start(), begin("13:20:10")].concat(), false);
+    starts.push(Start {
+        end: End::Damaged,
+        ..Start::default()
+    });
+    let report = report(&starts, vec![], None, &TimeZone::UTC, &Private::default());
+    assert_eq!(report.answer, "We don't know how the last start ended.");
+    assert!(!report.sure && report.outcome == Outcome::Unknown);
+}
+
+#[test]
+fn a_visit_to_the_menu_does_not_hide_the_start_before() {
+    let menu = |number| loader(number, "19:50:00", "left the menu");
+    let one = loader(1, "14:03:21", DONE);
+    let froze = loader(2, "19:40:02", "still busy with: linking file 47");
+    let report = made(vec![one.clone(), froze, menu(3)], good_start(), false);
+    assert_eq!(
+        report.answer,
+        "The last start ended in the boot menu. The start on 30 December at 19:40 froze in the boot loader, \
+         which was busy with: linking file 47."
+    );
+    assert_eq!((report.about, report.outcome), (Some(1), Outcome::Stopped));
+
+    let report = made(vec![one.clone(), menu(2)], good_start(), false);
+    assert_eq!(
+        report.answer,
+        "The last start ended in the boot menu. Nothing went wrong in the one before."
+    );
+
+    // The menu came between a crash and the start that tells about it.
+    let log = vec![
+        one,
+        loader(2, "14:15:00", "left the menu"),
+        loader(3, "14:20:02", DONE),
+    ];
+    let report = made(log, after("126", "0"), true);
+    assert!(
+        report
+            .answer
+            .contains("an earlier one did not. Windows crashed")
+    );
+    assert_eq!((report.about, report.outcome), (Some(2), Outcome::Crashed));
+
+    let report = made(vec![menu(1)], vec![], false);
+    assert_eq!(
+        report.answer,
+        "The last start ended in the boot menu. That is no failure."
+    );
+}
+
+#[test]
+fn a_step_of_the_loader_that_failed_is_told_too() {
+    let mut log = both();
+    log[1].errors = vec!["start_with_microsoft returned EFI_LOAD_ERROR".into()];
+    let events = [good_start(), begin("13:20:10")].concat();
+    let report = made(log.clone(), events.clone(), true);
+    assert_eq!(
+        report.answer,
+        "The last start went well, but Microsoft's loader failed, so ours started Windows \
+         (start_with_microsoft returned EFI_LOAD_ERROR)."
+    );
+    assert!(
+        report.starts[0]
+            .answer
+            .contains("Microsoft's loader failed")
+    );
+    log[1].errors = vec!["set_graphics_mode returned EFI_UNSUPPORTED".into()];
+    let answer = made(log, events, true).answer;
+    assert!(answer.contains("a step of our boot loader failed (set_graphics_mode"));
+}
+
+#[test]
+fn a_crash_that_two_starts_can_have_is_not_sure() {
+    let mut events = begin("13:03:30");
+    events.extend(begin("14:20:10"));
+    events.push(event("14:20:11", POWER, 41, &[("BugcheckCode", "239")]));
+    let mut log = both();
+    log.push(loader(3, "15:20:00", DONE));
+    let report = made(log, events, true);
+    assert_eq!((report.about, report.outcome), (Some(2), Outcome::Crashed));
+    assert!(!report.sure && report.note.unwrap().contains("from that one too"));
+}
+
+#[test]
+fn the_time_zone_is_told() {
+    let zone = |seconds| {
+        let zone = TimeZone::fixed(jiff::tz::Offset::from_seconds(seconds).unwrap());
+        report(&[], vec![], None, &zone, &Private::default()).time_zone
+    };
+    assert_eq!(zone(0), "UTC");
+    assert_eq!(zone(3600), "UTC+1");
+    assert_eq!(zone(-12600), "UTC-3:30");
 }
 
 #[test]
