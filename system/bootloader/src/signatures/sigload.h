@@ -12,6 +12,9 @@
 
 bool sig_secure_boot();
 
+// Whether the firmware knows Secure Boot at all, also when it is off.
+bool sig_has_secure_boot();
+
 // A line for the tests, on the serial port.
 void sig_serial(const char* line);
 

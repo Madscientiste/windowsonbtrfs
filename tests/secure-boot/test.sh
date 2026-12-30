@@ -3,7 +3,9 @@
 # 1. A good Windows must start.
 # 2. Windows makes a driver without a signature inside a boot driver, and asks for test mode. It must start
 #    again: the loader finds the driver in a catalog, and ignores test mode, however it is spelled.
-# 3. Linux changes one byte of a boot driver. The loader must refuse to start.
+#    Windows must say that Secure Boot is on.
+# 3. The firmware turns Secure Boot off. Windows must start in test mode, and say that Secure Boot is off.
+# 4. Linux changes one byte of a boot driver, with Secure Boot on again. The loader must refuse to start.
 # Usage: tests/secure-boot/test.sh VM      (a VM from tools/lab/secure-boot.sh, or from tests/install with SECURE_BOOT=1)
 # The screen of the refusal goes in the run's folder. The VM's disks are removed at the end.
 set -euo pipefail
@@ -48,6 +50,25 @@ for word in TESTSIGNING X=TESTSIGNING; do
     grep -aq "^LOADER-SIGNATURES ignored $word\$" "$RUN/good-serial.txt" || die "FAIL: the loader did not say it ignored $word"
 done
 
+# says START ON: whether Windows reported in that start that Secure Boot is on (1) or off (0).
+says() {
+    local firmware=False
+    [ "$2" = 0 ] || firmware=True
+    grep "^$1 state:" "$RUN/options.txt" || die "FAIL: Windows did not report its $1 start"
+    grep -q "^$1 state: firmware=$firmware registry=$2 status=0 enabled=$2 capable=1\$" "$RUN/options.txt" ||
+        die "FAIL: Windows does not say what the firmware says about Secure Boot"
+}
+says second 1
+
+fw_vars() { uvx --quiet --from virt-firmware==26.12.1 virt-fw-vars --inplace "$RUN/vm/vars.fd" "$@" 2>/dev/null; }
+fw_vars --set-false SecureBootEnable
+"$ROOT/tools/lab/vm.sh" again "$RUN/vm" >>"$RUN/vm.log" 2>&1 || die "FAIL: Windows did not start with Secure Boot off; see $RUN/vm.log"
+tr -d '\0\r' <"$RUN/vm/out/options.txt" >"$RUN/options.txt"
+says third 0
+grep -i '^third:.*TESTSIGNING' "$RUN/options.txt" || die "FAIL: Windows did not start in test mode with Secure Boot off"
+fw_vars --sb
+echo "3. with Secure Boot off: a normal start in test mode"
+
 "$ROOT/tools/lab/linux-vm.sh" "$RUN/vm/disk.qcow2" "$HERE/change.sh" >"$RUN/linux.log" 2>&1 || true
 grep -a '^CHANGED' "$RUN/linux.log" || die "Linux did not change the driver; see $RUN/linux.log"
 
@@ -66,4 +87,4 @@ grep -aE 'LOADER-SIGNATURES (refused|checked=)' "$RUN/changed-serial.txt" || die
 ! grep -aq 'LOADER-SIGNATURES checked=' "$RUN/changed-serial.txt" || die "FAIL: Windows started from a changed driver"
 grep -aq 'LOADER-SIGNATURES refused disk.sys: the file was changed' "$RUN/changed-serial.txt" ||
     die "FAIL: the loader stopped for another reason"
-echo "3. PASS: the changed driver was refused (screen: $RUN/refused.png)"
+echo "4. PASS: the changed driver was refused (screen: $RUN/refused.png)"

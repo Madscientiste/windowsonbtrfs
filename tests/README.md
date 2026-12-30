@@ -122,8 +122,9 @@ with `KEEP=1` to look at the disks. A test makes small disks on top of a base VM
   find its files as they were.
 - **`secure-boot/test.sh VM`:** needs a VM with Secure Boot on, and tests our own loader. A good Windows must start. Then
   Windows asks for test mode, and the loader must ignore that. Windows also makes a driver without a
-  signature inside a boot driver, and the loader must find it in a catalog. Last, Linux changes one
-  byte of a boot driver, and the loader must refuse to start.
+  signature inside a boot driver, and the loader must find it in a catalog. Windows must say that Secure Boot is on,
+  and say that it is off after the firmware turned it off. Last, Linux changes one byte of a boot driver, and the
+  loader must refuse to start.
 - **`full-disk/job`:** fills the disk. Windows must say that there is no space, keep the
   older files, and work again after a delete.
 - **`snapshot/test.sh VM`:** takes snapshots, breaks Windows on purpose, then picks a

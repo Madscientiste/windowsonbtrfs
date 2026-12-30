@@ -104,6 +104,8 @@ typedef struct {
     uint8_t system_hive_log1[0x6b38];
     uint8_t system_hive_log2[0x6b38];
 
+    LOADER_PARAMETER_CI_EXTENSION_24H2 code_integrity;
+
     union {
         uint8_t bgc;
         BOOT_GRAPHICS_CONTEXT_V1 bgc_v1;
@@ -501,6 +503,7 @@ static std::optional<extension_block_variant> find_extension_block(loader_store*
 }
 
 static GUID boot_identifier;
+static bool signer_choice_made;
 
 static bool parse_guid(const wchar_t* s, GUID guid) {
     static const uint8_t order[] = { 3, 2, 1, 0, 5, 4, 7, 6, 8, 9, 10, 11, 12, 13, 14, 15 };
@@ -755,6 +758,31 @@ static EFI_STATUS initialize_extension_block(loader_store* store, T& extblock, u
     return EFI_SUCCESS;
 }
 
+// Tells Windows whether the firmware has Secure Boot on. Windows makes its SecureBoot\State key from it.
+template<typename T>
+static void report_secure_boot(loader_store* store, T& extblock, uint16_t build) {
+    if constexpr (requires { T::KernelLargeStackSize; }) {
+        auto& ci = store->code_integrity;
+
+        // With this block, ci.dll writes CustomKernelSignerLockedEnabled = 0 when that value is missing. Microsoft's
+        // loader would then refuse our driver, also with our policy on the boot partition.
+        if (build != WIN11_BUILD_24H2 || !signer_choice_made || !sig_has_secure_boot())
+            return;
+
+        // What the kernel and ci.dll use without this block.
+        ci.CodeIntegrityOptions = 6;
+        ci.WhqlEnforcementDate = 0x1d0c991830f4000;
+        // We load no list of revoked drivers. With 0 or 1, ci.dll would save an empty date for it.
+        ci.CurrentRevocationListType = 2;
+        ci.SecureBootPolicySize = sizeof(ci.SecureBootPolicy);
+        ci.SecureBootPolicy.Version = 2;
+        ci.SecureBootPolicy.Flags = sig_secure_boot() ? 9 : 8;
+
+        extblock.CodeIntegrityData = (LOADER_PARAMETER_CI_EXTENSION*)&ci;
+        extblock.CodeIntegrityDataSize = sizeof(ci);
+    }
+}
+
 static void fix_list_mapping(LIST_ENTRY* list, LIST_ENTRY* mappings) {
     LIST_ENTRY* le = list->Flink;
 
@@ -942,6 +970,12 @@ static void fix_extension_block_mapping(T& extblock, LIST_ENTRY* mappings) {
     if constexpr (requires { T::BgContext; }) {
         if (extblock.BgContext)
             extblock.BgContext = find_virtual_address(extblock.BgContext, mappings);
+    }
+
+    if constexpr (requires { T::CodeIntegrityData; }) {
+        if (extblock.CodeIntegrityData)
+            extblock.CodeIntegrityData =
+                (LOADER_PARAMETER_CI_EXTENSION*)find_virtual_address(extblock.CodeIntegrityData, mappings);
     }
 
     if constexpr (requires { T::AttachedHives; })
@@ -2108,6 +2142,15 @@ static EFI_STATUS load_errata_inf(EFI_BOOT_SERVICES* bs, EFI_REGISTRY_HIVE* hive
     return Status;
 }
 
+// Whether Windows already wrote down if it accepts drivers that the owner of this PC signed.
+static bool has_signer_choice(EFI_REGISTRY_HIVE* hive, HKEY ccs) {
+    HKEY key;
+    uint32_t value, length = sizeof(value), type;
+
+    return !EFI_ERROR(hive->FindKey(hive, ccs, L"Control\\CI\\Protected", &key)) &&
+           !EFI_ERROR(hive->QueryValue(hive, key, L"CustomKernelSignerLockedEnabled", &value, &length, &type));
+}
+
 static EFI_STATUS load_registry(EFI_BOOT_SERVICES* bs, EFI_FILE_HANDLE system32, EFI_REGISTRY_PROTOCOL* reg,
                                 void** data, uint32_t* size, LIST_ENTRY* images, LIST_ENTRY* drivers, LIST_ENTRY* mappings,
                                 void** va, uint16_t version, uint16_t build, EFI_FILE_HANDLE windir, LIST_ENTRY* core_drivers,
@@ -2244,6 +2287,8 @@ static EFI_STATUS load_registry(EFI_BOOT_SERVICES* bs, EFI_FILE_HANDLE system32,
     Status = load_errata_inf(bs, hive, ccs, windir, version);
     if (EFI_ERROR(Status))
         print_error("load_errata_inf", Status);
+
+    signer_choice_made = has_signer_choice(hive, ccs);
 
     Status = hive->StealData(hive, data, size);
     if (EFI_ERROR(Status)) {
@@ -4143,6 +4188,7 @@ static EFI_STATUS boot(EFI_HANDLE image_handle, EFI_BOOT_SERVICES* bs, EFI_FILE_
 
     std::visit([&](auto&& e) {
         Status = initialize_extension_block(store, *e, version, build, revision);
+        report_secure_boot(store, *e, build);
     }, extension_block);
 
     if (EFI_ERROR(Status)) {
