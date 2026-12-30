@@ -32,6 +32,9 @@ pub struct WindowsStart {
     pub clock: Option<DateTime>,
     /// False when the log begins in the middle of this start.
     pub whole: bool,
+    /// When Windows wrote its last event of this start.
+    pub last: Timestamp,
+    /// In the order in which Windows wrote them. The clock can be set back in between.
     pub events: Vec<Event>,
 }
 
@@ -147,19 +150,18 @@ fn windows_starts(events: Vec<Event>) -> Vec<WindowsStart> {
     for (event, owner) in events.into_iter().zip(owner) {
         groups[owner].push(event);
     }
-    for (number, mut events) in groups.into_iter().enumerate() {
-        events.sort_by_key(|e| e.time);
-        let whole = number > 0;
+    for (number, events) in groups.into_iter().enumerate() {
         let first = events.iter().find(|e| is_first(e)).or(events.first());
-        if let Some(began) = first.map(|e| e.time) {
-            let clock = events.iter().find(|e| e.is(BOOT, 238)).and_then(clock);
-            starts.push(WindowsStart {
-                began,
-                clock,
-                whole,
-                events,
-            });
-        }
+        let (Some(first), Some(last)) = (first, events.last()) else {
+            continue;
+        };
+        starts.push(WindowsStart {
+            began: first.time,
+            clock: events.iter().find(|e| e.is(BOOT, 238)).and_then(clock),
+            whole: number > 0,
+            last: last.time,
+            events,
+        });
     }
     starts
 }
