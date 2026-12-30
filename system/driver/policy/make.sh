@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# Make the policy that tells Microsoft's boot loader to trust our btrfs driver while Secure Boot is on.
+# Make the policy that tells Microsoft's boot loader to trust the btrfs driver while Secure Boot is on.
 # Usage: system/driver/policy/make.sh TEMPLATE DRIVER_CERT KEY.key KEY.crt OUT_DIR
 #   TEMPLATE: the file that template.ps1 made in Windows
 #   DRIVER_CERT: the certificate that signs btrfs.sys
 #   KEY: the PC's own Secure Boot platform key, and its certificate
 # Output: OUT_DIR/{6D0A7F15-2B43-4C9E-8F61-0E57B294D83C}.cip, for EFI/Microsoft/Boot/CiPolicies/Active on the
-# boot partition. Our loader looks for that name, so keep it.
+# boot partition. The boot loader looks for that name, so keep it.
 #
 # Windows' own tool writes the format of TEMPLATE, and it only runs on Windows. Two hashes in it stand for the
 # certificates, and this script fills them in.

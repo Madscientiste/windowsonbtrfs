@@ -5,7 +5,7 @@
 # It changes nothing in Windows. It only writes to the folder of -Out.
 param([Parameter(Mandatory)][string]$Out)
 $ErrorActionPreference = 'Stop'
-# Our loader looks for this number, so keep it.
+# The boot loader looks for this number, so keep it.
 $id = '{6D0A7F15-2B43-4C9E-8F61-0E57B294D83C}'
 New-Item -ItemType Directory -Force $Out | Out-Null
 $Out = (Resolve-Path $Out).ProviderPath
@@ -33,7 +33,7 @@ function Add-Signer([string]$Id, [string]$Name, [string]$Digit) {
     [void](Add-Element $signer 'CertRoot' @{ Type = 'TBS'; Value = $Digit * 64 })
 }
 Add-Signer 'ID_SIGNER_POLICY' 'The key that signs this policy' '1'
-Add-Signer 'ID_SIGNER_BTRFS' 'The certificate of our btrfs driver' '2'
+Add-Signer 'ID_SIGNER_BTRFS' 'The certificate of the btrfs driver' '2'
 [void](Add-Element $root.SelectSingleNode("*[local-name()='UpdatePolicySigners']") 'UpdatePolicySigner' @{ SignerId = 'ID_SIGNER_POLICY' })
 # 131 is Windows' number for drivers.
 $drivers = $root.SelectSingleNode("//*[local-name()='SigningScenario'][@Value='131']//*[local-name()='AllowedSigners']")

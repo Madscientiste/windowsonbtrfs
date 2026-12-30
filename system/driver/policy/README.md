@@ -15,18 +15,24 @@ inside your Windows. So you make your own, in a few minutes.
 
 ## Before you start
 
+- **Find your BitLocker recovery key first.** BitLocker is the disk encryption of Windows, and many computers have it on
+  without asking. After a change of the Secure Boot keys, or when Secure Boot goes on or off, another Windows on this
+  computer can ask for that key. Without it, the files of that Windows are lost. Check it for each Windows: `manage-bde
+  -protectors -get C:` shows the key, as administrator. Write it down on paper, or keep it on another device.
+- **Your Linux must be signed too.** With Secure Boot on, a Linux whose boot loader is not signed no longer starts.
 - **I tried this in virtual machines,** also with memory integrity on. On my laptop, Secure Boot is on too, but Windows
   starts there through my own loader, without this policy.
 - **It counts for every Windows on the computer.** The firmware remembers the policy. As long as Secure Boot is on,
   another Windows also refuses drivers that neither Microsoft nor you signed.
-- **Don't delete the policy file while Secure Boot is on.** No Windows on that computer starts then, the other ones
-  included. The way out is to turn Secure Boot off and start a Windows once.
+- **Don't delete the policy file while Secure Boot is on.** In my tests, another Windows on the same computer no longer
+  started then. The way out was to turn Secure Boot off and start that Windows once.
 - **You need** Linux with `openssl`, `osslsigncode`, `xxd`, `python3` and `mtools`, and any Windows 11 for step 3.
 
 ## 1. Make your keys
 
 There are three: the platform key (PK), the key exchange key (KEK), and the key for programs (db). Do you already have
-your own, for example from `sbctl`? Then use those.
+your own? Then use those, and change the file names in the commands below. For example, `sbctl` calls them `PK/PK.key`
+and `PK/PK.pem`. I have not tried keys that `sbctl` made.
 
 ```sh
 mkdir -p keys
@@ -47,6 +53,7 @@ certificates in the list too, because Microsoft's loader and many graphics cards
 cargo wob build driver
 cargo wob build bootloader
 mkdir -p wob/loader
+rm -f wob/loader/*.efi
 for name in quibble btrfs; do
     osslsigncode sign -h sha256 -certs keys/db.crt -key keys/db.key -in ".lab/bootloader/$name.efi" -out "wob/loader/$name.efi"
 done
@@ -72,7 +79,8 @@ It changes nothing in that Windows. It takes Microsoft's example and makes four 
 - **Two more certificates count:** the one that signs the driver, and the one that signs the policy itself. Their
   places are still empty.
 
-The result is `C:\policy\template.bin`. Copy it to your Linux. Don't share it, because most of it is Microsoft's.
+The result is `C:\policy\template.bin`. Copy it to your Linux. Don't share it, nor the `policy.xml` beside it, because
+most of both is Microsoft's.
 
 With the test lab, one command does this step in a virtual machine: `tools/lab/policy-template.sh win11`. It writes
 `.lab/cache/policy/template.bin`.
@@ -87,10 +95,17 @@ system/driver/policy/make.sh template.bin .lab/cache/test-signing/cert.pem keys/
 
 ## 5. Install
 
-1. Put the folder `wob` on the USB stick. On a Ventoy stick, copy it to the top of the big partition. For the stick's
+1. Get Windows 11 from Microsoft, and build the stick:
+
+   ```sh
+   tools/lab/fetch-windows.sh 11
+   cargo wob build installer
+   ```
+
+2. Put the folder `wob` on the USB stick. On a Ventoy stick, copy it to the top of the big partition. For the stick's
    own image, run `mcopy -o -s -i .lab/installer/stick.img@@1M wob ::/` before you write it.
-2. Turn Secure Boot **off**, and [install Windows](../../../apps/installer/README.md).
-3. When the installer is done, turn Secure Boot **on**, before Windows starts for the first time.
+3. Turn Secure Boot **off**, and [install Windows](../../../apps/installer/README.md).
+4. When the installer is done, turn Secure Boot **on**, before Windows starts for the first time.
 
 **That first start decides.** Windows then writes in its registry whether it accepts such a policy. The value is
 `CustomKernelSignerLockedEnabled`, under `HKLM\SYSTEM\CurrentControlSet\Control\CI\Protected`: 1 is yes, and 0 is no.
@@ -100,7 +115,8 @@ When the policy is missing at that moment, or Secure Boot is off, Windows refuse
 
 - **Error `0xc0000428` with `btrfs.sys`:** Windows refused the driver, so it did not accept the policy. "Backup start"
   in the boot menu still starts Windows.
-- **The other Windows doesn't start any more:** turn Secure Boot off and start it once. It then forgets the policy.
+- **The other Windows doesn't start any more:** turn Secure Boot off and start it once. The firmware then
+  forgets the policy. If it asks for a BitLocker recovery key, that is the key from the top of this page.
 - **Windows sees an empty policy:** the signature must have format version 1, and `openssl` writes version 3. `make.sh`
   repairs that, so use it instead of signing by hand.
 
