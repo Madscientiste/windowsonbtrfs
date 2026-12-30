@@ -17,7 +17,7 @@ use crate::{
     shared::Shared,
     stop,
     timeline::Answer,
-    ui::{Recorder, Ui},
+    ui::{Recorder, Ui, Waiting},
 };
 
 /// What a test showed, with a second try after a failure.
@@ -162,17 +162,17 @@ fn side_by_side(
     let mut shown = vec![Vec::new(); groups.len()];
     let mut error = None;
     let broken = AtomicBool::new(false);
-    let work = |(index, group): (usize, &&[&Test])| {
+    let work = |(index, group): (usize, &&[&Test]), waiting: &Waiting| {
         if broken.load(Ordering::SeqCst) {
             return None;
         }
-        let record = Recorder::default();
+        let record = Recorder::new(waiting);
         let done = run_group(project, &record, group, vm, args);
         broken.fetch_or(done.is_err(), Ordering::SeqCst);
-        Some((index, record, done))
+        Some((index, record.kept(), done))
     };
     let items = groups.iter().enumerate().collect();
-    lanes::each(args.jobs, items, work, |done| {
+    lanes::each(ui, args.jobs, items, work, |done| {
         let Some((index, record, done)) = done else {
             return;
         };
@@ -230,7 +230,7 @@ fn run_group(
         seconds: None,
     };
     let answers = {
-        let _lane = Lane::wait(project, ui)?;
+        let _lane = Lane::wait(project, ui, 1)?;
         together.run(project, ui)?.answers
     };
     let alone = |(test, answer): (&&Test, Answer)| {
@@ -244,7 +244,7 @@ fn run_group(
             Answer::Failed(_) if args.once => Ok(Shown::Failed),
             Answer::Failed(_) => {
                 let task = format!("test {} alone", test.name);
-                let _lane = Lane::wait(project, ui)?;
+                let _lane = Lane::wait(project, ui, 1)?;
                 match start(project, ui, test, &task, vm, &args.extra)?.0 {
                     true => Ok(Shown::SecondTry),
                     false => Ok(Shown::Failed),
@@ -269,7 +269,7 @@ fn run_one(
         // The quick tests start no VM.
         let _lane = match test.about.layer {
             Layer::Quick => None,
-            _ => Some(Lane::wait(project, ui)?),
+            _ => Some(Lane::wait(project, ui, test.about.vms)?),
         };
         let (ok, _) = start(project, ui, test, task, vm, &args.extra)?;
         if stop::requested() {

@@ -5,7 +5,7 @@ mod rich;
 
 use std::io::{IsTerminal, stdout};
 
-pub use record::Recorder;
+pub use record::{Recorder, Waiting};
 
 use crate::event::Event;
 
