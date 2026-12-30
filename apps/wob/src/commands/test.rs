@@ -1,9 +1,13 @@
+use std::fs::File;
+
 use anyhow::{Result, bail};
 use clap::ValueEnum;
 
 use crate::{
+    builds,
     cli::TestArgs,
     event::Event,
+    lanes::Lane,
     project::{Layer, Project, Test},
     runner::Script,
     stop,
@@ -17,17 +21,30 @@ pub fn run(project: &Project, ui: &dyn Ui, args: &TestArgs) -> Result<bool> {
             let Some(test) = tests.iter().find(|test| test.name == *name) else {
                 bail!("there is no test named {name}. `wob test` lists them");
             };
-            if let (Some(needs), true) = (&test.about.needs, args.extra.is_empty()) {
-                bail!("this test needs {needs}: wob test {name} -- {needs}");
+            test.check_extra(&args.extra)?;
+            if args.mine && !test.uses_vm() {
+                bail!("{name} takes no VM, so --mine would change nothing");
             }
-            run_one(project, ui, test, args)
+            let (vm, _lock) = choose_vm(project, ui, args)?;
+            run_one(project, ui, test, &vm, args)
         }
-        (None, Some(layer)) => run_layer(project, ui, &tests, layer, args),
+        (None, Some(layer)) => {
+            let (vm, _lock) = choose_vm(project, ui, args)?;
+            run_layer(project, ui, &tests, layer, &vm, args)
+        }
         (None, None) => {
             list(ui, &tests);
             Ok(true)
         }
     }
+}
+
+/// The VM of the tests, and the lock that keeps it.
+fn choose_vm(project: &Project, ui: &dyn Ui, args: &TestArgs) -> Result<(String, File)> {
+    if args.mine {
+        return builds::mine(project, ui, &args.vm);
+    }
+    Ok((args.vm.clone(), builds::keep(project, &args.vm)?))
 }
 
 fn list(ui: &dyn Ui, tests: &[Test]) {
@@ -56,6 +73,7 @@ fn run_layer(
     ui: &dyn Ui,
     tests: &[Test],
     layer: Layer,
+    vm: &str,
     args: &TestArgs,
 ) -> Result<bool> {
     let mut passed = 0;
@@ -66,7 +84,7 @@ fn run_layer(
                 task: &test.name,
                 reason: &format!("it needs {needs}"),
             });
-        } else if run_one(project, ui, test, args)? {
+        } else if run_one(project, ui, test, vm, args)? {
             passed += 1;
         } else {
             failed.push(test.name.as_str());
@@ -90,23 +108,31 @@ fn run_layer(
     Ok(failed.is_empty())
 }
 
-fn run_one(project: &Project, ui: &dyn Ui, test: &Test, args: &TestArgs) -> Result<bool> {
-    let own_script = test.dir.join("test.sh");
-    let has_script = own_script.is_file();
-    if !has_script || test.about.args.iter().any(|arg| arg.contains("{vm}")) {
-        project.check_vm(&args.vm)?;
+fn run_one(project: &Project, ui: &dyn Ui, test: &Test, vm: &str, args: &TestArgs) -> Result<bool> {
+    if test.uses_vm() {
+        project.check_vm(vm)?;
     }
-    let (script, mut script_args) = if has_script {
-        (own_script, fill_in(&test.about.args, &args.vm))
-    } else {
-        let job = test.dir.join("job").to_string_lossy().into_owned();
-        (
-            project.root.join("tools/lab/vm.sh"),
-            vec!["run".into(), args.vm.clone(), job],
-        )
+    // The quick tests start no VM.
+    let _lane = match test.about.layer {
+        Layer::Quick => None,
+        _ => Some(Lane::wait(project, ui)?),
     };
-    script_args.extend_from_slice(&args.extra);
-    Script::new(format!("test {}", test.name), script, script_args).run(project, ui)
+    script(project, test, vm, &args.extra).run(project, ui)
+}
+
+fn script(project: &Project, test: &Test, vm: &str, extra: &[String]) -> Script {
+    let (script, mut args) = match test.own_script() {
+        Some(script) => (script, fill_in(&test.about.args, vm)),
+        None => {
+            let job = test.dir.join("job").to_string_lossy().into_owned();
+            (
+                project.root.join("tools/lab/vm.sh"),
+                vec!["run".into(), vm.into(), job],
+            )
+        }
+    };
+    args.extend_from_slice(extra);
+    Script::new(format!("test {}", test.name), script, args)
 }
 
 fn fill_in(args: &[String], vm: &str) -> Vec<String> {

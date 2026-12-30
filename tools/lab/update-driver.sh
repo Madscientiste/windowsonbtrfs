@@ -2,6 +2,7 @@
 # Make a base VM that uses our build of the btrfs driver, on top of one from tests/install/test.sh or tools/lab/to-btrfs.sh.
 # Usage: tools/lab/update-driver.sh VM   (needs system/driver/build.sh and system/bootloader/build.sh first)
 # BUILD=NAME takes the driver and the loader that were built with the same BUILD.
+# DRIVER_DIR and LOADER_DIR take them from other folders.
 # Output: base VM named VM-patched, or VM-NAME with BUILD=NAME. It only stores its difference with VM, so keep both.
 # With BUILD=NAME, running it again replaces that VM.
 set -euo pipefail
@@ -10,10 +11,10 @@ VM="${1:?usage: update-driver.sh VM}"
 BASE="$LAB/vms/$VM"
 NEW_VM="$VM-${BUILD:-patched}"
 DST="$LAB/vms/$NEW_VM"
-SYS="$LAB/winbtrfs${BUILD:+-$BUILD}/btrfs.sys"
+SYS="${DRIVER_DIR:-$LAB/winbtrfs${BUILD:+-$BUILD}}/btrfs.sys"
 [ -f "$BASE/freeldr.ini" ] || die "$VM has no freeldr.ini, so it does not start from btrfs"
 [ -f "$SYS" ] || die "no driver at $SYS: run ${BUILD:+BUILD=$BUILD }system/driver/build.sh first"
-LOADER="$LAB/bootloader${BUILD:+-$BUILD}/quibble.efi"
+LOADER="${LOADER_DIR:-$LAB/bootloader${BUILD:+-$BUILD}}/quibble.efi"
 [ -f "$LOADER" ] || die "no boot loader at $LOADER: run ${BUILD:+BUILD=$BUILD }system/bootloader/build.sh first"
 can_replace "$NEW_VM"
 
