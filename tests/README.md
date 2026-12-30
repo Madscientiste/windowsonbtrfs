@@ -85,6 +85,8 @@ With `prove`, a test that only fails beside others is "unclear", and never a pro
 group. When only the group fails, it leaves out tests until no smaller group fails. The order, the seed and the seconds
 stay the same. The timing never does, so each try runs twice. `--times 5` tries more.
 
+A run before a release still gives each test its own Windows.
+
 ## Several tests in one power cut
 
 A test with `cuts = 3` in its `test.toml` wants 3 power cuts. `Change` then writes until the power goes, and `Check` looks
@@ -99,7 +101,8 @@ fewer cuts than another one ends earlier. The number after `--` is the number of
 
 The disk is checked after every cut. What a test leaves behind is not compared here.
 
-A run before a release still gives each test its own Windows.
+`transactions-cut` stays alone. It saves the whole drive all the time, which empties the driver's log. The other tests need
+that log on the disk when the power goes.
 
 ## What each test does
 
@@ -140,7 +143,7 @@ A run before a release still gives each test its own Windows.
   first with a file open on it, then with nothing open. Windows must not crash and must show the drive again.
   By default Windows takes the disk offline. With `usb` or `nvme`, QEMU pulls it out, and the result records that
   Windows shows no drive for a two-partition btrfs on a hot-plug disk.
-- **`reserved-space/test.sh VM`:** a program can reserve space for a file before it writes. The test makes 90
+- **`reserved-space`:** a program can reserve space for a file before it writes. The test makes 90
   such files, deletes them, and cuts the power while some are still open. The disk check must find no lost
   space, right after the cut and after the next start.
 - **`boot/job`:** runs in a Windows that boots from btrfs. It checks that `C:` is Btrfs, and
@@ -155,7 +158,7 @@ A run before a release still gives each test its own Windows.
   must run after a restart. Run it on the NTFS VM too: Microsoft's own loader passes.
 - **`features/job`:** tries the file features that Windows programs use, then Windows'
   own repair and install tools. Run it on the NTFS VM too, to know which failures are normal.
-- **`power-cut/test.sh VM [CUTS]`:** stops the VM dead while it writes, starts it again, and
+- **`power-cut`:** stops the VM dead while it writes, starts it again, and
   checks that no file Windows had called safe is lost. It is milder than a real power cut: writes that the
   disk still had in its own memory are kept.
 - **`hard-cut/test.sh VM [CUTS]`:** closer to a real power cut. It records every write of a VM once, then cuts that recording
@@ -215,7 +218,7 @@ A run before a release still gives each test its own Windows.
 - **`wsl/test.sh VM`:** installs WSL 2 with Ubuntu, and Docker Desktop. Linux and a container write big files and
   many small ones. Windows restarts in between, and every file must be whole. The host downloads the installers
   once (1.4 GB), so the VM needs no internet. Run it on the NTFS VM too, to compare the times.
-- **`safe-write-cut/test.sh VM [CUTS]`:** three programs overwrite parts of their files, and
+- **`safe-write-cut`:** three programs overwrite parts of their files, and
   Windows confirms each write as safe. The power is cut, and every confirmed write must still be there.
   When a cut leaves the driver's log on the disk, a real Linux kernel replays that log on a copy. It has
   to find the same writes.

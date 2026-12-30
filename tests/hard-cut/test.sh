@@ -18,8 +18,7 @@ FROM="${RECORDING:-$RUN}"
 
 record() {
     mkdir -p "$RUN/job"
-    cp "$SAFE/job/"* "$RUN/job/"
-    echo 0 >"$RUN/job/round.txt"
+    cp "$HERE/job/run.ps1" "$SAFE/SafeWrites.cs" "$RUN/job/"
     RECORD=1 RUN_DIR="$RUN/vm" "$ROOT/tools/lab/vm.sh" run "$VM" "$RUN/job" >"$RUN/vm.log" 2>&1 &
     local vm=$! watch t
     until [ -s "$RUN/vm/writes.raw" ] && [ -e "$RUN/vm/serial.log" ]; do
@@ -108,12 +107,12 @@ entry=$((first + (RANDOM * 32768 + RANDOM) % (last - first + 1)))
 "$ROOT/tools/lab/lose-writes.sh" "$FROM/vm" "$entry" "$entry"
 mv "$FROM/vm/cut-$entry.qcow2" "$FROM/vm/disk.qcow2"
 safe_at "$entry" >"$RUN/windows-safe.txt"
-for file in round.txt last.txt; do echo 1 | mcopy -o -i "$FROM/vm/job.img@@1M" - "::/job/$file"; done
+echo 1 | mcopy -o -i "$FROM/vm/job.img@@1M" - ::/job/last.txt
 mdel -i "$FROM/vm/job.img@@1M" ::/job/done 2>/dev/null || true # an earlier test of this recording left it
 mcopy -o -i "$FROM/vm/job.img@@1M" "$RUN/windows-safe.txt" ::/job/safe.txt
 "$ROOT/tools/lab/vm.sh" again "$FROM/vm" >"$RUN/windows.log" 2>&1 || die "FAIL: Windows did not finish, see $RUN/windows.log"
 tr -d '\r' <"$FROM/vm/serial.log" >"$RUN/windows-serial.log"
 grep -aq '^CHECK-DONE' "$RUN/windows-serial.log" || die "FAIL: Windows did not check its files, see $RUN/windows-serial.log"
-! grep -aE '^(BAD|ERROR)' "$RUN/windows-serial.log" || die "FAIL: Windows lost or damaged a safe write"
+! grep -aE '^FAIL' "$RUN/windows-serial.log" || die "FAIL: Windows lost or damaged a safe write"
 "$ROOT/tools/lab/check-disk.sh" "$FROM/vm/disk.qcow2" >"$RUN/windows-check.txt" 2>&1 || die "FAIL: btrfs check after Windows, see $RUN/windows-check.txt"
 echo "PASS: $CUTS cuts, $logs with a log on the disk, and Windows started after one more"

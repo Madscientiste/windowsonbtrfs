@@ -1,2 +1,3 @@
 summary = "Cut the power during small safe writes"
 layer = "damage"
+cuts = 4
