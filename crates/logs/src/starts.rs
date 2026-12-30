@@ -305,11 +305,13 @@ fn bad_end(events: &[Event]) -> Option<End> {
     if power.is_none() && !events.iter().any(|e| e.is(EVENT_LOG, 6008)) {
         return None;
     }
-    let button = power
-        .and_then(|e| e.get("PowerButtonTimestamp"))
-        .and_then(number);
+    let field = |name| power.and_then(|e| e.get(name));
+    let pressed = field("PowerButtonTimestamp")
+        .and_then(number)
+        .is_some_and(|time| time != 0);
+    let held = field("LongPowerButtonPressDetected") == Some("true");
     Some(End::Cut {
-        power_button: button.is_some_and(|b| b != 0),
+        power_button: pressed || held,
         during_shutdown: false,
     })
 }
