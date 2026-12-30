@@ -1191,33 +1191,6 @@ static_assert(offsetof(LOADER_PARAMETER_EXTENSION_WIN81, OfflineCrashdumpConfigu
 
 typedef struct _LOADER_PARAMETER_CI_EXTENSION LOADER_PARAMETER_CI_EXTENSION;
 
-// _LOADER_PARAMETER_CI_EXTENSION of kernel 26100, from its public symbols. The padding is not filled in by us.
-typedef struct {
-    uint32_t CodeIntegrityOptions;
-    uint32_t Flags;
-    uint64_t WhqlEnforcementDate;
-    uint8_t padding1[0x2c];
-    uint32_t SecureBootPolicyOffset; // counted from SecureBootPolicy
-    uint32_t SecureBootPolicySize;
-    uint8_t padding2[0x24];
-    uint32_t CurrentRevocationListType;
-    uint8_t padding3[0x1c];
-    // SeSecureBootRegisterPolicy reads this. The fields that stay 0 say that there is no policy.
-    struct {
-        uint32_t Version;
-        uint32_t Flags; // 1: Secure Boot is on, 8: the firmware has it
-        uint32_t PolicyOffset;
-        uint32_t PolicySize;
-        uint32_t ManifestOffset;
-        uint32_t ManifestSize;
-    } SecureBootPolicy;
-} LOADER_PARAMETER_CI_EXTENSION_24H2;
-
-static_assert(offsetof(LOADER_PARAMETER_CI_EXTENSION_24H2, WhqlEnforcementDate) == 0x8, "LOADER_PARAMETER_CI_EXTENSION_24H2 WhqlEnforcementDate");
-static_assert(offsetof(LOADER_PARAMETER_CI_EXTENSION_24H2, SecureBootPolicyOffset) == 0x3c, "LOADER_PARAMETER_CI_EXTENSION_24H2 SecureBootPolicyOffset");
-static_assert(offsetof(LOADER_PARAMETER_CI_EXTENSION_24H2, CurrentRevocationListType) == 0x68, "LOADER_PARAMETER_CI_EXTENSION_24H2 CurrentRevocationListType");
-static_assert(offsetof(LOADER_PARAMETER_CI_EXTENSION_24H2, SecureBootPolicy) == 0x88, "LOADER_PARAMETER_CI_EXTENSION_24H2 SecureBootPolicy");
-
 #pragma pack(push,1)
 
 typedef struct {

@@ -222,6 +222,17 @@ The order matters:
 3. Turn it **on** before Windows starts for the first time. Windows decides at that start whether it accepts
    the policy.
 
+Windows then knows that Secure Boot is on. Its own update task can change the lists of trusted and blocked keys in
+the firmware, as on any PC. Those lists count for every system on the computer. So prepare this first:
+
+- **Another Windows with BitLocker:** save its recovery key. BitLocker can ask for it after such a change.
+- **Linux that starts with shim,** the small loader that Microsoft signed: update it. Windows can block old versions.
+- **A way back:** make sure that you can open the firmware's settings and turn Secure Boot off.
+
+With your own platform key, [event 1803](https://support.microsoft.com/en-au/topic/understanding-secure-boot-events-1802-and-1803-29a045f3-54bd-464b-bd16-d5989f82885d)
+in Windows' System log is normal. Windows can only add Microsoft's newest update key when the owner of the platform
+key signed it, and that owner is you.
+
 In the lab, one command does all of this. First install `xxd`, which often comes with the editor Vim.
 Without it, the command stops, and the error does not say why.
 

@@ -87,7 +87,11 @@ At each start, the loader reads the state from the firmware and passes it to the
 `HKLM\SYSTEM\CurrentControlSet\Control\SecureBoot\State` from it. Programs that ask the kernel get the same answer.
 
 - **Only the state:** the loader doesn't have Microsoft's Secure Boot policy, and tells Windows that there is none.
-- **Only kernel 26100:** the place of this data was read in that kernel. Another version gets nothing, as before.
+- **Only kernel 26100.8521 and later:** the data moved twice inside build 26100. Kernels 26100.8328 to 26100.8457 look
+  for it 8 bytes earlier and would crash with code 0x145. Older kernels and other builds get nothing, as before.
+- **After an update of Windows:** newer revisions of 26100 get the data too. The newest one we checked is 26100.10248.
+  Each change so far only made the block longer. If that happens again, Windows reads zeros and says "Unsupported".
+  A change of another kind could stop Windows with our loader.
 - **Not in every Windows:** the loader passes nothing when `CustomKernelSignerLockedEnabled` is missing. Windows would
   then write 0 there, and Microsoft's loader would refuse our driver. The value is missing in a Windows that only
   ever started with our loader. [The driver policy](research/custom-driver-signers.md) says more about it.
