@@ -1187,7 +1187,7 @@ NTSTATUS txf_save(txn* t, file_ref* fileref) {
 
     if (copy->type == BTRFS_FT_DIR) {
         copy->inode_item.size = 0;
-        copy->hash_ptrs = ExAllocatePoolWithTag(PagedPool, sizeof(LIST_ENTRY*) * 256, ALLOC_TAG);
+        copy->hash_ptrs = ExAllocatePoolWithTag(PagedPool, sizeof(LIST_ENTRY*) * 512, ALLOC_TAG);
         copy->hash_ptrs_uc = ExAllocatePoolWithTag(PagedPool, sizeof(LIST_ENTRY*) * 256, ALLOC_TAG);
 
         if (!copy->hash_ptrs || !copy->hash_ptrs_uc) {
@@ -1195,7 +1195,7 @@ NTSTATUS txf_save(txn* t, file_ref* fileref) {
             goto end;
         }
 
-        RtlZeroMemory(copy->hash_ptrs, sizeof(LIST_ENTRY*) * 256);
+        RtlZeroMemory(copy->hash_ptrs, sizeof(LIST_ENTRY*) * 512);
         RtlZeroMemory(copy->hash_ptrs_uc, sizeof(LIST_ENTRY*) * 256);
     }
 
@@ -1786,6 +1786,12 @@ static NTSTATUS undo_moved(device_extension* Vcb, root* subvol, note_data* note,
 
     utf8_to_utf16(name.Buffer, chars, &chars, utf8.Buffer, utf8.Length);
     name.Length = name.MaximumLength = (USHORT)chars;
+
+    // Other programs can have filled the place of the name. The file stays where it is then, too.
+    if (!name_fits(old_parent->fcb, &utf8, old_parent == fr->parent ? fr->dc : NULL, NULL)) {
+        Status = STATUS_FILE_SYSTEM_LIMITATION;
+        goto end;
+    }
 
     ExAcquireResourceExclusiveLite(fr->fcb->Header.Resource, true);
 

@@ -777,6 +777,14 @@ void remove_dir_child_from_hash_lists(fcb* fcb, dir_child* dc) {
     }
 
     RemoveEntryList(&dc->list_entry_hash_uc);
+
+    dir_child** next = disk_hash_chain(fcb, dc->disk_hash);
+
+    while (*next != dc) {
+        next = &(*next)->next_disk_hash;
+    }
+
+    *next = dc->next_disk_hash;
 }
 
 // The xattrs that hold what the driver keeps for itself. A stream may not take one of these names.
@@ -873,13 +881,13 @@ NTSTATUS create_directory_fcb(device_extension* Vcb, root* r, fcb* parfcb, PSECU
     fcb->prop_compression = parfcb->prop_compression;
     fcb->prop_compression_changed = fcb->prop_compression != PropCompression_None;
 
-    fcb->hash_ptrs = ExAllocatePoolWithTag(PagedPool, sizeof(LIST_ENTRY*) * 256, ALLOC_TAG);
+    fcb->hash_ptrs = ExAllocatePoolWithTag(PagedPool, sizeof(LIST_ENTRY*) * 512, ALLOC_TAG);
     if (!fcb->hash_ptrs) {
         ERR("out of memory\n");
         return STATUS_INSUFFICIENT_RESOURCES;
     }
 
-    RtlZeroMemory(fcb->hash_ptrs, sizeof(LIST_ENTRY*) * 256);
+    RtlZeroMemory(fcb->hash_ptrs, sizeof(LIST_ENTRY*) * 512);
 
     fcb->hash_ptrs_uc = ExAllocatePoolWithTag(PagedPool, sizeof(LIST_ENTRY*) * 256, ALLOC_TAG);
     if (!fcb->hash_ptrs_uc) {
@@ -1644,6 +1652,10 @@ void insert_dir_child_into_hash_lists(fcb* fcb, dir_child* dc) {
         if (dc2->hash_uc > dc->hash_uc)
             fcb->hash_ptrs_uc[c] = &dc->list_entry_hash_uc;
     }
+
+    dc->disk_hash = calc_crc32c(0xfffffffe, (uint8_t*)dc->utf8.Buffer, dc->utf8.Length);
+    dc->next_disk_hash = *disk_hash_chain(fcb, dc->disk_hash);
+    *disk_hash_chain(fcb, dc->disk_hash) = dc;
 }
 
 static NTSTATUS rename_stream(device_extension* Vcb, file_ref* fileref, ccb* ccb, FILE_RENAME_INFORMATION_EX* fri,
@@ -1657,6 +1669,7 @@ static NTSTATUS rename_stream(device_extension* Vcb, file_ref* fileref, ccb* ccb
     UNICODE_STRING utf16, utf16uc;
     ANSI_STRING adsxattr;
     uint32_t crc32;
+    bool hash_free;
     fcb* dummyfcb;
 
     static const WCHAR datasuf[] = L":$DATA";
@@ -1778,10 +1791,16 @@ static NTSTATUS rename_stream(device_extension* Vcb, file_ref* fileref, ccb* ccb
     RtlCopyMemory(adsxattr.Buffer, xapref, sizeof(xapref) - 1);
     RtlCopyMemory(&adsxattr.Buffer[sizeof(xapref) - 1], utf8.Buffer, utf8.Length);
 
+    crc32 = calc_crc32c(0xfffffffe, (uint8_t*)adsxattr.Buffer, adsxattr.Length);
+
+    ExAcquireResourceSharedLite(fileref->parent->fcb->Header.Resource, true);
+    hash_free = xattr_hash_free(fileref->parent->fcb, crc32, fileref->dc);
+    ExReleaseResourceLite(fileref->parent->fcb->Header.Resource);
+
     // don't allow if it's one of our reserved names
 
-    if (reserved_xattr(&adsxattr)) {
-        Status = STATUS_OBJECT_NAME_INVALID;
+    if (reserved_xattr(&adsxattr) || !hash_free) {
+        Status = reserved_xattr(&adsxattr) ? STATUS_OBJECT_NAME_INVALID : STATUS_FILE_SYSTEM_LIMITATION;
         ExFreePool(utf8.Buffer);
         ExFreePool(adsxattr.Buffer);
         goto end;
@@ -1869,7 +1888,7 @@ static NTSTATUS rename_stream(device_extension* Vcb, file_ref* fileref, ccb* ccb
     fileref->dc->name = utf16;
     fileref->dc->name_uc = utf16uc;
 
-    crc32 = calc_crc32c(0xfffffffe, (uint8_t*)adsxattr.Buffer, adsxattr.Length);
+    fileref->dc->disk_hash = crc32;
 
     fileref->fcb->adsxattr = adsxattr;
     fileref->fcb->adshash = crc32;
@@ -2584,6 +2603,11 @@ static NTSTATUS set_rename_information(device_extension* Vcb, PIRP Irp, PFILE_OB
     // The undo folders are the driver's own: nothing moves in or out, and nothing takes their name.
     if (txf_is_private(fileref) || txf_reserved(related, &fnus)) {
         Status = STATUS_ACCESS_DENIED;
+        goto end;
+    }
+
+    if (!name_fits(related->fcb, &utf8, related == fileref->parent ? fileref->dc : NULL, oldfileref ? oldfileref->dc : NULL)) {
+        Status = STATUS_FILE_SYSTEM_LIMITATION;
         goto end;
     }
 
@@ -3339,6 +3363,11 @@ static NTSTATUS set_link_information(device_extension* Vcb, PIRP Irp, PFILE_OBJE
     // The undo folders are the driver's own: nothing is linked in or out, and nothing takes their name.
     if (txf_is_private(fileref) || txf_reserved(related, &fnus)) {
         Status = STATUS_ACCESS_DENIED;
+        goto end;
+    }
+
+    if (!name_fits(related->fcb, &utf8, oldfileref ? oldfileref->dc : NULL, NULL)) {
+        Status = STATUS_FILE_SYSTEM_LIMITATION;
         goto end;
     }
 

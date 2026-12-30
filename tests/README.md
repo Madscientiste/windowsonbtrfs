@@ -245,6 +245,10 @@ with `KEEP=1` to look at the disks. A test makes small disks on top of a base VM
   through all folders. The setup of a new Windows reads that list.
 - **`same-name/test.sh VM [SECONDS]`:** four programs create the same file at once. Exactly one may
   succeed each time.
+- **`same-hash-names/test.sh VM`:** btrfs keeps the names of a folder that share a hash in one item of the disk index,
+  and an item has a fixed limit. The test makes such names until no more fit: new files, folders, subvolumes and
+  snapshots, renames, moves, hard links, deletes, a cancelled transaction, and streams. Each name too many must get an
+  error, `C:` must stay writable, and Windows and Linux must still read every file.
 - **`benchmark/test.sh ROUNDS VM VM...`:** compares the speed of the same Windows in several
   VMs. Run nothing else on the machine during it.
 - **`benchmark/real-computer.ps1`:** measures one disk of a real computer in about a minute. Run it in Windows, from a
