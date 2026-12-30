@@ -9,9 +9,35 @@ cargo wob test                  # list the tests
 cargo wob test --layer quick    # the tests without a VM, in seconds
 cargo wob test power-cut        # run one
 cargo wob test power-cut -- 10  # with 10 power cuts
+cargo wob test power-cut --mine # on the driver and boot loader of your files
+cargo wob prove defender --ntfs # show that a driver fix works
 cargo wob try -c 'Get-Volume'   # run a line of PowerShell in a throwaway Windows
 cargo wob vm list
 ```
+
+**A driver fix:** `wob prove TEST...` runs tests on the old driver and on yours, side by side. The old one is from the
+commit where your branch left `origin/main`. A test is proven when it fails on the old driver and passes on yours, and
+on NTFS too with `--ntfs`. When it passes on both, it "proves nothing". A run that ends without a clear answer, such as
+on a full disk or at the time limit of the VM, is "unclear". One exception: QEMU never pauses a VM for an error of an
+NVMe disk. On a full disk, `failing-disk` can therefore still say `FAIL`, and that counts as a failure of the driver.
+For a bug that comes at random, `--times 5` runs each test 5 times on each side.
+
+**The driver of each run:** Windows says after its start which driver it has loaded. `prove` stops when that is not the
+one of the build. Without such a report, the run is "unclear". So `prove` can't prove a fix for a freeze before the
+desktop.
+
+**When 4 VMs run already:** a test waits for its turn, because more VMs at once make tests fail for no real reason. VMs
+that were started without `wob` count too. The first in line gets the next free place.
+
+`hard-cut` does not wait for places for its extra Linux VMs, so the computer can go over 4. While they run, they count
+for everyone who waits.
+
+`VNC=20` in front of a command gives its VM a screen number of 20 or higher.
+
+**Your own build:** `--mine` builds the driver and the boot loader from your files, without a commit. It then makes a VM
+with both on top of `--vm`. The same files are never built twice. The first time, Windows itself prepares a VM, in about
+two minutes. After that, a small Linux only swaps the driver's file, in seconds. The last 5 of these VMs stay, and older
+ones go at the next run.
 
 **For scripts and agents:** add `--json` to get one JSON object per line. The exit code is 0 when it
 worked, 1 when a check or a test failed, and 2 when the command could not run. Without a terminal, the
@@ -22,6 +48,8 @@ output is plain text.
 - **`commands/`:** one file per command. They never print, they only send events.
 - **`event.rs`:** everything a command can say. These names are the JSON format.
 - **`ui/`:** three ways to show the events: `rich` for a person, `plain` for logs, `json` for programs.
+- **`source.rs`, `builds.rs`:** the files of a build, and the VM made from it.
+- **`lanes.rs`:** the 4 places for VMs, shared by every `wob` on the computer.
 - **`runner.rs`:** starts a script of the lab, and keeps its output in `.lab/logs/`.
 - **`host/`:** what a computer needs, with one file per operating system.
 - **`project.rs`:** finds the repository, its tests and its VMs.

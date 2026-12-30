@@ -19,6 +19,10 @@ pub struct Script {
     pub path: PathBuf,
     pub args: Vec<String>,
     pub env: Vec<(&'static str, String)>,
+    /// Exact command to run this task again alone.
+    pub rerun: Option<String>,
+    /// Show the script's output on pass too (used for benchmarks).
+    pub show_output: bool,
 }
 
 impl Script {
@@ -28,6 +32,8 @@ impl Script {
             path,
             args,
             env: Vec::new(),
+            rerun: None,
+            show_output: false,
         }
     }
 
@@ -60,10 +66,7 @@ impl Script {
             .env("RUN_DIR", &run_dir)
             // Quibble can hang when Windows sees the Hyper-V features.
             .env("HYPERV", env::var("HYPERV").unwrap_or_else(|_| "0".into()))
-            .env(
-                "VNC",
-                env::var("VNC").unwrap_or_else(|_| screen.number.to_string()),
-            )
+            .env("VNC", screen.number.to_string())
             .envs(self.env.iter().map(|(name, value)| (name, value)))
             .stdout(writer.try_clone()?)
             .stderr(writer);
@@ -75,15 +78,28 @@ impl Script {
         stop::watch(child.id());
 
         let task = &self.task;
-        ui.emit(&Event::Started { task });
+        let log_text = log_path.to_string_lossy().into_owned();
+        ui.emit(&Event::Started {
+            task,
+            log: &log_text,
+            rerun: self.rerun.as_deref(),
+        });
+        let mut shown = Vec::new();
         for line in BufReader::new(reader).split(b'\n') {
             // Windows writes some of its files with two bytes per character.
             let line = String::from_utf8_lossy(&line?).replace(['\0', '\r'], "");
             writeln!(log, "{line}")?;
-            ui.emit(&Event::Output { line: &line });
+            if self.show_output && !line.trim().is_empty() {
+                shown.push(line.clone());
+            }
+            ui.emit(&Event::Output {
+                task,
+                log: &log_text,
+                line: &line,
+            });
         }
         let ok = child.wait()?.success();
-        stop::unwatch();
+        stop::unwatch(child.id());
         // They are large, and the logs say what happened. KEEP=1 leaves them for a closer look.
         if env::var_os("KEEP").is_none() {
             remove_disks(&run_dir).with_context(|| format!("clean {}", run_dir.display()))?;
@@ -92,8 +108,14 @@ impl Script {
             task,
             ok,
             seconds: start.elapsed().as_secs(),
-            log: &log_path.to_string_lossy(),
+            log: &log_text,
+            rerun: self.rerun.as_deref(),
         });
+        if self.show_output && ok && !shown.is_empty() {
+            ui.emit(&Event::Result {
+                text: &shown.join("\n"),
+            });
+        }
         Ok(ok)
     }
 }
@@ -128,7 +150,12 @@ impl Screen {
     fn reserve(project: &Project) -> Result<Self> {
         let locks = project.lab.join("locks");
         fs::create_dir_all(&locks)?;
-        for number in 1..100 {
+        // VNC=20 leaves the numbers below it to others.
+        let first = match env::var("VNC") {
+            Ok(number) => number.parse().context("VNC must be a number")?,
+            Err(_) => 1,
+        };
+        for number in first..100 {
             let lock = File::create(locks.join(format!("screen-{number}")))?;
             // The port can also belong to a VM that was started without `wob`.
             if lock.try_lock().is_ok() && TcpListener::bind(("127.0.0.1", 5900 + number)).is_ok() {
@@ -138,7 +165,7 @@ impl Screen {
                 });
             }
         }
-        bail!("99 VMs are running already");
+        bail!("no screen number from {first} to 99 is free");
     }
 }
 

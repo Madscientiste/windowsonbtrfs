@@ -19,11 +19,13 @@
 # DISK2=FILE.qcow2 adds a second NVMe disk. The firmware's own boot list then decides what starts, or
 # BOOT_DISK2=1 starts the second disk's default loader. "run" writes to FILE itself, not to a copy.
 # RECORD=1 keeps every write and flush of the system disk in DIR/writes.raw, for tools/lab/lose-writes.sh.
-# FAILABLE=1 lets "qmp.py SOCKET fail-writes on" make the system disk refuse every write, until "off".
+# FAILABLE=1 lets "qmp.py SOCKET fail-writes on" make the system disk refuse every write, until "off", and
+# "fail-flushes N" refuse the next N flushes.
 # SOUND=FILE.wav adds a sound card, and records what Windows plays. QEMU_ARGS adds QEMU arguments, split at spaces.
 set -euo pipefail
 
 . "$(dirname "$0")/env.sh"
+tell_trouble
 VNC="${VNC:-1}"
 JOB_MB=256
 
@@ -208,7 +210,8 @@ boot_run() {
 }
 
 cmd_shot() {
-    python3 -I "$ROOT/tools/lab/qmp.py" "${1:?dir}/qmp.sock" screenshot "${2:?out.png}"
+    python3 -I "$ROOT/tools/lab/qmp.py" "${1:?dir}/qmp.sock" screenshot "${2:?out.png}" ||
+        die "no screenshot of $1"
 }
 
 case "${1:-}" in

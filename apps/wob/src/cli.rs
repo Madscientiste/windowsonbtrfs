@@ -2,7 +2,10 @@ use std::path::PathBuf;
 
 use clap::{Args, Parser, Subcommand, ValueEnum};
 
-use crate::project::{DEFAULT_VM, Layer};
+use crate::{
+    lanes::LIMIT,
+    project::{DEFAULT_VM, Layer},
+};
 
 /// Set up, build and test Windows on btrfs.
 #[derive(Parser)]
@@ -29,6 +32,8 @@ pub enum Command {
     Build { part: Part },
     /// Run a test, or list them all when no name is given
     Test(TestArgs),
+    /// Show that a test fails on the old driver and passes on yours
+    Prove(ProveArgs),
     /// Run a PowerShell script in a throwaway Windows, and show what it prints
     Try(TryArgs),
     /// Work with the test VMs
@@ -60,7 +65,36 @@ pub struct TestArgs {
     /// VM to run it in
     #[arg(long, default_value = DEFAULT_VM)]
     pub vm: String,
+    /// Build the driver and the boot loader from your files, and run it on a copy of the VM with both
+    #[arg(long)]
+    pub mine: bool,
     /// More arguments for the test itself
+    #[arg(last = true)]
+    pub extra: Vec<String>,
+}
+
+#[derive(Args)]
+pub struct ProveArgs {
+    /// Names of the tests
+    #[arg(required = true)]
+    pub names: Vec<String>,
+    /// Run them on Windows on NTFS too, where they must pass
+    #[arg(long)]
+    pub ntfs: bool,
+    /// Commit with the old driver [default: where your branch left origin/main]
+    #[arg(long, value_name = "COMMIT")]
+    pub before: Option<String>,
+    /// Run each test this many times on each side, for a bug that comes at random. One run is
+    /// weak proof there
+    #[arg(long, default_value_t = 1, value_parser = clap::builder::RangedU64ValueParser::<usize>::new().range(1..=20))]
+    pub times: usize,
+    /// How many VMs may run at once. It always waits when the whole computer runs 4
+    #[arg(long, default_value_t = LIMIT)]
+    pub jobs: usize,
+    /// VM on btrfs that gets both drivers
+    #[arg(long, default_value = DEFAULT_VM)]
+    pub vm: String,
+    /// More arguments for the tests
     #[arg(last = true)]
     pub extra: Vec<String>,
 }
@@ -76,12 +110,84 @@ pub struct TryArgs {
     /// VM to copy
     #[arg(long, default_value = DEFAULT_VM)]
     pub vm: String,
+    /// Build the driver and the boot loader from your files, and use a VM with both
+    #[arg(long)]
+    pub mine: bool,
 }
 
 #[derive(Subcommand)]
 pub enum VmAction {
     /// List the test VMs
     List,
+}
+
+/// Builds a copy-pasteable `cargo wob` command with optional env vars and shell quoting.
+pub fn rerun(sub: &[&str], extra: &[String], include_build: bool) -> String {
+    let vars: &[&str] = if include_build {
+        &["BUILD", "SECURE_BOOT", "VENTOY"]
+    } else {
+        &["SECURE_BOOT", "VENTOY"]
+    };
+    let env: Vec<(&str, String)> = vars
+        .iter()
+        .filter_map(|&k| {
+            let v = std::env::var(k).ok()?;
+            (!v.is_empty()).then_some((k, v))
+        })
+        .collect();
+    let refs: Vec<(&str, &str)> = env.iter().map(|(k, v)| (*k, v.as_str())).collect();
+    rerun_with_env(sub, extra, &refs)
+}
+
+/// Builds the rerun command for one test inside `wob prove`, keeping all flags.
+pub fn rerun_prove(name: &str, args: &ProveArgs) -> String {
+    let times = args.times.to_string();
+    let mut sub: Vec<&str> = vec!["prove", name];
+    if args.ntfs {
+        sub.push("--ntfs");
+    }
+    if let Some(commit) = &args.before {
+        sub.extend(["--before", commit.as_str()]);
+    }
+    if args.times != 1 {
+        sub.extend(["--times", times.as_str()]);
+    }
+    if args.vm != DEFAULT_VM {
+        sub.extend(["--vm", args.vm.as_str()]);
+    }
+    rerun(&sub, &args.extra, false)
+}
+
+fn rerun_with_env(sub: &[&str], extra: &[String], env: &[(&str, &str)]) -> String {
+    let mut out = String::new();
+    for (k, v) in env {
+        out.push_str(&format!("{k}={} ", shell_quote(v)));
+    }
+    out.push_str("cargo wob");
+    for arg in sub {
+        out.push(' ');
+        out.push_str(&shell_quote(arg));
+    }
+    if !extra.is_empty() {
+        out.push_str(" --");
+        for arg in extra {
+            out.push(' ');
+            out.push_str(&shell_quote(arg));
+        }
+    }
+    out
+}
+
+fn shell_quote(arg: &str) -> String {
+    let safe = !arg.is_empty()
+        && arg
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"._/:=@+-".contains(&b));
+    if safe {
+        arg.to_owned()
+    } else {
+        format!("'{}'", arg.replace('\'', "'\\''"))
+    }
 }
 
 #[cfg(test)]
@@ -91,5 +197,35 @@ mod tests {
     #[test]
     fn arguments_are_consistent() {
         super::Cli::command().debug_assert();
+    }
+
+    #[test]
+    fn rerun_keeps_build_quotes_and_cargo_wob() {
+        assert_eq!(
+            super::rerun_with_env(
+                &["build", "installer"],
+                &[],
+                &[("BUILD", "mine"), ("SECURE_BOOT", "1"), ("VENTOY", "1")]
+            ),
+            "BUILD=mine SECURE_BOOT=1 VENTOY=1 cargo wob build installer"
+        );
+        let extra = vec!["two words".into(), "$(x)".into(), "it's".into()];
+        assert_eq!(
+            super::rerun_with_env(&["test", "bad"], &extra, &[]),
+            "cargo wob test bad -- 'two words' '$(x)' 'it'\\''s'"
+        );
+        let args = super::ProveArgs {
+            names: vec!["fix".into()],
+            ntfs: true,
+            before: Some("HEAD~2".into()),
+            times: 3,
+            jobs: 4,
+            vm: "win11-alt".into(),
+            extra: vec!["10".into(), "two words".into()],
+        };
+        assert_eq!(
+            super::rerun_prove("fix", &args),
+            "cargo wob prove fix --ntfs --before 'HEAD~2' --times 3 --vm win11-alt -- 10 'two words'"
+        );
     }
 }

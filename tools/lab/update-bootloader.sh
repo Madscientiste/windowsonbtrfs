@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
 # Put the current Quibble build into a VM that starts from btrfs, without converting again.
 # Usage: tools/lab/update-bootloader.sh VM
-# BUILD=NAME takes the build that system/bootloader/build.sh made with the same BUILD.
+# BUILD=NAME takes the build that system/bootloader/build.sh made with the same BUILD. LOADER_DIR takes it from another folder.
 set -euo pipefail
 . "$(dirname "$0")/env.sh"
 
 VM="${1:?usage: update-bootloader.sh VM}"
 DISK="$LAB/vms/$VM/disk.qcow2"
-QUIBBLE="$LAB/bootloader${BUILD:+-$BUILD}"
+QUIBBLE="${LOADER_DIR:-$LAB/bootloader${BUILD:+-$BUILD}}"
 [ -f "$LAB/vms/$VM/freeldr.ini" ] || die "$VM has no freeldr.ini, so it does not start from btrfs"
 [ -f "$QUIBBLE/quibble.efi" ] || die "no boot loader in $QUIBBLE: run ${BUILD:+BUILD=$BUILD }system/bootloader/build.sh first"
 

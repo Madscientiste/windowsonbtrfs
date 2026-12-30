@@ -1,5 +1,7 @@
 use serde::Serialize;
 
+use crate::verdict::Report;
+
 /// Everything the program can say. The commands only send events, and each output in `ui` decides
 /// how they look. These names are what scripts read with `--json`, so don't rename them lightly.
 #[derive(Serialize)]
@@ -7,8 +9,13 @@ use serde::Serialize;
 pub enum Event<'a> {
     Started {
         task: &'a str,
+        log: &'a str,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        rerun: Option<&'a str>,
     },
     Output {
+        task: &'a str,
+        log: &'a str,
         line: &'a str,
     },
     Finished {
@@ -16,6 +23,8 @@ pub enum Event<'a> {
         ok: bool,
         seconds: u64,
         log: &'a str,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        rerun: Option<&'a str>,
     },
     Check(&'a Check),
     Item {
@@ -35,6 +44,8 @@ pub enum Event<'a> {
     Result {
         text: &'a str,
     },
+    /// What a test says about a fix, from `wob prove`.
+    Verdict(&'a Report),
     Summary {
         ok: bool,
         message: &'a str,

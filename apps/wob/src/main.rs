@@ -1,11 +1,15 @@
+mod builds;
 mod cli;
 mod commands;
 mod event;
 mod host;
+mod lanes;
 mod project;
 mod runner;
+mod source;
 mod stop;
 mod ui;
+mod verdict;
 
 use std::process::ExitCode;
 
@@ -24,6 +28,7 @@ fn main() -> ExitCode {
         Command::Setup => commands::setup::run(&project, &*ui),
         Command::Build { part } => commands::build::run(&project, &*ui, *part),
         Command::Test(args) => commands::test::run(&project, &*ui, args),
+        Command::Prove(args) => commands::prove::run(&project, &*ui, args),
         Command::Try(args) => commands::try_script::run(&project, &*ui, args),
         Command::Vm { action } => commands::vm::run(&project, &*ui, action),
     });

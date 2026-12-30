@@ -4,9 +4,11 @@
 # The Windows partition is $WINDOWS, not mounted yet. What SCRIPT writes to /dev/vdb ends up in the file OUT.
 # "linux-vm.sh prepare" only makes the kernel and the first files of that Linux, in .lab/cache/linux-vm-2.
 # SCRIPT's text goes to this script's output, kernel messages included. The exit code is SCRIPT's.
+# FILE=PATH puts a file into that Linux, as /file.
 # BTRFS=FILE puts a static btrfs program into that Linux, such as the one of use_btrfs_progs.
 set -euo pipefail
 . "$(dirname "$0")/env.sh"
+tell_trouble
 DISK="${1:?usage: linux-vm.sh DISK.qcow2 SCRIPT [OUT]}"
 [ "$DISK" = prepare ] || SCRIPT="${2:?usage: linux-vm.sh DISK.qcow2 SCRIPT [OUT]}"
 CACHE="$LAB/cache/linux-vm-2"
@@ -51,12 +53,13 @@ I
 chmod +x "$TMP/init"
 files='init\nscript\n'
 [ -z "${BTRFS:-}" ] || { mkdir "$TMP/bin" && cp "$BTRFS" "$TMP/bin/btrfs" && files+='bin/btrfs\n'; }
+[ -z "${FILE:-}" ] || { cp "$FILE" "$TMP/file" && files+='file\n'; }
 (cd "$TMP" && printf "$files" | cpio -o -H newc --quiet) >"$TMP/top.cpio"
 cat "$CACHE/base.cpio" "$TMP/top.cpio" >"$TMP/initrd"
 OUT="${3:-$TMP/out}"
 truncate -s 1G "$OUT"
 timeout "${RUN_TIMEOUT:-3m}" qemu-system-x86_64 -name lab-linux -machine q35,accel=kvm -cpu host -smp 2 -m 1G -display none -no-reboot \
     -kernel "$CACHE/vmlinuz" -initrd "$TMP/initrd" -append "console=ttyS0 loglevel=6 panic=-1" -serial stdio -monitor none -nic none \
-    -drive "file=$DISK,if=virtio,format=qcow2,discard=unmap" -drive "file=$OUT,if=virtio,format=raw" </dev/null | tr -d '\r' | tee "$TMP/text"
+    -drive "file=$DISK,if=virtio,format=qcow2,discard=unmap" -drive "file=$OUT,if=virtio,format=raw" </dev/null | tr -d '\r' | tee "$TMP/text" || die "QEMU exit $?"
 code="$(sed -n 's/^EXIT-CODE //p' "$TMP/text")"
 exit "${code:-99}"
