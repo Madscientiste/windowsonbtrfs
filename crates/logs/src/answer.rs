@@ -48,8 +48,7 @@ pub fn about(starts: &[Start], i: usize, zone: &TimeZone, private: &Private) -> 
 
     let is_menu = |s: &Start| s.end == End::InLoader(LoaderEnd::Menu);
     let newest = starts[i + 1..].iter().all(is_menu);
-    // A failure is still true when the start before it is missing. "It went well" would hide that one, also when it is
-    // below a visit to the menu.
+    // "It went well" would hide a missing start before it, also one below a visit to the menu. A failure stays true.
     let menus = starts[..i].iter().rev().take_while(|s| is_menu(s)).count();
     let from = if start.went_well() { i - menus } else { i + 1 };
     let missing = newest && (from..=end).any(|n| can_miss(starts, n));
