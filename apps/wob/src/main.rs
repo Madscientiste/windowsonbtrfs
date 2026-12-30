@@ -41,6 +41,7 @@ fn main() -> ExitCode {
 
     let result = Project::find().and_then(|project| match &cli.command {
         Command::Setup => commands::setup::run(&project, &*ui),
+        Command::Status => commands::status::run(&project, &*ui),
         Command::Build { part } => commands::build::run(&project, &*ui, *part),
         Command::Test(args) => commands::test::run(&project, &*ui, args),
         Command::Prove(args) => commands::prove::run(&project, &*ui, args),

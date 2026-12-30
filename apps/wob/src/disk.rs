@@ -1,6 +1,6 @@
 //! Refuses a run on a computer that is almost full: a full disk pauses every VM on it.
 
-use std::{env, fs, process::Command};
+use std::{env, fs, process::Command, time::SystemTime};
 
 use anyhow::{Context, Result, bail};
 
@@ -21,14 +21,11 @@ pub fn check(project: &Project) -> Result<()> {
             "only {free} GB of the disk is free, and a run needs {least} GB: remove old files first"
         );
     }
-    // Such as "120 /home/me/scratch": what the lab, the worktrees and those folders may hold together, in GB.
-    let Ok(limit) = fs::read_to_string(project.lab.join("disk-limit")) else {
+    let Some((most, more)) = limit(project)? else {
         return Ok(());
     };
-    let mut words = limit.split_whitespace();
-    let most = words.next().and_then(|number| number.parse().ok());
-    let most: u64 = most.context(".lab/disk-limit must start with a number of GB")?;
-    let used = used_mb(project, words)?;
+    let used = used_mb(project, more.iter().map(String::as_str))?;
+    let _ = fs::write(project.lab.join("disk-used"), format!("{used}\n"));
     if used > most * 1024 {
         bail!(
             "the lab and its folders hold {} GB, over the limit of {most} GB: remove old files first",
@@ -36,6 +33,26 @@ pub fn check(project: &Project) -> Result<()> {
         );
     }
     Ok(())
+}
+
+/// Reads `.lab/disk-limit`, such as "120 /home/me/scratch".
+pub fn limit(project: &Project) -> Result<Option<(u64, Vec<String>)>> {
+    let Ok(text) = fs::read_to_string(project.lab.join("disk-limit")) else {
+        return Ok(None);
+    };
+    let mut words = text.split_whitespace();
+    let most = words.next().and_then(|number| number.parse().ok());
+    let most: u64 = most.context(".lab/disk-limit must start with a number of GB")?;
+    Ok(Some((most, words.map(str::to_owned).collect())))
+}
+
+/// Returns the last measured total in MB and its age in seconds, without running `du`.
+pub fn cached_used(project: &Project) -> Option<(u64, u64)> {
+    let path = project.lab.join("disk-used");
+    let mb: u64 = fs::read_to_string(&path).ok()?.trim().parse().ok()?;
+    let modified = fs::metadata(&path).ok()?.modified().ok()?;
+    let age = SystemTime::now().duration_since(modified).ok()?.as_secs();
+    Some((mb, age))
 }
 
 fn used_mb<'a>(project: &Project, more: impl Iterator<Item = &'a str>) -> Result<u64> {

@@ -525,3 +525,23 @@ fn nothing_starts_on_a_full_computer() {
         assert!(text.contains("over the limit of 0 GB"), "{text}");
     }
 }
+
+#[test]
+fn status_reads_the_lab_without_changing_it() {
+    let repository = Repository::new();
+    repository.write(".lab/disk-limit", "120\n");
+    repository.write(".lab/disk-used", "2048\n");
+    repository.write(".lab/logs/1700000000-1-test-boot.log", "PASS  boot\n");
+    let (code, text) = repository.wob(&["status"]);
+    assert_eq!(code, Some(0), "{text}");
+    assert!(text.contains("lanes: 0 of 4 used"), "{text}");
+    assert!(text.contains("2.0 GB of 120 GB limit"), "{text}");
+    assert!(text.contains("PASS  test boot"), "{text}");
+
+    let (code, json) = repository.wob(&["status", "--json"]);
+    assert_eq!(code, Some(0), "{json}");
+    let val: serde_json::Value = serde_json::from_str(json.trim()).unwrap();
+    assert_eq!(val["event"], "status");
+    assert_eq!(val["lanes_limit"], 4);
+    assert_eq!(val["disk"]["limit_gb"], 120);
+}

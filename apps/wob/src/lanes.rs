@@ -17,6 +17,173 @@ use crate::{disk, event::Event, project::Project, stop, ui::Ui};
 /// More VMs at once make tests fail for no real reason.
 pub const LIMIT: usize = 4;
 
+/// One active or waiting process using or wanting a VM place.
+#[derive(Clone, Debug, serde::Serialize)]
+pub struct Slot {
+    pub task: String,
+    pub who: String,
+    pub pid: u32,
+}
+
+/// Read-only view of VM places in use and processes waiting.
+pub struct Snapshot {
+    pub used: usize,
+    pub limit: usize,
+    pub running: Vec<Slot>,
+    pub waiting: Vec<Slot>,
+}
+
+/// Inspects active lanes, unmanaged lab VMs, and queued processes without creating or editing files.
+pub fn inspect(project: &Project) -> Result<Snapshot> {
+    let locks = project.lab.join("locks");
+    let mut held = Vec::new();
+    for number in 1..=LIMIT {
+        let path = locks.join(format!("lane-{number}"));
+        if let Ok(file) = File::open(&path)
+            && file.try_lock().is_err()
+        {
+            let pid = fs::read_to_string(&path)
+                .unwrap_or_default()
+                .trim()
+                .parse()
+                .unwrap_or(0);
+            held.push(pid);
+        }
+    }
+    let queue_busy = File::open(locks.join("queue")).is_ok_and(|f| f.try_lock().is_err());
+
+    let skip_vms = std::env::var_os("WOB_COUNT_VMS").is_some_and(|count| count == "0");
+    let mut running = Vec::new();
+    let mut waiting = Vec::new();
+    let mut vms = Vec::new();
+    if !skip_vms && let Ok(mut system) = System::new() {
+        let kind = ProcessRefreshKind::nothing().with_cmd(UpdateKind::Always);
+        system.refresh_processes_specifics(ProcessesToUpdate::All, true, kind);
+        let parent = |pid: Pid| system.process(pid).and_then(|p| p.parent());
+        for &pid in &held {
+            let task = describe_pid(&system, pid).unwrap_or_else(|| "wob".into());
+            running.push(Slot {
+                task,
+                who: owner_of(pid),
+                pid,
+            });
+        }
+        let held_set: std::collections::HashSet<u32> = held.iter().copied().collect();
+        let me = std::process::id();
+        for proc in system
+            .processes()
+            .values()
+            .filter(|p| p.thread_kind().is_none())
+        {
+            let words: Vec<_> = proc.cmd().iter().map(|w| w.to_string_lossy()).collect();
+            if is_lab_vm(&words) {
+                let ancestors: Vec<u32> = std::iter::successors(proc.parent(), |pid| parent(*pid))
+                    .map(Pid::as_u32)
+                    .collect();
+                if !ancestors.iter().any(|pid| held_set.contains(pid)) {
+                    let vm_name = words
+                        .windows(2)
+                        .find(|p| p[0] == "-name")
+                        .map_or("lab VM", |p| p[1].as_ref());
+                    let pid = proc.pid().as_u32();
+                    running.push(Slot {
+                        task: format!("qemu ({vm_name})"),
+                        who: owner_of(pid),
+                        pid,
+                    });
+                }
+                vms.push(ancestors);
+            } else if queue_busy
+                && proc.pid().as_u32() != me
+                && !held_set.contains(&proc.pid().as_u32())
+                && is_wob_cmd(&words)
+            {
+                let pid = proc.pid().as_u32();
+                waiting.push(Slot {
+                    task: short_cmd(&words),
+                    who: owner_of(pid),
+                    pid,
+                });
+            }
+        }
+        if queue_busy && waiting.is_empty() {
+            waiting.push(Slot {
+                task: "waiting for a VM place".into(),
+                who: String::new(),
+                pid: 0,
+            });
+        }
+    } else {
+        for &pid in &held {
+            running.push(Slot {
+                task: "wob".into(),
+                who: owner_of(pid),
+                pid,
+            });
+        }
+    }
+    Ok(Snapshot {
+        used: taken(&held, &vms),
+        limit: LIMIT,
+        running,
+        waiting,
+    })
+}
+
+fn describe_pid(system: &System, pid: u32) -> Option<String> {
+    let proc = system.process(Pid::from_u32(pid))?;
+    let words: Vec<_> = proc.cmd().iter().map(|w| w.to_string_lossy()).collect();
+    Some(short_cmd(&words))
+}
+
+fn is_wob_cmd(words: &[std::borrow::Cow<'_, str>]) -> bool {
+    let bin = words.first().map_or("", AsRef::as_ref);
+    (bin == "wob" || bin.ends_with("/wob"))
+        && words
+            .get(1)
+            .is_some_and(|sub| matches!(sub.as_ref(), "test" | "prove" | "try" | "build"))
+}
+
+fn short_cmd(words: &[std::borrow::Cow<'_, str>]) -> String {
+    let Some((first, rest)) = words.split_first() else {
+        return "wob".into();
+    };
+    let name = Path::new(first.as_ref())
+        .file_name()
+        .map_or(first.as_ref(), |n| n.to_str().unwrap_or(first.as_ref()));
+    if rest.is_empty() {
+        name.to_owned()
+    } else {
+        format!("{name} {}", rest.join(" "))
+    }
+}
+
+#[cfg(unix)]
+fn owner_of(pid: u32) -> String {
+    use std::os::unix::fs::MetadataExt;
+    let Ok(meta) = fs::metadata(format!("/proc/{pid}")) else {
+        return String::new();
+    };
+    let uid = meta.uid();
+    if let Ok(passwd) = fs::read_to_string("/etc/passwd") {
+        let uid_str = uid.to_string();
+        for line in passwd.lines() {
+            let mut cols = line.split(':');
+            if let (Some(name), Some(_), Some(id)) = (cols.next(), cols.next(), cols.next())
+                && id == uid_str
+            {
+                return name.to_owned();
+            }
+        }
+    }
+    format!("uid {uid}")
+}
+
+#[cfg(not(unix))]
+fn owner_of(_pid: u32) -> String {
+    String::new()
+}
+
 /// A place for one VM, free again when this is dropped.
 pub struct Lane {
     _lock: File,

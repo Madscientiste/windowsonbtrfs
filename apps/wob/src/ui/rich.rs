@@ -8,7 +8,7 @@ use console::{Color, measure_text_width, truncate_str};
 use indicatif::{MultiProgress, ProgressBar, ProgressStyle};
 
 use super::{
-    Ui, prove,
+    Ui, plain, prove,
     theme::{Badge, Theme, duration, wrap},
 };
 use crate::event::{Event, Status};
@@ -122,10 +122,12 @@ impl Rich {
     }
 
     fn emit_lines(&self, state: &mut State, lines: &[String]) {
+        if lines.is_empty() {
+            return;
+        }
         if let Some(multi) = &self.multi {
-            for line in lines {
-                let _ = multi.println(line);
-            }
+            // One atomic print avoids redrawing active spinners between lines of a block.
+            let _ = multi.println(lines.join("\n"));
         } else {
             state.captured.extend(lines.iter().cloned());
         }
@@ -248,6 +250,12 @@ impl Ui for Rich {
                         "  {}",
                         theme.leader_line(&left, &theme.dim(&duration(*seconds)))
                     )]
+                } else if crate::stop::requested() {
+                    let left = format!("{}  {}", theme.badge(Badge::Skip), theme.bold(task));
+                    vec![format!(
+                        "  {}",
+                        theme.leader_line(&left, &theme.dim("stopped"))
+                    )]
                 } else {
                     state
                         .failed
@@ -322,6 +330,9 @@ impl Ui for Rich {
             Event::Verdict(report) => {
                 state.saw_verdict = true;
                 self.emit_lines(&mut state, &prove::render(theme, report));
+            }
+            Event::Status(report) => {
+                self.emit_lines(&mut state, &plain::status_lines(report));
             }
             Event::Summary { ok, message } => {
                 if self.multi.is_some()
@@ -631,7 +642,10 @@ fn error_hint(message: &str) -> &'static str {
         "wob test"
     } else if message.contains("no VM named") {
         "wob vm list"
-    } else if message.contains("over the limit") || message.contains("of the disk is free") {
+    } else if message == "stopped"
+        || message.contains("over the limit")
+        || message.contains("of the disk is free")
+    {
         "wob status"
     } else if message.contains("nothing to prove") {
         "change system/driver or system/bootloader, then run wob prove again"
