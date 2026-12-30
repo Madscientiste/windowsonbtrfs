@@ -20,6 +20,10 @@ fn theme_badges_and_leaders_fit_60_and_120_columns() {
         assert!(measure_text_width(&line) <= width, "{line:?}");
         assert!(!line.contains('\x1b'));
     }
+    assert_eq!(
+        super::theme::sanitize("\x1b[2J\x1b[31mok\x07\tnow\r"),
+        "ok now"
+    );
 }
 
 #[test]

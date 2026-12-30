@@ -18,11 +18,11 @@ pub trait Ui {
     fn emit(&self, event: &Event);
 }
 
-/// Animations and layout only make sense for a person at a terminal.
+/// Animations and layout only make sense for a person at a real terminal.
 pub fn choose(json: bool) -> Box<dyn Ui> {
     if json {
         Box::new(json::Json)
-    } else if stdout().is_terminal() {
+    } else if stdout().is_terminal() && std::env::var("TERM").ok().as_deref() != Some("dumb") {
         Box::new(rich::Rich::default())
     } else {
         Box::new(plain::Plain::default())

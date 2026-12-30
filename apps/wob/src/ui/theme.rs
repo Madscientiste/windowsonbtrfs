@@ -1,4 +1,4 @@
-use console::{Color, Style, Term, measure_text_width, truncate_str};
+use console::{Color, Style, Term, measure_text_width, strip_ansi_codes, truncate_str};
 
 /// Visual rules shared by every terminal screen of `wob`.
 #[derive(Clone, Copy, Debug)]
@@ -60,6 +60,14 @@ impl Theme {
         self.paint(text, Style::new().cyan().bold())
     }
 
+    pub fn fg(&self, text: &str, color: Color) -> String {
+        self.paint(text, Style::new().fg(color))
+    }
+
+    pub fn rail(&self, color: Option<Color>) -> String {
+        color.map_or_else(|| self.dim("│"), |c| self.fg("│", c))
+    }
+
     /// Status word on a coloured pill, or bracketed in `NO_COLOR` mode with the same width.
     pub fn badge(&self, badge: Badge) -> String {
         let (word, fg, bg) = match badge {
@@ -83,19 +91,47 @@ impl Theme {
         self.dim(&"─".repeat(self.line_width().saturating_sub(indent)))
     }
 
+    pub fn heading(&self, title: &str, summary: &str) -> Vec<String> {
+        let (mut lines, budget) = (vec![String::new()], self.line_width());
+        if summary.is_empty() {
+            lines.push(format!("  {}", self.accent_bold(title)));
+        } else if measure_text_width(title) + 2 + measure_text_width(summary) <= budget {
+            lines.push(format!(
+                "  {}  {}",
+                self.accent_bold(title),
+                self.dim(summary)
+            ));
+        } else {
+            lines.push(format!("  {}", self.accent_bold(title)));
+            lines.extend(
+                wrap(summary, budget)
+                    .into_iter()
+                    .map(|p| format!("  {}", self.dim(&p))),
+            );
+        }
+        lines.push(format!("  {}", self.rule(0)));
+        lines
+    }
+
     pub fn leader_line(&self, left: &str, right: &str) -> String {
-        let lw = measure_text_width(left);
-        let rw = measure_text_width(right);
-        let budget = self.line_width();
+        let (lw, rw, budget) = (
+            measure_text_width(left),
+            measure_text_width(right),
+            self.line_width(),
+        );
         if lw + rw + 4 <= budget {
-            let dots = ".".repeat(budget - lw - rw - 2);
-            return format!("{left} {} {right}", self.dim(&dots));
+            return format!(
+                "{left} {} {right}",
+                self.dim(&".".repeat(budget - lw - rw - 2))
+            );
         }
         if lw + rw + 2 <= budget {
             return format!("{left}{}{right}", " ".repeat(budget - lw - rw));
         }
-        let cut = truncate_str(left, budget.saturating_sub(rw + 2), "...");
-        format!("{cut}  {right}")
+        format!(
+            "{}  {right}",
+            truncate_str(left, budget.saturating_sub(rw + 2), "...")
+        )
     }
 }
 
@@ -104,4 +140,47 @@ pub fn duration(seconds: u64) -> String {
         0..60 => format!("{seconds}s"),
         _ => format!("{}m {:02}s", seconds / 60, seconds % 60),
     }
+}
+
+/// Strips ANSI escapes and control codes from untrusted test output before printing.
+pub fn sanitize(text: &str) -> String {
+    strip_ansi_codes(text)
+        .chars()
+        .filter_map(|c| match c {
+            '\t' => Some(' '),
+            c if c.is_control() => None,
+            c => Some(c),
+        })
+        .collect()
+}
+
+/// Wraps plain text on word boundaries to fit `width` columns.
+pub fn wrap(text: &str, width: usize) -> Vec<String> {
+    let (width, mut lines, mut cur) = (width.max(12), Vec::new(), String::new());
+    for word in text.split_whitespace() {
+        if !cur.is_empty() && measure_text_width(&cur) + 1 + measure_text_width(word) <= width {
+            cur.push(' ');
+            cur.push_str(word);
+            continue;
+        }
+        if !cur.is_empty() {
+            lines.push(std::mem::take(&mut cur));
+        }
+        let mut rest = word;
+        while measure_text_width(rest) > width {
+            let cut = rest
+                .char_indices()
+                .take_while(|&(i, ch)| measure_text_width(&rest[..i + ch.len_utf8()]) <= width)
+                .last()
+                .map_or(rest.len(), |(i, ch)| i + ch.len_utf8());
+            let (head, tail) = rest.split_at(cut.max(1));
+            lines.push(head.to_owned());
+            rest = tail;
+        }
+        cur.push_str(rest);
+    }
+    if !cur.is_empty() || lines.is_empty() {
+        lines.push(cur);
+    }
+    lines
 }

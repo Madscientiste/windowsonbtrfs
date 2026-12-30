@@ -5,7 +5,7 @@ use indicatif::{ProgressBar, ProgressStyle};
 
 use super::{
     Ui,
-    theme::{Badge, Theme, duration},
+    theme::{Badge, Theme, duration, sanitize},
 };
 use crate::{
     event::{Event, Status},
@@ -77,8 +77,9 @@ impl Ui for Rich {
         match event {
             Event::Started { task, .. } => *self.live.lock().unwrap() = Some(Live::new(task)),
             Event::Output { line, .. } => {
+                let clean = sanitize(line);
                 if let Some(live) = self.live.lock().unwrap().as_mut() {
-                    live.push(line);
+                    live.push(&clean);
                 }
             }
             Event::Finished {
@@ -100,7 +101,7 @@ impl Ui for Rich {
                 );
                 if !*ok {
                     for line in tail.unwrap_or_default() {
-                        println!("  {}  {line}", theme.dim("│"));
+                        println!("  {}  {line}", theme.rail(None));
                     }
                     println!("  {}  {}", theme.dim("log"), theme.dim(log));
                     if let Some(cmd) = rerun {
@@ -134,18 +135,20 @@ impl Ui for Rich {
                 );
             }
             Event::Group { name, summary } => {
-                println!(
-                    "\n  {}  {}\n  {}",
-                    theme.accent_bold(name),
-                    theme.dim(summary),
-                    theme.rule(0)
-                );
+                for line in theme.heading(name, summary) {
+                    println!("{line}");
+                }
             }
             Event::Skipped { task, reason } => {
                 let left = format!("{}  {}", theme.badge(Badge::Skip), theme.bold(task));
                 println!("  {}", theme.leader_line(&left, &theme.dim(reason)));
             }
-            Event::Result { text } => println!("\n{text}"),
+            Event::Result { text } => {
+                println!();
+                for line in text.lines() {
+                    println!("{}", sanitize(line));
+                }
+            }
             Event::Verdict(report) => {
                 let badge = match report.verdict {
                     Verdict::Proven => Badge::Proven,
