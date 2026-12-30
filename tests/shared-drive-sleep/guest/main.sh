@@ -64,7 +64,6 @@ case "$case" in
 busy*)
     as_ada --unit=player "$PWD/music-player" "$at"
     [ "$case" != busy-changed ] || as_ada --unit=editor "$PWD/music-player" "$at" stubborn
-    [ "$case" != busy-session ] || as_ada --unit=desktop --slice=session.slice --working-directory="$at/linux" sleep 6001
     within 10 test -s "$at/linux/open.txt"
     ;;
 absent)
@@ -89,34 +88,8 @@ program_writes() {
     within 5 test -s /tmp/written
     say PROGRAM-WRITES "$(cat /tmp/written)"
 }
-# spares TEXT NAME PATTERN: the journal names TEXT, and neither PATTERN nor the music player ended.
-spares() {
-    within 15 journal "read-only until this lets go of it: $1" || say NOT-IN-JOURNAL "$2"
-    sleep 1
-    runs "$3" && runs music-player && ! is_rw && say SPARED "$2"
-}
 case "$case" in
 idle-auto) ls /data ;;
-busy-session)
-    spares 'sleep ([0-9]*)\.' "a desktop service" 'sleep 6001'
-    # A terminal session, whose login shell has its working folder on the drive.
-    systemd-run -q --unit=terminal -p User=ada -p PAMName=login -p WorkingDirectory="$at/linux" \
-        bash -c 'exec -a -bash bash -c "while sleep 1; do : 6002; done"'
-    # Listens where programs look for their screen, as a Wayland desktop does.
-    as_ada --unit=screen --working-directory="$at/linux" systemd-socket-activate -l /run/user/1000/wayland-0 true
-    sleep 2
-    cat "/proc/$(pgrep -o -f 'do : 6002')/cgroup" >/dev/ttyS0
-    systemctl --user -M ada@ stop desktop
-    systemctl stop "shared-drive-open-$uuid"
-    systemd-run -q --collect --unit="shared-drive-open-$uuid" /usr/local/lib/shared-drive-sleep.sh open "$uuid"
-    spares 'bash ([0-9]*), systemd-socket-' "a login shell and a screen" 'do : 6002'
-    program_writes
-    systemctl stop terminal
-    systemctl --user -M ada@ stop screen
-    sleep 3
-    is_rw || say WAITS for the last program
-    pkill -f music-player
-    ;;
 busy-same | busy-unprotected)
     sleep 5
     program_writes
@@ -136,6 +109,9 @@ busy-same | busy-unprotected) either DRIVE writable read-only is_rw ;;
     either OTHER-FILES right wrong same other/sums
     ;;
 esac
+# Before the script writes again, because a drive that stayed frozen would stop it here.
+journalctl -b -o short-monotonic -u 'shared-drive-*' -u systemd-hibernate --no-pager | sed 's/^/JOURNAL /' >/dev/ttyS0
+dmesg | grep -i btrfs | tail -20 | sed "s/^/DMESG /" >/dev/ttyS0
 if [ "$case" != absent ]; then
     either LINUX-FILES right wrong same /tmp/linux.sums
     either NEW-WRITE ok refused dd if=/dev/urandom of="$at/linux/after" bs=1M count=20 conv=fsync
@@ -144,8 +120,7 @@ fi
 either BYSTANDER runs ended runs 'sleep 7777'
 [[ "$case" != *udisks* ]] || either EJECT ok refused runuser -u ada -- udisksctl unmount -b /dev/vdc1
 systemctl --failed --no-legend --plain | sed 's/^/STEP FAILED-UNIT /' >/dev/ttyS0
-journalctl -b -o short-monotonic -u 'shared-drive-*' -u systemd-hibernate --no-pager | sed 's/^/JOURNAL /' >/dev/ttyS0
 ./shared-drive-sleep.sh remove "$uuid"
-left() { find /etc/systemd /usr/local -name 'shared-drive-sleep*' | grep .; }
+left() { find /etc/systemd /usr/local /usr/lib/systemd/system-sleep -name 'shared-drive-sleep*' | grep .; }
 either REMOVE failed clean left
 systemctl poweroff

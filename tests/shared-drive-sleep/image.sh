@@ -7,7 +7,7 @@ root=/tmp/root
 mkdir -p "$root/var/lib/pacman"
 pacman -Sy --noconfirm --noprogressbar btrfs-progs >/dev/null
 pacman -r "$root" -Sy --noconfirm --noprogressbar bash coreutils findutils grep sed gawk procps-ng util-linux systemd \
-    btrfs-progs udisks2 tar >/dev/null
+    btrfs-progs udisks2 tar perl >/dev/null
 useradd -R "$root" -m -u 1000 ada
 mkdir -p "$root/var/lib/systemd/linger"
 touch "$root/var/lib/systemd/linger/ada"
