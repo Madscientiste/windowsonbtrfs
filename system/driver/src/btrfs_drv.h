@@ -834,6 +834,7 @@ typedef struct _device_extension {
     bool removing;
     bool stale; // Linux changed this read-only volume while Windows slept
     struct _device_extension* next_stale;
+    LIST_ENTRY mounting_entry; // see watch_mount
     PVPB stale_vpb; // for its next mount
     LONG uninit_started; // a close and a removal can both see the last file go
     bool locked;
@@ -1642,6 +1643,11 @@ void remember_superblock(device* dev);
 LONG sleep_count(void);
 void begin_disk_write(void);
 PDEVICE_OBJECT disk_for_write(device* dev, PDEVICE_OBJECT devobj);
+LONG awake_count(void);
+void watch_mount(device_extension* Vcb, LONG nap);
+void unwatch_mount(device_extension* Vcb);
+void lock_saving(void);
+void unlock_saving(void);
 bool is_gone(NTSTATUS Status);
 void end_disk_write(void);
 
