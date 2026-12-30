@@ -5,10 +5,11 @@ use std::path::{Path, PathBuf};
 use jiff::tz::TimeZone;
 
 use crate::{
+    boot_log::{self, LoaderEnd},
     event,
     privacy::Private,
     report::{Outcome, Report, report},
-    starts::put_together,
+    starts::{End, put_together},
 };
 
 fn sample(name: &str) -> PathBuf {
@@ -31,8 +32,8 @@ fn a_blue_screen_on_ntfs_has_its_code() {
     let report = made(&sample("crash-ntfs.evtx"));
     assert_eq!(
         report.answer,
-        "The last start went well, but the one before did not. \
-         Windows crashed on 30 December at 20:01: 0xEF (CRITICAL_PROCESS_DIED)."
+        "The last start went well, but an earlier one did not. \
+         Windows crashed some time after 20:01 on 30 December: 0xEF (CRITICAL_PROCESS_DIED)."
     );
     assert_eq!(report.starts[1].crash_parameters.len(), 4);
 }
@@ -105,4 +106,43 @@ fn damaged_logs_give_what_is_left() {
     middle[20_000..20_400].fill(0xff);
     let left = count(&middle);
     assert!(left > 0 && left < all, "{left} of {all}");
+}
+
+#[test]
+fn a_real_log_of_the_loader_is_read_whole() {
+    let bytes = std::fs::read(sample("boot.log")).unwrap();
+    let log = boot_log::parse(&bytes);
+    assert_eq!((log.starts.len(), log.damaged), (4, 0));
+    for start in &log.starts {
+        assert_eq!((start.end(), start.steps.len()), (LoaderEnd::HandedOver, 8));
+        assert!(!start.cut && start.time.is_some());
+        assert_eq!(start.secure_boot.as_deref(), Some("on"));
+    }
+
+    // The same bytes when the power goes in the middle of the last line: the rest is still empty.
+    let mut cut = bytes;
+    let end = 4 * 2048 + cut[4 * 2048..].trim_ascii_end().len();
+    cut[end - 5..=end].fill(b' ');
+    let start = boot_log::parse(&cut).starts.pop().unwrap();
+    assert!(start.cut && start.end() == LoaderEnd::Unknown, "{start:?}");
+}
+
+/// Windows hibernated in start 1, and Linux changed its disk. Start 2 should wake it, and start 3 was a fresh one.
+#[test]
+fn a_real_refused_wake_up_is_no_failure() {
+    let log = boot_log::parse(&std::fs::read(sample("boot.log")).unwrap());
+    let events = event::read(&sample("refused-wake.evtx")).unwrap().events;
+    let starts = put_together(log.starts, events, true);
+    let last: Vec<_> = starts
+        .iter()
+        .rev()
+        .take(4)
+        .map(|s| (&s.end, s.loader.is_some()))
+        .collect();
+    assert!(matches!(last[1].0, End::Cut { .. }));
+    assert_eq!(last[0], (&End::Running, true));
+    assert_eq!(
+        last[2..],
+        [(&End::DidNotWake, true), (&End::DidNotWake, true)]
+    );
 }
