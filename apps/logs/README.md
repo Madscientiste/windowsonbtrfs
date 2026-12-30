@@ -16,6 +16,9 @@ when Windows does not start.
 **In Windows:** open a terminal as administrator, and run `wob-logs`. Without those rights, the diary of the boot loader
 is missing.
 
+Windows keeps its logs open. So its own tool `wevtutil` first copies them to a temporary folder. The program deletes these
+copies at the end, also after an error.
+
 **In Linux:** mount the Windows drive in a way that writes nothing. Then name its folder.
 
 ```sh
