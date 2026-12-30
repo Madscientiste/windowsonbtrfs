@@ -2,13 +2,14 @@
 # Build Ntfs2btrfs, which converts an NTFS partition to btrfs in place.
 # Usage: tools/converter/build.sh
 # Output: .lab/tools/ntfs2btrfs/ntfs2btrfs, a static binary
+# BUILD=NAME keeps a build apart, in .lab/tools/ntfs2btrfs-NAME/, so two people can build at once.
 #
 # It builds in a container: Ubuntu 22.04's CMake is too old for it, and so is GCC 14.
 set -euo pipefail
 . "$(dirname "$0")/../lab/env.sh"
-OUT="$LAB/tools/ntfs2btrfs"
+OUT="$LAB/tools/ntfs2btrfs${BUILD:+-$BUILD}"
 mkdir -p "$OUT"
-docker run --rm --name lab-ntfs2btrfs --cpus 4 --memory 4g -v "$OUT:/out" \
+docker run --rm --name "lab-ntfs2btrfs${BUILD:+-$BUILD}" --cpus 4 --memory 4g -v "$OUT:/out" \
     -v "$ROOT/tools/converter/patches:/patches:ro" -e OWNER="$(id -u):$(id -g)" gcc:15 bash -euc '
     export DEBIAN_FRONTEND=noninteractive
     apt-get update -qq

@@ -70,20 +70,27 @@ They are in [../../tests](../../tests/README.md).
    as the base VM `win11-btrfs`.
 3. `tools/lab/update-driver.sh win11-btrfs` makes the base VM `win11-btrfs-patched`, with the driver from
    `system/driver/build.sh` and the boot loader from `system/bootloader/build.sh`. Build both first. With `BUILD=NAME`, it
-   takes the two builds of that name. Tests run on `win11-btrfs`; give them `--vm win11-btrfs-patched` to try your build.
+   takes the two builds of that name and makes `win11-btrfs-NAME`. Tests run on `win11-btrfs`; give them
+   `--vm win11-btrfs-NAME` to try your build.
 
 After a new Quibble build, `tools/lab/update-bootloader.sh win11-btrfs-patched` puts it in that VM without installing
-again. If you built with `BUILD=NAME`, put the same in front of it. It writes into the VM itself, so only give it a VM
-that you made.
+again. With `BUILD=NAME`, give it `win11-btrfs-NAME`, and put the same `BUILD=NAME` in front. It writes into the VM
+itself, so only give it a VM that you made.
 
-`tools/lab/to-btrfs.sh win11` converts an NTFS base VM instead, into `win11-btrfs-converted`.
+`tools/lab/to-btrfs.sh win11` converts an NTFS base VM instead, into `win11-btrfs-converted`. With `BUILD=NAME`, it takes
+the boot loader and the converter of that name, and makes `win11-btrfs-converted-NAME`.
+
+**Running a script again:** with `BUILD=NAME`, these scripts replace the VM that they made before with that name. They
+stop when another VM is made from it. A run that you kept in `.lab/runs` is broken after that, because it needs the old
+disk. Without a name, the scripts stop when the VM exists.
 
 ## Secure Boot with our own keys
 
 `tools/lab/secure-boot.sh win11-btrfs-patched` makes the base VM `win11-btrfs-patched-secureboot`.
 Its firmware has Secure Boot on, and only starts what our own key or Microsoft's signed. The script signs
 the boot loader and its btrfs reader, and turns test mode off. It needs `uv`.
-If you built with `BUILD=NAME`, put the same in front of it.
+With `BUILD=NAME`, give it `win11-btrfs-NAME`, and put the same `BUILD=NAME` in front. It then makes
+`win11-btrfs-NAME-secureboot`.
 
 - **The keys** are in `.lab/cache/secure-boot/`. They are for test VMs only.
 - **The loader's own check:** with Secure Boot on, Quibble checks the signature of each program it loads,
