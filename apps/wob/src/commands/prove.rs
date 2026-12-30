@@ -203,7 +203,18 @@ fn run_test(project: &Project, test: &Test, side: &Side, extra: &[String]) -> Re
         read_files(&run, &mut files)?;
     }
     let outcome = Outcome::read(ok, &record.lines(), &vm_log, &files);
-    Ok((outcome, log))
+    let known = match &side.build {
+        Some(build) => build.check_loaded(&run)?,
+        None => true,
+    };
+    Ok((
+        if known {
+            outcome
+        } else {
+            outcome.of_unknown_driver()
+        },
+        log,
+    ))
 }
 
 /// The text of every `.txt` and `.log` file in `dir`, and in the folders below it.

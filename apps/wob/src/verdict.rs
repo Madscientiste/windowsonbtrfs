@@ -68,6 +68,17 @@ impl Outcome {
         Self::Unclear(clean(last.unwrap_or("it printed nothing")))
     }
 
+    /// Without the driver's hash, a result says nothing about a driver.
+    pub fn of_unknown_driver(self) -> Self {
+        if let Self::Unclear(_) = self {
+            return self;
+        }
+        let said = self.reason().unwrap_or("it passed");
+        Self::Unclear(format!(
+            "Windows never said which driver it had loaded. The test said: {said}"
+        ))
+    }
+
     fn reason(&self) -> Option<&str> {
         match self {
             Self::Passed => None,
@@ -252,6 +263,14 @@ mod tests {
                 "{output} {vm_log}: {told:?}"
             );
         }
+    }
+
+    #[test]
+    fn a_result_of_an_unknown_driver_is_no_answer() {
+        let told = Outcome::Passed.of_unknown_driver();
+        assert!(matches!(told, Outcome::Unclear(_)), "{told:?}");
+        let full = Outcome::Unclear("full disk".into());
+        assert_eq!(full.clone().of_unknown_driver(), full);
     }
 
     #[test]

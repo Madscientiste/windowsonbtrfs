@@ -19,8 +19,12 @@ cargo wob vm list
 commit where your branch left `origin/main`. A test is proven when it fails on the old driver and passes on yours, and
 on NTFS too with `--ntfs`. When it passes on both, it "proves nothing". A run that ends without a clear answer, such as
 on a full disk or at the time limit of the VM, is "unclear". One exception: QEMU never pauses a VM for an error of an
-NVMe disk. On a full disk, `failing-disk` can therefore still say `FAIL`, and that counts as a failure of the driver. For
-a bug that comes at random, `--times 5` runs each test 5 times on each side.
+NVMe disk. On a full disk, `failing-disk` can therefore still say `FAIL`, and that counts as a failure of the driver.
+For a bug that comes at random, `--times 5` runs each test 5 times on each side.
+
+**The driver of each run:** Windows says after its start which driver it has loaded. `prove` stops when that is not the
+one of the build. Without such a report, the run is "unclear". So `prove` can't prove a fix for a freeze before the
+desktop.
 
 **When 4 VMs run already:** a test waits for its turn, because more VMs at once make tests fail for no real reason. VMs
 that were started without `wob` count too. The first in line gets the next free place.
@@ -31,8 +35,9 @@ for everyone who waits.
 `VNC=20` in front of a command gives its VM a screen number of 20 or higher.
 
 **Your own build:** `--mine` builds the driver and the boot loader from your files, without a commit. It then makes a VM
-with both on top of `--vm`. The same files are never built twice. The last 4 of these VMs stay, and older ones go
-at the next run.
+with both on top of `--vm`. The same files are never built twice. The first time, Windows itself prepares a VM, in about
+two minutes. After that, a small Linux only swaps the driver's file, in seconds. The last 5 of these VMs stay, and older
+ones go at the next run.
 
 **For scripts and agents:** add `--json` to get one JSON object per line. The exit code is 0 when it
 worked, 1 when a check or a test failed, and 2 when the command could not run. Without a terminal, the

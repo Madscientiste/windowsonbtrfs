@@ -56,14 +56,16 @@ read -r catalog_driver catalog < <(sed -n 's/^catalog: \([^:]*\): \(.*\)/\1 \2/p
 
 echo "Each key only vouches for its own files."
 ! "$TMP/test" check "$TMP/ours" "$catalogs" ntoskrnl.exe >/dev/null || fail "the kernel passed without Microsoft's root"
-lab_driver="$(find drivers -name 'btrfs-lab-*.sys' | sort | tail -n 1)"
-if [ -n "$lab_driver" ]; then
-    "$TMP/test" check "$TMP/all" "$catalogs" "$lab_driver" >/dev/null || fail "our driver $lab_driver was refused"
-    ! "$TMP/test" check "$TMP/microsoft" "$catalogs" "$lab_driver" >/dev/null || fail "our driver passed without our key"
-    "$TMP/test" damage "$TMP/all" "$catalogs" "$lab_driver" 200 || fail "a changed $lab_driver was accepted"
-else
-    echo "(no driver of ours on this disk, so that part is skipped)"
-fi
+lab_driver=
+for f in drivers/btrfs.sys drivers/btrfs-*.sys; do
+    # The installer gives our driver the name of the stock one, and the stock one was refused above.
+    [ ! -f "$f" ] || grep -q "^refused: $f:" "$TMP/drivers.txt" || lab_driver="$f"
+done
+[ -n "$lab_driver" ] || fail "no driver of ours on this disk"
+"$TMP/test" check "$TMP/all" "$catalogs" "$lab_driver" >/dev/null || fail "our driver $lab_driver was refused"
+! "$TMP/test" check "$TMP/microsoft" "$catalogs" "$lab_driver" >/dev/null || fail "our driver passed without our key"
+echo "Our driver: $lab_driver"
+"$TMP/test" damage "$TMP/all" "$catalogs" "$lab_driver" 200 || fail "a changed $lab_driver was accepted"
 
 echo "One changed byte: 300 times for two drivers, 20 for the kernel, 15 for a driver that a catalog vouches for."
 for f in hal.dll drivers/disk.sys; do

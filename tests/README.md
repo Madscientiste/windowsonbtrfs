@@ -191,7 +191,7 @@ with `KEEP=1` to look at the disks. A test makes small disks on top of a base VM
 - **`ntfs-scan/test.sh`:** tests `system/driver/ntfs-scan.py` on small made-up programs. It must find the text and
   the functions that use it, and compare them with an inventory. A new file must never get "NTFS".
 - **`lab-builds/test.sh`:** checks that `tools/lab/update-driver.sh` gives each named build its own VM, and only
-  replaces a VM that the same name made. A small stand-in takes the place of Windows.
+  replaces a VM that the same name made, and that a swap only writes another boot loader when it changed. A small stand-in takes the place of Windows.
 - **`lab-trouble/test.sh`:** kills the programs that the lab scripts use, such as QEMU and `btrfs check`. Each script must
   say so in words that `wob prove` knows. Small stand-ins take their place.
 - **`sysmain/job`:** lists volumes the way SysMain does, and C: must be in the list. Windows must show C:
