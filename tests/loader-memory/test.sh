@@ -31,5 +31,5 @@ diff "$TMP/165.txt" "$TMP/90.txt" || fail "the loader used memory that it never 
 loaded="$(grep -c '^Loaded ' "$TMP/165.txt")"
 [ "$loaded" -ge 50 ] || fail "only $loaded files were loaded"
 # This driver has the table that the loader once read past the end.
-grep -q '^Loaded btrfs' "$TMP/165.txt" || fail "our btrfs driver was not loaded"
+grep -q '^step: linking .*, btrfs' "$TMP/165.txt" || fail "our btrfs driver was not linked"
 echo "PASS: $loaded files loaded and linked"

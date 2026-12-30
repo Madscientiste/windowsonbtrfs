@@ -19,8 +19,6 @@ loader=(-std=c++20 -U_FORTIFY_SOURCE -ffreestanding -fshort-wchar -fno-exception
 # print.cpp and boot.cpp have stand-ins for parts of the C library. Here they would clash with the real ones.
 cp -r "$SRC" "$OUT/src"
 sed -i -E 's/\b(_setjmp|getenv|strrchr|strncpy|strtoul|abort)\(/loader\1(/' "$OUT/src/menu/print.cpp"
-# Linux hides the processor's table that initialize_idt copies.
-sed -i -E 's/^void abort\(/void boot_abort(/; /^ *initialize_idt\(idt_pa\);/d' "$OUT/src/start/boot.cpp"
 sed -i '/^void print_string(/a test_log(s.data(), s.size());' "$OUT/src/menu/print.cpp"
 
 # The fonts' libraries never change, and HarfBuzz alone takes half a minute.

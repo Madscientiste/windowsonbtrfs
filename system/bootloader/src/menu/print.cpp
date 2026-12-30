@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <memory>
 #include <string_view>
 #include <string.h>
@@ -565,6 +566,31 @@ void print_string(std::string_view s) {
     }
 }
 
+void print_corner(std::string_view s) {
+    static int last_width;
+
+    if (!gop_console)
+        return;
+
+    auto base = (uint32_t*)framebuffer;
+    int right = gop_info.HorizontalResolution, bottom = font_height + (font_height / 2);
+    int width = std::min(text_width(s), right / 2);
+    int start = right - width;
+
+    for (int y = 0; y < bottom; y++) {
+        for (int x = right - std::max(width, last_width); x < right; x++) {
+            base[(y * gop_info.PixelsPerScanLine) + x] = 0;
+        }
+    }
+    last_width = width;
+
+    draw_label(s, start, font_height, width, 0xffffff, [](int x, int y, uint32_t, float alpha) {
+        if (x < 0 || y < 0 || x >= (int)gop_info.HorizontalResolution || y >= (int)gop_info.VerticalResolution)
+            return;
+        ((uint32_t*)framebuffer)[(y * gop_info.PixelsPerScanLine) + x] = (uint32_t)(alpha * 255) * 0x010101;
+    });
+}
+
 void print_error(const char* func, EFI_STATUS Status) {
     char s[255], *p;
 
@@ -696,8 +722,15 @@ void FT_Done_Memory(FT_Memory memory) {
 #ifdef __x86_64__
 
 extern "C"
-void __imp_longjmp(jmp_buf, int) {
+[[noreturn]] void abort(); // in start/fault.cpp
+
+static void no_longjmp(jmp_buf, int) {
     abort();
+}
+
+// Code that calls longjmp reads its address from here.
+extern "C" {
+void (*__imp_longjmp)(jmp_buf, int) = no_longjmp;
 }
 
 #elif defined(_X86_)

@@ -12,9 +12,12 @@
 #include <iterator>
 #include <sstream>
 #include <string>
+#include <string_view>
 #include <vector>
 #include "misc.h"
 #include "quibble.h"
+#include "menu/print.h"
+#include "start/fault.h"
 #include "start/peload.h"
 #include "start/reg.h"
 
@@ -187,6 +190,15 @@ extern "C" void no_longjmp(void*, int) {
     exit(1);
 }
 
+// Stand-ins for start/fault.cpp, which needs the real processor. The step must still fit on the screen.
+void boot_step(std::string_view what) {
+    printf("step: %.*s\n", (int)what.size(), what.data());
+    print_corner(what);
+}
+void catch_faults() {}
+void release_faults() {}
+void copy_faults(idt_entry*) {}
+void fault_entries(idt_entry*, uint16_t) {}
 extern "C" void loaderabort() {
     puts("FAIL: a library gave up");
     exit(1);
