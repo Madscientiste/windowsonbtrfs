@@ -57,6 +57,12 @@ pub enum End {
     NoTrace,
     /// Its events are in the snapshot that was started.
     InSnapshot,
+    /// We read the log of a snapshot, and this start was in the other Windows.
+    Elsewhere,
+    /// Windows was hibernated, or should wake up in this start, but the next one was a fresh start.
+    DidNotWake,
+    /// The newest part of the loader's log is damaged.
+    Damaged,
     #[default]
     Unknown,
 }
@@ -70,21 +76,49 @@ pub struct Crash {
 /// `running` says that the events come from the Windows that runs now.
 /// The oldest start comes first.
 pub fn put_together(loader: Vec<LoaderStart>, events: Vec<Event>, running: bool) -> Vec<Start> {
-    let mut starts = merge(loader, windows_starts(events));
+    let mut starts = merge(loader, windows_starts(events), running);
     set_times(&mut starts);
     let oldest_clock = starts.iter().find_map(|s| s.windows.as_ref()?.clock);
     let last = starts.iter().rposition(|s| s.windows.is_some());
     for (i, start) in starts.iter_mut().enumerate() {
         start.end = own_end(start, Some(i) == last, running, oldest_clock);
     }
+    find_other_windows(&mut starts);
     for i in 1..starts.len() {
-        let report = starts[i].windows.as_ref().and_then(|w| bad_end(&w.events));
-        let before = starts[..i].iter_mut().rev().find(|s| s.reached_windows());
-        if let (Some(report), Some(before)) = (report, before) {
-            before.end = report;
+        if let Some(report) = starts[i].windows.as_ref().and_then(|w| bad_end(&w.events)) {
+            give_back(&mut starts[..=i], report);
         }
     }
     starts
+}
+
+/// The last start tells how one before it ended. This finds out which one.
+fn give_back(starts: &mut [Start], report: End) {
+    let Some((teller, before)) = starts.split_last_mut() else {
+        return;
+    };
+    let Some(windows) = before.iter().rposition(|s| s.windows.is_some()) else {
+        return;
+    };
+    // A snapshot was taken while Windows ran, so its first start always finds an unfinished one.
+    if teller.is_snapshot() && !before[windows].is_snapshot() {
+        if before[windows].end == End::Unknown {
+            before[windows].end = End::Elsewhere;
+        }
+        return;
+    }
+    if report == End::DidNotWake {
+        let silent = before[windows + 1..].iter_mut();
+        silent
+            .filter(|s| s.end == End::NoTrace)
+            .for_each(|s| s.end = End::DidNotWake);
+        before[windows].end = report;
+        return;
+    }
+    let last = before.iter().rposition(Start::reached_windows);
+    // When the older one has no end either, nobody knows which of the two it was.
+    let known = before[windows].end != End::Unknown;
+    before[last.filter(|_| known).unwrap_or(windows)].end = report;
 }
 
 /// Can a start be missing between `i` and the one before it, or after the newest one? A start that never got to Windows
@@ -93,7 +127,7 @@ pub fn can_miss(starts: &[Start], i: usize) -> bool {
     let number = |start: &Start| Some(start.loader.as_ref()?.number);
     let Some(start) = starts.get(i) else {
         let last = starts.last().filter(|s| s.loader.is_none());
-        return last.is_some_and(|s| s.end != End::Running);
+        return last.is_some_and(|s| !matches!(s.end, End::Running | End::Damaged));
     };
     match number(start) {
         None => true,
@@ -110,9 +144,25 @@ pub fn can_be_later(starts: &[Start], i: usize) -> bool {
         || starts[i + 1..next].iter().any(|s| s.end == End::NoTrace)
 }
 
+/// Inside a snapshot, the starts of the normal Windows have no events. That is no failure.
+fn find_other_windows(starts: &mut [Start]) {
+    let in_snapshot = |s: &Start| s.windows.is_some().then(|| s.is_snapshot());
+    for i in 0..starts.len() {
+        let before = starts[..i].iter().rev().find_map(in_snapshot);
+        let after = starts[i + 1..].iter().find_map(in_snapshot);
+        if starts[i].end == End::NoTrace && after.or(before) == Some(true) {
+            starts[i].end = End::Elsewhere;
+        }
+    }
+}
+
 impl Start {
     fn reached_windows(&self) -> bool {
         self.windows.is_some() || matches!(self.end, End::NoTrace | End::Unknown)
+    }
+
+    fn is_snapshot(&self) -> bool {
+        self.loader.as_ref().is_some_and(LoaderStart::is_snapshot)
     }
 
     /// Windows wrote that it shut down. The next start can still tell that this did not finish.
@@ -183,11 +233,12 @@ fn clock(event: &Event) -> Option<DateTime> {
     event.get("EfiTime")?.trim_end_matches('Z').parse().ok()
 }
 
-fn merge(loader: Vec<LoaderStart>, windows: Vec<WindowsStart>) -> Vec<Start> {
+fn merge(loader: Vec<LoaderStart>, windows: Vec<WindowsStart>, running: bool) -> Vec<Start> {
     let mut partner = vec![None; loader.len()];
     for (w, start) in windows.iter().enumerate() {
-        let mut fits =
-            (0..loader.len()).filter(|&l| partner[l].is_none() && same_start(&loader[l], start));
+        let newest = |l: usize| running && w + 1 == windows.len() && l + 1 == loader.len();
+        let mut fits = (0..loader.len())
+            .filter(|&l| partner[l].is_none() && same_start(&loader[l], start, newest(l)));
         if let Some(l) = fits.next_back() {
             partner[l] = Some(w);
         }
@@ -259,12 +310,16 @@ fn as_utc(time: DateTime) -> Option<Timestamp> {
     TimeZone::UTC.to_timestamp(time).ok()
 }
 
-fn same_start(loader: &LoaderStart, windows: &WindowsStart) -> bool {
+/// `newest` is for the last start of the loader and the Windows that runs now. These two belong together, unless Windows
+/// came so late that it must have been started in another way.
+fn same_start(loader: &LoaderStart, windows: &WindowsStart, newest: bool) -> bool {
+    let newest = newest && loader.end() == LoaderEnd::HandedOver;
     let (Some(from), Some(clock)) = (loader.time, windows.clock) else {
-        return false;
+        return newest;
     };
     let steps = loader.steps.last().map_or(0, |s| i64::from(s.at) / 100);
-    let latest = from.checked_add((steps + HAND_OVER_SECONDS).seconds());
+    let wait = if newest { 5 } else { 1 } * HAND_OVER_SECONDS;
+    let latest = from.checked_add((steps + wait).seconds());
     from <= clock && latest.is_ok_and(|latest| clock <= latest)
 }
 
@@ -322,6 +377,9 @@ fn bad_end(events: &[Event]) -> Option<End> {
         return None;
     }
     let field = |name| power.and_then(|e| e.get(name));
+    if field("SleepInProgress") == Some(HIBERNATE) {
+        return Some(End::DidNotWake);
+    }
     let pressed = field("PowerButtonTimestamp")
         .and_then(number)
         .is_some_and(|time| time != 0);

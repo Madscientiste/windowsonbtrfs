@@ -141,6 +141,30 @@ fn a_start_without_a_clock_that_froze_comes_after_the_older_windows() {
 }
 
 #[test]
+fn the_windows_that_runs_now_has_the_newest_start_of_the_loader() {
+    let events = |clock: bool| {
+        let last = begin("13:23:10").into_iter().take(1 + usize::from(clock));
+        [begin("13:03:30"), last.collect()].concat()
+    };
+    let count = |last, clock, running| {
+        let log = vec![loader(1, "14:03:21", DONE), last];
+        put_together(log, events(clock), running).len()
+    };
+    let slow = || loader(2, "14:19:02", DONE);
+    assert_eq!(
+        (count(slow(), true, true), count(slow(), false, true)),
+        (2, 2)
+    );
+    assert_eq!(count(slow(), true, false), 3);
+    // It was started in another way after our loader failed.
+    assert_eq!(
+        count(loader(2, "14:19:02", "linking files"), false, true),
+        3
+    );
+    assert_eq!(count(loader(2, "14:09:02", DONE), true, true), 3);
+}
+
+#[test]
 fn a_crash_before_the_first_event_belongs_to_the_loader_start_without_windows() {
     let mut third = begin("13:22:10");
     third.push(power_loss("13:22:12", "126"));
@@ -274,4 +298,113 @@ fn a_long_press_on_the_power_button_is_seen() {
             ..
         }
     ));
+}
+
+fn snapshot(number: u32, time: &str) -> LoaderStart {
+    LoaderStart {
+        choice: Some("snapshot 257".into()),
+        ..loader(number, time, DONE)
+    }
+}
+
+/// The snapshot was taken while start 1 ran. Starts 2 and 3 were in the normal Windows, and start 4 opened the snapshot.
+#[test]
+fn inside_a_snapshot_the_normal_windows_did_not_fail() {
+    let mut events = begin("13:03:30");
+    events.extend(begin("16:00:10"));
+    events.push(power_loss("16:00:12", "0"));
+    let mut log = vec![
+        loader(1, "14:03:21", DONE),
+        loader(2, "15:00:00", DONE),
+        loader(3, "16:00:00", DONE),
+        snapshot(4, "17:00:00"),
+    ];
+    let other = End::Elsewhere;
+    let expected = [other.clone(), other.clone(), other.clone(), End::Running];
+    assert_eq!(ends(log.clone(), events.clone(), true), expected);
+
+    // The snapshot became the normal choice, and then lost its power.
+    log.extend([loader(5, "17:20:00", DONE), loader(6, "17:40:00", DONE)]);
+    events.extend([shutdown("16:10:00")].into_iter().chain(begin("16:20:10")));
+    events.extend(begin("16:40:10"));
+    events.push(power_loss("16:40:12", "0"));
+    let ends = ends(log, events, true);
+    assert_eq!(ends[..3], [other.clone(), other.clone(), other]);
+    assert_eq!(ends[3], End::Clean);
+    assert!(matches!(ends[4], End::Cut { .. }), "{ends:?}");
+}
+
+#[test]
+fn from_linux_a_snapshot_does_not_blame_the_newer_starts() {
+    let events = [
+        begin("13:03:30"),
+        vec![shutdown("13:04:00")],
+        begin("16:00:10"),
+    ]
+    .concat();
+    let log = vec![
+        loader(1, "14:03:21", DONE),
+        snapshot(2, "17:00:00"),
+        loader(3, "18:00:00", DONE),
+    ];
+    assert_eq!(
+        ends(log, events, false),
+        [End::Clean, End::Open, End::Elsewhere]
+    );
+}
+
+#[test]
+fn a_crash_that_two_starts_can_have() {
+    let mut events = begin("13:03:30");
+    events.extend(begin("14:20:10"));
+    events.push(power_loss("14:20:11", "239"));
+    let log = vec![
+        loader(1, "14:03:21", DONE),
+        loader(2, "14:30:00", DONE),
+        loader(3, "15:20:00", DONE),
+    ];
+    let starts = put_together(log, events, true);
+    assert!(matches!(starts[0].end, End::Crashed(_)) && can_be_later(&starts, 0));
+    assert_eq!(starts[1].end, End::NoTrace);
+}
+
+/// As Windows 11 wrote it in the lab. The event of falling asleep never got to the disk.
+#[test]
+fn a_refused_wake_up_is_no_failure() {
+    let told = |code| {
+        let data = [("BugcheckCode", code), ("SleepInProgress", "5")];
+        let next = begin("14:01:10");
+        [
+            begin("13:03:30"),
+            next,
+            vec![event("14:01:12", POWER, 41, &data)],
+        ]
+        .concat()
+    };
+    let log = vec![
+        loader(1, "14:03:21", DONE),
+        loader(2, "15:00:39", DONE),
+        loader(3, "15:01:03", DONE),
+    ];
+    let expected = [End::DidNotWake, End::DidNotWake, End::Running];
+    assert_eq!(ends(log.clone(), told("0"), true), expected);
+    assert_eq!(ends(vec![], told("0"), true), expected[1..]);
+    assert!(matches!(ends(log, told("239"), true)[0], End::Crashed(_)));
+}
+
+#[test]
+fn a_missing_start_is_seen_by_its_number() {
+    let missing = |numbers: &[u32]| {
+        let log = numbers
+            .iter()
+            .map(|&n| loader(n, "14:03:21", "left the menu"));
+        let starts = put_together(log.collect(), vec![], false);
+        (0..=starts.len())
+            .map(|i| can_miss(&starts, i))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(missing(&[1, 2, 4]), [false, false, true, false]);
+    assert_eq!(missing(&[7, 8]), [true, false, false]);
+    let windows = |running| put_together(vec![], begin("13:03:30"), running);
+    assert!(can_miss(&windows(false), 1) && !can_miss(&windows(true), 1));
 }

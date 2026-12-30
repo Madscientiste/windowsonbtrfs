@@ -1,4 +1,4 @@
-use jiff::{civil::DateTime, tz::TimeZone};
+use jiff::{Timestamp, civil::DateTime, tz::TimeZone};
 use serde::Serialize;
 
 use crate::{
@@ -18,6 +18,8 @@ pub struct Report {
     pub note: Option<String>,
     pub sure: bool,
     pub outcome: Outcome,
+    /// How far all times here are from UTC, such as "UTC+1".
+    pub time_zone: String,
     /// The start that the answer is about: how many starts ago it was.
     pub about: Option<usize>,
     /// What we could not read.
@@ -84,9 +86,14 @@ pub fn report(
     zone: &TimeZone,
     private: &Private,
 ) -> Report {
+    let newest = starts
+        .iter()
+        .rev()
+        .find_map(|s| s.began)
+        .unwrap_or_else(Timestamp::now);
     let entries: Vec<Entry> = (0..starts.len())
         .rev()
-        .map(|i| entry(starts, i, zone, private))
+        .map(|i| entry(starts, i, newest, zone, private))
         .collect();
     let told = chosen.map_or_else(|| last(starts, &entries), |ago| vec![ago]);
     // The sentences are in the order in which it happened, so the start that matters most is the first.
@@ -113,6 +120,7 @@ pub fn report(
         note: (!notes.is_empty()).then(|| notes.join(" ")),
         sure: !told.is_empty() && told.iter().all(|e| e.sure),
         outcome: told.first().map_or(Outcome::Unknown, |e| e.outcome),
+        time_zone: zone_name(newest, zone),
         about: told.first().map(|e| e.ago),
         missing,
         starts: entries,
@@ -142,7 +150,40 @@ fn last(starts: &[Start], entries: &[Entry]) -> Vec<usize> {
     told
 }
 
-fn entry(starts: &[Start], i: usize, zone: &TimeZone, private: &Private) -> Entry {
+/// What failed in our loader although Windows started in the end.
+fn loader_trouble(loader: &Loader) -> Option<String> {
+    let error = loader
+        .errors
+        .iter()
+        .find(|e| e.starts_with("start_with_microsoft"));
+    let went_on = |s: &LoaderStep| s.text == "going on without Microsoft's loader";
+    if error.is_some() || loader.steps.iter().any(went_on) {
+        let why = error.map(|e| format!(" ({e})")).unwrap_or_default();
+        return Some(format!(
+            "Microsoft's loader failed, so ours started Windows{why}"
+        ));
+    }
+    let error = loader.errors.first()?;
+    Some(format!("a step of our boot loader failed ({error})"))
+}
+
+fn zone_name(at: Timestamp, zone: &TimeZone) -> String {
+    let minutes = zone.to_offset(at).seconds() / 60;
+    let (sign, minutes) = (if minutes < 0 { '-' } else { '+' }, minutes.abs());
+    match (minutes / 60, minutes % 60) {
+        (0, 0) => "UTC".into(),
+        (hours, 0) => format!("UTC{sign}{hours}"),
+        (hours, rest) => format!("UTC{sign}{hours}:{rest:02}"),
+    }
+}
+
+fn entry(
+    starts: &[Start],
+    i: usize,
+    newest: Timestamp,
+    zone: &TimeZone,
+    private: &Private,
+) -> Entry {
     let start = &starts[i];
     let loader = start.loader.as_ref().map(|l| loader_of(l, private));
     let mut answer = answer::about(starts, i, zone, private);
@@ -171,17 +212,30 @@ fn entry(starts: &[Start], i: usize, zone: &TimeZone, private: &Private) -> Entr
             1 => Some("Windows reported 1 problem".to_owned()),
             new => Some(format!("Windows reported {new} problems")),
         };
-        if let Some(new) = new {
-            answer.text += &format!(" But {new}.");
+        let trouble: Vec<_> = loader
+            .as_ref()
+            .and_then(loader_trouble)
+            .into_iter()
+            .chain(new)
+            .collect();
+        if !trouble.is_empty() {
+            answer.text += &format!(" But {}.", trouble.join(", and "));
         }
         if !answer.sure {
             outcome = Outcome::Unknown;
             short += ", but another start can be missing";
         }
     }
+    let mut time = began(start, zone).map(|at| at.strftime(CLOCK).to_string());
+    // Summer time ends or begins between two starts.
+    if let (Some(time), Some(at)) = (&mut time, start.began)
+        && zone.to_offset(at) != zone.to_offset(newest)
+    {
+        *time += &format!(" {}", zone_name(at, zone));
+    }
     Entry {
         ago: starts.len() - 1 - i,
-        began: began(start, zone).map(|at| at.strftime(CLOCK).to_string()),
+        began: time,
         outcome,
         answer: answer.text,
         short,
@@ -222,7 +276,9 @@ fn outcome(end: &End) -> Outcome {
         End::Crashed(_) => Outcome::Crashed,
         End::InLoader(LoaderEnd::Menu) => Outcome::Menu,
         End::Cut { .. } | End::Open | End::NoTrace | End::InLoader(_) => Outcome::Stopped,
-        End::InSnapshot | End::Unknown => Outcome::Unknown,
+        End::InSnapshot | End::Elsewhere | End::DidNotWake | End::Damaged | End::Unknown => {
+            Outcome::Unknown
+        }
     }
 }
 
