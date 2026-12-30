@@ -9,6 +9,7 @@ Start with the [README](../README.md) of the project. These pages go further.
 - **[Status](status.md):** what works, what doesn't, the speed, and the test machines.
 - **[NTFS tools we replace](alternatives.md):** what to use instead of tools such as `chkdsk`.
 - **[A drive for Linux and Windows](shared-drive.md):** share one btrfs drive that both write.
+- **[Hibernate with that drive](shared-drive-sleep.md):** let Linux close it before it hibernates.
 
 ## Work on it
 
