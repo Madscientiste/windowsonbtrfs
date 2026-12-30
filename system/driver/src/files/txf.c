@@ -1996,12 +1996,12 @@ static void check_csums(fcb* fcb) {
 #endif
 
 #ifndef SCAN_TRIES
-#define SCAN_TRIES 300 // about 5 seconds
+#define SCAN_TRIES 300 // about 5 seconds, for all files of a transaction together
 #endif
 
 // Puts a changed file back as its copy in the undo folder has it. Takes its own locks.
 // `xa` is the note: it goes in the same tree_lock hold as the change.
-static NTSTATUS undo_saved(device_extension* Vcb, file_ref* dir, note_data* note, xattr* xa) {
+static NTSTATUS undo_saved(device_extension* Vcb, file_ref* dir, note_data* note, xattr* xa, ULONG* scan_tries) {
     NTSTATUS Status;
     file_ref *fr = NULL, *copy = NULL;
     fcb *fcb, *saved;
@@ -2044,7 +2044,7 @@ static NTSTATUS undo_saved(device_extension* Vcb, file_ref* dir, note_data* note
     if (file && fcb->nonpaged->segment_object.DataSectionObject)
         CcFlushCache(&fcb->nonpaged->segment_object, NULL, 0, &iosb);
 
-    for (ULONG tries = 0; ; tries++) {
+    while (true) {
         LARGE_INTEGER wait;
 
         ExAcquireResourceSharedLite(&Vcb->tree_lock, true);
@@ -2052,7 +2052,7 @@ static NTSTATUS undo_saved(device_extension* Vcb, file_ref* dir, note_data* note
         ExAcquireResourceExclusiveLite(fcb->Header.Resource, true);
 
         // A virus scan would keep the cancelled content in memory, and only a refused request ends one. So wait.
-        if (!file || tries == SCAN_TRIES ||
+        if (!file || *scan_tries == 0 ||
             scan_lets_go(fcb, 0, max(fcb->Header.FileSize.QuadPart, fcb->Header.AllocationSize.QuadPart)))
             break;
 
@@ -2060,6 +2060,7 @@ static NTSTATUS undo_saved(device_extension* Vcb, file_ref* dir, note_data* note
         ExReleaseResourceLite(&fcb->nonpaged->size_lock);
         ExReleaseResourceLite(&Vcb->tree_lock);
 
+        (*scan_tries)--;
         wait.QuadPart = -100000; // 10 ms
         KeDelayExecutionThread(KernelMode, false, &wait);
     }
@@ -2133,7 +2134,7 @@ static NTSTATUS undo_saved(device_extension* Vcb, file_ref* dir, note_data* note
         // Never with a length of 0: that waits for ever if the file is still mapped.
         for (offset.QuadPart = 0; offset.QuadPart < old_size; offset.QuadPart += 0x40000000) {
             if (!CcPurgeCacheSection(&fcb->nonpaged->segment_object, &offset, (ULONG)min(old_size - offset.QuadPart, 0x40000000), false) && fcb->scans)
-                fcb->purge_after_scan = true;
+                fcb->purge_to = max(fcb->purge_to, (uint64_t)old_size);
         }
     }
 
@@ -2197,7 +2198,7 @@ static void wait_for_memory(void) {
 }
 
 // One undo step. *again says if a step that failed can be tried once more.
-static NTSTATUS undo_note(device_extension* Vcb, file_ref* dir, xattr* xa, bool* again) {
+static NTSTATUS undo_note(device_extension* Vcb, file_ref* dir, xattr* xa, bool* again, ULONG* scan_tries) {
     NTSTATUS Status;
     note_data* note = (note_data*)(xa->data + xa->namelen);
 
@@ -2207,7 +2208,7 @@ static NTSTATUS undo_note(device_extension* Vcb, file_ref* dir, xattr* xa, bool*
         return STATUS_INVALID_PARAMETER;
 
     if (note->type == NOTE_SAVED)
-        return undo_saved(Vcb, dir, note, xa);
+        return undo_saved(Vcb, dir, note, xa, scan_tries);
 
     ExAcquireResourceSharedLite(&Vcb->tree_lock, true);
     ExAcquireResourceExclusiveLite(&Vcb->fileref_lock, true);
@@ -2231,7 +2232,7 @@ static NTSTATUS undo_note(device_extension* Vcb, file_ref* dir, xattr* xa, bool*
 static NTSTATUS undo_notes(device_extension* Vcb, file_ref* dir) {
     NTSTATUS Status = STATUS_SUCCESS;
     LIST_ENTRY* le;
-    ULONG count = 0, i, tries;
+    ULONG count = 0, i, tries, scan_tries = SCAN_TRIES;
     note_ref* notes = NULL;
     uint32_t seq;
 
@@ -2280,7 +2281,7 @@ static NTSTATUS undo_notes(device_extension* Vcb, file_ref* dir) {
 
         // Low memory can pass, and a rollback that stops leaves the files half undone for good.
         for (tries = 1; ; tries++) {
-            Status = undo_note(Vcb, dir, xa, &again);
+            Status = undo_note(Vcb, dir, xa, &again, &scan_tries);
 
             if (Status != STATUS_INSUFFICIENT_RESOURCES || !again || tries == UNDO_TRIES)
                 break;
