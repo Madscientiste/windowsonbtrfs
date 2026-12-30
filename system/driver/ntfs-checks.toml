@@ -8,6 +8,7 @@
 #   name         the file
 #   folder       optional: its folder inside Windows' drive. Without it, Windows\System32
 #   functions    the functions that use the text, from Microsoft's public symbols. system/driver/ntfs-scan.py writes them
+#   found_by     optional: how a person found it, for an entry that the scan can't find
 #   texts        optional: the texts found, for an entry nobody read yet
 #   kind         optional: x64, .NET or script, for an entry nobody read yet
 #   category     unreviewed:    found by the scan, not read yet. Its answer is always "Btrfs"
