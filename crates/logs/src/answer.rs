@@ -52,7 +52,7 @@ pub fn about(start: &Start, name: &str, zone: &TimeZone, private: &Private) -> A
         End::Cut {
             power_button: true, ..
         } => sure(format!(
-            "Windows stopped without a shutdown {when}, and somebody held the power button."
+            "Windows stopped without a shutdown {when}, and somebody pressed the power button."
         )),
         End::Cut {
             during_shutdown: true,

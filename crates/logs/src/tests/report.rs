@@ -110,7 +110,12 @@ fn a_power_loss_gets_no_made_up_cause() {
     );
     assert!(!report.sure && report.note.unwrap().contains("a blue screen"));
     let report = made(vec![], after("0", "134111111111111111"), true);
-    assert!(report.answer.ends_with("somebody held the power button.") && report.sure);
+    assert!(
+        report
+            .answer
+            .ends_with("somebody pressed the power button.")
+            && report.sure
+    );
 }
 
 #[test]
