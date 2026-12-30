@@ -32,8 +32,8 @@ fn a_blue_screen_on_ntfs_has_its_code() {
     let report = made(&sample("crash-ntfs.evtx"));
     assert_eq!(
         report.answer,
-        "The last start went well, but an earlier one did not. \
-         Windows crashed some time after 20:01 on 30 December: 0xEF (CRITICAL_PROCESS_DIED)."
+        "Windows crashed some time after 20:01 on 30 December: 0xEF (CRITICAL_PROCESS_DIED). \
+         The last start went well, and Windows runs now."
     );
     assert_eq!(report.starts[1].crash_parameters.len(), 4);
 }
