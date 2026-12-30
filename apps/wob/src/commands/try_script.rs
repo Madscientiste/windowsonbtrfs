@@ -26,7 +26,10 @@ pub fn run(project: &Project, ui: &dyn Ui, args: &TryArgs) -> Result<bool> {
 
     let (name, _lock) = match args.mine {
         true => builds::mine(project, ui, &args.vm)?,
-        false => (args.vm.clone(), builds::keep(project, &args.vm)?),
+        false => {
+            project.check_vm(&args.vm)?;
+            (args.vm.clone(), builds::keep(project, &args.vm)?)
+        }
     };
 
     // Everything the VM writes goes in these two, and disappears with them. Only the disk can be in
