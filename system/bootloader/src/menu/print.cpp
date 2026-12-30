@@ -6,6 +6,7 @@
 #include "quibbleproto.h"
 #include "print.h"
 #include "misc.h"
+#include "start/bootlog.h"
 #include <ft2build.h>
 #include <freetype/freetype.h>
 #include <hb.h>
@@ -600,6 +601,7 @@ void print_error(const char* func, EFI_STATUS Status) {
     p = stpcpy(p, "\n");
 
     print_string(s);
+    bootlog_error(func, Status);
 }
 
 static void* ft_alloc(FT_Memory, long size) {

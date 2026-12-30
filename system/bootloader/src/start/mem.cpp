@@ -17,6 +17,7 @@
 
 #include <stdint.h>
 #include <intrin.h>
+#include "bootlog.h"
 #include "quibble.h"
 #include "misc.h"
 #include "x86.h"
@@ -1347,6 +1348,8 @@ EFI_STATUS enable_paging(EFI_HANDLE image_handle, EFI_BOOT_SERVICES* bs, LIST_EN
     }
 
     va = (uint8_t*)va + (mdl_pages * EFI_PAGE_SIZE);
+
+    bootlog_end("handed over to Windows"); // the last moment: it can change the firmware's memory map
 
     // get new key
     Status = bs->GetMemoryMap(&size, NULL, &key, &descsize, &version);

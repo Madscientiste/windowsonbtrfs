@@ -44,6 +44,8 @@ loader and the driver could each pick another one. Unplug the copy before you st
 - `hw.cpp`: finds the disks and the rest of the hardware. `mem.cpp`: memory.
 - `fault.cpp`: says where our own start stops. The top right corner of the screen shows the current step, such as
   `linking file 47, btrfs.sys, to ntoskrnl.exe`. A processor fault also prints its place in `quibble.efi`.
+- `bootlog.cpp`: writes each start in a log on the boot partition, before each main step.
+  [This page](../../docs/boot-log.md) has its format.
 - `debug.cpp`: for a kernel debugger over the network.
 
 **`src/menu/`:** what a person sees.

@@ -195,6 +195,7 @@ void boot_step(std::string_view what) {
     printf("step: %.*s\n", (int)what.size(), what.data());
     print_corner(what);
 }
+const char* current_step() { return ""; }
 void catch_faults() {}
 void release_faults() {}
 void copy_faults(idt_entry*) {}

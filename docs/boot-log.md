@@ -26,15 +26,17 @@ This is one start that went well:
 time: 2026-12-30 14:03:21
 loader: 27482d8 2026-12-30
 secure boot: off
+   0.00 s  preparing the screen
    0.01 s  loading the btrfs reader
    0.24 s  looking for disks
    0.25 s  reading the menu
    0.26 s  waiting for a choice
 choice: Windows
 options: MSLOADER
+   8.30 s  opening the disk of Windows
    8.31 s  looking for a hibernated session
 started by: microsoft
-log: 7 writes, 11 ms
+log: 8 writes, 11 ms
    8.35 s  handed over to Windows
 ```
 
@@ -45,12 +47,14 @@ This one froze. The loader was busy with one file for three seconds, and it wrot
 time: 2026-12-30 19:40:02
 loader: 27482d8 2026-12-30
 secure boot: off
+   0.00 s  preparing the screen
    0.01 s  loading the btrfs reader
    0.24 s  looking for disks
    0.25 s  reading the menu
    0.26 s  waiting for a choice
 choice: Windows
 options: none
+   5.01 s  opening the disk of Windows
    5.02 s  looking for a hibernated session
 started by: own
    5.04 s  loading files
@@ -64,8 +68,8 @@ started by: own
 
 **The blocks:** the file has 64 blocks of 2,048 bytes. Each start of the computer has one block.
 
-- **Its number:** a block in use begins with `=== start N ===` and a line feed. `N` starts at 1 and
-  grows by one at each start. It has at most 9 digits.
+- **Its number:** a block in use begins with `=== start N ===` and a line feed. `N` starts at 1 and grows by one at
+  each start. It has at most 9 digits.
 - **Its place:** start `N` is in block `N modulo 64`, counted from 0. So start 57 is at byte 57 x 2048, and start 64 is
   at byte 0. The new start replaces the oldest one.
 - **Its end:** spaces fill the rest of the block, and its last byte is a line feed.
@@ -78,8 +82,8 @@ The blocks are not in the order of time. Sort them by `N`: the highest one is th
 add some.
 
 - **A fact** is `name: value`, and begins with a letter.
-- **A step** begins with a space: the seconds since the loader began, ` s  `, then the text. This finds it:
-  `^ +([0-9]+\.[0-9][0-9]) s  (.+)$`.
+- **A step** begins with a space: the seconds since the loader began, ` s  `, then the text. This finds it: `^
+  +([0-9]+\.[0-9][0-9]) s  (.+)$`.
 
 | Fact | Value |
 | --- | --- |
@@ -87,9 +91,10 @@ add some.
 | `loader` | The commit of the loader and its date. `+` after the commit means that its files had other changes. |
 | `secure boot` | `on` or `off` |
 | `choice` | `Windows`, or `snapshot 257` with the number of the snapshot's subvolume. Never the name in the menu, because a person can type anything there. |
-| `options` | The options of the menu entry, or `none`. Only `SUBVOL` shows its value. The others show `=hidden`, because one of them can hold a key. |
+| `options` | The options of the menu entry, or `none`. Only `SUBVOL` shows its value, in base 16. The others show `=hidden`, because one of them can hold a key. |
 | `started by` | `microsoft` or `own`: whose loader starts Windows. It is there twice when Microsoft's loader came back and ours took over. The last one counts. |
-| `log` | What this log cost: the number of writes before this line, and their time. |
+| `error` | A step that failed, with the firmware's name for the error. The loader may still go on. At most five. |
+| `log` | What this log cost: the number of writes before this line, and the time for them and for reading the log. |
 
 ## What the last step says
 
@@ -100,12 +105,53 @@ Each step is written before it begins. So the last step of a block tells how the
 | `handed over to Windows` | Our loader finished its work. |
 | `waiting for a choice` | The computer went off in the menu. That is no failure. |
 | `left the menu` | Somebody left the menu without starting Windows. That is no failure. |
-| `log ends here: ...` | Writing was too slow, or the block was full. We don't know how the start ended. |
+| `log pauses here: ...` | Writing was too slow, or the block was full. The loader then only writes its last step. That one did not come, so the start ended later, and we don't know where. |
 | `still busy with: ...` | The loader froze. The text names the file. |
 | `stopped: ...` | The loader gave up, and the text says why. |
 | Anything else | The start ended during this step: a freeze, a power cut, or somebody who turned the computer off. |
 
 The last block can also be the start that runs right now. A program inside Windows always sees its own start there.
 
-**"Handed over" does not prove that the desktop came.** After it, Microsoft's loader or the Windows kernel does the
-work, and our loader can't write any more.
+## Was the start good?
+
+"Handed over to Windows" does not prove that the desktop came. After that line, Microsoft's loader or the Windows
+kernel does the work, and our loader can't write any more.
+
+**The simple proof is Windows itself.** A program that reads the log inside Windows knows that the newest start was
+good, because it runs. For the older ones, it can ask the event log of Windows. Each start of the Windows kernel is
+there, as event 12 of `Kernel-General`. A start in the boot log without such an event just after it never got that far:
+
+```powershell
+Get-WinEvent -FilterHashtable @{LogName='System'; ProviderName='Microsoft-Windows-Kernel-General'; Id=12}
+```
+
+This needs no change to the driver or the installer, and nothing writes to the boot partition for it.
+
+## Why the log can't harm the boot partition
+
+**Later starts only write over the log's own bytes.** The file gets its full size when it is made. After that, no space
+is taken or given back, so the lists of used space stay as they are. The firmware's own code for this kind of partition
+(FAT) then saves two things: the block, and the time in the file's entry. It saves whole pieces of up to 64 KB, but all
+other bytes in them are the same as before. So a power cut leaves old bytes or new bytes, and both are valid.
+
+**A cut in the middle of a new block:** its first line is saved last. Until then, the block still belongs to the oldest
+start. Each step saves the whole block again, with the same text and one more line.
+
+**The first start makes the file**, and that one time it does take space. The loader first lets the firmware save the
+list of used space, then the file's entry. A cut in between can lose 128 KB of free space, which `chkdsk` or `fsck.fat`
+gives back. The loader makes no file when less than 2 MB would stay free.
+
+**When there is no log:** the partition is full or read-only, or the disk gives an error. Windows then starts as usual,
+and the loader says nothing. When all writes together take over 0.2 seconds, the loader only writes its last step.
+
+**The file name of a freeze** costs nothing in a good start. A timer of the firmware runs while the loader links files,
+which takes less than a second. Only when it takes over 3 seconds, the timer writes the current file. This catches an
+endless loop. A processor fault also writes its place and file. When the whole processor hangs, only the step is there.
+
+## Where the ideas come from
+
+- **[systemd-boot](https://systemd.io/AUTOMATIC_BOOT_ASSESSMENT/):** it counts a try before the start, and only a good
+  start takes that back. Our loader also writes before it acts. It keeps no counter in a file name, because a new name
+  changes the folder at each start.
+- **[pstore](https://docs.kernel.org/admin-guide/ramoops.html):** Linux keeps its last messages in a fixed place that
+  it uses again and again. Our file works the same way, on the disk.
