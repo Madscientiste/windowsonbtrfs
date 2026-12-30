@@ -11,7 +11,7 @@ hide between those moments. We want every moment, and in seconds.
 
 - **A formal language, such as TLA+:** it checks a model of the save. But the model is a second copy, and the real
   code can differ from it.
-- **A proven program, with [Rattle](../research/toolchain-survey.md#5-rattle):** it makes programs for Linux only, and
+- **A proven program, with [Rattle](https://github.com/anthropics/rattle):** it makes programs for Linux only, and
   calls itself an unmaintained preview.
 - **A simulated disk under the real code:** a test can stop after any step, and lose any write that was not flushed.
 
