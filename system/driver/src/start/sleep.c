@@ -193,8 +193,12 @@ void unlock_saving(void) {
 
 // A mount that read the superblock before a sleep has an old idea of the disk.
 void watch_mount(device_extension* Vcb, LONG nap) {
+    KIRQL irql;
+
     begin_disk_write();
+    KeAcquireSpinLock(&sleep_lock, &irql); // two mounts can run at once
     InsertTailList(&mounting, &Vcb->mounting_entry);
+    KeReleaseSpinLock(&sleep_lock, irql);
 
     if (nap != sleep_count())
         Vcb->readonly = true;
@@ -202,13 +206,17 @@ void watch_mount(device_extension* Vcb, LONG nap) {
     end_disk_write();
 }
 
+// Between begin_disk_write and end_disk_write: the check after sleep reads the list without a lock.
 void unwatch_mount(device_extension* Vcb) {
+    KIRQL irql;
+
     if (!Vcb->mounting_entry.Flink)
         return;
 
-    begin_disk_write();
+    KeAcquireSpinLock(&sleep_lock, &irql);
     RemoveEntryList(&Vcb->mounting_entry);
-    end_disk_write();
+    KeReleaseSpinLock(&sleep_lock, irql);
+    Vcb->mounting_entry.Flink = NULL;
 }
 
 // Only tries for the locks: their owner may wait for this save, in uninit.
