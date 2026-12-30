@@ -225,3 +225,11 @@ fn events_of_another_log_join_their_start() {
     let count = |i: usize| starts[i].windows.as_ref().unwrap().events.len();
     assert_eq!((count(0), count(1)), (3, 3));
 }
+
+#[test]
+fn the_clock_of_the_loader_gets_the_time_zone_of_its_neighbour() {
+    let froze = || vec![loader(58, "14:20:00", "linking files")];
+    let starts = put_together(froze(), begin("13:03:30"), false);
+    assert_eq!(starts[1].began, Some(at("13:20:00")));
+    assert_eq!(put_together(froze(), vec![], false)[0].began, None);
+}
