@@ -2819,6 +2819,11 @@ static NTSTATUS set_end_of_file_information(device_extension* Vcb, PIRP Irp, PFI
             goto end;
         }
 
+        if (fcb->scans && !advance_only && feofi->EndOfFile.QuadPart < fcb->adsdata.Length) {
+            Status = STATUS_PURGE_FAILED;
+            goto end;
+        }
+
         Status = stream_set_end_of_file_information(Vcb, (uint16_t)feofi->EndOfFile.QuadPart, fcb, fileref, advance_only);
 
         if (NT_SUCCESS(Status)) {
@@ -2868,6 +2873,11 @@ static NTSTATUS set_end_of_file_information(device_extension* Vcb, PIRP Irp, PFI
         }
 
         TRACE("truncating file to %I64x bytes\n", new_end_of_file);
+
+        if (fcb->scans) {
+            Status = STATUS_PURGE_FAILED;
+            goto end;
+        }
 
         if (!MmCanFileBeTruncated(&fcb->nonpaged->segment_object, &feofi->EndOfFile)) {
             Status = STATUS_USER_MAPPED_FILE;
@@ -3002,6 +3012,11 @@ static NTSTATUS set_allocation_information(device_extension* Vcb, PIRP Irp, PFIL
             goto end;
         }
 
+        if (fcb->scans && fai->AllocationSize.QuadPart < fcb->adsdata.Length) {
+            Status = STATUS_PURGE_FAILED;
+            goto end;
+        }
+
         Status = stream_set_end_of_file_information(Vcb, (uint16_t)fai->AllocationSize.QuadPart, fcb, fileref, false);
 
         if (NT_SUCCESS(Status)) {
@@ -3039,6 +3054,11 @@ static NTSTATUS set_allocation_information(device_extension* Vcb, PIRP Irp, PFIL
 
     if (new_allocation_size < old_allocation_size) {
         TRACE("truncating file to %I64x bytes\n", new_allocation_size);
+
+        if (fcb->scans) {
+            Status = STATUS_PURGE_FAILED;
+            goto end;
+        }
 
         if (!MmCanFileBeTruncated(&fcb->nonpaged->segment_object, &fai->AllocationSize)) {
             Status = STATUS_USER_MAPPED_FILE;
