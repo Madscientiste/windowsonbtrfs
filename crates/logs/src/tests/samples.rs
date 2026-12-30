@@ -4,12 +4,13 @@ use std::path::{Path, PathBuf};
 
 use jiff::tz::TimeZone;
 
+use super::put_together;
 use crate::{
     boot_log::{self, LoaderEnd},
     event,
     privacy::Private,
     report::{Outcome, Report, report},
-    starts::{End, put_together},
+    starts::End,
 };
 
 fn sample(name: &str) -> PathBuf {
