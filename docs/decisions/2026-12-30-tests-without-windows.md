@@ -20,7 +20,9 @@ hide between those moments. We want every moment, and in seconds.
 The simulated disk. Linux judges the result, with `btrfs check` and a mounted disk. Our own reader never judges our
 own writer alone, because both could share the same mistake.
 
-- **Every write and flush goes through the plan of the core.** One outside it would be invisible to the test.
+- **Every write, flush and erase goes through the plan of the core.** One outside it would be invisible to the test.
+- **Every "yes, your file is safe" is remembered.** After each power cut, the test compares the disk with it. A small
+  trial found this way that [one number for each file](../architecture-details.md#is-it-safe) loses files.
 - **Other work runs between two steps of a save,** in random order: open readers, writes, a shrink, removed areas, and
   failed writes. A small trial of this found nine wrong designs in seconds.
 - **It doesn't test the C code that carries out the steps.** So `hard-cut` and `failing-disk` stay required there.

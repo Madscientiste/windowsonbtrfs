@@ -65,9 +65,12 @@ An arrow means "uses". The core has no arrow to anything outside itself. That is
 | --- | --- | --- |
 | The index and its blocks in memory, the number of the next save | core, `Volume` | `tree_lock`: shared to search and to add a block, alone to save or to forget blocks |
 | The list of changed files | core, `Volume` | its own short lock |
+| The list of subvolumes | core, `Volume` | `tree_lock`: shared to read, and only a save changes it |
+| The next file number of a subvolume | core, `Volume` | one atomic number |
 | Which disk places belong to an address | core, `Map` | its own short lock, and the answer is copied out |
 | Free space, promised space, the waiting list | core, `Space` | its own short lock |
-| An open file: pieces, checksums, size, names in a folder, number of its last change | core, `File` | the file's lock to read. To change it, `tree_lock` shared too |
+| An open file: pieces, checksums, size, and [two numbers](#is-it-safe) for its changes | core, `File` | the file's lock to read. To change it, `tree_lock` shared too |
+| The names in an open folder | core, the `File` of the folder | the folder's lock for names, `dir_children_lock`. To change them, `tree_lock` shared too |
 | The log, for files that must be safe at once | core, `Log` | `commit_lock`, plus `tree_lock` shared |
 | A save that is planned or running | core, `Plan`, then `Save` | `commit_lock` |
 | The health of the disk: good, read-only or failed | C | one atomic value |
@@ -75,17 +78,27 @@ An arrow means "uses". The core has no arrow to anything outside itself. That is
 
 **Rules for the locks**
 
-1. **One order:** `commit_lock`, `tree_lock`, the lock for a file's size, the list of open names, the file's lock,
-   `Map`, then `Space`.
+1. **One order:** `commit_lock`, `tree_lock`, the lock for a file's size, the list of open names, the file's lock, the
+   folder's lock for names, `Map`, then `Space`.
 2. **No memory is requested under a short lock.** Otherwise a write of the page file can wait for itself.
-3. **Whoever changes a file holds `tree_lock` shared too.** Then no change can come between a plan and its `seal`. At
-   least five places in C don't do that yet: `set_basic_information`, `drv_set_ea`, `set_file_security`,
-   `set_inode_info` and `mknod`. That is safe with the old save, which takes each file's lock. Step 5 must fix them
-   before the switch.
+3. **Whoever changes a file holds `tree_lock` shared, and that file's lock alone.** For names it is the folder's lock
+   for names. Then no change can come between a plan and its `seal`. At least six places in C don't do that yet, see
+   below.
 4. **Reading a file takes no `tree_lock`.** So a read may still run while a save holds it alone. A save may read a
    `File` freely, but it changes one only with that file's lock.
 5. **The border asks Windows how `tree_lock` is held,** before each call that needs it. Rust checks this for its own
    code, but not for C.
+
+**Places that miss a lock today**
+
+- **`set_basic_information`, `drv_set_ea`, `set_file_security` and `set_inode_info`** take only the file's lock. That
+  is safe with the old save, which takes it too. Step 5 fixes them, before the switch.
+- **`mknod`** doesn't take `tree_lock`, and gives the save a name that isn't complete. A save at that moment can crash
+  Windows, or store the file without its name.
+- **`fast_io_write`** stores the new size without the file's lock. Two such writes at once can leave the smaller size.
+  Then the end of the file never reaches the disk.
+
+The last two are bugs of today, found by reading the code. Their fixes don't wait for step 5.
 
 The core never takes `tree_lock` or a file's lock. For the short locks it uses a small trait, `Short`. The driver
 gives it a Windows lock, and the tests a plain one.
@@ -147,6 +160,8 @@ pub enum Step<'a> {
     Flush,                                               // wait for all writes, then flush every disk
     Publish { to: &'a [Place], block: &'a [u8] },        // the superblock
     Saved,                                               // only now may anyone say "it is safe"
+    Erase { what: &'a [Place] },                         // tell the disk that these are empty, and wait for it
+    End,                                                 // only now call `finish`
 }
 impl Save {
     pub fn next(&mut self) -> Step<'_>;
@@ -157,23 +172,47 @@ impl Save {
 
 - **A plan is all or nothing.** Until `seal`, the index and the files are unchanged. When memory is missing, C throws
   the whole plan away, lets `tree_lock` go, waits, and plans again. Half a plan would store a file without its name.
-- **"Unsaved" is only a number.** Each change carries the number of the next save, and `seal` moves that number on. A
-  change is safe when the save with its number has finished, or its log.
 - **Moved pieces are told before anyone else runs.** The data is already on its new place then. If a file heard it
   later, the next save would store the old place again.
 - **After `told`,** `tree_lock` can change from alone to shared until `finish`. The first version keeps it alone while
   it writes the index, as today. Step 9 changes that, because it is new behaviour.
 - **`Extra`** is work that must be in the same save, such as a new snapshot. Nobody starts a save inside other work.
 
-**The waiting list** holds each freed place and each removed area, with the number of its save. Until that save has
-finished, nobody uses or erases them. An area whose free space is loaded from the index leaves them out too. Without
-this, a power cut finds the old index with new data under it.
+**The waiting list** holds each freed place and each removed area, with the number of its save. Nobody uses them
+before `finish` of that save. An area whose free space is loaded from the index leaves them out too. Without this, a
+power cut finds the old index with new data under it.
+
+**Erasing (TRIM)** comes after `Saved` and before `finish`. Earlier, a power cut finds the old index without its data.
+Later, the erase removes what a program just wrote there. When an erase fails, nothing is lost and the save goes on.
 
 **When a write or a flush fails for good,** the disk is failed. It stays readable, but each later question "is it
 safe?" gets an error until the disk is mounted again. The same holds after a minute without memory. A failed flush is
-never tried again.
+never tried again. A disk that was read-only from the start is different: nothing changed there, so the answer is yes.
 
-**The log** is a small save for one file. A full save that starts in the meantime answers the waiting programs too.
+### Is it safe?
+
+A program can ask whether its file is on the disk. A wrong "yes" loses a file, so this is the strictest rule here. The
+answer can come from a full save, or from **the log**, which is a small save for one file.
+
+Each `File` has two numbers, because one is not enough:
+
+- **The save that will store it:** each change writes down the number of the next save. `seal` moves that number on.
+- **The count of its changes:** each change adds one. A write in place counts too. It moves no piece, but its data
+  still needs a flush.
+
+The rules:
+
+1. **C first writes out what Windows' cache still holds** of the file. Then the question notes both numbers.
+2. **The path comes first.** When no save has the present name of the file, or of a folder above it, only a full save
+   gives the answer.
+3. **The log notes the count when it reads the file,** under the file's lock. It keeps that count only after its last
+   flush. A write that comes in between isn't in the log, so it must not count.
+4. **The answer is yes** when the noted save has finished, or when the log kept the noted count or a higher one.
+5. **When the log can't hold a change,** such as a shorter file or a running transaction, it stores nothing of that
+   file. A full save gives the answer.
+
+**Why one number fails:** the next save is 42. A database writes A and asks. The log stores A, so "42" is safe. The
+database writes B, which also carries 42, and asks again. The answer is yes, and a power cut loses B.
 
 ### Hard cases
 
@@ -185,6 +224,8 @@ never tried again.
   in one hold of `tree_lock`. So a save sees both or neither.
 - **Before sleep,** the save tries for its locks for about a second and plans once. Otherwise it gives up, and the
   disk is as after a power cut. A save that is running stops at the gate and goes on after waking up.
+- **At a mount,** the core replays a log that another system left. When it can't, the disk stays read-only. It never
+  ignores a log.
 - **A balance that Linux left unfinished** stays paused. A cut shrink leaves nothing to finish.
 
 ## The new boot loader
@@ -226,15 +267,21 @@ never tried again.
 - **Step 5,** in this order:
   1. The list of words from [the homes page](homes.md#how-it-stays-that-way), in `wob check`. One header for each
      folder.
-  2. The small homes that all others need: disk requests, health, save, errors.
-  3. The table of requests, first with the 20 simplest ones. If they don't get shorter, the table is wrong and we
-     stop.
+  2. The small homes that all others need: the folder `base`, disk requests, health, save.
+  3. [Begin and end](homes.md#begin-and-end-a-request), first for the 20 simplest requests.
   4. The missing locks from above. Then changes, sizes, streams, attributes and new files.
   5. The header of the core as the only door. A thin C file answers it for the old engine.
 - **Step 6:** the same changes also go to the C driver in a virtual machine, and both disks must match.
-- **Step 7:** RAID5 and RAID6 become read-only, and requests that we leave out answer "not supported". Two tests come
-  first: the new driver writes, the power is cut, and a snapshot with the old driver starts. The other one puts the
-  old file back from Linux.
+- **Step 7,** on the laptop only with Shaade's go: RAID5 and RAID6 become read-only, and requests that we leave out
+  answer "not supported". `FSCTL_BTRFS_QUERY_BALANCE` stays, because `wob-resize` follows a shrink with it. Two tests
+  come first. In one, the new driver writes, the power is cut, and a snapshot with the old driver starts. The other
+  one puts the old file back from Linux.
 
-**We stop and ask** when `btrfs check` finds an error that the simulated disk missed. Then the simulation is wrong,
-and comes first.
+**We stop and ask Shaade when:**
+
+- Windows refuses the driver with Rust inside, and two attempts don't fix it.
+- A speed test leaves [the limit](architecture.md#what-we-decided), and the design is the cause.
+- `btrfs check` finds an error that the simulated disk missed. Then the simulation is wrong, and comes first.
+- After step 5, C code outside `disk` still uses the index or the free space at more than about 50 places. Then the
+  switch can't happen in one piece.
+- The first 20 requests of step 5 don't get shorter.

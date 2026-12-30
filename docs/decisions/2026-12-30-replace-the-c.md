@@ -22,4 +22,5 @@ back is [a snapshot or the old driver file](../architecture.md#the-way-back).
 
 - **The clean-up of the C code touches only what stays.** The btrfs code in C moves once, unchanged, behind one door.
 - **All that we keep moves before the switch,** also the scrub and the shrink of `C:`.
-- **On a computer, all btrfs disks switch at the same moment.** So the virtual machines run the new driver first.
+- **On a computer, all btrfs disks switch at the same moment.** So the virtual machines run the new driver first. The
+  laptop follows only with Shaade's go.

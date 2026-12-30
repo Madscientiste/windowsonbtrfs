@@ -50,19 +50,24 @@ Each step is useful or can be undone, and `C:` can still shrink after each one.
 | 4 | The core can write a little, on Linux only | It shows what the driver must ask the core |
 | 5 | The C code is cleaned: one home for each job, one door to btrfs | Every test passes, because nothing may change |
 | 6 | The core can do everything we keep, on Linux only | Each possible power cut is tried, and Linux checks the disk |
-| 7 | **The switch:** the driver gets the core instead of the old C code | First a data disk, then `C:` in a virtual machine, then the laptop |
+| 7 | **The switch:** the driver gets the core instead of the old C code | First a data disk, then `C:` in a virtual machine, then the laptop, only with Shaade's go |
 | 8 | The old C code is deleted | `C:` ran four weeks on the laptop without a problem |
 | 9 | Programs wait less during a save | The speed test, and all power cut tests again |
 
 **A driver holds one engine,** the old C code or the core. There is no setting for it, and no line in the boot menu.
+
+**The laptop, only with Shaade's go.** This holds for each step and each new driver or loader, also when all tests
+pass. The approval of this plan is not that go.
 
 ## What we decided
 
 - **The new driver leaves some things out.** It reads RAID5 and RAID6 when all disks are there, and never writes them,
   because [btrfs itself](https://btrfs.readthedocs.io/en/latest/Status.html) calls them unstable. It can't send a
   snapshot, run a full balance, or add and remove disks. Linux can do all of these.
+- **Until the core is in, today's driver gets fixes for bugs that can lose files, crash Windows, or turn `C:`
+  read-only.** Other bugs in it wait.
 - **No new features in the old save code from step 5 on.** Each one would be written twice. This also stops faster
-  safe writes until the core has them. Fixes go on, and so do features everywhere else.
+  safe writes until the core has them. Features everywhere else go on.
 - **No step makes the driver more than 10 percent slower.** Five runs of `tests/benchmark` on the driver from before
   step 1 give the fixed numbers. If those five differ more by themselves, that difference is the limit.
 

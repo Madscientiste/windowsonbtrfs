@@ -13,7 +13,7 @@ with new versions. Of its 29,000 lines, about 16,600 only serve the backup start
 - **Both ways in Rust:** nothing is lost, and we write 16,600 difficult lines again for a rare case.
 - **Only the normal way:** the least code. But then two starts fail: a snapshot that was hibernated, and Secure Boot
   without the policy file for our driver.
-- **The normal way in Rust, and Quibble beside it:** the backup keeps working, unchanged.
+- **The normal way in Rust, and Quibble beside it:** the backup keeps working, with one small change.
 
 ## The choice
 
