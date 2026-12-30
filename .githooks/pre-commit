@@ -1,6 +1,10 @@
 #!/usr/bin/env bash
 # Checks what is staged. To turn it on, once per clone: git config core.hooksPath .githooks
+# Git then skips a person's hooks for all repositories, so this runs those first. The link commit-msg does only that.
 set -euo pipefail
-. "$(dirname "$0")/global.sh"
-global_hook pre-commit "$@"
-"$(git rev-parse --show-toplevel)/tools/check/check.sh"
+name="$(basename "$0")"
+# The global hook can be this one, or can call the hook of the repository.
+[ -z "${WOB_GLOBAL_HOOK:-}" ] || exit 0
+global="$(git config --global --type=path core.hooksPath || true)/$name"
+[ ! -x "$global" ] || WOB_GLOBAL_HOOK=1 "$global" "$@"
+[ "$name" != pre-commit ] || "$(git rev-parse --show-toplevel)/tools/check/check.sh"

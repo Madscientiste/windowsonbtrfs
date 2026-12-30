@@ -34,7 +34,7 @@ else
     git ls-tree -r -z --name-only "$tree" >"$OUT/files"
 fi
 # A person's own settings of Git must not change how this looks.
-git -c core.quotePath=false diff -U0 --no-color --no-ext-diff --no-textconv --src-prefix=a/ --dst-prefix=b/ "$base" "$tree" \
+git -c core.quotePath=false diff -U0 --inter-hunk-context=0 --no-color --no-ext-diff --no-textconv --src-prefix=a/ --dst-prefix=b/ "$base" "$tree" \
     -- '*.c' '*.h' '*.cpp' '*.hpp' '*.cc' ':!system/*/libs/' >"$OUT/changed.diff"
 # Files that stay the same keep their date, so Cargo only builds what changed.
 GIT_INDEX_FILE="$OUT/index" git --work-tree="$OUT/tree" read-tree --reset -u "$tree"

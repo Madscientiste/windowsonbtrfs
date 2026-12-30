@@ -19,7 +19,7 @@ export GIT_AUTHOR_NAME=test GIT_AUTHOR_EMAIL=test@localhost GIT_COMMITTER_NAME=t
 commit() { stage && git commit -q --allow-empty -m "$1"; }
 commit start
 # A person's settings can change what Git prints.
-git config diff.noprefix true
+git config diff.noprefix true && git config diff.interHunkContext 9
 
 failed=0
 # check NAME EXIT_CODE [ARGUMENT]: runs the checks, and keeps what they say in $TMP/said.
@@ -128,10 +128,11 @@ echo 'IndentWidth: x' >>.clang-format
 echo '// good' | tee -a tests/good/good.cpp >>apps/wob/src/ui/mod.rs
 echo '@{ Severity = 1' >tools/check/powershell.psd1
 echo '{' >tools/check/jscpd.json
+echo 'no-tab lines=501' >>tools/check/baseline.txt
 echo 'files: [' >>tools/check/rules/wob-output.yml
 stage
 check "broken settings" 2
-for tool in clippy rustfmt shellcheck clang-format powershell copied-lines rules; do says "broken settings of $tool" "^error: $tool"; done
+for tool in clippy rustfmt shellcheck clang-format powershell copied-lines rules tools/check/baseline.txt; do says "broken settings of $tool" "^error: $tool"; done
 git reset -q --hard
 git rm -q crates/disk/src/gpt.rs
 check "a commit that only deletes a Rust file" 1
@@ -171,7 +172,7 @@ git reset -q --hard
 function_named "older" | tee tests/good/older.c >tests/good/older.h
 printf 'int old( int a );\nint b;\n' >tests/good/old.c
 commit old
-echo 'int c;' >>tests/good/old.c
+sed -i -e '1i int a;' -e '$a int c;' tests/good/old.c
 stage
 check "a commit answers for its own files, and for its own lines of C" 0
 check "--all answers for every file" 1 --all

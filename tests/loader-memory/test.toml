@@ -1,0 +1,4 @@
+summary = "Look for wrong memory reads and writes in the boot loader's own start of Windows, without a VM"
+layer = "quick"
+args = []
+needs = "DISK.qcow2"

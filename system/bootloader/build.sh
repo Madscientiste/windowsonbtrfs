@@ -3,6 +3,7 @@
 # Usage: system/bootloader/build.sh
 # Output: .lab/bootloader/
 # BUILD=NAME keeps a build apart, in .lab/bootloader-NAME/, so two people can build at once.
+# DEFINE=NAME=VALUE builds with that macro set, such as TEST_FAULT=20 (tests/README.md).
 # DRIVER_CERT=FILE is the certificate that signs our btrfs driver (default: the lab's test certificate).
 set -euo pipefail
 . "$(dirname "$0")/../../tools/lab/env.sh"
@@ -34,6 +35,7 @@ x86_64-w64-mingw32-gcc -O2 -ffreestanding -fno-builtin -Wall -c "$HERE/src/compa
         -DCMAKE_POLICY_VERSION_MINIMUM=3.5 -DMBEDTLS_DIR="$MBEDTLS" -DGNU_EFI_DIR="$CACHE/gnu-efi-4.0.4" \
         -DFREETYPE_DIR="$CACHE/freetype-2.13.0" -DHARFBUZZ_DIR="$CACHE/harfbuzz-6.0.0" -DFONT_DIR="$CACHE/selawik" \
         -DCMAKE_EXE_LINKER_FLAGS_RELEASE=-nostdlib \
+        "-DCMAKE_CXX_FLAGS=${DEFINE:+-D$DEFINE}" \
         -DCMAKE_CXX_STANDARD_LIBRARIES="$WORK/compat.o -lgcc" &&
         ninja -j6 -C "$WORK" quibble btrfs
 } >"$WORK/build.log" 2>&1 || { tail -20 "$WORK/build.log" >&2; exit 1; }
