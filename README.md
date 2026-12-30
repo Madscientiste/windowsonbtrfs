@@ -10,8 +10,9 @@ Windows can't start from btrfs by itself, so the project comes with its own inst
 [Report a problem](CONTRIBUTING.md#report-a-bug-or-suggest-an-idea)
 
 > [!WARNING]
-> **Work in progress.** This writes to disks, and a bug can cost you your files. Use a virtual machine, or an empty
-> disk in a computer that you don't need. Keep a backup on another disk. So far, one real laptop runs it: mine.
+> **This is experimental, and it may lose files.** I use it every day on my laptop, a Lenovo Yoga Pro 7, beside Arch
+> Linux and another Windows. I test it heavily, but with data you can never be safe enough. Before you install it on the
+> computer you use every day, make sure that you have a solid backup of your important files.
 
 ## Screenshots
 
@@ -50,10 +51,10 @@ can do. Who knows, we might end up with more control over our devices.
 
 | State | What |
 | --- | --- |
-| **Works on my laptop** | Installing from a USB stick beside Linux and another Windows, starting from btrfs, Secure Boot with my own keys, programs such as Chrome and Discord, reading my Linux disks |
+| **Works on my laptop** | Installing from a USB stick beside Linux and another Windows, starting from btrfs, Secure Boot with my own keys, programs such as Chrome, Discord and Notepad, reading my Linux disks |
 | **Works in virtual machines** | Snapshots in the boot menu, Windows Update, WSL 2 and Docker Desktop, hibernation, resizing `C:`, one drive that Windows and Linux both write |
 | **Known bugs** | A few rare cases can lose new files, crash Windows, or make `C:` read-only until a restart. [Here they are](docs/roadmap.md#what-doesnt-work-yet) |
-| **Doesn't work yet** | Crash dumps, installing over an old Windows, Windows' own recovery screen, some packaged apps such as Windows Terminal after an older driver |
+| **Doesn't work yet** | Crash dumps, installing over an old Windows, Windows' own recovery screen |
 | **Not tested yet** | Games, a yearly Windows upgrade, a power cut on a real disk |
 
 Small safe writes are about ten times slower than on NTFS. The [roadmap](docs/roadmap.md) has the full list, with the
