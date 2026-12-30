@@ -1,6 +1,6 @@
 use console::measure_text_width;
 
-use super::theme::{Theme, wrap};
+use super::theme::{KvStyle, Theme, wrap};
 
 const GROUPS: &[(&str, &[(&str, &str)])] = &[
     (
@@ -95,13 +95,20 @@ pub fn render(theme: &Theme) -> Vec<String> {
     lines.push(String::new());
     lines.push(format!("  {}", theme.rule(0)));
     lines.push(String::new());
-    lines.extend(theme.kv(
-        2,
+    lines.extend(theme.kv_styled(
+        "  ",
         "Flags",
         6,
         "--json for scripts, wob <command> --help for options",
+        KvStyle::Normal,
     ));
-    lines.extend(theme.kv(2, "Exits", 6, "0 passed, 1 failed, 2 could not run"));
+    lines.extend(theme.kv_styled(
+        "  ",
+        "Exits",
+        6,
+        "0 passed, 1 failed, 2 could not run",
+        KvStyle::Normal,
+    ));
     lines
 }
 

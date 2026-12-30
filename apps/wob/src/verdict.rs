@@ -46,8 +46,6 @@ const TROUBLE: &[&str] = &[
     "/build.sh once",
 ];
 /// How a test, or `tools/lab/vm.sh`, says that a check failed.
-const FAILURE: &[&str] = &["FAIL", "Windows crashed", "exit-error"];
-
 impl Outcome {
     /// `vm_log` is what `tools/lab/vm.sh` printed. `files` has all the text that the run left, that one too.
     pub fn read(ok: bool, output: &[String], vm_log: &str, files: &[String]) -> Self {
@@ -61,7 +59,7 @@ impl Outcome {
             return Self::Unclear(clean(line));
         }
         let mut told = printed().chain(vm_log.lines());
-        if let Some(line) = told.find(|line| has(line, FAILURE)) {
+        if let Some(line) = told.find(|line| is_failure_line(line)) {
             return Self::Failed(clean(line));
         }
         let last = printed().rfind(|line| !line.trim().is_empty());
@@ -87,7 +85,22 @@ impl Outcome {
     }
 }
 
-fn clean(line: &str) -> String {
+/// Whether a line announces a real failure, ignoring lines like "T PASS  0 FAIL so far".
+pub(crate) fn is_failure_line(line: &str) -> bool {
+    if line.contains("Windows crashed") || line.contains("exit-error") {
+        return true;
+    }
+    let trimmed = line.trim_start();
+    if trimmed.starts_with("PASS") || trimmed.starts_with("T PASS") {
+        return false;
+    }
+    let Some(pos) = trimmed.find("FAIL") else {
+        return false;
+    };
+    trimmed[..pos].split_whitespace().last() != Some("0")
+}
+
+pub(crate) fn clean(line: &str) -> String {
     let words: Vec<_> = line.split_whitespace().collect();
     let line = words.join(" ");
     line.strip_prefix("error: ").unwrap_or(&line).to_owned()
@@ -139,6 +152,8 @@ pub struct Report {
     pub before: Runs,
     pub now: Runs,
     pub ntfs: Option<Runs>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub rerun: Option<String>,
 }
 
 impl Report {
@@ -151,6 +166,7 @@ impl Report {
             before: Runs::sum(runs(0)),
             now: Runs::sum(runs(1)),
             ntfs: sides.get(2).map(|runs| Runs::sum(runs)),
+            rerun: None,
         }
     }
 
@@ -167,6 +183,9 @@ impl Report {
         if self.verdict != Verdict::Proven {
             let logs = sides.iter();
             lines.extend(logs.map(|(name, runs)| format!("  log {name}: {}", runs.log)));
+            if let Some(cmd) = &self.rerun {
+                lines.push(format!("  again: {cmd}"));
+            }
         }
         lines
     }
@@ -191,7 +210,10 @@ fn is_zero(count: &usize) -> bool {
 
 impl Runs {
     pub fn sum(runs: &[Run]) -> Self {
-        let bad = runs.iter().find(|(outcome, _)| *outcome != Outcome::Passed);
+        let bad = runs
+            .iter()
+            .find(|(outcome, _)| matches!(outcome, Outcome::Unclear(_)))
+            .or_else(|| runs.iter().find(|(outcome, _)| *outcome != Outcome::Passed));
         Self {
             runs: runs.len(),
             passed: runs.iter().filter(|run| run.0 == Outcome::Passed).count(),
@@ -207,10 +229,11 @@ impl Runs {
     }
 
     pub fn text(&self) -> String {
-        let count = match (self.runs, self.passed) {
-            (1, _) => String::new(),
-            (runs, passed) if passed == runs => format!(" {runs} of {runs}"),
-            (runs, passed) => format!("failed {} of {runs}: ", runs - passed),
+        let count = match (self.runs, self.passed, self.unclear) {
+            (1, _, _) => String::new(),
+            (runs, passed, 0) if passed == runs => format!(" {runs} of {runs}"),
+            (runs, passed, 0) => format!("failed {} of {runs}: ", runs - passed),
+            (runs, _, u) => format!("unclear {u} of {runs}: "),
         };
         match &self.reason {
             None => format!("passed{count}"),
@@ -310,5 +333,13 @@ mod tests {
         assert_eq!(mixed.text(), "failed 1 of 2: \"x\"");
         assert_eq!(mixed.log, "1.log");
         assert_eq!(Runs::sum(&runs("p")).text(), "passed");
+
+        let unclear = Runs::sum(&[
+            (Outcome::Failed("driver bug".into()), "0.log".into()),
+            (Outcome::Unclear("QEMU exit 137".into()), "1.log".into()),
+        ]);
+        assert_eq!(unclear.reason.as_deref(), Some("QEMU exit 137"));
+        assert_eq!(unclear.log, "1.log");
+        assert_eq!(unclear.text(), "unclear 1 of 2: \"QEMU exit 137\"");
     }
 }

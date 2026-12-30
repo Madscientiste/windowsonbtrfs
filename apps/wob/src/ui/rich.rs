@@ -5,13 +5,16 @@ use std::{
 };
 
 use console::{Color, measure_text_width, truncate_str};
-use indicatif::{MultiProgress, ProgressBar, ProgressStyle};
+use indicatif::{MultiProgress, ProgressBar, ProgressDrawTarget, ProgressStyle};
 
 use super::{
     Ui, plain, prove,
-    theme::{Badge, Theme, duration, wrap},
+    theme::{Badge, KvStyle, Theme, duration, sanitize, wrap},
 };
-use crate::event::{Event, Status};
+use crate::{
+    event::{Event, Status},
+    verdict,
+};
 
 const FRAMES: &[&str] = &["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏", " "];
 const KEEP_TAIL: usize = 6;
@@ -19,28 +22,28 @@ const KEEP_TAIL: usize = 6;
 /// Colours, layout and live concurrent tasks, for a person at a terminal.
 pub struct Rich {
     theme: Theme,
-    multi: Option<MultiProgress>,
+    multi: MultiProgress,
+    steady_tick: bool,
+    #[cfg(test)]
+    mem: Option<MemTerm>,
     state: Mutex<State>,
 }
 
 #[derive(Default)]
 struct State {
     active: Vec<LiveTask>,
-    passed: usize,
     failed: Vec<(String, Option<String>)>,
-    skipped: usize,
     seconds: u64,
     saw_verdict: bool,
     started_at: Option<Instant>,
-    captured: Vec<String>,
 }
 
 struct LiveTask {
     task: String,
-    #[cfg(test)]
-    elapsed_override: Option<u64>,
-    bar: Option<ProgressBar>,
+    log: String,
+    bar: ProgressBar,
     complaint: Option<String>,
+    total_lines: usize,
     tail: Vec<String>,
 }
 
@@ -54,16 +57,24 @@ impl Rich {
     pub fn new(theme: Theme) -> Self {
         Self {
             theme,
-            multi: Some(MultiProgress::new()),
+            // Draw on stdout so redirecting stderr (2>/dev/null) never hides the screen.
+            multi: MultiProgress::with_draw_target(ProgressDrawTarget::stdout()),
+            steady_tick: true,
+            #[cfg(test)]
+            mem: None,
             state: Mutex::new(State::default()),
         }
     }
 
     #[cfg(test)]
     pub fn captured(theme: Theme) -> Self {
+        let mem = MemTerm::new(theme.width as u16);
+        let target = ProgressDrawTarget::term_like_with_hz(Box::new(mem.clone()), u8::MAX);
         Self {
             theme,
-            multi: None,
+            multi: MultiProgress::with_draw_target(target),
+            steady_tick: false,
+            mem: Some(mem),
             state: Mutex::new(State::default()),
         }
     }
@@ -75,120 +86,105 @@ impl Rich {
             .lock()
             .unwrap()
             .active
-            .iter_mut()
+            .iter()
             .find(|l| l.task == task)
         {
-            live.elapsed_override = Some(seconds);
+            live.bar.set_prefix(self.live_header(&live.task, seconds));
+            live.bar.tick();
         }
     }
 
     #[cfg(test)]
     pub fn snapshot(&self) -> String {
-        let state = self.state.lock().unwrap();
-        let mut lines = state.captured.clone();
-        if !state.active.is_empty() {
-            let max_tail = visible_tail(state.active.len());
-            if !lines.is_empty() {
-                lines.push(String::new());
-            }
-            for (i, live) in state.active.iter().enumerate() {
-                if i > 0 {
-                    lines.push(String::new());
-                }
-                let frame = FRAMES[(i * 2) % (FRAMES.len() - 1)];
-                // Column 10 aligns the task name with the PASS/FAIL/SKIP rows above.
-                let left = format!(
-                    "  {}     {}",
-                    self.theme.accent(frame),
-                    self.theme.bold(&live.task)
-                );
-                let right = self
-                    .theme
-                    .dim(&duration(live.elapsed_override.unwrap_or(0)));
-                lines.push(format!("  {}", self.theme.spread(&left, &right)));
-                let inner_w = self.theme.line_width().saturating_sub(8);
-                let start = live.tail.len().saturating_sub(max_tail);
-                for line in &live.tail[start..] {
-                    let cut = truncate_str(line.trim(), inner_w, "...");
-                    lines.push(format!(
-                        "    {}     {}",
-                        self.theme.rail(None),
-                        self.theme.dim(&cut)
-                    ));
-                }
-            }
+        if let Some(last) = self.state.lock().unwrap().active.last() {
+            sleep(Duration::from_millis(10));
+            last.bar.tick();
         }
-        lines.join("\n")
+        self.mem.as_ref().map_or_default(MemTerm::text)
     }
 
-    fn emit_lines(&self, state: &mut State, lines: &[String]) {
+    fn emit_lines(&self, lines: &[String]) {
         if lines.is_empty() {
             return;
         }
-        if let Some(multi) = &self.multi {
-            // One atomic print avoids redrawing active spinners between lines of a block.
-            let _ = multi.println(lines.join("\n"));
+        if !self.multi.is_hidden() {
+            let _ = self.multi.println(lines.join("\n"));
         } else {
-            state.captured.extend(lines.iter().cloned());
+            lines.iter().for_each(|line| println!("{line}"));
         }
     }
 
-    fn refresh_bars(&self, state: &State) {
-        let max_tail = visible_tail(state.active.len());
+    fn live_header(&self, task: &str, seconds: u64) -> String {
+        let (left, right) = (self.theme.bold(task), self.theme.dim(&duration(seconds)));
+        let budget = self.theme.line_width().saturating_sub(8);
+        let (lw, rw) = (measure_text_width(&left), measure_text_width(&right));
+        if lw + rw + 2 <= budget {
+            format!("{left}{}{right}", " ".repeat(budget - lw - rw))
+        } else {
+            format!(
+                "{}  {right}",
+                truncate_str(&left, budget.saturating_sub(rw + 2), "...")
+            )
+        }
+    }
+
+    fn refresh_bars(&self, active: &[LiveTask]) {
+        let max_tail = if active.len() <= 1 { 4 } else { 2 };
         let inner_w = self.theme.line_width().saturating_sub(8);
-        for live in &state.active {
-            let Some(bar) = &live.bar else { continue };
+        for live in active {
             let start = live.tail.len().saturating_sub(max_tail);
             let msg: String = live.tail[start..]
                 .iter()
-                .map(|line| {
-                    let cut = truncate_str(line.trim(), inner_w, "...");
+                .map(|l| {
                     format!(
                         "\n    {}     {}",
                         self.theme.rail(None),
-                        self.theme.dim(&cut)
+                        self.theme.dim(&truncate_str(l.trim(), inner_w, "..."))
                     )
                 })
                 .collect();
-            bar.set_message(msg);
+            live.bar.set_message(msg);
+            if !self.steady_tick {
+                live.bar.tick();
+            }
         }
     }
 
-    fn make_bar(&self, task: &str) -> Option<ProgressBar> {
-        let multi = self.multi.as_ref()?;
-        let bar = multi.add(ProgressBar::new_spinner().with_prefix(task.to_owned()));
-        let template = if self.theme.color {
-            "    {spinner:.cyan}     {prefix:.bold}  {elapsed:.dim}{msg}"
-        } else {
+    fn make_bar(&self, task: &str) -> ProgressBar {
+        let bar = self
+            .multi
+            .add(ProgressBar::new_spinner().with_prefix(self.theme.bold(task)));
+        let frames: Vec<String> = FRAMES.iter().map(|f| self.theme.accent(f)).collect();
+        let refs: Vec<&str> = frames.iter().map(String::as_str).collect();
+        let tpl = if self.steady_tick {
             "    {spinner}     {prefix}  {elapsed}{msg}"
+        } else {
+            "    {spinner}     {prefix}{msg}"
         };
         bar.set_style(
-            ProgressStyle::with_template(template)
+            ProgressStyle::with_template(tpl)
                 .unwrap()
-                .tick_strings(FRAMES),
+                .tick_strings(&refs),
         );
-        bar.enable_steady_tick(Duration::from_millis(80));
-        Some(bar)
+        if self.steady_tick {
+            bar.enable_steady_tick(Duration::from_millis(80));
+        } else {
+            bar.set_prefix(self.live_header(task, 0));
+            bar.tick();
+        }
+        bar
     }
 }
 
 impl Drop for Rich {
     fn drop(&mut self) {
-        if let Some(multi) = &self.multi
-            && let Ok(mut state) = self.state.lock()
-        {
+        if let Ok(mut state) = self.state.lock() {
             for live in state.active.drain(..) {
-                if let Some(bar) = live.bar {
-                    bar.finish_and_clear();
-                    multi.remove(&bar);
-                }
+                live.bar.finish_and_clear();
+                self.multi.remove(&live.bar);
             }
         }
     }
-}
-
-fn visible_tail(active_count: usize) -> usize {
-    if active_count <= 1 { 4 } else { 2 }
 }
 
 impl Ui for Rich {
@@ -196,32 +192,34 @@ impl Ui for Rich {
         let mut state = self.state.lock().unwrap();
         let theme = &self.theme;
         match event {
-            Event::Started { task } => {
+            Event::Started { task, log } => {
                 state.started_at.get_or_insert_with(Instant::now);
                 let bar = self.make_bar(task);
                 state.active.push(LiveTask {
                     task: (*task).to_owned(),
-                    #[cfg(test)]
-                    elapsed_override: None,
+                    log: (*log).to_owned(),
                     bar,
                     complaint: None,
+                    total_lines: 0,
                     tail: Vec::new(),
                 });
-                self.refresh_bars(&state);
+                self.refresh_bars(&state.active);
             }
             Event::Output { task, line } => {
-                if line.trim().is_empty() {
+                let clean = sanitize(line);
+                if clean.trim().is_empty() {
                     return;
                 }
                 if let Some(live) = state.active.iter_mut().find(|l| l.task == *task) {
+                    live.total_lines += 1;
                     if live.complaint.is_none() {
-                        live.complaint = complaint_line(line);
+                        live.complaint = complaint_line(&clean);
                     }
                     if live.tail.len() == KEEP_TAIL {
                         live.tail.remove(0);
                     }
-                    live.tail.push((*line).to_owned());
-                    self.refresh_bars(&state);
+                    live.tail.push(clean);
+                    self.refresh_bars(&state.active);
                 }
             }
             Event::Finished {
@@ -231,47 +229,35 @@ impl Ui for Rich {
                 log,
                 rerun,
             } => {
-                let (complaint, tail) = match state.active.iter().position(|l| l.task == *task) {
-                    Some(pos) => {
+                let live = state
+                    .active
+                    .iter()
+                    .position(|l| l.task == *task)
+                    .map(|pos| {
                         let live = state.active.remove(pos);
-                        if let (Some(multi), Some(bar)) = (&self.multi, live.bar) {
-                            bar.finish_and_clear();
-                            multi.remove(&bar);
-                        }
-                        (live.complaint, live.tail)
-                    }
-                    None => (None, Vec::new()),
-                };
+                        live.bar.finish_and_clear();
+                        self.multi.remove(&live.bar);
+                        live
+                    });
                 state.seconds += *seconds;
+                let base_task = task.strip_suffix(" again").unwrap_or(task);
                 let lines = if *ok {
-                    state.passed += 1;
+                    state.failed.retain(|(name, _)| name != base_task);
                     let left = format!("{}  {}", theme.badge(Badge::Pass), theme.bold(task));
                     vec![format!(
                         "  {}",
                         theme.leader_line(&left, &theme.dim(&duration(*seconds)))
                     )]
-                } else if crate::stop::requested() {
-                    let left = format!("{}  {}", theme.badge(Badge::Skip), theme.bold(task));
-                    vec![format!(
-                        "  {}",
-                        theme.leader_line(&left, &theme.dim("stopped"))
-                    )]
                 } else {
-                    state
-                        .failed
-                        .push(((*task).to_owned(), rerun.map(str::to_owned)));
-                    failure_block(
-                        theme,
-                        task,
-                        *seconds,
-                        complaint.as_deref(),
-                        &tail,
-                        log,
-                        *rerun,
-                    )
+                    if !state.failed.iter().any(|(name, _)| name == base_task) {
+                        state
+                            .failed
+                            .push((base_task.to_owned(), rerun.map(str::to_owned)));
+                    }
+                    failure_block(theme, task, *seconds, live.as_ref(), log, *rerun)
                 };
-                self.emit_lines(&mut state, &lines);
-                self.refresh_bars(&state);
+                self.emit_lines(&lines);
+                self.refresh_bars(&state.active);
             }
             Event::Check(check) => {
                 let badge = match check.status {
@@ -301,8 +287,8 @@ impl Ui for Rich {
                         lines.push(format!("               {part}"));
                     }
                 }
-                self.emit_lines(&mut state, &lines);
-                if self.multi.is_some() {
+                self.emit_lines(&lines);
+                if self.steady_tick {
                     sleep(Duration::from_millis(35));
                 }
             }
@@ -310,41 +296,35 @@ impl Ui for Rich {
                 kind,
                 name,
                 summary,
-            } => {
-                self.emit_lines(&mut state, &format_item(theme, kind, name, summary));
-            }
-            Event::Group { name, summary } => {
-                self.emit_lines(&mut state, &format_group(theme, name, summary));
-            }
+            } => self.emit_lines(&format_item(theme, kind, name, summary)),
+            Event::Group { name, summary } => self.emit_lines(&theme.heading(name, summary)),
             Event::Skipped { task, reason } => {
-                state.skipped += 1;
                 let left = format!("{}  {}", theme.badge(Badge::Skip), theme.bold(task));
-                let line = format!("  {}", theme.leader_line(&left, &theme.dim(reason)));
-                self.emit_lines(&mut state, &[line]);
+                self.emit_lines(&[format!(
+                    "  {}",
+                    theme.leader_line(&left, &theme.dim(reason))
+                )]);
             }
             Event::Result { text } => {
                 let mut lines = vec![String::new()];
-                lines.extend(text.lines().map(str::to_owned));
-                self.emit_lines(&mut state, &lines);
+                lines.extend(text.lines().map(sanitize));
+                self.emit_lines(&lines);
             }
             Event::Verdict(report) => {
                 state.saw_verdict = true;
-                self.emit_lines(&mut state, &prove::render(theme, report));
+                self.emit_lines(&prove::render(theme, report));
             }
             Event::Status(report) => {
-                self.emit_lines(&mut state, &plain::status_lines(report));
+                self.emit_lines(&plain::status_lines(report));
             }
             Event::Summary { ok, message } => {
-                if self.multi.is_some()
+                if self.steady_tick
                     && let Some(started) = state.started_at
                 {
                     state.seconds = started.elapsed().as_secs();
                 }
-                let lines = format_summary(theme, &state, *ok, message);
-                self.emit_lines(&mut state, &lines);
-                state.passed = 0;
+                self.emit_lines(&format_summary(theme, &state, *ok, message));
                 state.failed.clear();
-                state.skipped = 0;
                 state.seconds = 0;
                 state.started_at = None;
             }
@@ -353,39 +333,30 @@ impl Ui for Rich {
                     String::new(),
                     format!("  {}  {}", theme.dim("next"), theme.accent_bold(text)),
                 ];
-                self.emit_lines(&mut state, &lines);
+                self.emit_lines(&lines);
             }
             Event::Error { message } => {
+                for live in state.active.drain(..) {
+                    live.bar.finish_and_clear();
+                    self.multi.remove(&live.bar);
+                    self.emit_lines(&failure_block(
+                        theme,
+                        &live.task,
+                        0,
+                        Some(&live),
+                        &live.log,
+                        None,
+                    ));
+                }
                 let lines = error_block(theme, message);
-                if self.multi.is_some() {
+                if self.steady_tick {
                     lines.iter().for_each(|line| eprintln!("{line}"));
                 } else {
-                    state.captured.extend(lines);
+                    self.emit_lines(&lines);
                 }
             }
         }
     }
-}
-
-fn format_group(theme: &Theme, name: &str, summary: &str) -> Vec<String> {
-    let mut lines = vec![String::new()];
-    let budget = theme.line_width();
-    if summary.is_empty() {
-        lines.push(format!("  {}", theme.accent_bold(name)));
-    } else if measure_text_width(name) + 2 + measure_text_width(summary) <= budget {
-        lines.push(format!(
-            "  {}  {}",
-            theme.accent_bold(name),
-            theme.dim(summary)
-        ));
-    } else {
-        lines.push(format!("  {}", theme.accent_bold(name)));
-        for part in wrap(summary, budget) {
-            lines.push(format!("  {}", theme.dim(&part)));
-        }
-    }
-    lines.push(format!("  {}", theme.rule(0)));
-    lines
 }
 
 fn format_item(theme: &Theme, kind: &str, name: &str, summary: &str) -> Vec<String> {
@@ -398,7 +369,7 @@ fn format_item(theme: &Theme, kind: &str, name: &str, summary: &str) -> Vec<Stri
         )];
     }
     if kind == "driver" {
-        return theme.kv(2, name, 12, summary);
+        return theme.kv_styled("  ", name, 12, summary, KvStyle::Normal);
     }
     let (indent, name_col) = if theme.width < 72 {
         (2, 18)
@@ -444,13 +415,13 @@ fn failure_block(
     theme: &Theme,
     task: &str,
     seconds: u64,
-    complaint: Option<&str>,
-    tail: &[String],
+    live: Option<&LiveTask>,
     log: &str,
     rerun: Option<&str>,
 ) -> Vec<String> {
     let left = format!("{}  {}", theme.badge(Badge::Fail), theme.bold(task));
     let rail = theme.rail(Some(Color::Red));
+    let prefix = format!("  {rail}  ");
     let inner_w = theme.line_width().saturating_sub(3);
     let mut lines = vec![
         format!(
@@ -459,63 +430,55 @@ fn failure_block(
         ),
         format!("  {rail}"),
     ];
+    let tail = live.map_or(&[][..], |l| l.tail.as_slice());
+    let total_lines = live.map_or(0, |l| l.total_lines);
     let fallback = tail
         .iter()
         .rev()
         .find(|l| !l.trim().is_empty())
-        .map(|l| clean_line(l));
-    let complaint = complaint.or(fallback.as_deref());
+        .map(|l| verdict::clean(l));
+    let complaint = live
+        .and_then(|l| l.complaint.as_deref())
+        .or(fallback.as_deref());
     if let Some(msg) = complaint {
         let shown = strip_fail_prefix(msg);
         lines.extend(
             wrap(shown, inner_w)
                 .into_iter()
-                .map(|p| format!("  {rail}  {}", theme.fg_bold(&p, Color::Red))),
+                .map(|p| format!("{prefix}{}", theme.fg_bold(&p, Color::Red))),
         );
     }
     let details: Vec<&String> = tail
         .iter()
-        .filter(|line| complaint.is_none_or(|msg| clean_line(line) != msg))
+        .filter(|l| complaint.is_none_or(|m| verdict::clean(l) != m))
         .collect();
-    if !details.is_empty() {
+    let omitted = total_lines
+        .saturating_sub(usize::from(complaint.is_some()))
+        .saturating_sub(details.len());
+    if omitted > 0 || !details.is_empty() {
         if complaint.is_some() {
             lines.push(format!("  {rail}"));
         }
-        let start = details.len().saturating_sub(6);
-        for line in &details[start..] {
+        if omitted > 0 {
+            let word = if omitted == 1 { "line" } else { "lines" };
             lines.push(format!(
-                "  {rail}  {}",
-                theme.dim(&truncate_str(line.trim(), inner_w, "..."))
+                "{prefix}{}",
+                theme.dim(&format!("... {omitted} earlier {word} in log"))
             ));
         }
+        lines.extend(details.iter().map(|l| {
+            format!(
+                "{prefix}{}",
+                theme.dim(&truncate_str(l.trim(), inner_w, "..."))
+            )
+        }));
     }
     lines.push(format!("  {rail}"));
-    for (label, value, accent) in [
-        Some(("log  ", log, false)),
-        rerun.map(|c| ("again", c, true)),
-    ]
-    .into_iter()
-    .flatten()
-    {
-        let wrapped = wrap(value, inner_w.saturating_sub(label.len() + 2));
-        let fmt = |text: &str| {
-            if accent {
-                theme.accent_bold(text)
-            } else {
-                theme.dim(text)
-            }
-        };
-        lines.push(format!(
-            "  {rail}  {}  {}",
-            theme.dim(label),
-            fmt(&wrapped[0])
-        ));
-        let pad = " ".repeat(label.len() + 2);
-        lines.extend(
-            wrapped[1..]
-                .iter()
-                .map(|p| format!("  {rail}  {pad}{}", fmt(p))),
-        );
+    if !log.is_empty() {
+        lines.extend(theme.kv_styled(&prefix, "log", 5, log, KvStyle::Dim));
+    }
+    if let Some(cmd) = rerun {
+        lines.extend(theme.kv_styled(&prefix, "again", 5, cmd, KvStyle::Accent));
     }
     lines.push(format!("  {}", theme.fg("╰─", Color::Red)));
     lines.push(String::new());
@@ -524,77 +487,58 @@ fn failure_block(
 
 fn format_summary(theme: &Theme, state: &State, ok: bool, message: &str) -> Vec<String> {
     let mut lines = vec![String::new(), format!("  {}", theme.rule(0)), String::new()];
-    let has_tasks = state.passed > 0 || !state.failed.is_empty() || state.skipped > 0;
-    if has_tasks && !state.saw_verdict {
-        let mut parts = Vec::new();
-        if state.passed > 0 {
-            parts.push(theme.fg_bold(&format!("{} passed", state.passed), Color::Green));
-        }
-        if !state.failed.is_empty() {
-            parts.push(theme.fg_bold(&format!("{} failed", state.failed.len()), Color::Red));
-        }
-        if state.skipped > 0 {
-            parts.push(theme.fg_bold(&format!("{} skipped", state.skipped), Color::Yellow));
-        }
-        let badge = theme.badge(if ok { Badge::Pass } else { Badge::Fail });
-        let left = format!("{badge}  {}", parts.join(", "));
+    let badge = if state.saw_verdict && ok {
+        Badge::Proven
+    } else if ok {
+        Badge::Pass
+    } else {
+        Badge::Fail
+    };
+    let head = format!("{}  {}", theme.badge(badge), theme.bold(message));
+    if state.seconds > 0 && !state.saw_verdict {
         lines.push(format!(
             "  {}",
-            theme.spread(&left, &theme.dim(&duration(state.seconds)))
+            theme.spread(&head, &theme.dim(&duration(state.seconds)))
         ));
-        if !state.failed.is_empty() {
-            lines.push(String::new());
-            lines.push(format!("  {}", theme.dim("Failed:")));
-            let name_w = state
-                .failed
-                .iter()
-                .map(|(n, _)| measure_text_width(n.strip_prefix("test ").unwrap_or(n)))
-                .max()
-                .unwrap_or(8)
-                .clamp(8, 22);
-            for (name, rerun) in &state.failed {
-                let short = name.strip_prefix("test ").unwrap_or(name);
-                match rerun {
-                    Some(cmd) if theme.width >= 72 => {
-                        let gap = " ".repeat(name_w.saturating_sub(measure_text_width(short)));
-                        lines.push(format!(
-                            "    {}{gap}  {}",
-                            theme.bold(short),
-                            theme.accent_bold(cmd)
-                        ));
-                    }
-                    Some(cmd) => {
-                        lines.push(format!("    {}", theme.bold(short)));
-                        lines.push(format!("      {}", theme.accent_bold(cmd)));
-                    }
-                    None => lines.push(format!("    {}", theme.bold(short))),
+    } else {
+        lines.push(format!("  {head}"));
+    }
+    if !state.failed.is_empty() && !state.saw_verdict {
+        lines.push(String::new());
+        lines.push(format!("  {}", theme.dim("Failed:")));
+        let name_w = state
+            .failed
+            .iter()
+            .map(|(n, _)| measure_text_width(n.strip_prefix("test ").unwrap_or(n)))
+            .max()
+            .unwrap_or(8)
+            .clamp(8, 22);
+        for (name, rerun) in &state.failed {
+            let short = name.strip_prefix("test ").unwrap_or(name);
+            match rerun {
+                Some(cmd) if theme.width >= 72 => {
+                    let gap = " ".repeat(name_w.saturating_sub(measure_text_width(short)));
+                    lines.push(format!(
+                        "    {}{gap}  {}",
+                        theme.bold(short),
+                        theme.accent_bold(cmd)
+                    ));
                 }
+                Some(cmd) => {
+                    lines.push(format!("    {}", theme.bold(short)));
+                    lines.push(format!("      {}", theme.accent_bold(cmd)));
+                }
+                None => lines.push(format!("    {}", theme.bold(short))),
             }
         }
-    } else {
-        let badge = if state.saw_verdict && ok {
-            Badge::Proven
-        } else if ok {
-            Badge::Pass
-        } else {
-            Badge::Fail
-        };
-        lines.push(format!("  {}  {}", theme.badge(badge), theme.bold(message)));
     }
     lines
 }
 
 fn complaint_line(line: &str) -> Option<String> {
-    ["FAIL", "Windows crashed", "exit-error", "error:"]
-        .iter()
-        .any(|word| line.contains(word))
-        .then(|| clean_line(line))
+    (verdict::is_failure_line(line) || line.contains("error:"))
+        .then(|| verdict::clean(line))
         .filter(|line| !line.is_empty())
-}
-
-fn clean_line(line: &str) -> String {
-    let clean = line.split_whitespace().collect::<Vec<_>>().join(" ");
-    clean.strip_prefix("error: ").unwrap_or(&clean).to_owned()
 }
 
 pub(crate) fn strip_fail_prefix(text: &str) -> &str {
@@ -623,16 +567,7 @@ fn error_block(theme: &Theme, message: &str) -> Vec<String> {
     }
     let hint = error_hint(message);
     lines.push(format!("  {rail}"));
-    let inner_w = theme.line_width().saturating_sub(9);
-    let hint_lines = wrap(hint, inner_w);
-    lines.push(format!(
-        "  {rail}  {}  {}",
-        theme.dim("next"),
-        theme.accent_bold(&hint_lines[0])
-    ));
-    for part in &hint_lines[1..] {
-        lines.push(format!("  {rail}        {}", theme.accent_bold(part)));
-    }
+    lines.extend(theme.kv_styled(&format!("  {rail}  "), "next", 4, hint, KvStyle::Accent));
     lines.push(format!("  {}", theme.fg("╰─", Color::Red)));
     lines
 }
@@ -642,10 +577,7 @@ fn error_hint(message: &str) -> &'static str {
         "wob test"
     } else if message.contains("no VM named") {
         "wob vm list"
-    } else if message == "stopped"
-        || message.contains("over the limit")
-        || message.contains("of the disk is free")
-    {
+    } else if message.contains("over the limit") || message.contains("of the disk is free") {
         "wob status"
     } else if message.contains("nothing to prove") {
         "change system/driver or system/bootloader, then run wob prove again"
@@ -657,5 +589,96 @@ fn error_hint(message: &str) -> &'static str {
         "wob test NAME --mine"
     } else {
         "wob --help"
+    }
+}
+
+#[cfg(test)]
+#[derive(Clone, Debug)]
+struct MemTerm {
+    width: u16,
+    inner: std::sync::Arc<Mutex<(Vec<String>, usize)>>,
+}
+
+#[cfg(test)]
+impl MemTerm {
+    fn new(width: u16) -> Self {
+        Self {
+            width,
+            inner: std::sync::Arc::new(Mutex::new((Vec::new(), 0))),
+        }
+    }
+    fn text(&self) -> String {
+        let (lines, _) = &*self.inner.lock().unwrap();
+        let end = lines
+            .iter()
+            .rposition(|l| !l.trim().is_empty())
+            .map_or(0, |i| i + 1);
+        lines[..end]
+            .iter()
+            .map(|l| l.trim_end())
+            .collect::<Vec<_>>()
+            .join("\n")
+    }
+}
+
+#[cfg(test)]
+impl indicatif::TermLike for MemTerm {
+    fn width(&self) -> u16 {
+        self.width
+    }
+    fn height(&self) -> u16 {
+        200
+    }
+    fn move_cursor_up(&self, n: usize) -> std::io::Result<()> {
+        let mut s = self.inner.lock().unwrap();
+        s.1 = s.1.saturating_sub(n);
+        Ok(())
+    }
+    fn move_cursor_down(&self, n: usize) -> std::io::Result<()> {
+        self.inner.lock().unwrap().1 += n;
+        Ok(())
+    }
+    fn move_cursor_right(&self, _: usize) -> std::io::Result<()> {
+        Ok(())
+    }
+    fn move_cursor_left(&self, _: usize) -> std::io::Result<()> {
+        Ok(())
+    }
+    fn write_line(&self, text: &str) -> std::io::Result<()> {
+        self.write_str(text)?;
+        self.write_str("\n")
+    }
+    fn clear_line(&self) -> std::io::Result<()> {
+        let mut s = self.inner.lock().unwrap();
+        let r = s.1;
+        if r < s.0.len() {
+            s.0[r].clear();
+        }
+        Ok(())
+    }
+    fn flush(&self) -> std::io::Result<()> {
+        Ok(())
+    }
+    fn write_str(&self, text: &str) -> std::io::Result<()> {
+        let mut s = self.inner.lock().unwrap();
+        if text != "\r"
+            && s.0
+                .get(s.1)
+                .is_some_and(|cur| measure_text_width(cur) >= usize::from(self.width))
+        {
+            s.1 += 1;
+        }
+        for ch in text.chars() {
+            let row = s.1;
+            if row >= s.0.len() {
+                s.0.resize(row + 1, String::new());
+            }
+            match ch {
+                '\r' => s.0[row].clear(),
+                '\n' => s.1 += 1,
+                _ => s.0[row].push(ch),
+            }
+        }
+        Ok(())
     }
 }

@@ -24,6 +24,8 @@ pub struct Script {
     /// A job without a script of its own: a line with FAIL in its `results.txt` counts as a failure, except for the
     /// checks named here, with their reasons.
     pub only_job: Option<Vec<(String, String)>>,
+    /// Show the script's output on pass too (used for benchmarks).
+    pub show_output: bool,
 }
 
 impl Script {
@@ -35,6 +37,7 @@ impl Script {
             env: Vec::new(),
             rerun: None,
             only_job: None,
+            show_output: false,
         }
     }
 
@@ -79,11 +82,19 @@ impl Script {
         stop::watch(child.id());
 
         let task = &self.task;
-        ui.emit(&Event::Started { task });
+        let log_text = log_path.to_string_lossy().into_owned();
+        ui.emit(&Event::Started {
+            task,
+            log: &log_text,
+        });
+        let mut shown = Vec::new();
         for line in BufReader::new(reader).split(b'\n') {
             // Windows writes some of its files with two bytes per character.
             let line = String::from_utf8_lossy(&line?).replace(['\0', '\r'], "");
             writeln!(log, "{line}")?;
+            if self.show_output && !line.trim().is_empty() {
+                shown.push(line.clone());
+            }
             ui.emit(&Event::Output { task, line: &line });
         }
         let mut ok = child.wait()?.success();
@@ -97,6 +108,13 @@ impl Script {
             }
         }
         stop::unwatch(child.id());
+        let seconds = start.elapsed().as_secs();
+        writeln!(
+            log,
+            "wob: {} ({seconds}s)",
+            if ok { "passed" } else { "failed" }
+        )?;
+        log.flush()?;
         // They are large, and the logs say what happened. KEEP=1 leaves them for a closer look.
         if env::var_os("KEEP").is_none() {
             remove_disks(&run_dir).with_context(|| format!("clean {}", run_dir.display()))?;
@@ -104,10 +122,15 @@ impl Script {
         ui.emit(&Event::Finished {
             task,
             ok,
-            seconds: start.elapsed().as_secs(),
-            log: &log_path.to_string_lossy(),
+            seconds,
+            log: &log_text,
             rerun: self.rerun.as_deref(),
         });
+        if self.show_output && ok && !shown.is_empty() {
+            ui.emit(&Event::Result {
+                text: &shown.join("\n"),
+            });
+        }
         Ok(ok)
     }
 }
