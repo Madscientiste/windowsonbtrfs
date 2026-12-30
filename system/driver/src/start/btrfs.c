@@ -1919,7 +1919,9 @@ void uninit(_In_ device_extension* Vcb) {
     // FIXME - needs global_loading_lock to be held
     if (Vcb->list_entry.Flink) {
         begin_disk_write(); // the check after sleep may be using the list
+        lock_saving();
         RemoveEntryList(&Vcb->list_entry);
+        unlock_saving();
         end_disk_write();
     }
 
@@ -4368,7 +4370,7 @@ static void calculate_sector_shift(device_extension* Vcb) {
 static NTSTATUS mount_vol(_In_ PDEVICE_OBJECT DeviceObject, _In_ PIRP Irp) {
     uint64_t log_root = 0;
     uint8_t log_root_level = 0;
-    LONG naps = sleep_count();
+    LONG naps = awake_count(); // before the superblock is read
     PIO_STACK_LOCATION IrpSp;
     PDEVICE_OBJECT NewDeviceObject = NULL;
     PDEVICE_OBJECT DeviceToMount, readobj;
@@ -5013,6 +5015,8 @@ static NTSTATUS mount_vol(_In_ PDEVICE_OBJECT DeviceObject, _In_ PIRP Irp) {
         le = le->Flink;
     }
 
+    watch_mount(Vcb, naps); // from here on, it may write
+
     IoAcquireVpbSpinLock(&irql);
 
     NewDeviceObject->Vpb = IrpSp->Parameters.MountVolume.Vpb;
@@ -5110,6 +5114,8 @@ exit:
 
     if (!NT_SUCCESS(Status)) {
         if (Vcb) {
+            unwatch_mount(Vcb);
+
             if (init_lookaside) {
                 ExDeletePagedLookasideList(&Vcb->tree_data_lookaside);
                 ExDeletePagedLookasideList(&Vcb->traverse_ptr_lookaside);
@@ -5162,6 +5168,9 @@ exit:
     } else {
         ExAcquireResourceExclusiveLite(&global_loading_lock, true);
         begin_disk_write();
+        if (Vcb->mounting_entry.Flink)
+            RemoveEntryList(&Vcb->mounting_entry);
+
         InsertTailList(&VcbList, &Vcb->list_entry);
 
         if (naps != sleep_count()) { // the check after sleep did not see this volume

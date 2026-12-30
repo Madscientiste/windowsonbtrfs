@@ -1599,7 +1599,7 @@ end:
     if (context.stripes) {
         for (i = 0; i < c->chunk_item->num_stripes; i++) {
             if (context.stripes[i].Irp) {
-                if (c->devices[i]->devobj->Flags & DO_DIRECT_IO && context.stripes[i].Irp->MdlAddress) {
+                if (context.stripes[i].Irp->MdlAddress) { // the device may be dead_end now, see sleep.c
                     MmUnlockPages(context.stripes[i].Irp->MdlAddress);
                     IoFreeMdl(context.stripes[i].Irp->MdlAddress);
                 }
@@ -2788,7 +2788,7 @@ static NTSTATUS scrub_chunk_raid56_stripe_run(device_extension* Vcb, chunk* c, u
 end4:
         for (i = 0; i < c->chunk_item->num_stripes; i++) {
             if (context.stripes[i].Irp) {
-                if (c->devices[i]->devobj->Flags & DO_DIRECT_IO && context.stripes[i].Irp->MdlAddress) {
+                if (context.stripes[i].Irp->MdlAddress) { // the device may be dead_end now, see sleep.c
                     MmUnlockPages(context.stripes[i].Irp->MdlAddress);
                     IoFreeMdl(context.stripes[i].Irp->MdlAddress);
                 }
