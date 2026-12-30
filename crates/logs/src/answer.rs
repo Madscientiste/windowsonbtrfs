@@ -104,7 +104,8 @@ pub fn in_short(start: &Start, zone: &TimeZone, private: &Private) -> String {
         ) => {
             format!("boot loader: {}", sentence(private, text))
         }
-        End::InLoader(_) | End::Unknown => "the logs do not say how it ended".into(),
+        End::InLoader(_) => "boot loader: an unknown step".into(),
+        End::Unknown => "the logs do not say how it ended".into(),
     }
 }
 
@@ -133,8 +134,8 @@ fn in_loader(end: &LoaderEnd, name: &str, private: &Private) -> Answer {
             Some(NOT_SURE_IN_LOADER),
         ),
         _ => (
-            format!("{name} ended in the boot loader."),
-            Some("The log does not say how."),
+            format!("{name} stopped in the boot loader, but its log does not say where."),
+            Some("Writing the log was too slow, or it was full."),
         ),
     };
     Answer {
