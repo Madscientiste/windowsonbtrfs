@@ -1,45 +1,38 @@
 mod json;
 mod plain;
+mod prove;
 mod record;
 mod rich;
+pub mod theme;
+
+#[cfg(test)]
+mod tests;
 
 use std::io::{IsTerminal, stdout};
 
-pub use record::{Recorder, Waiting};
+pub use record::Recorder;
 
 use crate::event::Event;
 
 /// One way to show what happens.
-pub trait Ui {
+pub trait Ui: Send + Sync {
     fn emit(&self, event: &Event);
 }
 
-/// Animations only make sense for a person at a terminal.
+pub(crate) fn use_rich(stdout_tty: bool, term: Option<&str>) -> bool {
+    stdout_tty && term != Some("dumb")
+}
+
+/// Animations and layout only make sense for a person at a real terminal.
 pub fn choose(json: bool) -> Box<dyn Ui> {
     if json {
         Box::new(json::Json)
-    } else if stdout().is_terminal() && console::Term::stdout().features().colors_supported() {
+    } else if use_rich(
+        stdout().is_terminal(),
+        std::env::var("TERM").ok().as_deref(),
+    ) {
         Box::new(rich::Rich::default())
     } else {
-        Box::new(plain::Plain)
-    }
-}
-
-fn duration(seconds: u64) -> String {
-    match seconds {
-        0..60 => format!("{seconds}s"),
-        _ => format!("{}m {:02}s", seconds / 60, seconds % 60),
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::duration;
-
-    #[test]
-    fn durations_are_short() {
-        assert_eq!(duration(9), "9s");
-        assert_eq!(duration(60), "1m 00s");
-        assert_eq!(duration(754), "12m 34s");
+        Box::new(plain::Plain::default())
     }
 }
