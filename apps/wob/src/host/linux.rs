@@ -31,6 +31,7 @@ const TOOLS: &[Tool] = &[
     tool("mcopy", "mtools", "mtools"),
     tool("wimlib-imagex", "wimlib", "wimtools"),
     tool("cabextract", "cabextract", "cabextract"),
+    tool("sgdisk", "gptfdisk", "gdisk"),
     tool("jq", "jq", "jq"),
     tool("curl", "curl", "curl"),
     tool("python3", "python", "python3"),
@@ -54,7 +55,7 @@ const FIRMWARE: &[&str] = &[
 ];
 
 pub fn checks() -> Vec<Check> {
-    vec![kvm(), tools()]
+    vec![kvm(), tools(), uv()]
 }
 
 fn kvm() -> Check {
@@ -69,6 +70,18 @@ fn kvm() -> Check {
             "Virtualization",
             "there is no KVM",
             "turn on virtualization (Intel VT-x or AMD-V) in the firmware settings",
+        ),
+    }
+}
+
+/// Apart from the list of packages: Ubuntu only has one for it from 26.10 on.
+fn uv() -> Check {
+    match which::which("uvx") {
+        Ok(_) => Check::ok("uv", "installed"),
+        Err(_) => Check::failed(
+            "uv",
+            "not installed",
+            "https://docs.astral.sh/uv/getting-started/installation/",
         ),
     }
 }
