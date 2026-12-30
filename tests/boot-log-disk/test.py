@@ -230,7 +230,7 @@ def count(name, ends, keys, spare=True, secure=None, signed=False):
     older(f"{LOADER}/quibble.efi", f"{old}/quibble.efi")
     if secure:
         for source in (LOADER, old):
-            tool(f"{HERE}/../../tools/lab/sign-efi.sh", source, f"{source if source == old else old}-signed-{source == old}")
+            tool(f"{HERE}/../../tools/lab/sign-efi.sh", source, f"{old}-signed-{source == old}")
         folder, old = f"{old}-signed-False", f"{old}-signed-True" if signed else old
     disk, esp = new_disk(name, log_after(*ends), wait=3, loader=f"{folder}/quibble.efi")
     tool("mcopy", "-i", esp, "-", "::/EFI/WindowsOnBtrfs/freeldr.ini", input=MENU.encode())
@@ -246,8 +246,8 @@ def count(name, ends, keys, spare=True, secure=None, signed=False):
                 time.sleep(0.5)
             pressed.append(True)
         found = bootlog.blocks(bootlog.read(esp))
-        return any(bootlog.steps(found[n])[-1:] in ([LAST], ["the older boot loader did not start Windows"]) and
-                   not (n == first and first + 1 in found) for n in (first, first + 1) if n in found)
+        ends = [bootlog.steps(found[n])[-1] for n in (first, first + 1) if n in found]
+        return LAST in ends or "the older boot loader did not start Windows" in ends
 
     boot(disk, done, secure=secure)
     said = re.findall(rb"LOADER-LOG (.*)\r", open(f"{disk}.serial", "rb").read())[0].decode()

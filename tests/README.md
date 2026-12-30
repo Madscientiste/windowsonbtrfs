@@ -121,6 +121,10 @@ with `KEEP=1` to look at the disks. A test makes small disks on top of a base VM
   bring back the firmware's menu. About 1 minute.
 - **`boot-log/test.sh VM`:** starts Windows with Microsoft's loader, then with ours and Secure Boot off. A build with
   `DEFINE=TEST_FREEZE=20` then hangs while it links file 20. The log must have all three, with the right last step.
+- **`boot-log-disk/test.sh [PART]`:** starts our loader in a small VM without Windows, about 20 times. The log must keep
+  its size, and a full or read-only partition must not stop a start. The power is cut after each write, and `fsck.fat`
+  must find no damage. After a failed start, the menu must say so and offer the older loader. With Secure Boot on, one
+  without a signature must be refused. It takes about 3 minutes.
 - **`failing-disk/test.sh VM`:** an NVMe disk refuses every write. When it comes back after 15 seconds, no save may
   have failed. When it stays away, or when one sector stays bad, the program must get an error. The same holds when the
   disk only once refuses to confirm what it kept. After such an error, Windows must not call any file safe. Linux must

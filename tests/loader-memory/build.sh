@@ -50,7 +50,7 @@ END
 fi
 
 jobs=()
-for f in start/apiset start/bootlog start/debug start/funcoverride start/hw start/hivelog start/mem start/peload start/reg menu/print misc; do
+for f in start/apiset start/bootlog start/debug start/funcoverride start/hw start/hivelog start/mem start/peload start/reg start/spare menu/print misc; do
     g++ "${sanitize[@]}" "${loader[@]}" "${efi[@]}" "${fonts[@]}" -c "$OUT/src/$f.cpp" -o "$OUT/q-$(basename "$f").o" &
     jobs+=($!)
 done
