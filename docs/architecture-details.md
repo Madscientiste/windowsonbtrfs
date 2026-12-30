@@ -1,8 +1,11 @@
 # Architecture: the details
 
-For the people and agents who build [the architecture](architecture.md). It says who owns what, how the parts talk,
-and which rules the code follows. [Another page](homes.md) gives each job its home. Names in the sketches may change,
-but not who asks whom.
+For whoever builds a part of [the architecture](architecture.md). Read that page first. This one says who owns what,
+how the parts talk, and which rules the code follows. [Another page](homes.md) gives each job its home. Names in the
+sketches may change, but not who asks whom.
+
+Some plain words stand for btrfs terms here. The index is the trees of btrfs, and a save is a commit. A piece is an
+extent of a file, an area is a block group, and the log is the tree log. A host is whatever uses the core.
 
 ## The parts
 
@@ -41,7 +44,7 @@ An arrow means "uses". The core has no arrow to anything outside itself. That is
 | --- | --- | --- |
 | `crates/btrfs-format` | Layouts, checksums, the check of one block, names, unknown features | what a disk request is |
 | `crates/btrfs-read` | Which disk holds an address, the index, files, snapshots, Linux's log | that writing exists |
-| `crates/btrfs-write` | Changes, free space, saves, our log | threads, Windows, what a program is |
+| `crates/btrfs-write` | Changes, free space, saves, the driver's own log | threads, Windows, what a program is |
 | `crates/contract` | The boot note, the numbers of the driver's requests, shared names | who uses it |
 | `crates/codec` | zlib and zstd in C, LZO in Rust | btrfs |
 | `system/driver/core` | The border: turns C calls into core calls | requests, users |
@@ -52,10 +55,14 @@ An arrow means "uses". The core has no arrow to anything outside itself. That is
 - **Packed data:** the core says where it is and how it is packed. The host unpacks it with `codec`.
 - **Panic:** the finished library must not contain Rust's panic functions. A build check looks for their names.
 - **The C headers** of the border and of `contract` are made at each build, by `cbindgen`. Nobody edits them.
-- **The boot note never changes,** because an old driver ignores another size. New content needs a note with a new
-  name.
+- **The boot note never changes.** It is the note that the boot loader leaves for the driver. An old driver ignores a
+  note of another size, so new content needs a note with a new name.
 
 ## Who owns what in the driver
+
+Inside the driver, the core is not one object behind one lock. Windows' cache takes the lock for the whole disk
+"shared" before it sends a write. If that write then needed the lock alone, the thread would wait for itself. So each
+piece of state has one home and one lock. There are three kinds of lock:
 
 - **`tree_lock`** is for the whole disk. Many threads can hold it "shared", or one thread holds it "alone".
 - **The file's lock,** `Header.Resource`, has the same two forms. Each open file has one.
@@ -76,36 +83,31 @@ An arrow means "uses". The core has no arrow to anything outside itself. That is
 | The health of the disk: good, read-only or failed | C | one atomic value |
 | Handles, sharing rights, cache sections, transactions, the page file, the gate for sleep | C | as today |
 
+The C code takes the locks. The core never takes `tree_lock` or a file's lock. For the short locks it uses a small
+trait, `Short`. The driver gives it a Windows lock, and the tests a plain one.
+
 **Rules for the locks**
 
 1. **One order:** `commit_lock`, `tree_lock`, the lock for a file's size, the list of open names, the file's lock, the
    folder's lock for names, `Map`, then `Space`.
 2. **No memory is requested under a short lock.** Otherwise a write of the page file can wait for itself.
 3. **Whoever changes a file holds `tree_lock` shared, and that file's lock alone.** For names it is the folder's lock
-   for names. Then no change can come between a plan and its `seal`. At least six places in C don't do that yet, see
-   below.
+   for names. Then no change can come between a plan and its `seal`. Some places in C don't do that yet, see below.
 4. **Reading a file takes no `tree_lock`.** So a read may still run while a save holds it alone. A save may read a
    `File` freely, but it changes one only with that file's lock.
 5. **The border asks Windows how `tree_lock` is held,** before each call that needs it. Rust checks this for its own
    code, but not for C.
 
-**Places that miss a lock today**
-
-- **`set_basic_information`, `drv_set_ea`, `set_file_security` and `set_inode_info`** take only the file's lock. That
-  is safe with the old save, which takes it too. Step 5 fixes them, before the switch.
-- **`mknod`** doesn't take `tree_lock`, and gives the save a name that isn't complete. A save at that moment can crash
-  Windows, or store the file without its name.
-- **`fast_io_write`** stores the new size without the file's lock. Two such writes at once can leave the smaller size.
-  Then the end of the file never reaches the disk.
-
-The last two are bugs of today, found by reading the code. Their fixes don't wait for step 5.
-
-The core never takes `tree_lock` or a file's lock. For the short locks it uses a small trait, `Short`. The driver
-gives it a Windows lock, and the tests a plain one.
+**Places that miss a lock today:** `set_basic_information`, `drv_set_ea`, `set_file_security` and `set_inode_info` take
+only the file's lock. That is safe with the old save, which takes it too. Step 5 fixes them, before the switch.
 
 ## How the parts talk
 
+The core never reads or writes a disk. It says what it needs, and the C code does it.
+
 ### Reading: ask, fetch, ask again
+
+C asks the core for an item of the index. The core answers with the item, or with the block that it needs first.
 
 ```rust
 pub enum Look<T> { Found(T), Absent, Need(Need) }        // Need: "read this block, then ask me again"
@@ -121,8 +123,8 @@ impl Volume {
 A `Need` names one place on one disk, and how to check what comes back. `File` has the same two calls for its data.
 
 - **One loop in C** asks, reads and gives. Its caller holds `tree_lock` shared from before the loop until the end of
-  its whole operation. So the index can't move, no block leaves memory, and the loop ends after one question per level
-  and copy.
+  its whole operation. So the index can't move, and no block leaves memory. The loop ends after one question per
+  level and copy.
 - **Adding a block needs no lock alone.** It is one atomic step. A thread that asked for the lock alone would wait for
   itself.
 - **`forget` runs every 30 seconds,** also without a save. Otherwise a read-only disk fills the memory. It never
@@ -131,6 +133,8 @@ A `Need` names one place on one disk, and how to check what comes back. `File` h
 
 ### Writing into a file
 
+The data of a file goes to the disk at once, to a free place. The index only learns about it at the next save.
+
 1. **`Space` gives a free place,** and sets aside what a later save needs. A full disk gives an error here.
 2. **C writes the data** to that place.
 3. **`File` takes the new piece** and gives back the old one. The old one goes on the waiting list.
@@ -138,6 +142,9 @@ A `Need` names one place on one disk, and how to check what comes back. `File` h
 When the write fails, the place goes back and the file stays as it was.
 
 ### Saving: plan, tell, execute
+
+A save has three parts. The core plans every block that must change. It tells each open file where its pieces went.
+Then it hands out the writes and flushes one by one, and C carries them out.
 
 ```rust
 impl Volume { pub fn plan(&mut self, extra: &[Extra], now: Time) -> Plan<'_>; }
@@ -179,8 +186,8 @@ impl Save {
 - **`Extra`** is work that must be in the same save, such as a new snapshot. Nobody starts a save inside other work.
 
 **The waiting list** holds each freed place and each removed area, with the number of its save. Nobody uses them
-before `finish` of that save. An area whose free space is loaded from the index leaves them out too. Without this, a
-power cut finds the old index with new data under it.
+before `finish` of that save. When the free space of an area is loaded from the index, these places are left out too.
+Without this, a power cut finds the old index with new data under it.
 
 **Erasing (TRIM)** comes after `Saved` and before `finish`. Earlier, a power cut finds the old index without its data.
 Later, the erase removes what a program just wrote there. When an erase fails, nothing is lost and the save goes on.
@@ -207,11 +214,11 @@ The rules:
 2. **The path comes first.** When no save has the present name of the file, or of a folder above it, only a full save
    gives the answer.
 3. **The log notes the count when it reads the file,** under the file's lock. It keeps that count only after its last
-   flush. A write that comes in between isn't in the log, so it must not count. A full save empties the log, and the
-   log then forgets all counts. A changed file keeps its `File` and its count in memory until a full save, also when
-   every program closed it. Only after that save may it count from zero.
-4. **The answer is yes** when the noted save has reached `Saved`, or when the log kept the noted count or a higher one.
-5. **When the log can't hold a change,** such as a shorter file or a running transaction, it stores nothing of that
+   flush. A write that comes in between isn't in the log, so it must not count.
+4. **A full save empties the log,** and the log then forgets all counts. A changed file keeps its `File` and its count
+   in memory until a full save, also when every program closed it. Only after that save may it count from zero.
+5. **The answer is yes** when the noted save has reached `Saved`, or when the log kept the noted count or a higher one.
+6. **When the log can't hold a change,** such as a shorter file or a running transaction, it stores nothing of that
    file. A full save gives the answer.
 
 **Why one number fails:** the next save is 42. A database writes A and asks. The log stores A, so "42" is safe. The
@@ -233,7 +240,10 @@ database writes B, which also carries 42, and asks again. The answer is yes, and
 
 ## The new boot loader
 
-- **It gives Microsoft's loader a file interface,** because the firmware can't read btrfs.
+The firmware can't read btrfs, so the loader stands between the firmware and Microsoft's loader. It reads only, with
+one exception.
+
+- **It gives Microsoft's loader a file interface.** Through it, that loader reads Windows from btrfs.
 - **It guards a hibernated session.** It marks the session as used before anything else starts. When Windows refuses
   to wake up, it discards the session and restarts.
 - **That mark is its only write.** It overwrites the first page of `hiberfil.sys` in every copy, then flushes. It
@@ -241,7 +251,19 @@ database writes B, which also carries 42, and asks again. The answer is yes, and
 - **It starts Quibble** for the backup start. First it takes its own file interface away, because Quibble brings the
   same one. A test must show that this works.
 
+## The simulated disk
+
+`simdisk` is the disk under the core in the tests on Linux. A test can stop after any step, and lose any write that
+was not flushed. Linux judges the result, with `btrfs check` and a mounted disk.
+
+- **Every write, flush and erase goes through the plan of the core.** One outside it would be invisible to the test.
+- **Every "yes, your file is safe" is remembered.** After each power cut, the test compares the disk with it.
+- **Other work runs between two steps of a save,** in random order: open readers, writes, a shrink, removed areas, and
+  failed writes.
+
 ## Rules for the code
+
+The core runs inside the kernel of Windows, where a panic or a missing piece of memory stops the whole computer.
 
 - **Damaged data is an error, never a panic.** Raw bytes become a type only after all checks.
 - **Few kinds of errors:** `Damaged`, `Unsupported`, `NoMemory`, `NoSpace`, and `Bug` with a line number. After a
@@ -257,33 +279,35 @@ database writes B, which also carries 42, and asks again. The answer is yes, and
   short locks, the question about `tree_lock`, and a panic.
 - **Stack:** no recursion, and no local buffer over 512 bytes. A kernel thread has about 24 KB.
 - **No `async`,** because it hides where the code waits. **No clock,** so a test always gives the same result.
-- **What we write must stay readable** for the last C driver and for Quibble. This covers log items and both kinds of
-  features: an unknown "read-only" one makes the disk read-only, and then a snapshot can't start.
+- **What the core writes must stay readable** for the last C driver and for Quibble. This covers log items and both
+  kinds of features. An unknown "read-only" feature makes the disk read-only, and then a snapshot can't start.
 
 ## More about the steps
 
-`tests/resize` and `tests/resize-cut` pass after each step. Nothing is deleted while a later step needs it.
+These notes add to [the order of work](architecture.md#the-order-of-work). `tests/resize` and `tests/resize-cut` pass
+after each step. Nothing is deleted while a later step needs it.
 
 - **Step 1:** the core checks each index block beside the C code, and reports a difference.
-- **Step 4:** one changed file, one save, one log entry. It fixes the header that step 5 builds, and counts the writes
-  and flushes of a safe write.
+- **Step 4:** one changed file, one save, one log entry. It settles the header that step 5 builds, and counts the
+  writes and flushes of a safe write.
 - **Step 5,** in this order:
   1. The list of words from [the homes page](homes.md#how-it-stays-that-way), in `wob check`. One header for each
      folder.
   2. The small homes that all others need: the folder `base`, disk requests, health, save.
   3. [Begin and end](homes.md#begin-and-end-a-request), first for the 20 simplest requests.
   4. The missing locks from above. Then changes, sizes, streams, attributes and new files.
-  5. The header of the core as the only door. A thin C file answers it for the old engine.
+  5. The header of the core as the only door. A thin C file answers it for the old engine. The old btrfs code moves
+     behind that door once, unchanged.
 - **Step 6:** the same changes also go to the C driver in a virtual machine, and both disks must match.
-- **Step 7,** on the laptop only with Shaade's go: RAID5 and RAID6 become read-only, and requests that we leave out
-  answer "not supported". `FSCTL_BTRFS_QUERY_BALANCE` stays, because `wob-resize` follows a shrink with it. Two tests
-  come first. In one, the new driver writes, the power is cut, and a snapshot with the old driver starts. The other
-  one puts the old file back from Linux.
+- **Step 7,** on my laptop only when I say so: RAID5 and RAID6 become read-only, and requests that the new driver
+  leaves out answer "not supported". `FSCTL_BTRFS_QUERY_BALANCE` stays, because `wob-resize` follows a shrink with it.
+  Two tests come first. In one, the new driver writes, the power is cut, and a snapshot with the old driver starts.
+  The other one puts the old file back from Linux.
 
-**We stop and ask Shaade when:**
+**Stop and ask me when:**
 
 - Windows refuses the driver with Rust inside, and two attempts don't fix it.
-- A speed test leaves [the limit](architecture.md#what-we-decided), and the design is the cause.
+- A speed test leaves [the limit](architecture.md#limits-i-set), and the design is the cause.
 - `btrfs check` finds an error that the simulated disk missed. Then the simulation is wrong, and comes first.
 - After step 5, C code outside `disk` still uses the index or the free space at more than about 50 places. Then the
   switch can't happen in one piece.

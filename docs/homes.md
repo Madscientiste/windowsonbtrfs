@@ -228,7 +228,7 @@ No check sees the same idea written with other words. So each review asks: "Does
 ## What I don't clean
 
 About 44,000 lines of C go when the core comes, and about 38,000 stay. The first group gets no new names and no split,
-only [the fixes that can't wait](architecture.md#what-we-decided). It is all of `disk`, except `retry.c` and
+only [the fixes that can't wait](architecture.md#limits-i-set). It is all of `disk`, except `retry.c` and
 `calcthread.c`, and these parts of other files:
 
 - **`files/write.c` and `files/read.c`:** choosing space, writing copies, cutting pieces, and the five readers.
