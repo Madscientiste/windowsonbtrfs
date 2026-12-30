@@ -5,7 +5,7 @@ Why the folders are the way they are.
 ## The folders
 
 ```text
-README.md        what it is, how to start, map of the folders
+README.md        what it is, and how to start
 AGENTS.md        short rules for agents
 apps/            what a person runs
   wob/             the one command, for development

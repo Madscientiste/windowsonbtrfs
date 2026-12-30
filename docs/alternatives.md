@@ -16,10 +16,10 @@ A tool that only needs a feature the driver can offer does not belong here: the 
 | File encryption (EFS) | encrypt some files | nothing yet: BitLocker comes last | no |
 | Disk Management, `diskpart`, `Resize-Partition` | grow or shrink `C:` | `wob-resize`, our own small tool | yes, tested in VMs |
 
-## Still ours to fix
+## What we don't replace
 
-These are not on the list above, because people expect them to work as they are: Windows updates, Windows
-Search, SysMain, Store apps.
+People expect Windows updates, Windows Search, SysMain and Store apps to work as they are. So our driver has to
+support them, and they are not on the list above.
 
 ## Growing or shrinking C:
 
