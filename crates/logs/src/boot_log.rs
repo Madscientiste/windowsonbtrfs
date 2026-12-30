@@ -33,7 +33,7 @@ pub struct Step {
 #[derive(Clone, Debug, PartialEq)]
 pub enum LoaderEnd {
     HandedOver,
-    /// Waiting in the menu, or somebody left it. That is no failure.
+    /// Somebody left the menu, switched off there, or chose the older loader. That is no failure.
     Menu,
     /// The diary only waited for its last step, and that one never came.
     LogStopped,
@@ -54,7 +54,10 @@ impl LoaderStart {
         let after = |prefix: &str| text.strip_prefix(prefix).map(|rest| rest.trim().to_owned());
         match text.as_str() {
             "handed over to Windows" => LoaderEnd::HandedOver,
-            "waiting for a choice" | "left the menu" => LoaderEnd::Menu,
+            "waiting for a choice" | "left the menu" | "starting the older boot loader" => {
+                LoaderEnd::Menu
+            }
+            "the older boot loader did not start Windows" => LoaderEnd::Stopped(text.clone()),
             _ if text.starts_with("log pauses here") => LoaderEnd::LogStopped,
             _ => (after("still busy with:").map(LoaderEnd::Busy))
                 .or_else(|| after("stopped:").map(LoaderEnd::Stopped))
@@ -75,22 +78,35 @@ pub struct BootLog {
     pub starts: Vec<LoaderStart>,
     /// Blocks that hold something, but not a start that we can read.
     pub damaged: usize,
+    /// The block after the newest start is damaged, so it can hide a newer one.
+    pub newest_damaged: bool,
 }
 
 pub fn parse(file: &[u8]) -> BootLog {
     let mut log = BootLog::default();
+    let mut damaged = Vec::new();
     for (place, block) in (0..BLOCKS).zip(file.chunks(BLOCK)) {
         match start(block).filter(|s| s.number % BLOCKS == place) {
             Some(start) => log.starts.push(start),
             None if block.iter().all(|b| b" \n\0".contains(b)) => {}
-            None => log.damaged += 1,
+            None => damaged.push(place),
         }
     }
     log.starts.sort_by_key(|s| s.number);
+    log.damaged = damaged.len();
+    log.newest_damaged = match log.starts.last() {
+        Some(newest) => damaged.contains(&((newest.number + 1) % BLOCKS)),
+        None => !damaged.is_empty(),
+    };
     log
 }
 
 fn start(block: &[u8]) -> Option<LoaderStart> {
+    // Spaces fill a block, and its very last byte is a line feed. That one does not end a line of the diary.
+    let block = match block {
+        [text @ .., b'\n'] if block.len() == BLOCK => text,
+        _ => block,
+    };
     let text = String::from_utf8_lossy(block);
     let (first, rest) = text.split_once('\n')?;
     let digits = first.strip_prefix("=== start ")?.strip_suffix(" ===")?;
@@ -159,9 +175,10 @@ mod tests {
         choice: Windows\noptions: MSLOADER\n   8.31 s  looking for a hibernated session\n\
         started by: microsoft\nlog: 7 writes, 11 ms\n   8.35 s  handed over to Windows\n";
 
-    /// A whole file, with each text in the block where its number belongs.
+    /// The bytes that the loader writes: make_file() and save() in bootlog.cpp.
     fn file(texts: &[(u32, &str)]) -> Vec<u8> {
         let mut file = vec![b' '; BLOCK * BLOCKS as usize];
+        (1..=BLOCKS as usize).for_each(|end| file[end * BLOCK - 1] = b'\n');
         for (number, text) in texts {
             let at = (number % BLOCKS) as usize * BLOCK;
             file[at..at + text.len()].copy_from_slice(text.as_bytes());
@@ -192,6 +209,9 @@ mod tests {
         assert_eq!(end_of("handed over to Windows"), LoaderEnd::HandedOver);
         assert_eq!(end_of("waiting for a choice"), LoaderEnd::Menu);
         assert_eq!(end_of("left the menu"), LoaderEnd::Menu);
+        assert_eq!(end_of("starting the older boot loader"), LoaderEnd::Menu);
+        let older = "the older boot loader did not start Windows";
+        assert_eq!(end_of(older), LoaderEnd::Stopped(older.into()));
         assert_eq!(
             end_of("log pauses here: the block is full"),
             LoaderEnd::LogStopped
@@ -237,13 +257,27 @@ mod tests {
 
     #[test]
     fn a_half_written_line_is_left_out() {
-        let log = parse(&file(&[(
-            2,
-            "=== start 2 ===\n   0.01 s  looking for disks\n   0.25 s  reading th",
-        )]));
-        assert_eq!(log.starts[0].steps.len(), 1);
-        assert!(log.starts[0].cut);
-        assert_eq!(log.starts[0].end(), LoaderEnd::Unknown);
+        for last in ["   0.25 s  reading th", "   8.35 s  handed over to Win"] {
+            let text = format!("=== start 2 ===\n   0.01 s  looking for disks\n{last}");
+            let mut bytes = file(&[(2, &text)]);
+            let start = parse(&bytes).starts.remove(0);
+            assert!(start.cut && start.steps.len() == 1, "{start:?}");
+            assert_eq!(start.end(), LoaderEnd::Unknown);
+            // The file itself can end there too.
+            bytes.truncate(2 * BLOCK + text.len());
+            assert!(parse(&bytes).starts[0].cut);
+        }
+    }
+
+    #[test]
+    fn a_damaged_block_after_the_newest_start_can_hide_another_one() {
+        let damaged = |place: usize| {
+            let mut bytes = file(&[(57, GOOD)]);
+            bytes[place * BLOCK] = b'?';
+            parse(&bytes).newest_damaged
+        };
+        assert!(damaged(58) && !damaged(59) && !damaged(56));
+        assert!(damaged(57));
     }
 
     #[test]

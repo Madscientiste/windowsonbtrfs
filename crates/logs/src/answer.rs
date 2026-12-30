@@ -20,16 +20,22 @@ pub struct Answer {
 
 /// On btrfs, Windows can't save the code of a blue screen, so a crash leaves the same trace as a power loss.
 const NOT_SURE: &str = "It can be a blue screen, a freeze, a power loss, or somebody who turned it off. The logs do not say which.";
+const NO_DRIVER: &str = "The logs give this code, but not the driver that caused it.";
+const SHARED: &str = "The logs give this code, but not the driver that caused it. The start after it wrote nothing, so the crash can be from that one too.";
 const NOT_SURE_IN_LOADER: &str =
     "It can be a freeze, a power loss, or somebody who turned it off. The logs do not say which.";
 
 /// `start` is how the sentence calls this start, such as "The last start".
 pub fn about(start: &Start, name: &str, zone: &TimeZone, private: &Private) -> Answer {
     let windows = start.windows.as_ref();
-    let when = windows
-        .map(|w| moment(zone.to_datetime(w.last)))
-        .or_else(|| began(start, zone).map(moment));
-    let when = when.unwrap_or_else(|| "at an unknown time".into());
+    let last = windows.map(|w| zone.to_datetime(w.last));
+    let last = last.or_else(|| began(start, zone));
+    let when = last.map_or_else(|| "at an unknown time".into(), moment);
+    // After its last event, Windows can run on for hours without a word.
+    let after = last.map_or_else(
+        || "at an unknown time".into(),
+        |t| t.strftime("some time after %H:%M on %-d %B").to_string(),
+    );
     let sure = |text: String| Answer {
         text,
         note: None,
@@ -45,14 +51,14 @@ pub fn about(start: &Start, name: &str, zone: &TimeZone, private: &Private) -> A
         End::Clean => sure(format!("{name} went well, and Windows shut down {when}.")),
         End::Hibernated => sure(format!("{name} went well, and Windows hibernated {when}.")),
         End::Crashed(crash) => Answer {
-            text: format!("Windows crashed {when}: {}.", crash_name(crash)),
-            note: Some("The logs give this code, but not the driver that caused it.".into()),
-            sure: true,
+            text: format!("Windows crashed {after}: {}.", crash_name(crash)),
+            note: Some(if crash.shared { SHARED } else { NO_DRIVER }.into()),
+            sure: !crash.shared,
         },
         End::Cut {
             power_button: true, ..
         } => sure(format!(
-            "Windows stopped without a shutdown {when}, and somebody pressed the power button."
+            "Windows stopped without a shutdown {after}, and somebody pressed the power button."
         )),
         End::Cut {
             during_shutdown: true,
@@ -62,7 +68,7 @@ pub fn about(start: &Start, name: &str, zone: &TimeZone, private: &Private) -> A
             NOT_SURE,
         ),
         End::Cut { .. } => unsure(
-            format!("Windows stopped without a shutdown {when}."),
+            format!("Windows stopped without a shutdown {after}."),
             NOT_SURE,
         ),
         End::Open => unsure(
@@ -71,11 +77,23 @@ pub fn about(start: &Start, name: &str, zone: &TimeZone, private: &Private) -> A
         ),
         End::NoTrace => unsure(
             format!("Our boot loader started Windows {when}, but Windows wrote nothing about it."),
-            "Windows stopped very early, or its last events were lost. The logs do not say which.",
+            "Windows stopped very early, its last events were lost, or it is another Windows than this one. The logs do not say which.",
         ),
         End::InSnapshot => sure(format!(
             "{name} opened a snapshot. Its events are in that snapshot, not here."
         )),
+        End::Elsewhere => unsure(
+            format!("{name} was in another Windows than the one whose log we read."),
+            "This log belongs to a snapshot. To see more, read the log of the other Windows.",
+        ),
+        End::DidNotWake => unsure(
+            format!("{name} did not wake Windows from hibernation, so the computer started again."),
+            "This is normal when another system changed the disk in between. A crash looks the same.",
+        ),
+        End::Damaged => unsure(
+            "We don't know how the last start ended.".into(),
+            "The newest part of the log of our boot loader is damaged.",
+        ),
         End::InLoader(end) => in_loader(end, name, private),
         End::Unknown => unsure(
             format!("We don't know how {} ended.", lower(name)),
@@ -89,16 +107,23 @@ pub fn in_short(start: &Start, zone: &TimeZone, private: &Private) -> String {
     let last = start
         .windows
         .as_ref()
-        .map(|w| zone.to_datetime(w.last).strftime("at %H:%M").to_string());
-    let at = last.unwrap_or_else(|| "early".into());
+        .map(|w| zone.to_datetime(w.last).strftime("%H:%M").to_string());
+    let word = |word| {
+        last.as_ref()
+            .map_or_else(|| "early".into(), |time| format!("{word} {time}"))
+    };
+    let (at, after) = (word("at"), word("after"));
     match &start.end {
         End::Running => "Windows runs now".into(),
         End::Clean => format!("Windows shut down {at}"),
         End::Hibernated => format!("Windows hibernated {at}"),
-        End::Crashed(crash) => format!("Windows crashed {at}: {}", crash_name(crash)),
-        End::Cut { .. } | End::Open => format!("Windows stopped {at}, without a shutdown"),
+        End::Crashed(crash) => format!("Windows crashed {after}: {}", crash_name(crash)),
+        End::Cut { .. } | End::Open => format!("Windows stopped {after}, without a shutdown"),
         End::NoTrace => "Windows wrote nothing about it".into(),
         End::InSnapshot => "a snapshot was started".into(),
+        End::Elsewhere => "it was in another Windows".into(),
+        End::DidNotWake => "Windows did not wake from hibernation".into(),
+        End::Damaged => "this part of the loader's log is damaged".into(),
         End::InLoader(LoaderEnd::Menu) => "it ended in the boot menu".into(),
         End::InLoader(
             LoaderEnd::Busy(text) | LoaderEnd::Stopped(text) | LoaderEnd::During(text),
@@ -117,7 +142,10 @@ fn in_loader(end: &LoaderEnd, name: &str, private: &Private) -> Answer {
             None,
         ),
         LoaderEnd::Stopped(why) => (
-            format!("Our boot loader gave up: {}.", sentence(private, why)),
+            format!(
+                "{name} ended in our boot loader, with this message: {}.",
+                sentence(private, why)
+            ),
             None,
         ),
         LoaderEnd::Busy(with) => (
