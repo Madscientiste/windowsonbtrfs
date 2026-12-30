@@ -71,8 +71,11 @@ fn ends_that_are_no_failure_or_not_known() {
         "The last start ended in the boot menu. That is no failure."
     );
     assert_eq!(report.starts[0].outcome, Outcome::Menu);
-    let report = loader_answer("log ends here: the block is full");
-    assert_eq!(report.answer, "We don't know how the last start ended.");
+    let report = loader_answer("log pauses here: the block is full");
+    assert_eq!(
+        report.answer,
+        "The last start stopped in the boot loader, but its log does not say where."
+    );
     assert!(!report.sure);
     let report = loader_answer(DONE);
     assert!(
