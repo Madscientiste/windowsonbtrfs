@@ -239,7 +239,7 @@ fn own_end(start: &Start, last: bool, running: bool, oldest_clock: Option<DateTi
         {
             End::NoTrace
         }
-        LoaderEnd::HandedOver | LoaderEnd::LogStopped | LoaderEnd::Unknown => End::Unknown,
+        LoaderEnd::HandedOver | LoaderEnd::Unknown => End::Unknown,
         end => End::InLoader(end),
     }
 }
