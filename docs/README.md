@@ -20,11 +20,11 @@ Start with the [README](../README.md) of the project. These pages go further.
 
 ## Where it goes
 
-- **[Requirements](requirements.md):** what must work before we call it ready, and in which order.
+- **[Requirements](requirements.md):** a proposal of what must work before we call it ready, and in which order.
 - **[Architecture](architecture.md):** the plan for our own driver and boot loader, its order, and the way back.
 - **[The details](architecture-details.md):** who owns what, and how the parts talk, for whoever builds them.
 - **[One home for each job](homes.md):** where each job of the driver belongs.
-- **[Tools for the tests](test-tools.md):** the next `wob` commands, for less space and time.
+- **[Tools for the tests](test-tools.md):** a proposal for the next `wob` commands, for less space and time.
 
 ## How it works
 

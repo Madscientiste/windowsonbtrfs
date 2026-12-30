@@ -1,7 +1,9 @@
 # Tools for faster and smaller tests
 
-New `wob` commands, in the order to build them. Shaade approved this plan on 30 December 2026. None exists yet, and
-each gain is calculated, not measured.
+**Proposed on 30 December 2026.** Shaade has not approved this page yet, and [some
+decisions](requirements.md#open-decisions-for-shaade) are open.
+
+These are new `wob` commands, in the order to build them. None exists yet, and each gain is calculated, not measured.
 
 ## Why
 
@@ -38,6 +40,8 @@ log only for a failure: `features: 20 passed, 1 failed: resize, "disk check foun
 It writes a compressed copy, compares both with `qemu-img compare`, then swaps them. Only reading is compressed, and a
 base never changes.
 
+- **Only with Shaade's go:** all agents share these VMs, and nobody may change one that another agent made. This is
+  [an open decision](requirements.md#may-we-replace-the-shared-base-vms-with-compressed-copies).
 - **Gain:** about 16 GB, from a sample of 300 pieces of each disk.
 - **Risk:** reading needs more processor time. So `speed` compares two bases that are both compressed, or both not.
 
@@ -60,6 +64,8 @@ Each `test.toml` names the files that it covers. The command picks those tests f
 The base always loads a file with a fixed name. A small Linux replaces that file, as `tools/lab/linux-vm.sh` can
 already do.
 
+- **Only on your own VM:** the driver goes into a new overlay. A base that already loads that fixed name is a new base
+  beside the old one, so no shared VM changes.
 - **Gain:** 35 to 80 seconds, and about 450 MB, for each build.
 - **Risk:** Windows then never installs the driver itself. So one test keeps today's way.
 
