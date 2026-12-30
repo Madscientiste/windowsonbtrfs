@@ -3,7 +3,7 @@
 **Proposed on 30 December 2026.** Shaade has not approved this page yet, and [some
 decisions](requirements.md#open-decisions-for-shaade) are open.
 
-These are new `wob` commands, in the order to build them. None exists yet, and each gain is calculated, not measured.
+These are new `wob` commands, in the order to build them. Each gain is calculated, not measured.
 
 ## Why
 

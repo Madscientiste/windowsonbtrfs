@@ -18,7 +18,7 @@ sometimes.
 2. **Stay a btrfs.** We add an NTFS feature only when [Windows or a program needs
    it](roadmap.md#how-much-of-ntfs-we-copy).
 3. **Some bugs don't wait for our own driver.** Until the new core is in, today's driver gets fixes for bugs that can
-   lose files, crash Windows, or turn `C:` read-only. Other bugs in it wait.
+   lose files or turn `C:` read-only. Other bugs in it wait.
 4. **Nothing goes on Shaade's laptop without their go,** also when all tests pass.
 
 Left out on purpose: OneDrive, System Restore, Windows 10, BitLocker, a full change journal, and a signature from
@@ -82,8 +82,8 @@ Microsoft. The [roadmap](roadmap.md) says which of them may come later.
 Each milestone ends with something that a command or a filled list can show. Several can run at the same time.
 
 1. **One driver passes everything.** *End:* the layers `quick`, `features` and `damage` pass on the same commit.
-2. **Tests need less space and time.** *End:* the [first four tools](test-tools.md) work, and the lab stays under 90
-   GB.
+2. **Tests need less space and time.** *End:* those of the [first four tools](test-tools.md) that Shaade allows work, and the
+   lab stays under 90 GB.
 3. **The laptop works every day:** 2, 4, 5 and 15. *End:* a list in the repository, with a date for each line. Only
    Shaade can fill it.
 4. **`C:` stays writable:** 10. *End:* a test for each cause fails on the old driver and passes on the new one.
