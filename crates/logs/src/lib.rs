@@ -4,6 +4,7 @@ mod answer;
 pub mod boot_log;
 pub mod event;
 pub mod facts;
+pub mod gather;
 pub mod privacy;
 pub mod report;
 pub mod starts;

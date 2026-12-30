@@ -1123,6 +1123,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "wob-logs-app"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "clap",
+ "console",
+ "jiff",
+ "serde_json",
+ "wob-logs",
+]
+
+[[package]]
 name = "wob-resize"
 version = "0.1.0"
 dependencies = [

@@ -1,4 +1,5 @@
 mod facts;
+mod gather;
 mod privacy;
 mod report;
 mod starts;
