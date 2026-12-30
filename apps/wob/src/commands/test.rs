@@ -71,9 +71,10 @@ fn run_all(
     args: &TestArgs,
     title: &str,
 ) -> Result<bool> {
-    let (sharing, alone): (Vec<&Test>, Vec<&Test>) = tests
+    let (mut sharing, alone): (Vec<&Test>, Vec<&Test>) = tests
         .iter()
         .partition(|test| args.together && test.can_share());
+    sharing.sort_by_key(|test| test.about.last.is_some());
     let (cut, running): (Vec<_>, Vec<_>) =
         sharing.iter().partition(|test| test.about.cuts.is_some());
     let mut groups: Vec<_> = alone.chunks(1).collect();

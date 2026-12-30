@@ -180,6 +180,7 @@ mod tests {
                 args: Vec::new(),
                 seconds: None,
                 cuts: None,
+                last: None,
                 needs: None,
             },
         };
