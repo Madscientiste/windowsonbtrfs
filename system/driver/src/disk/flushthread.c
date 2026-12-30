@@ -5817,22 +5817,43 @@ NTSTATUS flush_fcb(fcb* fcb, bool cache, LIST_ENTRY* batchlist, PIRP Irp) {
         fcb->reparse_xattr_changed = false;
     }
 
-    if (fcb->ea_changed) {
-        if (fcb->ea_xattr.Buffer && fcb->ea_xattr.Length > 0) {
-            Status = set_xattr(fcb->Vcb, batchlist, fcb->subvol, fcb->inode, EA_EA, sizeof(EA_EA) - 1,
-                               EA_EA_HASH, (uint8_t*)fcb->ea_xattr.Buffer, (uint16_t)fcb->ea_xattr.Length);
-            if (!NT_SUCCESS(Status)) {
-                ERR("set_xattr returned %08lx\n", Status);
-                goto end;
-            }
-        } else {
-            Status = delete_xattr(fcb->Vcb, batchlist, fcb->subvol, fcb->inode, EA_EA, sizeof(EA_EA) - 1, EA_EA_HASH);
-            if (!NT_SUCCESS(Status)) {
-                ERR("delete_xattr returned %08lx\n", Status);
-                goto end;
-            }
+    if (kernel_eas_need_save(fcb)) {
+        ANSI_STRING user, kernel;
+        bool own_user;
+
+        Status = split_kernel_eas(fcb, &user, &own_user, &kernel);
+        if (!NT_SUCCESS(Status)) {
+            ERR("split_kernel_eas returned %08lx\n", Status);
+            goto end;
         }
 
+        Status = STATUS_SUCCESS;
+
+        if (fcb->ea_changed && user.Length > 0)
+            Status = set_xattr(fcb->Vcb, batchlist, fcb->subvol, fcb->inode, EA_EA, sizeof(EA_EA) - 1,
+                               EA_EA_HASH, (uint8_t*)user.Buffer, (uint16_t)user.Length);
+        else if (fcb->ea_changed)
+            Status = delete_xattr(fcb->Vcb, batchlist, fcb->subvol, fcb->inode, EA_EA, sizeof(EA_EA) - 1, EA_EA_HASH);
+
+        if (NT_SUCCESS(Status) && kernel.Length > 0)
+            Status = set_xattr(fcb->Vcb, batchlist, fcb->subvol, fcb->inode, EA_KERNEL, sizeof(EA_KERNEL) - 1,
+                               EA_KERNEL_HASH, (uint8_t*)kernel.Buffer, (uint16_t)kernel.Length);
+        else if (NT_SUCCESS(Status) && fcb->kernel_ea_on_disk)
+            Status = delete_xattr(fcb->Vcb, batchlist, fcb->subvol, fcb->inode, EA_KERNEL, sizeof(EA_KERNEL) - 1, EA_KERNEL_HASH);
+
+        if (own_user && user.Buffer)
+            ExFreePool(user.Buffer);
+
+        if (kernel.Buffer)
+            ExFreePool(kernel.Buffer);
+
+        if (!NT_SUCCESS(Status)) {
+            ERR("saving the EAs returned %08lx\n", Status);
+            goto end;
+        }
+
+        fcb->kernel_ea_on_disk = kernel.Length > 0;
+        fcb->kernel_ea_seq = fcb->inode_item.sequence;
         fcb->ea_changed = false;
     }
 

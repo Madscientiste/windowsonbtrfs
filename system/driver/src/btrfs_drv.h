@@ -88,6 +88,9 @@
 #define EA_EA "user.EA"
 #define EA_EA_HASH 0x8270dd43
 
+#define EA_KERNEL "trusted.EA"
+#define EA_KERNEL_HASH 0x72001093
+
 #define EA_CASE_SENSITIVE "user.casesensitive"
 #define EA_CASE_SENSITIVE_HASH 0x1a9d97d4
 
@@ -350,6 +353,10 @@ typedef struct _fcb {
     bool extents_changed;
     bool reparse_xattr_changed;
     bool ea_changed;
+    bool kernel_ea_on_disk;     // trusted.EA is on the disk
+    uint64_t kernel_ea_seq;     // the sequence in its stamp
+    bool write_counted;         // write_seq counts a cached write, so more writes may take the fast way
+    uint64_t write_seq;
     bool prop_compression_changed;
     bool xattrs_changed;
     bool created;
@@ -1361,15 +1368,24 @@ typedef struct {
     LIST_ENTRY list_entry;
 } ea_item;
 
-// Name in capitals. As on NTFS, $KERNEL. marks are trusted, so programs can't set them, and are told nothing.
-// $KERNEL.PURGE. marks must vanish when the file changes. We don't do that, so nobody can set those.
-static __inline bool ignore_ea(const ANSI_STRING* name, KPROCESSOR_MODE mode) {
-    static const char kernel[] = "$KERNEL.", purge[] = "$KERNEL.PURGE.";
+// in kernel-marks.c
+#define EA_USER 1   // a program's own attribute
+#define EA_KEPT 2   // a $KERNEL. mark
+#define EA_PURGE 4  // a $KERNEL.PURGE. mark, which goes when the data changes
+ULONG ea_kind(const char* name, ULONG len);
+ULONG ea_size(const ANSI_STRING* list);
+NTSTATUS ea_join(ANSI_STRING* out, const ANSI_STRING* a, ULONG akeep, const ANSI_STRING* b, ULONG bkeep);
+void ea_replace(fcb* fcb, ANSI_STRING* list);
+void purge_kernel_eas(fcb* fcb);
+uint64_t usn_journal_id(device_extension* Vcb, root* r);
+NTSTATUS load_user_eas(fcb* fcb, const uint8_t* data, USHORT len);
+NTSTATUS load_kernel_eas(fcb* fcb, const uint8_t* data, USHORT len);
+bool kernel_eas_need_save(fcb* fcb);
+NTSTATUS split_kernel_eas(fcb* fcb, ANSI_STRING* user, bool* own_user, ANSI_STRING* kernel);
 
-    if (name->Length >= sizeof(purge) - 1 && RtlCompareMemory(name->Buffer, purge, sizeof(purge) - 1) == sizeof(purge) - 1)
-        return true;
-
-    return mode != KernelMode && name->Length >= sizeof(kernel) - 1 && RtlCompareMemory(name->Buffer, kernel, sizeof(kernel) - 1) == sizeof(kernel) - 1;
+// As on NTFS, only the kernel may set a $KERNEL. mark. A program or a remote user is told nothing.
+static __inline bool ignore_ea(const ANSI_STRING* name, bool from_kernel) {
+    return !from_kernel && ea_kind(name->Buffer, name->Length) != EA_USER;
 }
 
 static const char lxuid[] = "$LXUID";
@@ -1612,6 +1628,11 @@ NTSTATUS capture_buffer(PIRP Irp, const void* from, ULONG len, bool probe, void*
 NTSTATUS return_buffer(PIRP Irp, void* to, const void* from, ULONG len, bool probe);
 NTSTATUS lock_user_buffer(PIRP Irp, ULONG len, LOCK_OPERATION op);
 NTSTATUS answer_start(ULONG* len, void** buf);
+
+// in usn.c
+NTSTATUS usn_request(PIRP Irp, uint32_t code);
+void count_cached_write(fcb* fcb, file_ref* fileref);
+bool cached_write_counted(fcb* fcb, ccb* ccb);
 NTSTATUS answer_end(PIRP Irp, void* buf, ULONG len, NTSTATUS Status);
 NTSTATUS drop_volume(device_extension* Vcb, PVPB newvpb, PIRP Irp);
 
@@ -1884,9 +1905,7 @@ static __inline FAST_IO_POSSIBLE fast_io_possible(fcb* fcb) {
     if (!FsRtlOplockIsFastIoPossible(fcb_oplock(fcb)))
         return FastIoIsNotPossible;
 
-    if (!FsRtlAreThereCurrentFileLocks(&fcb->lock) && !fcb->Vcb->readonly)
-        return FastIoIsPossible;
-
+    // So each fast write asks fast_io_check_if_possible, which keeps the file's number up to date.
     return FastIoIsQuestionable;
 }
 

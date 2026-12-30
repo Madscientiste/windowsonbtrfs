@@ -3604,6 +3604,7 @@ NTSTATUS truncate_file(fcb* fcb, uint64_t end, PIRP Irp, LIST_ENTRY* rollback) {
     // FIXME - convert into inline extent if short enough
 
     fcb->no_log = true;
+    purge_kernel_eas(fcb);
 
     if (end > 0 && fcb_is_inline(fcb)) {
         uint8_t* buf;
@@ -3778,6 +3779,9 @@ NTSTATUS extend_file(fcb* fcb, file_ref* fileref, uint64_t end, bool prealloc, P
     NTSTATUS Status;
 
     TRACE("(%p, %p, %I64x, %u)\n", fcb, fileref, end, prealloc);
+
+    if (!prealloc)
+        purge_kernel_eas(fcb);
 
     if (!fcb->ads && !prealloc && !page_file && !(fcb->atts & FILE_ATTRIBUTE_SPARSE_FILE) && end > fcb->Vcb->options.max_inline &&
         end > (uint64_t)fcb->Header.AllocationSize.QuadPart) {
@@ -5044,6 +5048,8 @@ NTSTATUS write_file2(device_extension* Vcb, PIRP Irp, LARGE_INTEGER offset, void
     if (!no_cache) {
         Status = STATUS_SUCCESS;
 
+        count_cached_write(fcb, fileref);
+
         try {
             if (!FileObject->PrivateCacheMap || changed_length) {
                 CC_FILE_SIZES ccfs;
@@ -5314,6 +5320,9 @@ NTSTATUS write_file2(device_extension* Vcb, PIRP Irp, LARGE_INTEGER offset, void
             }
         } else
             origii = &fcb->inode_item;
+
+        if (!fcb->ads)
+            purge_kernel_eas(fcb);
 
         origii->transid = Vcb->superblock.generation;
         origii->sequence++;
