@@ -225,6 +225,5 @@ with `KEEP=1` to look at the disks. A test makes small disks on top of a base VM
   succeed each time.
 - **`benchmark/test.sh ROUNDS VM VM...`:** compares the speed of the same Windows in several
   VMs. Run nothing else on the machine during it.
-
 - **`benchmark/real-computer.ps1`:** measures one disk of a real computer in about a minute. Run it in Windows, from a
   folder on that disk. It removes its own files.
