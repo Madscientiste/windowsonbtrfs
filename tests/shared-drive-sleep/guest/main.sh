@@ -145,4 +145,7 @@ either BYSTANDER runs ended runs 'sleep 7777'
 [[ "$case" != *udisks* ]] || either EJECT ok refused runuser -u ada -- udisksctl unmount -b /dev/vdc1
 systemctl --failed --no-legend --plain | sed 's/^/STEP FAILED-UNIT /' >/dev/ttyS0
 journalctl -b -o short-monotonic -u 'shared-drive-*' -u systemd-hibernate --no-pager | sed 's/^/JOURNAL /' >/dev/ttyS0
+./shared-drive-sleep.sh remove "$uuid"
+left() { find /etc/systemd /usr/local -name 'shared-drive-sleep*' | grep .; }
+either REMOVE failed clean left
 systemctl poweroff

@@ -82,7 +82,7 @@ journal() { grep -aq "^JOURNAL .*$2" "$RUN/$1.log" || echo "FAIL: the journal of
 
 for case in "${CASES[@]}"; do
     run_case "$case"
-    want "$case" 'CHECK clean' 'BYSTANDER runs'
+    want "$case" 'CHECK clean' 'BYSTANDER runs' 'REMOVE clean'
     [ "$case" = absent ] || want "$case" 'DRIVE writable' 'LINUX-FILES right' 'NEW-WRITE ok'
     case "$case" in idle* | busy-changed | busy-session) want "$case" 'OTHER-FILES right' ;; esac
     case "$case" in
