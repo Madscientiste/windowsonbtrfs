@@ -19,7 +19,7 @@ These steps install Windows on btrfs in a virtual machine named `win11-btrfs`, o
 [uv](https://docs.astral.sh/uv/), `sgdisk` and free disk space. Plan for about 60 GB. KVM is the part of Linux that runs
 virtual machines. The package of `sgdisk` is `gptfdisk` on Arch and `gdisk` on Ubuntu.
 
-1. **Check your computer.** This says what is missing, and how to fix it. It doesn't check uv and `sgdisk` yet.
+1. **Check your computer.** This says what is missing, and how to fix it.
 
    ```sh
    cargo wob setup
