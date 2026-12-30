@@ -1,0 +1,20 @@
+id: disk-write
+valid:
+  - void f() { IrpSp->MajorFunction = IRP_MJ_READ; }
+  - void f() { if (IrpSp->MajorFunction == IRP_MJ_WRITE) return; }
+  - void f() { DriverObject->MajorFunction[IRP_MJ_WRITE] = drv_write; }
+  - void f() { free_write_data_stripes(&wtc); }
+  - NTSTATUS write_data_phys(_In_ device* dev, _In_ uint64_t address);
+  - void f() { Status = ZwReadFile(file, NULL, NULL, NULL, &iosb, data, length, NULL, NULL); }
+  - 'void f() { IrpSp->MajorFunction = old == IRP_MJ_WRITE ? IRP_MJ_READ : old; }'
+invalid:
+  - 'void f() { IrpSp->MajorFunction = write ? IRP_MJ_WRITE : IRP_MJ_READ; }'
+  - 'void f() { IrpSp->MajorFunction = write ? IRP_MJ_READ : IRP_MJ_WRITE; }'
+  - void f() { IrpSp->MajorFunction = (IRP_MJ_WRITE); }
+  - void f() { IrpSp->MajorFunction = (UCHAR)IRP_MJ_WRITE; }
+  - void f() { Irp = IoBuildAsynchronousFsdRequest((ULONG)IRP_MJ_WRITE, disk, data, length, &offset, &iosb); }
+  - void f() { Status = ZwWriteFile(file, NULL, NULL, NULL, &iosb, data, length, NULL, NULL); }
+  - void f() { IrpSp->MajorFunction = IRP_MJ_WRITE; }
+  - void f() { Status = write_data_phys(dev, address, data, length); }
+  - void f() { Irp = IoBuildSynchronousFsdRequest(IRP_MJ_WRITE, disk, data, length, &offset, &event, &iosb); }
+  - void f() { Status = dev_ioctl(disk, IOCTL_STORAGE_MANAGE_DATA_SET_ATTRIBUTES, &trim, size, NULL, 0, true, NULL); }
