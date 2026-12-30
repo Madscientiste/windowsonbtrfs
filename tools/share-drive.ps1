@@ -33,8 +33,12 @@ if ($drive.Count -ne 1) { throw "no btrfs partition has the UUID $Uuid" }
 $drive = $drive[0]
 $letter = @([IO.DriveInfo]::GetDrives() | Where-Object { $_.IsReady -and $_.DriveFormat -eq 'Btrfs' -and $_.VolumeLabel -ceq $drive.Label })
 $root = if ($letter.Count -eq 1) { $letter[0].Name.TrimEnd('\') }
-# Going back to read-only is always safe, so it checks nothing more.
-if (-not $Off) {
+$key = "HKLM:\SYSTEM\CurrentControlSet\Services\btrfs\$Uuid"
+if ($Off) {
+    # The Windows drive must stay writable. Any other drive that this script shared can go back.
+    if ($root -eq $env:SystemDrive) { throw 'this is the drive of the running Windows' }
+    if ($null -eq (Get-ItemProperty $key -Name Readonly -ErrorAction SilentlyContinue)) { throw "the btrfs $Uuid was not shared" }
+} else {
     if ($drive.Label -cne $Label) { throw "the btrfs $Uuid is called '$($drive.Label)', not '$Label'" }
     if (@($found | Where-Object Label -ceq $Label).Count -ne 1) { throw "more than one btrfs partition is called '$Label'" }
     if ($drive.Devices -ne 1) { throw "this btrfs spans $($drive.Devices) partitions: only a btrfs on one partition can be shared" }
@@ -65,7 +69,6 @@ if (-not $Off) {
     }
 }
 
-$key = "HKLM:\SYSTEM\CurrentControlSet\Services\btrfs\$Uuid"
 if (-not (Test-Path $key)) { New-Item $key | Out-Null }
 Set-ItemProperty $key Readonly ([int][bool]$Off) -Type DWord
 if ($root) { fsutil volume dismount $root | Out-Null }
