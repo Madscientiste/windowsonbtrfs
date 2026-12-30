@@ -69,7 +69,9 @@ cargo wob prove same-name new-nodes --together
 ```
 
 Only a test in one file can do this. Windows starts once and runs them one after the other, in your order. A test with
-`last = "why"` in its `test.toml` goes after the others. The disk is checked once, at the end. The right test gets the blame:
+`last = "why"` in its `test.toml` goes after the others. The disk is checked once, at the end.
+
+The right test gets the blame:
 
 - **A test that failed** runs again alone. When it passes there, it still counts as a failure.
 - **A test that did not run,** because Windows stopped before it, runs alone too. That is its first try.

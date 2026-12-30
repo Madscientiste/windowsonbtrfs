@@ -39,6 +39,7 @@ pub fn run(project: &Project, ui: &dyn Ui, args: &ReplayArgs) -> Result<bool> {
                 tests: group.to_vec(),
                 vm: vm.clone(),
                 seconds: None,
+                last: None,
                 seed: plan.seed,
             };
             let _lane = Lane::wait(project, ui)?;
@@ -175,6 +176,7 @@ mod tests {
                 layer: Layer::Features,
                 args: Vec::new(),
                 seconds: None,
+                last: None,
                 needs: None,
             },
         };
