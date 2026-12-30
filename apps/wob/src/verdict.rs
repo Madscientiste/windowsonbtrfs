@@ -46,8 +46,6 @@ const TROUBLE: &[&str] = &[
     "/build.sh once",
 ];
 /// How a test, or `tools/lab/vm.sh`, says that a check failed.
-const FAILURE: &[&str] = &["FAIL", "Windows crashed", "exit-error"];
-
 impl Outcome {
     /// `vm_log` is what `tools/lab/vm.sh` printed. `files` has all the text that the run left, that one too.
     pub fn read(ok: bool, output: &[String], vm_log: &str, files: &[String]) -> Self {
@@ -61,7 +59,7 @@ impl Outcome {
             return Self::Unclear(clean(line));
         }
         let mut told = printed().chain(vm_log.lines());
-        if let Some(line) = told.find(|line| has(line, FAILURE)) {
+        if let Some(line) = told.find(|line| is_failure_line(line)) {
             return Self::Failed(clean(line));
         }
         let last = printed().rfind(|line| !line.trim().is_empty());
@@ -87,7 +85,22 @@ impl Outcome {
     }
 }
 
-fn clean(line: &str) -> String {
+/// Whether a line announces a real failure, ignoring lines like "T PASS  0 FAIL so far".
+pub(crate) fn is_failure_line(line: &str) -> bool {
+    if line.contains("Windows crashed") || line.contains("exit-error") {
+        return true;
+    }
+    let trimmed = line.trim_start();
+    if trimmed.starts_with("PASS") || trimmed.starts_with("T PASS") {
+        return false;
+    }
+    let Some(pos) = trimmed.find("FAIL") else {
+        return false;
+    };
+    trimmed[..pos].split_whitespace().last() != Some("0")
+}
+
+pub(crate) fn clean(line: &str) -> String {
     let words: Vec<_> = line.split_whitespace().collect();
     let line = words.join(" ");
     line.strip_prefix("error: ").unwrap_or(&line).to_owned()

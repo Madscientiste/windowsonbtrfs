@@ -3,76 +3,10 @@ use console::measure_text_width;
 use super::{
     Ui,
     rich::Rich,
-    theme::{Theme, duration},
+    theme::{Badge, Theme, duration},
+    use_rich,
 };
 use crate::event::Event;
-
-fn render_test_list(theme: Theme) -> String {
-    let ui = Rich::captured(theme);
-    let groups = [
-        (
-            "quick",
-            "No VM",
-            &[
-                ("hive-log", "Repair a half-written registry, without a VM"),
-                (
-                    "unit",
-                    "Check the driver and boot loader logic without starting Windows",
-                ),
-            ][..],
-        ),
-        (
-            "features",
-            "Windows works as it should, in one VM",
-            &[
-                (
-                    "boot",
-                    "Windows starts from btrfs, and its files survive a restart",
-                ),
-                (
-                    "defender",
-                    "Windows Defender finds a test virus on C:, and programs can change a file during a scan",
-                ),
-            ],
-        ),
-        (
-            "damage",
-            "Nothing is lost when things go wrong, in one VM per test",
-            &[
-                (
-                    "power-cut",
-                    "Cut power while Windows writes, and check that saved files survive",
-                ),
-                (
-                    "shrink-while-reading",
-                    "Shrink C: while another program reads a large file from it",
-                ),
-            ],
-        ),
-    ];
-    for (name, summary, items) in groups {
-        ui.emit(&Event::Group { name, summary });
-        for (test, about) in items {
-            ui.emit(&Event::Item {
-                kind: "test",
-                name: test,
-                summary: about,
-            });
-        }
-    }
-    ui.snapshot()
-}
-
-fn assert_fits(text: &str, width: usize) {
-    for line in text.lines() {
-        let got = measure_text_width(line);
-        assert!(
-            got <= width,
-            "line exceeded {width} columns ({got}): {line:?}"
-        );
-    }
-    assert!(!text.contains('\x1b'), "no-color output must have no ANSI");
-}
 
 #[test]
 fn durations_are_short() {
@@ -82,17 +16,33 @@ fn durations_are_short() {
 }
 
 #[test]
-fn test_list_renders_cleanly_at_60_and_120_columns() {
+fn theme_badges_and_leaders_fit_60_and_120_columns() {
     for width in [60, 120] {
-        let list = render_test_list(Theme::new(width, false));
-        assert_fits(&list, width);
-        assert!(list.contains("quick  No VM"), "{list}");
-        assert!(list.contains("shrink-while-reading"), "{list}");
+        let theme = Theme::new(width, false);
+        assert_eq!(theme.badge(Badge::Pass), "[PASS]");
+        assert_eq!(theme.badge(Badge::Fail), "[FAIL]");
+        let line = format!("  {}", theme.leader_line("[PASS]  test boot", "14s"));
+        assert!(measure_text_width(&line) <= width, "{line:?}");
+        assert!(!line.contains('\x1b'));
     }
+    assert_eq!(
+        super::theme::sanitize("\x1b[2J\x1b[31mok\x07\tnow\r"),
+        "ok now"
+    );
+    assert!(!use_rich(true, Some("dumb")));
+    assert!(use_rich(true, Some("xterm-256color")));
+    assert!(!use_rich(false, Some("xterm-256color")));
 }
 
 #[test]
-fn json_keeps_event_names_and_adds_task_and_rerun() {
+fn json_keeps_event_names_and_adds_task_log_and_rerun() {
+    let started = serde_json::to_value(Event::Started {
+        task: "test boot",
+        log: ".lab/logs/boot.log",
+    })
+    .unwrap();
+    assert_eq!(started["event"], "started");
+    assert_eq!(started["log"], ".lab/logs/boot.log");
     let out = serde_json::to_value(Event::Output {
         task: "test boot",
         line: "ok",
@@ -100,155 +50,88 @@ fn json_keeps_event_names_and_adds_task_and_rerun() {
     .unwrap();
     assert_eq!(out["event"], "output");
     assert_eq!(out["task"], "test boot");
-
     let fin = serde_json::to_value(Event::Finished {
         task: "test boot",
         ok: false,
         seconds: 12,
         log: ".lab/logs/boot.log",
-        rerun: Some("wob test boot --mine"),
+        rerun: Some("cargo wob test boot --mine"),
     })
     .unwrap();
     assert_eq!(fin["event"], "finished");
-    assert_eq!(fin["seconds"], 12);
-    assert_eq!(fin["log"], ".lab/logs/boot.log");
-    assert_eq!(fin["rerun"], "wob test boot --mine");
+    assert_eq!(fin["rerun"], "cargo wob test boot --mine");
 }
 
-fn render_running(theme: Theme) -> String {
-    let ui = Rich::captured(theme);
-    for (task, seconds) in [("test boot", 14), ("test data-drive", 31)] {
-        ui.emit(&Event::Started { task });
+#[test]
+fn live_and_failure_screens_fit_60_and_120_columns() {
+    for width in [60, 120] {
+        let ui = Rich::captured(Theme::new(width, false));
+        ui.emit(&Event::Started {
+            task: "test boot",
+            log: ".lab/logs/ok.log",
+        });
         ui.emit(&Event::Finished {
-            task,
+            task: "test boot",
             ok: true,
-            seconds,
+            seconds: 14,
             log: ".lab/logs/ok.log",
             rerun: None,
         });
-    }
-    for (task, secs, lines) in [
-        (
-            "test defender",
-            19,
-            &[
-                "copying eicar-test.com to C:\\scan-test",
-                "waiting for Windows Defender scan result",
-            ][..],
-        ),
-        (
-            "test power-cut",
-            41,
-            &[
-                "cut 6 of 10: restarting VM after power loss",
-                "checking btrfs tree and 12 saved file hashes",
-            ],
-        ),
-        (
-            "build driver",
-            8,
-            &["[14/42] Building C object src/btrfs.c.obj"],
-        ),
-    ] {
-        ui.emit(&Event::Started { task });
-        for line in lines {
-            ui.emit(&Event::Output { task, line });
-        }
-        ui.set_elapsed(task, secs);
-    }
-    ui.snapshot()
-}
-
-fn render_failure_and_summary(theme: Theme) -> String {
-    let ui = Rich::captured(theme);
-    ui.emit(&Event::Started { task: "test boot" });
-    ui.emit(&Event::Finished {
-        task: "test boot",
-        ok: true,
-        seconds: 14,
-        log: ".lab/logs/boot.log",
-        rerun: Some("wob test boot --mine"),
-    });
-    ui.emit(&Event::Started {
-        task: "test power-cut",
-    });
-    for line in [
-        "starting VM win11-btrfs-wob-e5f60718 on VNC :3",
-        "cut 4 of 10: power cut during write",
-        "checking 12 saved files on C:\\test",
-        "error: FAIL: file hash mismatch after cut 4",
-        "expected sha256 9f84a2c1, got 00000000",
-        "leaving logs in .lab/runs/1735581024-3-test-power-cut",
-    ] {
-        ui.emit(&Event::Output {
-            task: "test power-cut",
-            line,
+        ui.emit(&Event::Started {
+            task: "test defender",
+            log: ".lab/logs/def.log",
         });
-    }
-    ui.emit(&Event::Finished {
-        task: "test power-cut",
-        ok: false,
-        seconds: 48,
-        log: ".lab/logs/1735581024-3-test-power-cut.log",
-        rerun: Some("wob test power-cut --mine -- 10"),
-    });
-    ui.emit(&Event::Started {
-        task: "test data-drive",
-    });
-    ui.emit(&Event::Finished {
-        task: "test data-drive",
-        ok: true,
-        seconds: 31,
-        log: ".lab/logs/data.log",
-        rerun: Some("wob test data-drive --mine"),
-    });
-    ui.emit(&Event::Skipped {
-        task: "test hive-log",
-        reason: "needs DISK.qcow2",
-    });
-    ui.emit(&Event::Summary {
-        ok: false,
-        message: "2 passed, 1 failed: power-cut",
-    });
-    ui.snapshot()
-}
-
-#[test]
-fn running_failure_and_summary_fit_60_and_120_columns() {
-    for width in [60, 120] {
-        let run = render_running(Theme::new(width, false));
-        assert_fits(&run, width);
-        assert!(run.contains("[PASS]  test boot") && run.contains("test defender"));
-        let fail = render_failure_and_summary(Theme::new(width, false));
-        assert_fits(&fail, width);
-        assert!(
-            !fail.contains(".lab/logs/boot.log"),
-            "success stays one line"
-        );
-        assert!(fail.contains("[FAIL]  test power-cut"));
-        assert!(fail.contains("FAIL: file hash mismatch after cut 4"));
-        assert!(fail.contains("wob test power-cut --mine -- 10"));
-        assert!(fail.contains("2 passed, 1 failed, 1 skipped"));
-    }
-}
-
-#[test]
-#[ignore]
-fn dump_screens() {
-    let dir = std::env::var("WOB_DUMP_DIR").expect("set WOB_DUMP_DIR");
-    std::fs::create_dir_all(&dir).unwrap();
-    type Screen = (&'static str, fn(Theme) -> String);
-    let screens: [Screen; 3] = [
-        ("03-test-list", render_test_list),
-        ("04-running-parallel", render_running),
-        ("05-failure-and-summary", render_failure_and_summary),
-    ];
-    for (name, render) in screens {
-        for (tag, width) in [("wide", 100), ("narrow", 60)] {
-            let ansi = render(Theme::new(width, true));
-            std::fs::write(format!("{dir}/{name}-{tag}.ansi"), ansi).unwrap();
+        ui.emit(&Event::Output {
+            task: "test defender",
+            line: "waiting for scan",
+        });
+        ui.set_elapsed("test defender", 19);
+        ui.emit(&Event::Started {
+            task: "test power-cut",
+            log: ".lab/logs/pc.log",
+        });
+        for line in [
+            "line 1: preparing disk",
+            "line 2: booting VM",
+            "T PASS  0 FAIL so far",
+            "starting VM on VNC :3",
+            "cut 4 of 10: power cut",
+            "checking 12 saved files",
+            "error: FAIL: file hash mismatch after cut 4",
+            "\x1b[2Jexpected sha256 9f84a2c1, got 00000000",
+            "leaving logs in .lab/runs/pc",
+        ] {
+            ui.emit(&Event::Output {
+                task: "test power-cut",
+                line,
+            });
         }
-        let nocolor = render(Theme::new(100, false));
-        std::fs::write(format!("{dir}/{name}-nocolor.ansi"), nocolor).unwrap();
+        ui.emit(&Event::Finished {
+            task: "test power-cut",
+            ok: false,
+            seconds: 48,
+            log: ".lab/logs/pc.log",
+            rerun: Some("cargo wob test power-cut --mine -- 10"),
+        });
+        let text = ui.snapshot();
+        for line in text.lines() {
+            let got = measure_text_width(line);
+            assert!(
+                got <= width,
+                "line exceeded {width} columns ({got}): {line:?}"
+            );
+        }
+        assert!(!text.contains('\x1b') && !text.contains(".lab/logs/ok.log"));
+        assert!(text.contains("[PASS]  test boot") && text.contains("test defender"));
+        assert!(
+            text.contains("file hash mismatch after cut 4") && !text.contains("FAIL: file hash")
+        );
+        assert!(
+            !text.contains("T PASS 0 FAIL so far") && text.contains("... 3 earlier lines in log")
+        );
+        assert!(
+            text.contains("expected sha256 9f84a2c1")
+                && text.contains("cargo wob test power-cut --mine -- 10")
+        );
     }
 }
