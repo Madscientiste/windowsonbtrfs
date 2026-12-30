@@ -52,6 +52,7 @@ disk "$TMP/linuxsys.raw" linuxsys 300M "$TMP/sys"
     grep -q '^ENABLE ' "$RUN/windows-1.txt" || echo "FAIL: share-drive.ps1 did not share the drive"
     grep -q '^REFUSED linuxsys: .*snapshot.etc.os-release' "$RUN/windows-1.txt" || echo "FAIL: a Linux system was not refused"
     grep -q '^REFUSED wrong label' "$RUN/windows-1.txt" || echo "FAIL: a wrong label was not refused"
+    grep -q '^OFF write refused: .*protect' "$RUN/windows-1.txt" || echo "FAIL: the drive stayed writable after -Off"
     grep -q '^READY' "$RUN/windows-1.txt" || echo "FAIL: Windows did not hibernate"
     linux asleep
     "$ROOT/tools/lab/vm.sh" again "$RUN/vm" "$TMP/shared.raw" "$TMP/linuxsys.raw" >>"$RUN/vm.log" 2>&1 ||
