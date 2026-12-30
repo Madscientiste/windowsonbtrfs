@@ -95,6 +95,9 @@ At each start, the loader reads the state from the firmware and passes it to the
 - **Not in every Windows:** the loader passes nothing when `CustomKernelSignerLockedEnabled` is missing. Windows would
   then write 0 there, and Microsoft's loader would refuse our driver. The value is missing in a Windows that only
   ever started with our loader. [The driver policy](research/custom-driver-signers.md) says more about it.
+- **The way out:** start once with the normal entry of the boot menu, with Secure Boot on and the policy file in
+  place. Windows then writes 1, and from the next start our loader passes the state. Without the policy file or with
+  Secure Boot off, don't do this: Windows could write 0 for good.
 
 ## What the screen says after a refusal
 

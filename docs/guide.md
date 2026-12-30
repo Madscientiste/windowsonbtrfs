@@ -271,6 +271,13 @@ Windows may have refused the policy file. That happens when the file was missing
 at its first start. The
 backup start doesn't need the policy. For the normal start, install again in the order above.
 
+### Windows says that Secure Boot is unsupported
+
+This happens when Secure Boot is on, but Windows only ever started with the backup entry. Start it once with the
+normal entry. Keep Secure Boot on, and check first that the policy file is in place.
+
+The other cause is an older Windows. Run `winver`: the number after the dot must be 8521 or more. If not, update Windows.
+
 ### Get your files out
 
 Linux can read the disk, even when Windows doesn't start. In the lab, a small Linux copies the files for you.
