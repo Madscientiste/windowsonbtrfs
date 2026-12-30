@@ -569,6 +569,24 @@ fn nothing_starts_on_a_full_computer() {
     }
 }
 
+#[test]
+fn a_test_holds_a_place_for_each_of_its_vms() {
+    let repository = Repository::new();
+    let script = "tests/other/test.sh";
+    let old = fs::read_to_string(repository.path().join(script)).unwrap();
+    let count = r#"for n in 1 2 3 4; do flock -n "$LAB/locks/lane-$n" true || echo "$n" >>"$LAB/held"; done"#;
+    repository.write(script, &format!("{old}\n{count}\n"));
+    let about = "summary = \"A test\"\nlayer = \"features\"\nvms = 3\n";
+    repository.write("tests/other/test.toml", about);
+    repository.write("system/driver/driver.c", "good\n");
+    for (args, runs) in [(["test", "other"], 1), (["prove", "other"], 2)] {
+        repository.write(".lab/held", "");
+        let (_, text) = repository.wob(&args);
+        let held = fs::read_to_string(repository.path().join(".lab/held")).unwrap();
+        assert_eq!(held.lines().count(), 3 * runs, "{args:?} {text}");
+    }
+}
+
 /// `prove` runs from a copy without Git, and must find them too.
 #[test]
 fn a_large_worktree_counts_in_every_command() {

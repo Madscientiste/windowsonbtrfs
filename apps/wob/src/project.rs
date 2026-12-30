@@ -227,6 +227,13 @@ mod tests {
     }
 
     #[test]
+    fn hard_cut_checks_three_cuts_at_once() {
+        let tests = Project::find().unwrap().tests().unwrap();
+        let test = tests.iter().find(|test| test.name == "hard-cut").unwrap();
+        assert_eq!(test.about.vms, 3);
+    }
+
+    #[test]
     fn every_test_folder_is_described() {
         let project = Project::find().unwrap();
         let described: Vec<_> = project
