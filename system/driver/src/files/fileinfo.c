@@ -1748,12 +1748,6 @@ static NTSTATUS rename_stream(device_extension* Vcb, file_ref* fileref, ccb* ccb
                     Status = STATUS_INVALID_PARAMETER;
                     goto end;
                 }
-
-                Status = delete_fileref(sf, false, Irp, rollback);
-                if (!NT_SUCCESS(Status)) {
-                    ERR("delete_fileref returned %08lx\n", Status);
-                    goto end;
-                }
             }
         } else {
             ERR("open_fileref_child returned %08lx\n", Status);
@@ -1794,7 +1788,7 @@ static NTSTATUS rename_stream(device_extension* Vcb, file_ref* fileref, ccb* ccb
     crc32 = calc_crc32c(0xfffffffe, (uint8_t*)adsxattr.Buffer, adsxattr.Length);
 
     ExAcquireResourceSharedLite(fileref->parent->fcb->Header.Resource, true);
-    hash_free = xattr_hash_free(fileref->parent->fcb, crc32, fileref->dc);
+    hash_free = xattr_hash_free(fileref->parent->fcb, crc32, fileref->dc, sf ? sf->dc : NULL);
     ExReleaseResourceLite(fileref->parent->fcb->Header.Resource);
 
     // don't allow if it's one of our reserved names
@@ -1804,6 +1798,16 @@ static NTSTATUS rename_stream(device_extension* Vcb, file_ref* fileref, ccb* ccb
         ExFreePool(utf8.Buffer);
         ExFreePool(adsxattr.Buffer);
         goto end;
+    }
+
+    if (sf) {
+        Status = delete_fileref(sf, false, Irp, rollback);
+        if (!NT_SUCCESS(Status)) {
+            ERR("delete_fileref returned %08lx\n", Status);
+            ExFreePool(utf8.Buffer);
+            ExFreePool(adsxattr.Buffer);
+            goto end;
+        }
     }
 
     utf16.Length = utf16.MaximumLength = fn.Length;
@@ -1907,6 +1911,41 @@ end:
     return Status;
 }
 
+// Gives a link its new name in the file's own list, if it has one.
+static NTSTATUS rename_hardlink(file_ref* fileref, ANSI_STRING* utf8, UNICODE_STRING* name) {
+    for (LIST_ENTRY* le = fileref->fcb->hardlinks.Flink; le != &fileref->fcb->hardlinks; le = le->Flink) {
+        hardlink* hl = CONTAINING_RECORD(le, hardlink, list_entry);
+        ANSI_STRING new_utf8 = { utf8->Length, utf8->Length, NULL };
+        UNICODE_STRING new_name = { name->Length, name->Length, NULL };
+
+        if (hl->parent != fileref->parent->fcb->inode || hl->index != fileref->dc->index)
+            continue;
+
+        new_utf8.Buffer = ExAllocatePoolWithTag(PagedPool, utf8->Length, ALLOC_TAG);
+        if (!new_utf8.Buffer)
+            return STATUS_INSUFFICIENT_RESOURCES;
+
+        new_name.Buffer = ExAllocatePoolWithTag(PagedPool, name->Length, ALLOC_TAG);
+        if (!new_name.Buffer) {
+            ExFreePool(new_utf8.Buffer);
+            return STATUS_INSUFFICIENT_RESOURCES;
+        }
+
+        RtlCopyMemory(new_utf8.Buffer, utf8->Buffer, utf8->Length);
+        RtlCopyMemory(new_name.Buffer, name->Buffer, name->Length);
+
+        if (hl->utf8.Buffer)
+            ExFreePool(hl->utf8.Buffer);
+        if (hl->name.Buffer)
+            ExFreePool(hl->name.Buffer);
+        hl->utf8 = new_utf8;
+        hl->name = new_name;
+        break;
+    }
+
+    return STATUS_SUCCESS;
+}
+
 NTSTATUS rename_in_same_directory(file_ref* fileref, ccb* ccb,
                                          file_ref* related, ANSI_STRING* utf8,
                                          UNICODE_STRING* fnus, PIRP Irp) {
@@ -1996,6 +2035,17 @@ NTSTATUS rename_in_same_directory(file_ref* fileref, ccb* ccb,
         ERR("RtlUpcaseUnicodeString returned %08lx\n", Status);
         ExReleaseResourceLite(&fileref->parent->fcb->nonpaged->dir_children_lock);
         ExFreePool(oldfn.Buffer);
+        ExFreePool(name.Buffer);
+        ExFreePool(new_utf8.Buffer);
+        return Status;
+    }
+
+    Status = rename_hardlink(fileref, utf8, fnus);
+    if (!NT_SUCCESS(Status)) {
+        ERR("out of memory\n");
+        ExReleaseResourceLite(&fileref->parent->fcb->nonpaged->dir_children_lock);
+        ExFreePool(oldfn.Buffer);
+        ExFreePool(name_uc.Buffer);
         ExFreePool(name.Buffer);
         ExFreePool(new_utf8.Buffer);
         return Status;
@@ -2606,7 +2656,8 @@ static NTSTATUS set_rename_information(device_extension* Vcb, PIRP Irp, PFILE_OB
         goto end;
     }
 
-    if (!name_fits(related->fcb, &utf8, related == fileref->parent ? fileref->dc : NULL, oldfileref ? oldfileref->dc : NULL)) {
+    if (!name_fits(related->fcb, &utf8, related == fileref->parent ? fileref->dc : NULL, oldfileref ? oldfileref->dc : NULL) ||
+        !link_fits(fcb, related->fcb, &utf8, fileref, oldfileref)) {
         Status = STATUS_FILE_SYSTEM_LIMITATION;
         goto end;
     }
@@ -3366,7 +3417,7 @@ static NTSTATUS set_link_information(device_extension* Vcb, PIRP Irp, PFILE_OBJE
         goto end;
     }
 
-    if (!name_fits(related->fcb, &utf8, oldfileref ? oldfileref->dc : NULL, NULL)) {
+    if (!name_fits(related->fcb, &utf8, oldfileref ? oldfileref->dc : NULL, NULL) || !link_fits(fcb, related->fcb, &utf8, oldfileref, NULL)) {
         Status = STATUS_FILE_SYSTEM_LIMITATION;
         goto end;
     }

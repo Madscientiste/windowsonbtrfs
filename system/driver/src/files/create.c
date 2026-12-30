@@ -1912,9 +1912,38 @@ bool name_fits(fcb* dir, ANSI_STRING* utf8, dir_child* leaving, dir_child* leavi
     return size <= dir->Vcb->superblock.nodesize - sizeof(struct btrfs_header) - sizeof(struct btrfs_item);
 }
 
+// A file's links share items by hash too, and that hash starts from the folder's number. Without EXTENDED_IREF, all links
+// in one folder share one. The driver does not know which item has a link, so it counts all that could be in it.
+// The caller holds the file's lock. Up to two links go away.
+bool link_fits(fcb* fcb, struct _fcb* dir, ANSI_STRING* utf8, file_ref* leaving, file_ref* leaving2) {
+    bool ext = fcb->Vcb->superblock.incompat_flags & BTRFS_FEATURE_INCOMPAT_EXTENDED_IREF;
+    size_t head = ext ? offsetof(struct btrfs_inode_extref, name) : sizeof(struct btrfs_inode_ref);
+    size_t max = fcb->Vcb->superblock.nodesize - sizeof(struct btrfs_header) - sizeof(struct btrfs_item);
+    size_t size = head + utf8->Length;
+    uint32_t hash;
+
+    if (dir->subvol != fcb->subvol || (fcb->inode_item.nlink + 1) * (head + 255) <= max)
+        return true;
+
+    hash = calc_crc32c((uint32_t)dir->inode, (uint8_t*)utf8->Buffer, utf8->Length);
+
+    for (LIST_ENTRY* le = fcb->hardlinks.Flink; le != &fcb->hardlinks; le = le->Flink) {
+        hardlink* hl = CONTAINING_RECORD(le, hardlink, list_entry);
+
+        if ((leaving && hl->parent == leaving->parent->fcb->inode && hl->index == leaving->dc->index) ||
+            (leaving2 && hl->parent == leaving2->parent->fcb->inode && hl->index == leaving2->dc->index))
+            continue;
+
+        if (ext ? calc_crc32c((uint32_t)hl->parent, (uint8_t*)hl->utf8.Buffer, hl->utf8.Length) == hash : hl->parent == dir->inode)
+            size += head + hl->utf8.Length;
+    }
+
+    return size <= max;
+}
+
 // Streams and the other attributes of a file share items too, with their content. Each can grow to fill the item, so
 // no two get the same hash. The caller holds the file's lock, and keeps others from adding streams.
-bool xattr_hash_free(fcb* fcb, uint32_t hash, dir_child* leaving) {
+bool xattr_hash_free(fcb* fcb, uint32_t hash, dir_child* leaving, dir_child* leaving2) {
     static const uint32_t own[] = { EA_NTACL_HASH, EA_DOSATTRIB_HASH, EA_REPARSE_HASH, EA_EA_HASH, EA_KERNEL_HASH,
                                     EA_CASE_SENSITIVE_HASH, EA_PROP_COMPRESSION_HASH };
     bool found = false;
@@ -1939,7 +1968,7 @@ bool xattr_hash_free(fcb* fcb, uint32_t hash, dir_child* leaving) {
         if (dc->index != 0) // streams come first
             break;
 
-        found = dc->disk_hash == hash && dc != leaving;
+        found = dc->disk_hash == hash && dc != leaving && dc != leaving2;
     }
 
     ExReleaseResourceLite(&fcb->nonpaged->dir_children_lock);
@@ -3138,7 +3167,7 @@ static NTSTATUS create_stream(_Requires_lock_held_(_Curr_->tree_lock) _Requires_
         le = le->Flink;
     }
 
-    if (existing_dc || !xattr_hash_free(parfileref->fcb, fcb->adshash, NULL)) {
+    if (existing_dc || !xattr_hash_free(parfileref->fcb, fcb->adshash, NULL, NULL)) {
         ExReleaseResourceLite(&parfileref->fcb->nonpaged->dir_children_lock);
         ExReleaseResourceLite(parfileref->fcb->Header.Resource);
         ExFreePool(dc->utf8.Buffer);

@@ -2,7 +2,7 @@
 param([string]$Out)
 $ErrorActionPreference = 'Stop'
 $job = Split-Path -Parent $MyInvocation.MyCommand.Path
-Add-Type -Path "$job\SameHash.cs"
+Add-Type -Path "$job\SameHash.cs", "$job\SameHashLinks.cs"
 if (-not (Test-Path "$job\again.txt")) {
     [SameHash]::Fill('C:\lab') | Out-File -Encoding ascii "$Out\results.txt"
     'again' | Set-Content "$job\again.txt"

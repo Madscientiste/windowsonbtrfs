@@ -5331,7 +5331,7 @@ static NTSTATUS fsctl_set_xattr(device_extension* Vcb, PFILE_OBJECT FileObject, 
         le = le->Flink;
     }
 
-    if (le == &fcb->xattrs && !xattr_hash_free(fcb, calc_crc32c(0xfffffffe, (uint8_t*)bsxa->data, bsxa->namelen), NULL)) {
+    if (le == &fcb->xattrs && !xattr_hash_free(fcb, calc_crc32c(0xfffffffe, (uint8_t*)bsxa->data, bsxa->namelen), NULL, NULL)) {
         ExFreePool(xa);
         Status = STATUS_FILE_SYSTEM_LIMITATION;
         goto end;

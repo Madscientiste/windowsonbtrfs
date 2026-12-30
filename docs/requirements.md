@@ -51,7 +51,7 @@ Microsoft. The [roadmap](roadmap.md) says which of them may come later.
 | You see | Proof |
 | --- | --- |
 | **9. A power cut never loses a file that Windows called saved** | every test with `cut` in its name. Missing: a real disk, never the laptop's |
-| **10. `C:` never becomes read-only because of our own mistake.** Known causes: too little memory during a save, and a Linux log that we can't read | `same-hash-names`. Missing, one test for each known cause |
+| **10. `C:` never becomes read-only because of our own mistake.** Known causes: too little memory during a save, and a Linux log that we can't read | `same-hash-names`, `many-links`. Missing, one test for each known cause |
 | **11. When `C:` does become read-only, Windows tells you why.** "This drive refused 12 writes. Make a backup." | Missing. `failing-disk` already makes the failure |
 
 ### Going back

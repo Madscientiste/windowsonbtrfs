@@ -8,10 +8,11 @@ using Microsoft.Win32.SafeHandles;
 
 // btrfs keeps the names of a folder that share a hash in one item of at most 16258 bytes. A name takes 30 bytes more
 // than its length, so 57 names of 255 bytes fit. The streams of a file share such items too, with their content.
-public static class SameHash
+public static partial class SameHash
 {
     const int Fit = 57, Limit = 665; // ERROR_FILE_SYSTEM_LIMITATION
     const int StreamSize = 12000;
+    const uint NameSeed = 0xfffffffe;
 
     [DllImport("kernel32", SetLastError = true, CharSet = CharSet.Unicode)]
     static extern SafeFileHandle CreateFile(string name, uint access, uint share, IntPtr sa, uint disposition, uint flags, IntPtr template);
@@ -49,9 +50,8 @@ public static class SameHash
         lines.Add((error == wanted ? "PASS " : "FAIL ") + what + (error == wanted ? "" : ": error " + error + ", not " + wanted));
     }
 
-    static uint Crc(string text)
+    static uint Crc(uint crc, string text)
     {
-        uint crc = 0xfffffffe;
         foreach (byte b in Encoding.UTF8.GetBytes(text))
         {
             crc ^= b;
@@ -69,28 +69,32 @@ public static class SameHash
 
     // The hash is linear: each letter that changes flips its own bits of the hash, whatever the others do. So the sets
     // of letters that cancel each other out come from solving equations.
-    static string[] Names(string start, int length, int count)
+    static string[] Names(string start, int length, int count) { return Names(start, length, count, NameSeed, Crc(NameSeed, start.PadRight(length, 'a'))); }
+
+    static string[] Names(string start, int length, int count, uint seed, uint wanted)
     {
         string text = start.PadRight(length, 'a');
-        uint hash = Crc(text);
+        uint hash = Crc(seed, text), missing = hash ^ wanted;
         var rows = new List<KeyValuePair<uint, ulong>>();
         var nothing = new List<ulong>();
         for (int i = 0; i < 40; i++)
         {
-            uint bits = Crc(Swap(text, 1UL << i)) ^ hash;
+            uint bits = Crc(seed, Swap(text, 1UL << i)) ^ hash;
             ulong which = 1UL << i;
             foreach (var row in rows) if ((bits ^ row.Key) < bits) { bits ^= row.Key; which ^= row.Value; }
             if (bits == 0) { nothing.Add(which); continue; }
             rows.Add(new KeyValuePair<uint, ulong>(bits, which));
             rows.Sort((a, b) => b.Key.CompareTo(a.Key));
         }
+        ulong first = 0;
+        foreach (var row in rows) if ((missing ^ row.Key) < missing) { missing ^= row.Key; first ^= row.Value; }
         var names = new string[count];
         for (int n = 0; n < count; n++)
         {
-            ulong which = 0;
+            ulong which = first;
             for (int i = 0; i < nothing.Count; i++) if ((n >> i & 1) != 0) which ^= nothing[i];
             names[n] = Swap(text, which);
-            if (Crc(names[n]) != hash) throw new Exception("these names do not share a hash");
+            if (Crc(seed, names[n]) != wanted) throw new Exception("these names do not share a hash");
         }
         if (names.Distinct().Count() != count) throw new Exception("not enough names");
         return names;
@@ -119,10 +123,11 @@ public static class SameHash
 
     static int Error(bool ok) { return ok ? 0 : Marshal.GetLastWin32Error(); }
 
-    static int RenameStream(string path, string name)
+    static int RenameStream(string path, string name, bool replace = false)
     {
         var text = Encoding.Unicode.GetBytes(":" + name);
         var info = new byte[20 + text.Length + 2];
+        info[0] = (byte)(replace ? 1 : 0);
         BitConverter.GetBytes(text.Length).CopyTo(info, 16);
         text.CopyTo(info, 20);
         using (var h = CreateFile(path, 0x00110000, 7, IntPtr.Zero, 3, 0, IntPtr.Zero))
@@ -195,6 +200,8 @@ public static class SameHash
         Check("no second stream with the same hash", Write(dir + "f:" + StreamName(1), Content("1", StreamSize)), Limit);
         Check("another stream fits", Write(dir + "f:other", Content("2", StreamSize)), 0);
         Check("no stream gets a name with the same hash", RenameStream(dir + "f:other", StreamName(2)), Limit);
+        Write(dir + "f:empty", new byte[0]);
+        Check("a stream takes the name of an empty one", RenameStream(dir + "f:other", "empty", true), 0);
         Save(root, "after the streams");
 
         dir = FullFolder(root, "create", names);
@@ -238,6 +245,7 @@ public static class SameHash
         // The disk still has the deleted names here.
         for (int i = Fit; i < Fit + 5; i++) Check("a new name after a delete, " + i, Write(dir + names[i], Content(names[i], 300)), 0);
         Save(root, "after the deletes");
+        FillLinks(root);
     }
 
     public static string[] Look(string root)
@@ -246,12 +254,9 @@ public static class SameHash
         var names = Names("n", 255, 64);
         string top = @"\\?\" + root + @"\hash-";
         Check("the first stream is whole", Holds(top + @"streams\f:" + StreamName(0), Content("0", StreamSize)) ? 0 : 1, 0);
-        Check("the other stream is whole", Holds(top + @"streams\f:other", Content("2", StreamSize)) ? 0 : 1, 0);
-        for (int i = 0, lost = 0; i < Fit; i++)
-        {
-            if (!Holds(top + @"create\" + names[i], Content(names[i], 300))) lost++;
-            if (i == Fit - 1) Check("no file is lost", lost, 0);
-        }
+        Check("the other stream is whole", Holds(top + @"streams\f:empty", Content("2", StreamSize)) ? 0 : 1, 0);
+        Check("no file is lost", names.Take(Fit).Count(n => !Holds(top + @"create\" + n, Content(n, 300))), 0);
+        LookAtLinks(root);
         Check("no new file after a restart", Write(top + @"create\" + names[Fit], new byte[1]), Limit);
         Save(root, "after the restart");
         return lines.ToArray();
