@@ -1928,6 +1928,21 @@ end:
     return Status;
 }
 
+static NTSTATUS get_core_checks(device_extension* Vcb, btrfs_core_checks* checks, ULONG length) {
+    if (length < sizeof(btrfs_core_checks))
+        return STATUS_BUFFER_TOO_SMALL;
+
+    checks->refused = Vcb->core_refused;
+    checks->checked = Vcb->core_checked;
+
+    if (checks->refused) {
+        checks->last_address = Vcb->core_last_address;
+        strncpy(checks->last_reason, Vcb->core_last_reason, sizeof(checks->last_reason) - 1);
+    }
+
+    return STATUS_SUCCESS;
+}
+
 static NTSTATUS get_usage(device_extension* Vcb, void* data, ULONG length, PIRP Irp) {
     btrfs_usage* usage = (btrfs_usage*)data;
     btrfs_usage* lastbue = NULL;
@@ -7069,6 +7084,13 @@ NTSTATUS fsctl_request(PDEVICE_OBJECT DeviceObject, PIRP* Pirp, uint32_t type) {
             Status = answer_start(&outlen, &answer);
             if (NT_SUCCESS(Status))
                 Status = answer_end(Irp, answer, outlen, get_usage(DeviceObject->DeviceExtension, answer, outlen, Irp));
+            break;
+
+        case FSCTL_BTRFS_GET_CORE_CHECKS:
+            outlen = IrpSp->Parameters.FileSystemControl.OutputBufferLength;
+            Status = answer_start(&outlen, &answer);
+            if (NT_SUCCESS(Status))
+                Status = answer_end(Irp, answer, outlen, get_core_checks(DeviceObject->DeviceExtension, answer, outlen));
             break;
 
         case FSCTL_BTRFS_START_BALANCE:

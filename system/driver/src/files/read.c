@@ -18,6 +18,7 @@
 #include "btrfs_drv.h"
 #include "zstd/lib/common/xxhash.h"
 #include "disk/checksums/crc32c.h"
+#include "core.h"
 
 enum read_data_status {
     ReadDataStatus_Pending,
@@ -1479,6 +1480,22 @@ static NTSTATUS read_data_raid6(device_extension* Vcb, uint8_t* buf, uint64_t ad
     return STATUS_SUCCESS;
 }
 
+// Rust checks what the C code accepted. A difference is only counted and reported: the C code still decides.
+static void compare_with_core(device_extension* Vcb, uint64_t addr, const uint8_t* block) {
+    const char* reason = core_check_block(block, Vcb->superblock.nodesize, addr, Vcb->superblock.metadata_uuid,
+                                          Vcb->superblock.csum_type);
+
+    InterlockedIncrement64(&Vcb->core_checked);
+
+    if (!reason)
+        return;
+
+    ERR("the core refuses the index block at %I64x: %s\n", addr, reason);
+    Vcb->core_last_address = addr;
+    Vcb->core_last_reason = reason;
+    InterlockedIncrement64(&Vcb->core_refused);
+}
+
 NTSTATUS read_data(_In_ device_extension* Vcb, _In_ uint64_t addr, _In_ uint32_t length, _In_reads_bytes_opt_(length*sizeof(uint32_t)/Vcb->superblock.sectorsize) void* csum,
                    _In_ bool is_tree, _Out_writes_bytes_(length) uint8_t* buf, _In_opt_ chunk* c, _Out_opt_ chunk** pc, _In_opt_ PIRP Irp, _In_ uint64_t generation, _In_ bool file_read,
                    _In_ ULONG priority) {
@@ -2705,6 +2722,9 @@ NTSTATUS read_data(_In_ device_extension* Vcb, _In_ uint64_t addr, _In_ uint32_t
             ExFreePool(context.va);
         }
     }
+
+    if (is_tree)
+        compare_with_core(Vcb, addr, buf);
 
 exit:
     if (c && (type == BTRFS_BLOCK_GROUP_RAID5 || type == BTRFS_BLOCK_GROUP_RAID6))

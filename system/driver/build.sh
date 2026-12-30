@@ -9,14 +9,21 @@ set -euo pipefail
 OUT="$LAB/winbtrfs${BUILD:+-$BUILD}"
 mkdir -p "$OUT" "$LAB/cache/test-signing"
 
-docker build -q -t lab-winbtrfs "$ROOT/system/driver" >/dev/null
+# By its number: a build of another checkout can give the name to its own image meanwhile.
+image="$(docker build -q -t lab-winbtrfs "$ROOT/system/driver")"
 docker run --rm --network none --cpus 4 --memory 4g --user "$(id -u):$(id -g)" -e "DEFINE=${DEFINE:+-D$DEFINE}" \
-    -v "$ROOT/system/driver:/src:ro" -v "$OUT:/out" \
-    -v "$LAB/cache/test-signing:/key" lab-winbtrfs bash -euc '
+    -v "$ROOT/system/driver:/src:ro" -v "$ROOT/system/driver/core:/repo/system/driver/core:ro" \
+    -v "$ROOT/crates:/repo/crates:ro" -e CARGO_HOME=/tmp/cargo -v "$OUT:/out" \
+    -v "$LAB/cache/test-signing:/key" "$image" bash -euc '
     mkdir /tmp/made
     /src/ntfs-checks.py header >/tmp/made/ntfs-checks.h
+    cd /repo/system/driver/core
+    cargo build --quiet --release --offline --locked --target x86_64-pc-windows-gnu --target-dir /tmp/core
+    cbindgen --quiet --config cbindgen.toml src/lib.rs -o /tmp/made/core.h
+    core=/tmp/core/x86_64-pc-windows-gnu/release/libdriver_core.a
+    /src/core/check.sh "$core"
     cmake -S /src -B /tmp/build -G Ninja -DCMAKE_TOOLCHAIN_FILE=/src/clang.cmake \
-        -DCMAKE_BUILD_TYPE=Release -DWITH_TEST=OFF \
+        -DCMAKE_BUILD_TYPE=Release -DWITH_TEST=OFF "-DCORE_LIBRARY=$core" \
         "-DCMAKE_C_FLAGS=-fms-extensions -fasync-exceptions -I/usr/share/mingw-w64/include/ddk -I/tmp/made -include /src/compat.h $DEFINE" >/dev/null
     ninja -C /tmp/build btrfs.sys >/tmp/build.log 2>&1 || { grep -A8 "error:\|undefined reference\|bin/ld:" /tmp/build.log | head -60; tail -n 4 /tmp/build.log | cut -c1-1500; exit 1; }
     if [ ! -f /key/key.pem ]; then

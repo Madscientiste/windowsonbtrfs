@@ -179,7 +179,7 @@ elseif(CMAKE_CXX_COMPILER_ID STREQUAL "GNU" AND WIN32)
 endif()
 
 add_library(btrfs SHARED ${SRC_FILES})
-target_link_libraries(btrfs zstd zlib)
+target_link_libraries(btrfs zstd zlib ${CORE_LIBRARY}) # build.sh makes it, from core/
 target_include_directories(btrfs PRIVATE src libs)
 
 if(CMAKE_BUILD_TYPE STREQUAL "Debug")

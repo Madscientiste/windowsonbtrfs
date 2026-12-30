@@ -1,0 +1,9 @@
+language = "C"
+header = "// Made by cbindgen from system/driver/core at each build."
+pragma_once = true
+no_includes = true
+sys_includes = ["stddef.h", "stdint.h"]
+usize_is_size_t = true
+
+[export]
+exclude = ["panic_in_the_core"]
