@@ -17,7 +17,9 @@ pub struct Answer {
     pub sure: bool,
 }
 
-const NOT_SURE: &str =
+/// On btrfs, Windows can't save the code of a blue screen, so a crash leaves the same trace as a power loss.
+const NOT_SURE: &str = "It can be a blue screen, a freeze, a power loss, or somebody who turned it off. The logs do not say which.";
+const NOT_SURE_IN_LOADER: &str =
     "It can be a freeze, a power loss, or somebody who turned it off. The logs do not say which.";
 
 /// `start` is how the sentence calls this start, such as "The last start".
@@ -128,7 +130,7 @@ fn in_loader(end: &LoaderEnd, name: &str, private: &Private) -> Answer {
                 "{name} stopped in the boot loader, at the step: {}.",
                 sentence(private, step)
             ),
-            Some(NOT_SURE),
+            Some(NOT_SURE_IN_LOADER),
         ),
         _ => (
             format!("{name} ended in the boot loader."),
