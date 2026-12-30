@@ -106,21 +106,38 @@ fn a_failure_after_a_shutdown_can_be_from_a_start_that_is_missing() {
     assert!(!seen(vec![first, loader(2, "14:20:02", DONE)]));
 }
 
+/// Linux set the clock of the computer to UTC, so it went back one hour before Windows started again.
 #[test]
-fn a_missing_start_is_seen_by_its_number() {
-    let missing = |numbers: &[u32]| {
-        let log = numbers
-            .iter()
-            .map(|&n| loader(n, "14:03:21", "left the menu"));
-        let starts = put_together(log.collect(), vec![], false);
-        (0..=starts.len())
-            .map(|i| can_miss(&starts, i))
-            .collect::<Vec<_>>()
-    };
-    assert_eq!(missing(&[1, 2, 4]), [false, false, true, false]);
-    assert_eq!(missing(&[7, 8]), [true, false, false]);
-    let windows = |running| put_together(vec![], begin("13:03:30"), running);
-    assert!(can_miss(&windows(false), 1) && !can_miss(&windows(true), 1));
+fn a_clock_that_linux_set_back_mixes_nothing() {
+    for last in ["left the menu", "linking files"] {
+        let log = vec![
+            loader(1, "14:03:21", DONE),
+            loader(2, "14:30:00", last),
+            loader(3, "13:50:00", DONE),
+        ];
+        let events = [
+            begin("13:03:30"),
+            vec![shutdown("13:10:00")],
+            begin("12:50:10"),
+        ]
+        .concat();
+        let ends = ends(log, events, true);
+        assert!(
+            matches!(ends[..], [End::Clean, End::InLoader(_), End::Running]),
+            "{ends:?}"
+        );
+    }
+}
+
+#[test]
+fn a_start_without_a_clock_that_froze_comes_after_the_older_windows() {
+    let mut froze = loader(2, "14:15:00", "linking files");
+    froze.time = None;
+    let events = [begin("13:03:30"), vec![shutdown("13:10:00")]].concat();
+    assert!(matches!(
+        ends(vec![froze], events, false)[..],
+        [End::Clean, End::InLoader(_)]
+    ));
 }
 
 #[test]
@@ -255,19 +272,6 @@ fn a_windows_that_never_came_back_is_open_too() {
     let loader = vec![loader(58, "14:20:00", "linking files")];
     let ends = ends(loader, begin("13:03:30"), false);
     assert_eq!(ends[0], End::Open);
-}
-
-#[test]
-fn events_of_another_log_join_their_start() {
-    let events = [begin("13:03:30"), begin("13:20:10")].concat();
-    let mut starts = put_together(vec![], events, true);
-    let update = |time| event(time, "Microsoft-Windows-Servicing", 2, &[]);
-    add_events(
-        &mut starts,
-        vec![update("12:00:00"), update("13:05:00"), update("13:30:00")],
-    );
-    let count = |i: usize| starts[i].windows.as_ref().unwrap().events.len();
-    assert_eq!((count(0), count(1)), (3, 3));
 }
 
 #[test]
@@ -442,4 +446,49 @@ fn a_refused_wake_up_is_no_failure() {
     assert_eq!(ends(log.clone(), told("0"), true), expected);
     assert_eq!(ends(vec![], told("0"), true), expected[1..]);
     assert!(matches!(ends(log, told("239"), true)[0], End::Crashed(_)));
+}
+
+#[test]
+fn a_missing_start_is_seen_by_its_number() {
+    let missing = |numbers: &[u32]| {
+        let log = numbers
+            .iter()
+            .map(|&n| loader(n, "14:03:21", "left the menu"));
+        let starts = put_together(log.collect(), vec![], false);
+        (0..=starts.len())
+            .map(|i| can_miss(&starts, i))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(missing(&[1, 2, 4]), [false, false, true, false]);
+    assert_eq!(missing(&[7, 8]), [true, false, false]);
+    let windows = |running| put_together(vec![], begin("13:03:30"), running);
+    assert!(can_miss(&windows(false), 1) && !can_miss(&windows(true), 1));
+}
+
+#[test]
+fn events_of_another_log_join_their_start() {
+    let events = [begin("13:03:30"), begin("13:20:10")].concat();
+    let mut starts = put_together(vec![], events, true);
+    let update = |time| event(time, "Microsoft-Windows-Servicing", 2, &[]);
+    add_events(
+        &mut starts,
+        vec![update("12:00:00"), update("13:05:00"), update("13:30:00")],
+    );
+    let count = |i: usize| starts[i].windows.as_ref().unwrap().events.len();
+    assert_eq!((count(0), count(1)), (3, 3));
+}
+
+/// Start 2 died early. The block of start 3 is damaged, and that one is the Windows that runs now.
+#[test]
+fn a_damaged_newest_start_does_not_give_its_windows_to_the_one_before() {
+    let count = |newest_damaged| {
+        let log = BootLog {
+            starts: vec![loader(1, "14:03:21", DONE), loader(2, "14:15:00", DONE)],
+            newest_damaged,
+            ..BootLog::default()
+        };
+        let events = [begin("13:03:30"), begin("13:20:10")].concat();
+        crate::starts::put_together(log, events, true).len()
+    };
+    assert_eq!((count(false), count(true)), (2, 3));
 }
