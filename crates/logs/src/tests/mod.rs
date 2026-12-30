@@ -2,6 +2,7 @@ mod facts;
 mod gather;
 mod privacy;
 mod report;
+mod samples;
 mod starts;
 mod text;
 
