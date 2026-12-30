@@ -2787,6 +2787,7 @@ static NTSTATUS set_end_of_file_information(device_extension* Vcb, PIRP Irp, PFI
     bool set_size = false;
     ULONG filter;
     uint64_t new_end_of_file;
+    bool resized;
     LARGE_INTEGER purge_offset;
     bool purge = false;
 
@@ -2858,6 +2859,8 @@ static NTSTATUS set_end_of_file_information(device_extension* Vcb, PIRP Irp, PFI
 
     TRACE("setting new end to %I64x bytes (currently %I64x)\n", new_end_of_file, fcb->inode_item.size);
 
+    resized = new_end_of_file != fcb->inode_item.size;
+
     if (new_end_of_file < fcb->inode_item.size) {
         if (advance_only) {
             Status = STATUS_SUCCESS;
@@ -2916,6 +2919,12 @@ static NTSTATUS set_end_of_file_information(device_extension* Vcb, PIRP Irp, PFI
         KeQuerySystemTime(&time);
         win_time_to_unix(time, &fcb->inode_item.mtime);
         filter |= FILE_NOTIFY_CHANGE_LAST_WRITE;
+    }
+
+    // As in Linux, so the file's number in the change journal changes too.
+    if (resized) {
+        fcb->inode_item.transid = Vcb->superblock.generation;
+        fcb->inode_item.sequence++;
     }
 
     fcb->inode_item_changed = true;
@@ -3073,6 +3082,9 @@ static NTSTATUS set_allocation_information(device_extension* Vcb, PIRP Irp, PFIL
         filter |= FILE_NOTIFY_CHANGE_LAST_WRITE;
     }
 
+    // As in Linux, so the file's number in the change journal changes too.
+    fcb->inode_item.transid = Vcb->superblock.generation;
+    fcb->inode_item.sequence++;
     fcb->inode_item_changed = true;
     mark_fcb_dirty(fcb);
     queue_notification_fcb(fileref, filter, FILE_ACTION_MODIFIED, NULL);
@@ -5415,9 +5427,9 @@ static NTSTATUS fill_ea_query(fcb* fcb, ccb* ccb, PIO_STACK_LOCATION IrpSp, FILE
 
             RtlUpperString(&s, &s);
 
-            ea = (FILE_FULL_EA_INFORMATION*)fcb->ea_xattr.Buffer;
+            ea = fcb->ea_xattr.Length > 0 ? (FILE_FULL_EA_INFORMATION*)fcb->ea_xattr.Buffer : NULL;
 
-            do {
+            while (ea) {
                 if (ea->EaNameLength == in->EaNameLength &&
                     RtlCompareMemory(ea->EaName, in->EaName, ea->EaNameLength) == ea->EaNameLength) {
                     found = ea;
@@ -5428,7 +5440,7 @@ static NTSTATUS fill_ea_query(fcb* fcb, ccb* ccb, PIO_STACK_LOCATION IrpSp, FILE
                     break;
 
                 ea = (FILE_FULL_EA_INFORMATION*)(((uint8_t*)ea) + ea->NextEntryOffset);
-            } while (true);
+            }
 
             next = next_ea(ffei, out, length, retlen, in->EaNameLength, found ? found->EaValueLength : 0);
             if (!next) {
@@ -5575,7 +5587,9 @@ NTSTATUS __stdcall drv_query_ea(IN PDEVICE_OBJECT DeviceObject, IN PIRP Irp) {
 
     ExAcquireResourceSharedLite(fcb->Header.Resource, true);
 
-    if (fcb->ea_xattr.Length == 0) {
+    // As on NTFS, EAs asked by name come back with no value, even when the file has none. The app service
+    // asks so for the files of a package that came with Windows, and stops at any error.
+    if (fcb->ea_xattr.Length == 0 && !IrpSp->Parameters.QueryEa.EaList) {
         Status = STATUS_NO_EAS_ON_FILE;
         goto end2;
     }
@@ -5713,6 +5727,13 @@ NTSTATUS __stdcall drv_set_ea(IN PDEVICE_OBJECT DeviceObject, IN PIRP Irp) {
 
     InitializeListHead(&ealist);
 
+    // Data still in the cache would reach the disk after a kernel mark, and that write would drop the mark.
+    if (Irp->RequestorMode == KernelMode && fcb->nonpaged->segment_object.DataSectionObject) {
+        IO_STATUS_BLOCK iosb;
+
+        CcFlushCache(&fcb->nonpaged->segment_object, NULL, 0, &iosb);
+    }
+
     ExAcquireResourceExclusiveLite(fcb->Header.Resource, true);
 
     if (fcb->ea_xattr.Length > 0) {
@@ -5753,7 +5774,8 @@ NTSTATUS __stdcall drv_set_ea(IN PDEVICE_OBJECT DeviceObject, IN PIRP Irp) {
         s.Buffer = ea->EaName;
 
         RtlUpperString(&s, &s);
-        found = ignore_ea(&s, Irp->RequestorMode);
+        // FsRtlSetKernelEaFile marks its request so. The SMB server also sends kernel mode requests, for remote users.
+        found = ignore_ea(&s, Irp->RequestorMode == KernelMode && IrpSp->MinorFunction == IRP_MN_KERNEL_CALL);
 
         le = ealist.Flink;
         while (!found && le != &ealist) {
