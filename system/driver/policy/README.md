@@ -17,8 +17,8 @@ inside your Windows. So you make your own, in a few minutes.
 
 - **Find your BitLocker recovery key first.** BitLocker is the disk encryption of Windows, and many computers have it on
   without asking. After a change of the Secure Boot keys, or when Secure Boot goes on or off, another Windows on this
-  computer can ask for that key. Without it, the files of that Windows are lost. Check it for each Windows: this
-  shows the key, as administrator: `manage-bde -protectors -get C:`. Write it down on paper, or keep it on another device.
+  computer can ask for that key. Without it, the files of that Windows are lost. In each Windows, run
+  `manage-bde -protectors -get C:` as administrator to see it. Write it down on paper, or keep it on another device.
 - **Your Linux must be signed too.** With Secure Boot on, a Linux whose boot loader is not signed no longer starts.
 - **I tried this in virtual machines,** also with memory integrity on. On my laptop, Secure Boot is on too, but Windows
   starts there through my own loader, without this policy.
@@ -43,7 +43,8 @@ for name in PK KEK db; do
 done
 ```
 
-**Keep the `.key` files secret, and make a copy.** Git ignores the folder `keys`, so they are never in a commit. Whoever has them can start any program on your computer.
+**Keep the `.key` files secret, and make a copy.** Git ignores the folder `keys`, so they stay out of your
+commits. Whoever has them can start any program on your computer.
 
 The firmware must trust the three `.crt` files. How to add them differs for each computer. Keep Microsoft's own
 certificates in the list too, because Microsoft's loader and many graphics cards need them.
