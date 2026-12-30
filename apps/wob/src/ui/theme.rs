@@ -19,13 +19,6 @@ pub enum Badge {
     Unclear,
 }
 
-#[derive(Clone, Copy)]
-pub enum KvStyle {
-    Normal,
-    Dim,
-    Accent,
-}
-
 impl Theme {
     pub const MARGIN: usize = 2;
 
@@ -155,34 +148,39 @@ impl Theme {
         )
     }
 
-    pub fn kv_styled(
+    /// Prints a label and value on one logical line so commands and paths stay copyable.
+    pub fn kv_line(
         &self,
         prefix: &str,
         label: &str,
         label_w: usize,
         value: &str,
-        style: KvStyle,
-    ) -> Vec<String> {
+        accent: bool,
+    ) -> String {
+        let rendered = if accent {
+            self.accent_bold(value)
+        } else {
+            self.dim(value)
+        };
+        format!(
+            "{prefix}{}  {rendered}",
+            self.dim(&format!("{label:<label_w$}"))
+        )
+    }
+
+    /// Wraps prose values next to a fixed-width label (never use for commands or paths).
+    pub fn kv_prose(&self, prefix: &str, label: &str, label_w: usize, value: &str) -> Vec<String> {
         let val_w = self
             .line_width()
             .saturating_sub(measure_text_width(prefix).saturating_sub(Self::MARGIN) + label_w + 2);
         let wrapped = wrap(value, val_w);
-        let fmt = |text: &str| match style {
-            KvStyle::Normal => text.to_owned(),
-            KvStyle::Dim => self.dim(text),
-            KvStyle::Accent => self.accent_bold(text),
-        };
         let pad = " ".repeat(label_w + 2);
         let mut lines = vec![format!(
             "{prefix}{}  {}",
             self.dim(&format!("{label:<label_w$}")),
-            fmt(&wrapped[0])
+            wrapped[0]
         )];
-        lines.extend(
-            wrapped[1..]
-                .iter()
-                .map(|p| format!("{prefix}{pad}{}", fmt(p))),
-        );
+        lines.extend(wrapped[1..].iter().map(|p| format!("{prefix}{pad}{p}")));
         lines
     }
 }
@@ -199,7 +197,7 @@ pub fn sanitize(text: &str) -> String {
     strip_ansi_codes(text)
         .chars()
         .filter_map(|c| match c {
-            '\t' => Some(' '),
+            '\t' | '\n' => Some(' '),
             c if c.is_control() => None,
             c => Some(c),
         })
@@ -222,12 +220,11 @@ pub fn wrap(text: &str, width: usize) -> Vec<String> {
         while measure_text_width(rest) > width {
             let cut = rest
                 .char_indices()
-                .take_while(|&(i, ch)| measure_text_width(&rest[..i + ch.len_utf8()]) <= width)
+                .take_while(|&(i, c)| measure_text_width(&rest[..i + c.len_utf8()]) <= width)
                 .last()
-                .map_or(rest.len(), |(i, ch)| i + ch.len_utf8());
-            let (head, tail) = rest.split_at(cut.max(1));
-            lines.push(head.to_owned());
-            rest = tail;
+                .map_or(rest.len(), |(i, c)| i + c.len_utf8());
+            lines.push(rest[..cut.max(1)].to_owned());
+            rest = &rest[cut.max(1)..];
         }
         cur.push_str(rest);
     }

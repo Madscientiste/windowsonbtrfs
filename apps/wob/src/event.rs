@@ -10,9 +10,12 @@ pub enum Event<'a> {
     Started {
         task: &'a str,
         log: &'a str,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        rerun: Option<&'a str>,
     },
     Output {
         task: &'a str,
+        log: &'a str,
         line: &'a str,
     },
     Finished {

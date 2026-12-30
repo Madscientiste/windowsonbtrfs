@@ -45,7 +45,7 @@ const TROUBLE: &[&str] = &[
     "/build.sh first",
     "/build.sh once",
 ];
-/// How a test, or `tools/lab/vm.sh`, says that a check failed.
+
 impl Outcome {
     /// `vm_log` is what `tools/lab/vm.sh` printed. `files` has all the text that the run left, that one too.
     pub fn read(ok: bool, output: &[String], vm_log: &str, files: &[String]) -> Self {
