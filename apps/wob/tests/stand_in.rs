@@ -15,7 +15,10 @@ const SCRIPTS: &[(&str, &str)] = &[
     ),
     ("tools/lab/sign-efi.sh", ""),
     ("tools/lab/update-bootloader.sh", ""),
-    ("tools/lab/vm.sh", ""),
+    (
+        "tools/lab/vm.sh",
+        r#"mkdir -p "$RUN_DIR/out"; cp "$3/results.txt" "$RUN_DIR/out/""#,
+    ),
     ("tools/lab/linux-vm.sh", ""),
     ("tools/lab/loaded-driver.cs", ""),
     ("tools/lab/answer/lab-runner.ps1", ""),
@@ -391,4 +394,48 @@ fn a_test_gives_its_exit_code_and_keeps_only_its_logs() {
         assert!(vm.join("serial.log").is_file());
         assert!(!vm.join("disk.qcow2").exists());
     }
+}
+
+#[test]
+fn a_fail_line_of_a_job_fails_the_test() {
+    let repository = Repository::new();
+    let about = "summary = \"A test\"\nlayer = \"features\"\n";
+    for (name, results) in [
+        (
+            "job-good",
+            "PASS  one\r\nPASS  FAIL is only a word here\r\n",
+        ),
+        ("job-bad", "PASS  one\r\nFAIL  two  it broke\r\n"),
+    ] {
+        repository.write(&format!("tests/{name}/test.toml"), about);
+        repository.write(&format!("tests/{name}/job/results.txt"), results);
+    }
+    assert_eq!(repository.wob(&["test", "job-good"]).0, Some(0));
+    let (code, text) = repository.wob(&["test", "job-bad"]);
+    assert_eq!(code, Some(1), "{text}");
+    assert!(text.contains("FAIL  two  it broke"), "{text}");
+    assert!(text.contains("FAILED"), "{text}");
+
+    // The same failure, on purpose. That is only true on btrfs, and only with a page that says why.
+    let known = |says| {
+        let known = "\n[[known]]\ncheck = \"two\"\npage = \"docs/why.md\"\n";
+        let known = format!("{about}{known}says = \"{says}\"\n");
+        repository.write("tests/job-bad/test.toml", &known);
+    };
+    known("it broke");
+    repository.write(".lab/vms/win11-btrfs/freeldr.ini", "");
+    let (code, text) = repository.wob(&["test", "job-bad"]);
+    assert_eq!(code, Some(2), "{text}");
+    assert!(text.contains("a page in docs"), "{text}");
+    repository.write("docs/why.md", "");
+    let (code, text) = repository.wob(&["test", "job-bad"]);
+    assert_eq!(code, Some(0), "{text}");
+    assert!(text.contains("known: two: it broke"), "{text}");
+    let ntfs = ["test", "job-bad", "--vm", "win11"];
+    assert_eq!(repository.wob(&ntfs).0, Some(1));
+
+    known("something else");
+    let (code, text) = repository.wob(&["test", "job-bad"]);
+    assert_eq!(code, Some(1), "{text}");
+    assert!(text.contains("FAIL  two  it broke"), "{text}");
 }

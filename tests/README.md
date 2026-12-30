@@ -7,7 +7,12 @@ A test has three parts:
 
 - **`test.toml`:** one line that says what the test proves, its layer, and the arguments of its script.
 - **`job/run.ps1`:** what runs inside Windows.
-- **`test.sh`:** starts and stops the VM, then checks the result. A test without one only runs its job.
+- **`test.sh`:** starts and stops the VM, then checks the result. A test without one only runs its job,
+  and fails when the job throws an error or writes a line that starts with `FAIL` in `results.txt`.
+
+Some checks fail on btrfs on purpose, such as `chkdsk`. `test.toml` names them under `known`, each with words of the error
+and the page in `docs` that explains it. The same check with another error is a new failure. When such a check
+passes one day, the test fails too, so the list stays true.
 
 For a quick try, no test is needed. This runs one line in a throwaway Windows and prints the answer:
 

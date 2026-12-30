@@ -32,8 +32,22 @@ pub struct TestFile {
     /// Arguments of `test.sh`. `{vm}` becomes the name of the VM.
     #[serde(default = "only_the_vm")]
     pub args: Vec<String>,
+    /// For a test without a script of its own.
+    #[serde(default)]
+    pub known: Vec<Known>,
     /// What the user has to add after `--`, for a test that can't run without it.
     pub needs: Option<String>,
+}
+
+/// A check that fails on btrfs on purpose.
+#[derive(Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Known {
+    pub check: String,
+    /// The last words of its error. The same check with another error is a new failure.
+    pub says: String,
+    /// The page in `docs` that says why.
+    pub page: String,
 }
 
 /// How much a test needs, from the quickest to the longest.
@@ -57,6 +71,20 @@ fn only_the_vm() -> Vec<String> {
 }
 
 impl Test {
+    /// The checks that fail on purpose, each with a page that exists.
+    pub fn known(&self, root: &Path) -> Result<Vec<Known>> {
+        for known in &self.about.known {
+            let Known { check, says, page } = known;
+            if says.trim().is_empty() || !page.starts_with("docs/") || !root.join(page).is_file() {
+                bail!(
+                    "{}: the known failure {check} needs words of its error and a page in docs",
+                    self.name
+                );
+            }
+        }
+        Ok(self.about.known.clone())
+    }
+
     /// Its own script, when it has one. The others only run their job in a VM.
     pub fn own_script(&self) -> Option<PathBuf> {
         Some(self.dir.join("test.sh")).filter(|script| script.is_file())
@@ -169,6 +197,25 @@ mod tests {
     fn a_vm_is_described_in_one_line() {
         let os = "\nOsName: Microsoft Windows 11 Pro\nOsBuildNumber: 26300\n";
         assert_eq!(describe(os), "Microsoft Windows 11 Pro, build 26300");
+    }
+
+    #[test]
+    fn every_job_without_a_script_can_fail() {
+        for test in Project::find().unwrap().tests().unwrap() {
+            if test.own_script().is_none() {
+                let job = fs::read_to_string(test.dir.join("job/run.ps1")).unwrap();
+                let fails = job.contains("FAIL") || job.contains("throw");
+                assert!(fails, "{} passes whatever it finds", test.name);
+            }
+        }
+    }
+
+    #[test]
+    fn every_known_failure_has_its_page() {
+        let project = Project::find().unwrap();
+        for test in project.tests().unwrap() {
+            test.known(&project.root).unwrap();
+        }
     }
 
     #[test]

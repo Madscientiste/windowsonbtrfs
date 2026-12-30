@@ -13,7 +13,7 @@ export LAB="$TMP/lab"
 BTRFS="$LAB/tools/btrfs-progs-7.3"
 mkdir -p "$TMP/bin" "$TMP/root/tools" "$LAB/cache/linux-vm-2" "$BTRFS" "$LAB/vms/base" "$TMP/job"
 cp -r "$HERE/../../tools/lab" "$TMP/root/tools/"
-echo 'find_ovmf() { :; }' >>"$TMP/root/tools/lab/env.sh"
+echo 'find_ovmf() { OVMF_CODE=none; }' >>"$TMP/root/tools/lab/env.sh"
 touch "$LAB/cache/linux-vm-2/base.cpio" "$LAB/vms/base/os.txt" "$TMP/job/run.ps1"
 cat >"$TMP/bin/qemu-system-x86_64" <<'SH'
 #!/usr/bin/env bash
@@ -103,6 +103,17 @@ FAKE_CHECK='kill -9 "$(cat "$LAB/daemon")"; sleep 0.2; exit 1' expect 1 "QEMU di
 expect 1 "the lab itself failed" check-disk.sh "$TMP/no-disk"
 
 RUN_DIR="$TMP/run" expect 1 "the lab itself failed" vm.sh run base "$TMP/job"
+# A VM that something killed after its restart: the first start of the job had already written "exit-ok".
+job_ends() { # job_ends FILE...: these are on the job's disk when the VM stops
+    printf 'eval "img=$(printf "%%s\\n" "$@" | sed -n "s/^if=none,id=job.*file=//p")"; '
+    printf 'mmd -i "$img@@1M" ::/out; '
+    for file in "$@"; do printf 'echo exit-ok | mcopy -i "$img@@1M" - ::/%s; ' "$file"; done
+}
+qemu-img create -q -f qcow2 "$LAB/vms/base/disk.qcow2" 1M
+mkdir -p "$LAB/vms/base/tpm" && touch "$LAB/vms/base/vars.fd"
+FAKE_QEMU="$(job_ends out/status.txt)" RUN_DIR="$TMP/killed" expect 1 "the job never finished" vm.sh run base "$TMP/job"
+FAKE_QEMU="$(job_ends out/status.txt)" RUN_DIR="$TMP/asleep" ASLEEP=1 expect 0 "" vm.sh run base "$TMP/job"
+FAKE_QEMU="$(job_ends out/status.txt job/done)" RUN_DIR="$TMP/whole" expect 0 "" vm.sh run base "$TMP/job"
 touch "$TMP/run/writes.raw" # but no disk
 expect 1 "the lab itself failed" lose-writes.sh "$TMP/run"
 

@@ -10,7 +10,12 @@ use std::{
 
 use anyhow::{Context, Result, bail};
 
-use crate::{event::Event, project::Project, stop, ui::Ui};
+use crate::{
+    event::Event,
+    project::{Known, Project},
+    stop,
+    ui::Ui,
+};
 
 /// One of the lab's scripts, ready to start.
 pub struct Script {
@@ -19,6 +24,8 @@ pub struct Script {
     pub path: PathBuf,
     pub args: Vec<String>,
     pub env: Vec<(&'static str, String)>,
+    /// A job without a script of its own: a line with FAIL in its `results.txt` is a failure, except these.
+    pub only_job: Option<Vec<Known>>,
 }
 
 impl Script {
@@ -28,6 +35,7 @@ impl Script {
             path,
             args,
             env: Vec::new(),
+            only_job: None,
         }
     }
 
@@ -79,7 +87,15 @@ impl Script {
             writeln!(log, "{line}")?;
             ui.emit(&Event::Output { line: &line });
         }
-        let ok = child.wait()?.success();
+        let mut ok = child.wait()?.success();
+        if let Some(known) = &self.only_job {
+            let results = fs::read(run_dir.join("out/results.txt")).unwrap_or_default();
+            for line in judge(&text(results), known) {
+                ok &= !line.starts_with("FAIL");
+                writeln!(log, "{line}")?;
+                ui.emit(&Event::Output { line: &line });
+            }
+        }
         stop::unwatch(child.id());
         // They are large, and the logs say what happened. KEEP=1 leaves them for a closer look.
         if env::var_os("KEEP").is_none() {
@@ -93,6 +109,43 @@ impl Script {
         });
         Ok(ok)
     }
+}
+
+/// Windows writes some files with two bytes per character, and may put a mark in front.
+fn text(mut bytes: Vec<u8>) -> String {
+    bytes.retain(|byte| ![0, 0xfe, 0xff].contains(byte));
+    String::from_utf8_lossy(&bytes).replace('\u{feff}', "")
+}
+
+/// The known failures of a job, then the new ones: a terminal keeps only the last lines.
+/// A known one that does not fail any more is a failure too, so that the list stays true.
+fn judge(results: &str, known: &[Known]) -> Vec<String> {
+    let failures = || results.lines().filter(|line| line.starts_with("FAIL"));
+    let error = |line: &str, known: &Known| {
+        let rest = line.strip_prefix("FAIL")?.trim_start();
+        let rest = rest.strip_prefix(&known.check)?;
+        (rest.is_empty() || rest.starts_with("  ")).then(|| rest.trim().to_owned())
+    };
+    let expected = |line: &str, known: &Known| {
+        error(line, known)
+            .is_some_and(|error| format!("{error} ").contains(&format!("{} ", known.says)))
+    };
+    let mut told = Vec::new();
+    let mut gone = Vec::new();
+    for known in known {
+        let Known { check, says, page } = known;
+        if failures().any(|line| expected(line, known)) {
+            told.push(format!("known: {check}: {says} See {page}"));
+        } else if !failures().any(|line| error(line, known).is_some()) {
+            gone.push(format!(
+                "FAIL  {check}  no longer fails, so take it off the list in test.toml"
+            ));
+        }
+    }
+    let new = failures().filter(|line| !known.iter().any(|known| expected(line, known)));
+    told.extend(new.map(str::to_owned));
+    told.extend(gone);
+    told
 }
 
 /// Removes the virtual disks in a run's folder, and in the folders inside it.
@@ -148,6 +201,8 @@ impl Screen {
 mod tests {
     use std::fs;
 
+    use crate::project::Known;
+
     #[test]
     fn a_run_keeps_its_logs_and_not_its_disks() {
         let run = tempfile::tempdir().unwrap();
@@ -162,6 +217,37 @@ mod tests {
             .map(|entry| entry.unwrap().file_name())
             .collect();
         assert_eq!(left, ["serial.log"]);
+    }
+
+    #[test]
+    fn only_a_known_failure_is_no_failure() {
+        let known = [Known {
+            check: "chkdsk".into(),
+            says: "The type is RAW.".into(),
+            page: "docs/x.md".into(),
+        }];
+        let judge = |results: &str| super::judge(results, &known).join("; ");
+        let (raw, good) = (
+            "FAIL  chkdsk  exit 3 The type is RAW. No chkdsk",
+            "known: chkdsk: The type is RAW. See docs/x.md",
+        );
+        assert_eq!(judge(&format!("PASS  one\n{raw}")), good);
+        // The new failure comes last, where a terminal shows it.
+        let new = judge(&format!("FAIL  chkdsk two  no\n{raw}"));
+        assert_eq!(new, format!("{good}; FAIL  chkdsk two  no"));
+        let ntfs = "FAIL  chkdsk  The type is NTFS. Windows has found problems";
+        assert_eq!(judge(ntfs), ntfs);
+        assert!(judge("PASS  chkdsk  ").starts_with("FAIL  chkdsk  no longer"));
+        assert!(judge("").starts_with("FAIL  chkdsk  no longer"));
+    }
+
+    #[test]
+    fn a_failure_counts_in_every_encoding() {
+        let wide = "\u{feff}FAIL  one"
+            .encode_utf16()
+            .flat_map(u16::to_le_bytes);
+        assert_eq!(super::text(wide.collect()), "FAIL  one");
+        assert_eq!(super::text("\u{feff}FAIL  é".into()), "FAIL  é");
     }
 
     #[test]
