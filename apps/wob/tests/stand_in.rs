@@ -394,45 +394,48 @@ fn a_test_gives_its_exit_code_and_keeps_only_its_logs() {
 
 #[test]
 fn piped_output_keeps_logs_benchmarks_errors_and_quoted_rerun() {
-    let repository = Repository::new();
+    let repo = Repository::new();
     let mode = fs::Permissions::from_mode(0o755);
-    repository.write(
-        "tests/bench/test.toml",
-        "summary = \"Speed\"\nlayer = \"speed\"\nargs = []\n",
-    );
-    repository.write(
-        "tests/bench/test.sh",
-        "#!/usr/bin/env bash\necho 'NTFS 100 MB/s'\n",
-    );
-    fs::set_permissions(repository.path().join("tests/bench/test.sh"), mode.clone()).unwrap();
-    let (code, text) = repository.wob(&["test", "bench"]);
+    for (n, layer, sh) in [
+        (
+            "bench",
+            "speed",
+            "#!/usr/bin/env bash\necho 'NTFS 100 MB/s'\n",
+        ),
+        (
+            "lost",
+            "quick",
+            "#!/usr/bin/env bash\nmkdir -p \"$RUN_DIR/vm\"\ntouch \"$RUN_DIR/vm/disk.qcow2\"\nchmod 555 \"$RUN_DIR/vm\"\necho 'FAIL: real reason'\nexit 1\n",
+        ),
+    ] {
+        repo.write(
+            &format!("tests/{n}/test.toml"),
+            &format!("summary=\"x\"\nlayer=\"{layer}\"\nargs=[]\n"),
+        );
+        repo.write(&format!("tests/{n}/test.sh"), sh);
+        fs::set_permissions(repo.path().join(format!("tests/{n}/test.sh")), mode.clone()).unwrap();
+    }
+    let (code, text) = repo.wob(&["test", "bench"]);
     assert_eq!(code, Some(0), "{text}");
     assert!(
         text.contains("test bench: started (log:") && text.contains("NTFS 100 MB/s"),
         "{text}"
     );
 
-    repository.write(
-        "tests/lost/test.toml",
-        "summary = \"Lost\"\nlayer = \"quick\"\nargs = []\n",
-    );
-    repository.write("tests/lost/test.sh", "#!/usr/bin/env bash\nmkdir -p \"$RUN_DIR/vm\"\ntouch \"$RUN_DIR/vm/disk.qcow2\"\nchmod 555 \"$RUN_DIR/vm\"\necho 'FAIL: real reason'\nexit 1\n");
-    fs::set_permissions(repository.path().join("tests/lost/test.sh"), mode).unwrap();
-    let (code, text) = repository.wob(&["test", "lost"]);
+    let (code, text) = repo.wob(&["test", "lost"]);
     assert_eq!(code, Some(2), "{text}");
     assert!(
-        text.contains("FAIL: real reason"),
-        "complaint lost on cleanup error: {text}"
+        text.contains("FAIL: real reason") && text.contains("again: cargo wob test lost"),
+        "{text}"
     );
-    // Restore permissions so TempDir cleanup succeeds.
-    for entry in fs::read_dir(repository.path().join(".lab/runs")).unwrap() {
-        let vm = entry.unwrap().path().join("vm");
-        if vm.is_dir() {
-            let _ = fs::set_permissions(vm, fs::Permissions::from_mode(0o755));
-        }
+    for e in fs::read_dir(repo.path().join(".lab/runs")).unwrap() {
+        let _ = fs::set_permissions(
+            e.unwrap().path().join("vm"),
+            fs::Permissions::from_mode(0o755),
+        );
     }
 
-    let (code, text) = repository.wob(&["test", "fix", "--", "two words", "$(x)"]);
+    let (code, text) = repo.wob(&["test", "fix", "--", "two words", "$(x)"]);
     assert_eq!(code, Some(1), "{text}");
     assert!(
         text.contains("again: cargo wob test fix -- 'two words' '$(x)'"),
@@ -442,28 +445,32 @@ fn piped_output_keeps_logs_benchmarks_errors_and_quoted_rerun() {
 
 #[test]
 fn tty_shows_output_without_stderr_and_falls_back_on_dumb_term() {
-    let repository = Repository::new();
-    let bin = env!("CARGO_BIN_EXE_wob");
-    let run = |term: &str, redir: &str| {
-        let cmd = format!("'{bin}' test other {redir}");
-        let out = Command::new("script")
-            .args(["-qec", &cmd, "/dev/null"])
-            .current_dir(repository.path())
-            .env("TERM", term)
-            .env("NO_COLOR", "1")
-            .output()
-            .unwrap();
-        assert!(out.status.success(), "{out:?}");
+    let repo = Repository::new();
+    repo.write(
+        "tests/col/test.toml",
+        "summary=\"x\"\nlayer=\"quick\"\nargs=[]\n",
+    );
+    let sh = "#!/usr/bin/env bash\nprintf '\\033[2JFAIL: bad\\007\\n'\nsleep 0.3\nexit 1\n";
+    repo.write("tests/col/test.sh", sh);
+    let mode = fs::Permissions::from_mode(0o755);
+    fs::set_permissions(repo.path().join("tests/col/test.sh"), mode).unwrap();
+    let run = |term, args| {
+        let cmd = format!("'{}' {args}", env!("CARGO_BIN_EXE_wob"));
+        let mut c = Command::new("script");
+        c.args(["-qec", &cmd, "/dev/null"]).current_dir(repo.path());
+        let out = c.env("TERM", term).env("NO_COLOR", "1").output().unwrap();
         String::from_utf8_lossy(&out.stdout).into_owned()
     };
-    let no_stderr = run("xterm-256color", "2>/dev/null");
+    let no_err = run("xterm-256color", "test other 2>/dev/null");
+    assert!(no_err.contains("[PASS]") && no_err.contains("test other"));
+    let args = "test col -- 10 'two  words' 'a much longer argument here'";
+    let live = run("xterm-256color", args);
     assert!(
-        no_stderr.contains("[PASS]") && no_stderr.contains("test other"),
-        "expected rich output on stdout with stderr=/dev/null: {no_stderr:?}"
+        live.contains("test col") && live.contains("                    0s"),
+        "{live:?}"
     );
-    let dumb = run("dumb", "");
-    assert!(
-        dumb.contains("test other: started (log:") && dumb.contains("test other: passed"),
-        "expected plain fallback on TERM=dumb: {dumb:?}"
-    );
+    assert!(live.contains(&format!("cargo wob {args}")), "{live:?}");
+    let dumb = run("dumb", "test col");
+    assert!(dumb.contains("test col: started (log:") && dumb.contains("FAIL: bad"));
+    assert!(!dumb.contains('\x1b') && !dumb.contains('\x07'), "{dumb:?}");
 }
