@@ -1,0 +1,78 @@
+WINDOWS admin linux-home C:\lab\home 0x00000000 0x00000000, C:\lab\home\notes.txt 0x00000000 0x00000000
+WINDOWS admin restore-link 0x00000000
+WINDOWS admin root-owned 0x00000000 0x00000000
+WINDOWS admin sticky C:\lab\tmp 0x00000000 0x00000000, C:\lab\tmp\other.txt 0x00000000 0x00000000
+WINDOWS admin3 linux-home C:\lab\home2 0x00000000 0x00000000, C:\lab\home2\shared.txt 0x00000000 0x00000000
+WINDOWS admin3 trailing-backslash file 0xC0000103, alias 0xC0000103, new file 0xC0000103 made False, stream 0xC0000034, folder 0x00000000, new folder 0x00000000
+WINDOWS admin4 inherited-rules largest folder rules 0x00000000, new folder inside 0xC0000079
+WINDOWS admin4 legacy 0x00000000, Archive, ReparsePoint, size 64
+WINDOWS admin4 list open 0x00000000, no memory 0xC0000005, real buffer 0x00000000 with entries
+WINDOWS admin4 scrub-race 0x00000000, race done
+WINDOWS control devices 0xC0000010
+WINDOWS control lock 0xC0000024
+WINDOWS control uuid 0xC0000010
+WINDOWS csum reserved-space allocation 0x00000000, checksums 0x00000000, sectors 2, rest kept
+WINDOWS developer links link attribute not set, windows 0x00000000 followed, linux 0x00000000 followed
+WINDOWS developer mklink symbolic link created for C:\lab\results\mklink-dev.txt <<===>> C:\lab\results\target.txt
+WINDOWS disk after all writable
+WINDOWS disk after ea writable
+WINDOWS disk after legacy writable
+WINDOWS disk after mknod writable
+WINDOWS disk after races writable
+WINDOWS disk after reparse writable
+WINDOWS disk after sd writable
+WINDOWS disk after stream writable
+WINDOWS disk after subvol writable
+WINDOWS mknod inode mknod fifo 0x00000000, a new inode, name with a backslash 0xC0000033
+WINDOWS ranges kernel-address 0xC0000005 0 bytes
+WINDOWS retrieval kernel-address 0xC0000005 0 bytes
+WINDOWS review2 disk-on-file layout 0xC000000D, capacity 0xC000000D, scsi read 0xC000000D, stable guid 0xC000000D
+WINDOWS review2 hard-link-private 0xC0000022, through the new name: FileNotFoundException
+WINDOWS review2 inode-info compression 0xC0000022 flags 0x0 compression 0, unknown flag 0xC000000D flags 0x0 compression 0
+WINDOWS review2 label-on-file 0xC0000022
+WINDOWS review2 replace-root-owned uid 65534
+WINDOWS review2 snapshot-of-c 0xC0000022
+WINDOWS review2 sticky-delete UnauthorizedAccessException
+WINDOWS review2 volume-guid 0x00000000, not zeros
+WINDOWS review2 xattr-list none
+WINDOWS review2 xattr-names empty 0xC000000D, 300 bytes 0xC000000D, posix acl 0x00000000, bad posix acl 0xC000000D, other 0xC0000022
+WINDOWS review3 delete-reparse plain file 0xC0000275, size 10
+WINDOWS review3 identify chmod 0xC0000022, as ada: chmod 0xC00000A5, mknod 0xC00000A5, now uid 1000 mode 100666, new file none
+WINDOWS review3 inherited 0 rules left
+WINDOWS review3 overwrite create-always for reading refused 5, overwrite 0xC0000022, supersede 0xC0000022, overwrite of a stream 0xC0000022
+WINDOWS review3 reparse-broken reparse point 0x00000000, link written as data yes, opened IOException
+WINDOWS review3 reparse-rewrite reparse point 0x00000000, link written as data yes, opened IOException
+WINDOWS review3 sizes readable1.txt 19, readable2.txt 19, readable3.txt 19, readable4.txt 19, stream 20
+WINDOWS review3 stream-rename DOSATTRIB 0xC0000033, reparse 0xC0000033
+WINDOWS review3 txf-mark sparse on a read handle 0xC0000022, then a writer outside allowed
+WINDOWS review4-ea big 16206 bytes 0x00000000, 16207 bytes 0xC0000050, 30000 bytes 0xC0000050
+WINDOWS review4-legacy legacy overwrite 0x00000000, stream 0x00000000, link written True, rename 0xC00000BB, now a symbolic link no
+WINDOWS review4-legacy list open 0xC0000022
+WINDOWS review4-races devices 0x00000000, race done
+WINDOWS review4-races filesystems 0x00000000, race done
+WINDOWS review4-reparse big file 16216 0x00000000, file 16217 0xC0000278, file 16384 0xC0000278, folder 16384 0xC0000278
+WINDOWS review4-sd big 100 entries 0x00000000, 600 entries 0xC0000079
+WINDOWS review4-stream to-data rename 0xC00000BB, size 0, stream whole
+WINDOWS review4-stream to-data-old-handle rename 0xC00000BB, write by the old handle True, size 1, stream whole
+WINDOWS review4-stream to-stream rename 0xC00000BB, file whole
+WINDOWS review4-subvol subvol-ident normal 0x00000000, identification (set True) 0xC00000A5, normal again 0x00000000
+WINDOWS review4-subvol subvol-race no request answered 'write protected', other answers 0
+WINDOWS safe administrator False
+WINDOWS safe dismount lock on a file 0xC000000D, dismount on a file 0xC000000D, lock on the volume 0xC0000022
+WINDOWS safe ea ea-overflow 0x80000005 11 bytes, rest kept
+WINDOWS safe links link attribute not set, windows 0xC0000061 read as a file, linux 0x00000000 not followed
+WINDOWS safe lx lx uid-0 0xC0000022, mode-600 0x00000000, mode-640-short-gid 0xC000000D, uid 65534 mode 100600
+WINDOWS safe mklink You do not have sufficient privilege to perform this operation.
+WINDOWS safe mknod mknod block 0xC0000022, fifo 0x00000000, symlink 0xC0000061
+WINDOWS safe object-id object-id 0x00000000, the file's number
+WINDOWS safe ranges 0x00000000 16 bytes, length 4919
+WINDOWS safe retrieval 0x00000000, as many extents as it counts
+WINDOWS safe set-inode inode uid-0-setuid 0xC0000022, chmod-600 0x00000000, uid 65534 mode 100600
+WINDOWS safe xattr xattr security.capability 0xC0000022, trusted.lab 0xC0000022, user.reparse 0xC0000022, btrfs.lab 0xC0000022
+WINDOWS still runs
+WINDOWS usage race 0x00000000 kind 0x22, race done
+WINDOWS volume file-ids 0xC000000D
+WINDOWS volume inode-info 0xC000000D
+WINDOWS volume object-id 0xC000000D
+WINDOWS volume position 0xC000000D
+WINDOWS zero past-the-end 0x00000000, size 100

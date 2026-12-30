@@ -768,6 +768,10 @@ static NTSTATUS vol_ioctl_passthrough(volume_device_extension* vde, PIRP Irp) {
     Irp2->UserBuffer = Irp->UserBuffer;
     Irp2->Flags = Irp->Flags;
 
+    // The disk checks a program's request, and its pointers, only when it knows that a program sent it.
+    Irp2->RequestorMode = Irp->RequestorMode;
+    Irp2->Tail.Overlay.Thread = Irp->Tail.Overlay.Thread;
+
     KeInitializeEvent(&Event, NotificationEvent, false);
 
     IoSetCompletionRoutine(Irp2, vol_ioctl_completion, &Event, true, true, true);

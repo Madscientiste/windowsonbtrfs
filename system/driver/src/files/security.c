@@ -704,8 +704,13 @@ static NTSTATUS get_file_security(PFILE_OBJECT FileObject, SECURITY_DESCRIPTOR* 
 
     ExAcquireResourceSharedLite(fcb->Header.Resource, true);
 
-    // Why (void**)? Is this a bug in mingw?
-    Status = SeQuerySecurityDescriptorInfo(&flags, relsd, buflen, (void**)&fcb->sd);
+    // relsd can be the program's own memory.
+    try {
+        // Why (void**)? Is this a bug in mingw?
+        Status = SeQuerySecurityDescriptorInfo(&flags, relsd, buflen, (void**)&fcb->sd);
+    } except (EXCEPTION_EXECUTE_HANDLER) {
+        Status = GetExceptionCode();
+    }
 
     ExReleaseResourceLite(fcb->Header.Resource);
 
@@ -834,8 +839,12 @@ static NTSTATUS set_file_security(device_extension* Vcb, PFILE_OBJECT FileObject
         }
     }
 
-    if (!fcb || !ccb)
+    if (!fcb || !ccb || fcb == Vcb->volume_fcb)
         return STATUS_INVALID_PARAMETER;
+
+    // One object stands for each subvolume inside a snapshot: its rules are not the subvolume's own.
+    if (fcb == Vcb->dummy_fcb)
+        return STATUS_ACCESS_DENIED;
 
     ExAcquireResourceExclusiveLite(fcb->Header.Resource, true);
 
@@ -850,6 +859,13 @@ static NTSTATUS set_file_security(device_extension* Vcb, PFILE_OBJECT FileObject
 
     if (!NT_SUCCESS(Status)) {
         ERR("SeSetSecurityDescriptorInfo returned %08lx\n", Status);
+        goto end;
+    }
+
+    if (!sd_fits(Vcb, fcb->sd)) {
+        ExFreePool(fcb->sd);
+        fcb->sd = oldsd;
+        Status = STATUS_INVALID_SECURITY_DESCR;
         goto end;
     }
 
@@ -1075,14 +1091,21 @@ NTSTATUS fcb_get_new_sd(fcb* fcb, file_ref* parfileref, ACCESS_STATE* as) {
 
     ExAcquireResourceSharedLite(parfileref->fcb->Header.Resource, true);
 
+    // As NTFS: what comes from the folder is marked inherited, so that icacls /inheritance:r can take it away.
     Status = SeAssignSecurityEx(parfileref->fcb->sd, as->SecurityDescriptor, (void**)&fcb->sd, NULL, fcb->type == BTRFS_FT_DIR,
-                                SEF_SACL_AUTO_INHERIT, &as->SubjectSecurityContext, IoGetFileObjectGenericMapping(), PagedPool);
+                                SEF_DACL_AUTO_INHERIT | SEF_SACL_AUTO_INHERIT, &as->SubjectSecurityContext, IoGetFileObjectGenericMapping(), PagedPool);
 
     ExReleaseResourceLite(parfileref->fcb->Header.Resource);
 
     if (!NT_SUCCESS(Status)) {
         ERR("SeAssignSecurityEx returned %08lx\n", Status);
         return Status;
+    }
+
+    if (!sd_fits(fcb->Vcb, fcb->sd)) {
+        ExFreePool(fcb->sd);
+        fcb->sd = NULL;
+        return STATUS_INVALID_SECURITY_DESCR;
     }
 
     Status = RtlGetOwnerSecurityDescriptor(fcb->sd, &owner, &defaulted);
@@ -1096,4 +1119,10 @@ NTSTATUS fcb_get_new_sd(fcb* fcb, file_ref* parfileref, ACCESS_STATE* as) {
     find_gid(fcb, parfileref->fcb, &as->SubjectSecurityContext);
 
     return STATUS_SUCCESS;
+}
+
+// The rules of a file are saved as the xattr security.NTACL. New rules can be larger than the folder's: an entry for
+// CREATOR OWNER can become two.
+bool sd_fits(device_extension* Vcb, PSECURITY_DESCRIPTOR sd) {
+    return xattr_fits(Vcb, sizeof(EA_NTACL) - 1, RtlLengthSecurityDescriptor(sd));
 }
