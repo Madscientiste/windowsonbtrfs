@@ -23,6 +23,8 @@ extern ERESOURCE global_loading_lock;
 #define STEPS_PER_MINUTE 6000
 #define READ_TRIES 50
 #define READ_STEP_MS 200
+#define SAVE_TRIES 50
+#define SAVE_STEP_MS 20
 
 static KSPIN_LOCK sleep_lock;
 static KEVENT awake;
@@ -32,7 +34,8 @@ static ULONGLONG slept_before;
 static bool checking, check_again;
 static LONG writers;
 static PIO_WORKITEM check_item;
-static KMUTEX save_lock;
+static KMUTEX save_lock; // also keeps uninit from freeing a volume during the save
+static LIST_ENTRY mounting; // volumes that a mount may write to before they join VcbList
 static PDEVICE_OBJECT dead_end; // refuses all it gets: it takes the place of a disk that changed during sleep
 
 typedef struct {
@@ -63,6 +66,17 @@ static ULONGLONG time_slept(void) {
 
 LONG sleep_count(void) {
     return InterlockedCompareExchange(&naps, 0, 0);
+}
+
+// The number of sleeps so far, read while Windows is awake: one that has begun counts.
+LONG awake_count(void) {
+    LONG nap;
+
+    begin_disk_write();
+    nap = sleep_count();
+    end_disk_write();
+
+    return nap;
 }
 
 // Goes around each group of writes, from sending them to their end. Must not be nested.
@@ -169,9 +183,38 @@ static void cut_off(device_extension* Vcb) {
     }
 }
 
+void lock_saving(void) {
+    KeWaitForSingleObject(&save_lock, Executive, KernelMode, false, NULL);
+}
+
+void unlock_saving(void) {
+    KeReleaseMutex(&save_lock, false);
+}
+
+// A mount that read the superblock before a sleep has an old idea of the disk.
+void watch_mount(device_extension* Vcb, LONG nap) {
+    begin_disk_write();
+    InsertTailList(&mounting, &Vcb->mounting_entry);
+
+    if (nap != sleep_count())
+        Vcb->readonly = true;
+
+    end_disk_write();
+}
+
+void unwatch_mount(device_extension* Vcb) {
+    if (!Vcb->mounting_entry.Flink)
+        return;
+
+    begin_disk_write();
+    RemoveEntryList(&Vcb->mounting_entry);
+    end_disk_write();
+}
+
+// Only tries for the locks: their owner may wait for this save, in uninit.
 static void save_volumes(void) {
     FsRtlEnterFileSystem();
-    ExAcquireResourceSharedLite(&global_loading_lock, true);
+    ExAcquireSharedStarveExclusive(&global_loading_lock, true);
 
     for (LIST_ENTRY* le = VcbList.Flink; le != &VcbList; le = le->Flink) {
         device_extension* Vcb = CONTAINING_RECORD(le, device_extension, list_entry);
@@ -180,7 +223,15 @@ static void save_volumes(void) {
         if (Vcb->readonly || Vcb->stale || Vcb->removing || Vcb->locked || !can_drop(Vcb))
             continue;
 
-        ExAcquireResourceExclusiveLite(&Vcb->tree_lock, true);
+        unsigned int tries = 0;
+
+        while (!ExAcquireResourceExclusiveLite(&Vcb->tree_lock, false) && tries++ < SAVE_TRIES)
+            wait_ms(SAVE_STEP_MS);
+
+        if (tries > SAVE_TRIES) {
+            ERR("the volume was busy, so it was not saved before sleep\n");
+            continue;
+        }
 
         // A dismount may have come in between.
         if (Vcb->removing) {
@@ -198,6 +249,29 @@ static void save_volumes(void) {
 
     ExReleaseResourceLite(&global_loading_lock);
     FsRtlExitFileSystem();
+}
+
+static bool disk_changed(device_extension* Vcb) {
+    for (LIST_ENTRY* le = Vcb->devices.Flink; le != &Vcb->devices; le = le->Flink) {
+        device* dev = CONTAINING_RECORD(le, device, list_entry);
+        PDEVICE_OBJECT devobj = dev->devobj; // becomes NULL when somebody unplugs the disk
+        bool same;
+
+        if (devobj == dead_end)
+            return true;
+
+        if (!devobj)
+            continue;
+
+        ObReferenceObject(devobj);
+        same = same_as_before(devobj, dev);
+        ObDereferenceObject(devobj);
+
+        if (!same)
+            return true;
+    }
+
+    return false;
 }
 
 // Until the volume is gone, its trees in memory describe the disk as it was before sleep.
@@ -241,41 +315,35 @@ static void __stdcall check_disks(PDEVICE_OBJECT DeviceObject, PVOID con) {
         for (LIST_ENTRY* le = VcbList.Flink; le != &VcbList; le = le->Flink) {
             device_extension* Vcb = CONTAINING_RECORD(le, device_extension, list_entry);
 
-            if (Vcb->stale)
+            if (Vcb->stale || !disk_changed(Vcb))
                 continue;
 
-            for (LIST_ENTRY* le2 = Vcb->devices.Flink; le2 != &Vcb->devices; le2 = le2->Flink) {
-                device* dev = CONTAINING_RECORD(le2, device, list_entry);
-                PDEVICE_OBJECT devobj = dev->devobj; // becomes NULL when somebody unplugs the disk
-                bool same;
+            if (can_drop(Vcb))
+                Vcb->stale_vpb = ExAllocatePoolWithTag(NonPagedPool, sizeof(VPB), ALLOC_TAG);
 
-                if (!devobj)
-                    continue;
+            if (!Vcb->stale_vpb) {
+                ERR("another system changed the disk during sleep, restarting\n");
 
-                ObReferenceObject(devobj);
-                same = same_as_before(devobj, dev);
-                ObDereferenceObject(devobj);
+                // Not a bugcheck: that writes a dump to where the page file used to be.
+                HalReturnToFirmware(HalRebootRoutine);
+            }
 
-                if (!same && can_drop(Vcb))
-                    Vcb->stale_vpb = ExAllocatePoolWithTag(NonPagedPool, sizeof(VPB), ALLOC_TAG);
+            ERR("another system changed a disk during sleep, reading it again\n");
+            cut_off(Vcb);
+            ObReferenceObject(Vcb->devobj);
+            InterlockedIncrement(&Vcb->open_files); // so that nobody else tears it down
+            Vcb->stale = true;
+            Vcb->next_stale = stale;
+            stale = Vcb;
+        }
 
-                if (!same && Vcb->stale_vpb) {
-                    ERR("another system changed a disk during sleep, reading it again\n");
-                    cut_off(Vcb);
-                    ObReferenceObject(Vcb->devobj);
-                    InterlockedIncrement(&Vcb->open_files); // so that nobody else tears it down
-                    Vcb->stale = true;
-                    Vcb->next_stale = stale;
-                    stale = Vcb;
-                    break;
-                }
+        // The mount goes on, but it reads and writes nothing more. A new mount reads the disk again.
+        for (LIST_ENTRY* le = mounting.Flink; le != &mounting; le = le->Flink) {
+            device_extension* Vcb = CONTAINING_RECORD(le, device_extension, mounting_entry);
 
-                if (!same) {
-                    ERR("another system changed the disk during sleep, restarting\n");
-
-                    // Not a bugcheck: that writes a dump to where the page file used to be.
-                    HalReturnToFirmware(HalRebootRoutine);
-                }
+            if (disk_changed(Vcb)) {
+                ERR("another system changed a disk during sleep, while it was mounted\n");
+                cut_off(Vcb);
             }
         }
 
@@ -311,7 +379,7 @@ static void close_gate(void) {
     KIRQL irql;
 
     // Once the gate is closed, a save would wait for the end of sleep. So only the first device saves.
-    KeWaitForSingleObject(&save_lock, Executive, KernelMode, false, NULL);
+    lock_saving();
 
     if (InterlockedCompareExchange(&asleep, 0, 0) == 0)
         save_volumes();
@@ -324,7 +392,7 @@ static void close_gate(void) {
     InterlockedExchange(&asleep, 1);
     KeReleaseSpinLock(&sleep_lock, irql);
 
-    KeReleaseMutex(&save_lock, false);
+    unlock_saving();
 }
 
 // A write that the disk holds back would otherwise go out before the check. So this has no limit: when a disk never
@@ -539,6 +607,7 @@ void init_sleep(PDEVICE_OBJECT DeviceObject) {
     KeInitializeEvent(&awake, NotificationEvent, true);
     KeInitializeMutex(&watcher_lock, 0);
     KeInitializeMutex(&save_lock, 0);
+    InitializeListHead(&mounting);
 
     if (NT_SUCCESS(IoCreateDevice(drvobj, sizeof(uint32_t), NULL, FILE_DEVICE_DISK, 0, false, &dead_end))) {
         *(uint32_t*)dead_end->DeviceExtension = VCB_TYPE_DEAD_END;
