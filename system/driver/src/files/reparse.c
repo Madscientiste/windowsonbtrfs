@@ -291,6 +291,7 @@ static NTSTATUS set_symlink(PIRP Irp, file_ref* fileref, fcb* fcb, ccb* ccb, REP
     KeQuerySystemTime(&time);
     win_time_to_unix(time, &now);
 
+    purge_kernel_eas(fcb);
     fcb->inode_item.transid = fcb->Vcb->superblock.generation;
     fcb->inode_item.sequence++;
 
@@ -425,6 +426,7 @@ NTSTATUS set_reparse_point2(fcb* fcb, REPARSE_DATA_BUFFER* rdb, ULONG buflen, cc
         KeQuerySystemTime(&time);
         win_time_to_unix(time, &now);
 
+        purge_kernel_eas(fcb);
         fcb->inode_item.transid = fcb->Vcb->superblock.generation;
         fcb->inode_item.sequence++;
 
@@ -608,6 +610,7 @@ NTSTATUS delete_reparse_point(PIRP Irp) {
         KeQuerySystemTime(&time);
         win_time_to_unix(time, &now);
 
+        purge_kernel_eas(fileref->fcb);
         fileref->fcb->type = BTRFS_FT_REG_FILE;
         fileref->fcb->inode_item.mode &= ~__S_IFLNK;
         fileref->fcb->inode_item.mode |= __S_IFREG;
@@ -670,6 +673,7 @@ NTSTATUS delete_reparse_point(PIRP Irp) {
         KeQuerySystemTime(&time);
         win_time_to_unix(time, &now);
 
+        purge_kernel_eas(fcb);
         fcb->inode_item.transid = fcb->Vcb->superblock.generation;
         fcb->inode_item.sequence++;
 
