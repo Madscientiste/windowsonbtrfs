@@ -212,17 +212,19 @@ mod tests {
             queue.try_lock().is_ok()
         };
         let mut lanes: Vec<_> = (0..LIMIT).map(|_| wait()).collect();
-        std::thread::scope(|scope| {
+        let kept = std::thread::scope(|scope| {
             let first = scope.spawn(wait);
             sleep(Duration::from_millis(300));
-            let mut looks = (0..100).map(|_| {
+            let kept = (0..100).all(|_| {
                 sleep(Duration::from_millis(5));
-                queue_is_free()
+                !queue_is_free()
             });
-            assert!(!looks.any(|free| free));
+            // Before the check: the scope would wait for ever for a thread that has no place.
             lanes.pop();
             first.join().unwrap();
+            kept
         });
+        assert!(kept);
         assert!((0..50).any(|_| {
             sleep(Duration::from_millis(20));
             queue_is_free()
