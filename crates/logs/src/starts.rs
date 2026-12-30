@@ -32,8 +32,6 @@ pub struct WindowsStart {
     pub began: Timestamp,
     /// The clock of the computer at that moment. The loader reads the same one.
     pub clock: Option<DateTime>,
-    /// False when the log begins in the middle of this start.
-    pub whole: bool,
     /// When Windows wrote its last event of this start.
     pub last: Timestamp,
     /// In the order in which Windows wrote them. The clock can be set back in between.
@@ -49,7 +47,6 @@ pub enum End {
     /// Windows stopped without a shutdown.
     Cut {
         power_button: bool,
-        during_shutdown: bool,
     },
     Hibernated,
     /// The newest start of a Windows that is off, without a shutdown at its end.
@@ -83,17 +80,34 @@ pub fn put_together(loader: Vec<LoaderStart>, events: Vec<Event>, running: bool)
     for i in 1..starts.len() {
         let report = starts[i].windows.as_ref().and_then(|w| bad_end(&w.events));
         let before = starts[..i].iter_mut().rev().find(|s| s.reached_windows());
-        if let (Some(mut report), Some(before)) = (report, before) {
-            if let End::Cut {
-                during_shutdown, ..
-            } = &mut report
-            {
-                *during_shutdown = before.end == End::Clean;
-            }
+        if let (Some(report), Some(before)) = (report, before) {
             before.end = report;
         }
     }
     starts
+}
+
+/// Can a start be missing between `i` and the one before it, or after the newest one? A start that never got to Windows
+/// is only in the log of our loader, which counts them all.
+pub fn can_miss(starts: &[Start], i: usize) -> bool {
+    let number = |start: &Start| Some(start.loader.as_ref()?.number);
+    let Some(start) = starts.get(i) else {
+        let last = starts.last().filter(|s| s.loader.is_none());
+        return last.is_some_and(|s| s.end != End::Running);
+    };
+    match number(start) {
+        None => true,
+        Some(1) => false,
+        Some(this) => starts[..i].iter().rev().find_map(number) != Some(this - 1),
+    }
+}
+
+/// The next start of Windows only tells that one before it failed. That can be this one, or a later one without events.
+pub fn can_be_later(starts: &[Start], i: usize) -> bool {
+    let next = (i + 1..starts.len()).find(|&n| starts[n].windows.is_some());
+    let next = next.unwrap_or(starts.len());
+    (i + 1..=next).any(|n| can_miss(starts, n))
+        || starts[i + 1..next].iter().any(|s| s.end == End::NoTrace)
 }
 
 /// Adds the events of another log, such as the one of the updates, each to the start in which it happened.
@@ -109,6 +123,12 @@ pub fn add_events(starts: &mut [Start], events: Vec<Event>) {
 impl Start {
     fn reached_windows(&self) -> bool {
         self.windows.is_some() || matches!(self.end, End::NoTrace | End::Unknown)
+    }
+
+    /// Windows wrote that it shut down. The next start can still tell that this did not finish.
+    pub fn shut_down(&self) -> bool {
+        let windows = self.windows.as_ref();
+        windows.is_some_and(|w| last_word(&w.events) == Some(End::Clean))
     }
 
     pub fn went_well(&self) -> bool {
@@ -153,7 +173,7 @@ fn windows_starts(events: Vec<Event>) -> Vec<WindowsStart> {
     for (event, owner) in events.into_iter().zip(owner) {
         groups[owner].push(event);
     }
-    for (number, events) in groups.into_iter().enumerate() {
+    for events in groups {
         let first = events.iter().find(|e| is_first(e)).or(events.first());
         let (Some(first), Some(last)) = (first, events.last()) else {
             continue;
@@ -161,7 +181,6 @@ fn windows_starts(events: Vec<Event>) -> Vec<WindowsStart> {
         starts.push(WindowsStart {
             began: first.time,
             clock: events.iter().find(|e| e.is(BOOT, 238)).and_then(clock),
-            whole: number > 0,
             last: last.time,
             events,
         });
@@ -312,7 +331,6 @@ fn bad_end(events: &[Event]) -> Option<End> {
     let held = field("LongPowerButtonPressDetected") == Some("true");
     Some(End::Cut {
         power_button: pressed || held,
-        during_shutdown: false,
     })
 }
 

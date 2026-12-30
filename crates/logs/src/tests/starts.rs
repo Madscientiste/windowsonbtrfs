@@ -90,17 +90,37 @@ fn the_crash_report_alone_is_enough() {
 }
 
 #[test]
-fn a_power_loss_during_the_shutdown_is_not_a_clean_end() {
+fn a_failure_after_a_shutdown_can_be_from_a_start_that_is_missing() {
     let mut second = begin("13:20:10");
     second.push(power_loss("13:20:12", "0"));
     let events = [begin("13:03:30"), vec![shutdown("13:10:00")], second].concat();
-    assert_eq!(
-        ends(vec![], events, true)[0],
-        End::Cut {
-            power_button: false,
-            during_shutdown: true
-        }
-    );
+    let seen = |log| {
+        let starts = put_together(log, events.clone(), true);
+        assert!(matches!(starts[0].end, End::Cut { .. }) && starts[0].shut_down());
+        can_be_later(&starts, 0)
+    };
+    // Only the log of our loader can tell that there was no other start.
+    let first = loader(1, "14:03:21", DONE);
+    assert!(seen(vec![]));
+    assert!(seen(vec![first.clone(), loader(3, "14:20:02", DONE)]));
+    assert!(!seen(vec![first, loader(2, "14:20:02", DONE)]));
+}
+
+#[test]
+fn a_missing_start_is_seen_by_its_number() {
+    let missing = |numbers: &[u32]| {
+        let log = numbers
+            .iter()
+            .map(|&n| loader(n, "14:03:21", "left the menu"));
+        let starts = put_together(log.collect(), vec![], false);
+        (0..=starts.len())
+            .map(|i| can_miss(&starts, i))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(missing(&[1, 2, 4]), [false, false, true, false]);
+    assert_eq!(missing(&[7, 8]), [true, false, false]);
+    let windows = |running| put_together(vec![], begin("13:03:30"), running);
+    assert!(can_miss(&windows(false), 1) && !can_miss(&windows(true), 1));
 }
 
 #[test]
@@ -198,11 +218,11 @@ fn a_clock_that_was_set_back_does_not_mix_two_starts() {
 }
 
 #[test]
-fn a_log_that_begins_in_the_middle_says_so() {
+fn a_log_that_begins_in_the_middle_keeps_that_start() {
     let events = [vec![shutdown("12:00:00")], begin("13:03:30")].concat();
     let starts = put_together(vec![], events, true);
     assert_eq!(starts.len(), 2);
-    assert!(!starts[0].windows.as_ref().unwrap().whole);
+    assert_eq!(starts[0].end, End::Clean);
     assert!(put_together(vec![], vec![], true).is_empty());
 }
 
