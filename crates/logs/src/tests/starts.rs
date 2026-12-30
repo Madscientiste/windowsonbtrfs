@@ -380,32 +380,26 @@ fn a_crash_that_two_starts_can_have_is_shared() {
     assert_eq!(ends[1], End::NoTrace);
 }
 
+/// As Windows 11 wrote it in the lab. The event of falling asleep never got to the disk.
 #[test]
 fn a_refused_wake_up_is_no_failure() {
-    let mut events = begin("13:03:30");
-    events.push(event("13:10:00", POWER, 42, &[("TargetState", "5")]));
-    events.extend(begin("14:01:10"));
-    let log = |next| {
-        vec![
-            loader(1, "14:03:21", DONE),
-            loader(2, "15:00:00", DONE),
-            loader(3, next, DONE),
+    let told = |code| {
+        let data = [("BugcheckCode", code), ("SleepInProgress", "5")];
+        let next = begin("14:01:10");
+        [
+            begin("13:03:30"),
+            next,
+            vec![event("14:01:12", POWER, 41, &data)],
         ]
+        .concat()
     };
-    let told = [events.clone(), vec![power_loss("14:01:12", "0")]].concat();
-    for events in [events.clone(), told] {
-        let expected = [End::Hibernated, End::DidNotWake, End::Running];
-        assert_eq!(ends(log("15:01:00"), events, true), expected);
-    }
-    // A blue screen while it woke up has a code.
-    events.push(power_loss("14:01:12", "239"));
-    assert!(matches!(
-        ends(log("15:01:00"), events, true)[1],
-        End::Crashed(_)
-    ));
-    // An hour later, somebody started it by hand.
-    let mut late = begin("13:03:30");
-    late.push(event("13:10:00", POWER, 42, &[("TargetState", "5")]));
-    late.extend(begin("15:01:10"));
-    assert_eq!(ends(log("16:01:00"), late, true)[1], End::NoTrace);
+    let log = vec![
+        loader(1, "14:03:21", DONE),
+        loader(2, "15:00:39", DONE),
+        loader(3, "15:01:03", DONE),
+    ];
+    let expected = [End::DidNotWake, End::DidNotWake, End::Running];
+    assert_eq!(ends(log.clone(), told("0"), true), expected);
+    assert_eq!(ends(vec![], told("0"), true), expected[1..]);
+    assert!(matches!(ends(log, told("239"), true)[0], End::Crashed(_)));
 }

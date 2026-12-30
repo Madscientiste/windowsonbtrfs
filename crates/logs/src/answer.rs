@@ -87,8 +87,16 @@ pub fn about(start: &Start, name: &str, zone: &TimeZone, private: &Private) -> A
             "This log belongs to a snapshot. To see more, read the log of the other Windows.",
         ),
         End::DidNotWake => unsure(
-            format!("{name} did not wake Windows from hibernation, so the computer started again."),
-            "This is normal when another system changed the disk in between. A crash looks the same.",
+            if windows.is_some() {
+                format!(
+                    "Windows hibernated {after}, and did not wake up. Its next start was a fresh one."
+                )
+            } else {
+                format!(
+                    "{name} did not wake Windows from hibernation, so the computer started again."
+                )
+            },
+            "This is normal when another system changed the disk in between. A crash or a power loss at that moment looks the same.",
         ),
         End::Damaged => unsure(
             "We don't know how the last start ended.".into(),
@@ -97,7 +105,11 @@ pub fn about(start: &Start, name: &str, zone: &TimeZone, private: &Private) -> A
         End::InLoader(end) => in_loader(end, name, private),
         End::Unknown => unsure(
             format!("We don't know how {} ended.", lower(name)),
-            "The logs do not say it.",
+            if start.loader.as_ref().is_some_and(|l| l.cut) {
+                "The last line of our boot loader's log is only half written."
+            } else {
+                "The logs do not say it."
+            },
         ),
     }
 }
@@ -122,6 +134,9 @@ pub fn in_short(start: &Start, zone: &TimeZone, private: &Private) -> String {
         End::NoTrace => "Windows wrote nothing about it".into(),
         End::InSnapshot => "a snapshot was started".into(),
         End::Elsewhere => "it was in another Windows".into(),
+        End::DidNotWake if start.windows.is_some() => {
+            format!("Windows hibernated {after}, and did not wake up")
+        }
         End::DidNotWake => "Windows did not wake from hibernation".into(),
         End::Damaged => "this part of the loader's log is damaged".into(),
         End::InLoader(LoaderEnd::Menu) => "it ended in the boot menu".into(),
