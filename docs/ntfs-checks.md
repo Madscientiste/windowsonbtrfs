@@ -20,7 +20,7 @@ groups. To change an answer, change the data file.
 Many programs only ask the second one.
 
 - **"What can you do?"** Windows has a list of features for this, such as named streams or a change journal. A change
-  journal is NTFS' list of the files that changed. The driver says yes only to what works. So it reports no change
+  journal is NTFS' list of the files that changed. The driver should say yes only to what works. So it reports no change
   journal: it answers [three requests about it](../system/driver/store-apps.md), but keeps no records.
 - **"What is your name?"** The answer is "Btrfs", or "NTFS" for a file on the list.
 
@@ -39,7 +39,7 @@ I read the code around each check. Three things came out of it.
 
 ## The four kinds of check
 
-Each entry in the data file has one kind.
+Each entry in the data file has one kind, in its field `category`.
 
 - **needs-feature:** after the check, the code uses a real NTFS feature. Examples are shadow copies, file encryption
   (EFS), or a control code that the driver refuses. A control code is a request that a program sends to the file
@@ -108,7 +108,7 @@ For most of these tools, btrfs has another way to do the job: see [what to use i
   files on demand also need [a filter](#the-filter-drivers) that only accepts NTFS.
 - **WinGet:** it uses the name to know if a file can carry the "from the internet" mark. That mark is a named stream,
   which btrfs has. So a downloaded installer has no mark today. This file may join the list once a test shows that the
-  stream is written.
+  stream is written. It lies in a subfolder of `System32`, so the driver must first accept that folder.
 - **Sandboxed apps:** `processmodel.dll` attaches a filter named `bfs` only when the volume is not NTFS. My guess is
   that "NTFS" would remove it.
 - **Small differences:** `thumbcache.dll` keys thumbnails by path, not by file ID. The shell picks a label length
@@ -134,7 +134,8 @@ filter that doesn't know the number answers "do not attach" and leaves the volum
 that owns the file system, such as `\FileSystem\Ntfs`. It looks that name up in a fixed table of 31 names, ignoring
 case. No match gives 0. So nothing the driver says to "what is your name?" can change a filter. The scan for the
 text "NTFS" can't find these filters either, because they compare a number. I added four of them to the data file by
-hand. `luafv.sys` has no entry yet.
+hand. `luafv.sys` has no entry yet. An entry made by hand needs the field `found_by`, which says how it was found.
+Without it, the scan reports the file as gone.
 
 | Filter | What it does | Numbers it accepts |
 | --- | --- | --- |
@@ -199,8 +200,8 @@ When Windows changes, I change the data file. No file name is written by hand in
 4. **Everyone else:** "Btrfs".
 
 For example, `svchost.exe` runs many services. When the app installer inside it asks, the call comes through
-`AppXDeploymentServer.dll`, so the answer is "NTFS". When Search asks from another `svchost.exe`, the answer is
-"Btrfs".
+`AppXDeploymentServer.dll`, so the answer is "NTFS". When a service whose files are not on the list
+asks from another `svchost.exe`, the answer is "Btrfs".
 
 ### How it knows the caller
 
@@ -264,7 +265,7 @@ counted. So are files without code, such as translations.
 
 The exit code is 0 when the data file matches, and 1 when a person has to look. After you read the report, `--write`
 adds each new file as "unreviewed" and writes the new function names. Then read the code around each new check, and
-give the entry its kind and its answer.
+give the entry its `category` and its `answer`.
 
 `system/driver/ntfs-checks.py check` guards two rules. An unreviewed file always gets "Btrfs". And no file outside
 `System32` gets "NTFS", because the driver only trusts that folder.
@@ -275,6 +276,8 @@ give the entry its kind and its answer.
 - **Danger of "NTFS" for shadow copies, BitLocker and Reset:** reasoning, not tested.
 - **What the filters do on btrfs with the number 2 or 28:** reasoning from their code. Only `wof` with 28 was tried.
 - **Lock screen widgets and "where new apps are saved":** the visible effect is a guess, and neither has a check.
+- **Old programs that write to `Program Files`:** `luafv` normally sends such a write to another folder. My guess is
+  that they get "access denied" on btrfs instead.
 - **Object IDs:** the driver reports that it supports them, but a program can only read them. That needs a check.
 - **Six files only have a guess:** their entry says `evidence = "guess"`. One is OneDrive's `FileSyncConfig.exe`.
 - **Four files are not read:** `ntfs.sys` and `refs.sys` are the file systems themselves. The other two are app files
