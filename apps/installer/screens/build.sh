@@ -33,6 +33,7 @@ cp "$CACHE"/selawik/{selawk,selawksb}.ttf "$OUT/"
 mkdir -p "$OUT/licences"
 cp "$CACHE/blood-$BLOOD/LICENSE" "$OUT/licences/blood.txt"
 cp "$CACHE/blood-$BLOOD/UNICODE-LICENSE.txt" "$OUT/licences/blood-unicode.txt"
+cp "$CACHE/blood-$BLOOD/THIRD-PARTY-NOTICES.md" "$OUT/licences/blood-third-party.md"
 cp "$ROOT/LICENSES/OFL-selawik.txt" "$ROOT/LICENSES/MIT-fluent-icons.txt" "$OUT/licences/"
 cp "$HERE"/src/*.blood "$HERE/crt.c" "$OUT/code/"
 

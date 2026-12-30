@@ -152,8 +152,8 @@ second page with the snapshots of each Windows, newest first. The arrow keys mov
 opens, and Esc goes back.
 
 The look follows Fluent, Microsoft's design style. The font is Selawik, which Microsoft gives away
-under the Open Font License. The Windows logos are Microsoft's trademarks: fine for personal use, but
-replace them before publishing this project.
+under the Open Font License. The Windows logos are Microsoft's trademarks. They only
+say which line starts Windows.
 
 `apps/recovery/build.sh snapshot.exe` builds a small Windows program that takes a snapshot of `C:`.
 The snapshot goes in `C:\Snapshots`, and it is read-only.

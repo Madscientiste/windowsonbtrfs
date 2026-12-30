@@ -9,7 +9,22 @@ CARGO="$LAB/cache/installer/cargo"
 mkdir -p "$OUT/rust"
 
 # The comment at the top of a file, for code that has its licence only there.
-top_comment() { sed -n '/\/\*/,/\*\//p; /\*\//q' "$1"; }
+top_comment() {
+    local text
+    text="$(sed -n '/\/\*/,/\*\//p; /\*\//q' "$1")"
+    grep -qiE 'licen[cs]e|permission|redistribution' <<<"$text" || die "no licence at the top of $1"
+    echo "$text"
+}
+# The folder of a downloaded source. An older version can still lie in the cache, so the build must use this one.
+source_dir() {
+    grep -qE "source_at $1 " "$ROOT/system/bootloader/build.sh" "$ROOT/tools/lab/env.sh" ||
+        die "the boot loader no longer uses $1: change the version in licences.sh"
+    echo "$LAB/cache/$1"
+}
+freetype="$(source_dir freetype-2.13.0)"
+harfbuzz="$(source_dir harfbuzz-6.0.0)"
+mbedtls="$(source_dir mbedtls-3.6.8)"
+gnu_efi="$(source_dir gnu-efi-4.0.4)"
 
 cp "$ROOT/LICENSE" "$OUT/LGPL-3.0.txt"
 cp "$ROOT/LICENSES/README.md" "$OUT/README.md"
@@ -19,10 +34,12 @@ cp "$ROOT/system/driver/libs/zstd/LICENSE" "$OUT/zstd.txt"
 top_comment "$ROOT/system/driver/src/disk/checksums/blake2b-ref.c" >"$OUT/blake2.txt"
 top_comment "$ROOT/system/bootloader/libs/xxhash.c" >"$OUT/xxhash.txt"
 top_comment "$ROOT/system/bootloader/libs/tinymt32.h" >"$OUT/tinymt.txt"
-cp "$LAB/cache/freetype-2.13.0/docs/FTL.TXT" "$OUT/freetype.txt"
-cp "$LAB/cache/harfbuzz-6.0.0/COPYING" "$OUT/harfbuzz.txt"
-cp "$LAB/cache/mbedtls-3.6.8/LICENSE" "$OUT/mbedtls.txt"
-cp "$LAB/cache/gnu-efi-4.0.4/licenses/LICENSE.BSD-3-Clause" "$OUT/gnu-efi.txt"
+# FreeType's readers for two old font formats have a licence of their own, in their README.
+cat "$freetype/docs/FTL.TXT" "$freetype"/src/{bdf,pcf}/README >"$OUT/freetype.txt"
+cp "$harfbuzz/COPYING" "$OUT/harfbuzz.txt"
+cp "$mbedtls/LICENSE" "$OUT/mbedtls.txt"
+# The boot loader only uses its header files. These two texts cover them.
+cat "$gnu_efi"/licenses/LICENSE.{efilib,edk2} >"$OUT/gnu-efi.txt"
 
 in_docker() { docker run --rm --network none --user "$(id -u):$(id -g)" -e CARGO_HOME=/cargo \
     -v "$CARGO:/cargo" -v "$ROOT:/repo:ro" -w /repo lab-installer "$@"; }
@@ -42,6 +59,11 @@ for crate in $crates; do
     cat "${texts[@]}" >"$OUT/rust/$crate.txt"
 done
 
-echo "Built from commit $(git -C "$ROOT" describe --always --dirty --abbrev=40) of Windows on btrfs. Its source code is in that project." >"$OUT/SOURCE.txt"
+cat >"$OUT/SOURCE.txt" <<END
+Built from commit $(git -C "$ROOT" describe --always --dirty --abbrev=40) of Windows on btrfs:
+https://github.com/Madscientiste/windowsonbtrfs
+mkbtrfs.exe, ubtrfs.dll and shellbtrfs.dll are ready-made files of WinBtrfs 1.10:
+https://github.com/maharmstone/btrfs/releases/tag/v1.10
+END
 empty="$(find "$OUT" -type f -empty)"
 [ -z "$empty" ] || die "empty licence text: $empty"
