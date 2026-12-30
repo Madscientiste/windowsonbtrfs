@@ -39,7 +39,6 @@ pub fn run(project: &Project, ui: &dyn Ui, args: &ReplayArgs) -> Result<bool> {
                 tests: group.to_vec(),
                 vm: vm.clone(),
                 seconds: None,
-                last: None,
                 seed: plan.seed,
             };
             let _lane = Lane::wait(project, ui)?;
