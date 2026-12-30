@@ -62,3 +62,24 @@ fn a_terminal_gets_the_same_words_with_colour() {
         words(&screen(false).replace("[  OK   ]", "[OK]"))
     );
 }
+
+#[test]
+fn one_chosen_start_and_no_start_at_all() {
+    let events = [
+        begin("13:03:30"),
+        vec![shutdown("13:10:00")],
+        begin("13:20:10"),
+    ]
+    .concat();
+    let starts = put_together(vec![], events, true);
+    let report = |starts, ago| report(starts, vec![], ago, &TimeZone::UTC, &Private::default());
+    let first = report(&starts, Some(1));
+    assert_eq!(
+        first.answer,
+        "The start on 30 December at 13:03 went well, and Windows shut down on 30 December at 13:10."
+    );
+    assert_eq!(
+        report(&[], None).answer,
+        "We found no start of this computer in the logs."
+    );
+}

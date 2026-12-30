@@ -1,4 +1,5 @@
 mod facts;
+mod gather;
 mod privacy;
 mod report;
 mod starts;
@@ -6,7 +7,20 @@ mod text;
 
 use jiff::Timestamp;
 
-use crate::{boot_log::LoaderStart, event::Event, starts::*};
+use crate::{
+    boot_log::{BootLog, LoaderStart},
+    event::Event,
+    starts::*,
+};
+
+/// With a log of the loader that has no damage.
+pub fn put_together(starts: Vec<LoaderStart>, events: Vec<Event>, running: bool) -> Vec<Start> {
+    let log = BootLog {
+        starts,
+        ..BootLog::default()
+    };
+    crate::starts::put_together(log, events, running)
+}
 
 /// An event at a time of 30 December 2026, such as "14:03:21".
 pub fn event(time: &str, source: &str, id: u64, data: &[(&str, &str)]) -> Event {
