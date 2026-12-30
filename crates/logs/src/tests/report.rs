@@ -164,6 +164,10 @@ fn the_last_shutdown_of_a_windows_that_is_off_is_only_what_it_wrote() {
     let sleep = event("13:10:00", POWER, 42, &[("TargetState", "5")]);
     let report = made(one(), [begin("13:03:30"), vec![sleep]].concat(), false);
     assert_eq!(report.answer, text.replace("shuts down", "hibernates"));
+    assert_eq!(
+        report.starts[0].short,
+        "Windows wrote at 14:10 that it hibernates"
+    );
 }
 
 #[test]
