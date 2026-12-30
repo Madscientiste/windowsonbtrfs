@@ -1,6 +1,6 @@
 //! Refuses a run on a computer that is almost full: a full disk pauses every VM on it.
 
-use std::{env, fs, process::Command};
+use std::{env, fs, path::Path, process::Command};
 
 use anyhow::{Context, Result, bail};
 
@@ -22,13 +22,19 @@ pub fn check(project: &Project) -> Result<()> {
         );
     }
     // Such as "120 /home/me/scratch": what the lab, the worktrees and those folders may hold together, in GB.
-    let Ok(limit) = fs::read_to_string(project.lab.join("disk-limit")) else {
+    let file = project.lab.join("disk-limit");
+    if !file.exists() {
         return Ok(());
-    };
+    }
+    let limit = fs::read_to_string(file).context("can't read .lab/disk-limit")?;
     let mut words = limit.split_whitespace();
     let most = words.next().and_then(|number| number.parse().ok());
     let most: u64 = most.context(".lab/disk-limit must start with a number of GB")?;
-    let used = used_mb(project, words)?;
+    let folders: Vec<_> = words.collect();
+    if let Some(gone) = folders.iter().find(|folder| !Path::new(folder).is_dir()) {
+        bail!(".lab/disk-limit names the folder {gone}, and there is none. Write its full path");
+    }
+    let used = used_mb(project, &folders)?;
     if used > most * 1024 {
         bail!(
             "the lab and its folders hold {} GB, over the limit of {most} GB: remove old files first",
@@ -38,7 +44,7 @@ pub fn check(project: &Project) -> Result<()> {
     Ok(())
 }
 
-fn used_mb<'a>(project: &Project, more: impl Iterator<Item = &'a str>) -> Result<u64> {
+fn used_mb(project: &Project, more: &[&str]) -> Result<u64> {
     let git = Command::new("git")
         .current_dir(&project.root)
         .args(["worktree", "list", "--porcelain"])
@@ -47,12 +53,15 @@ fn used_mb<'a>(project: &Project, more: impl Iterator<Item = &'a str>) -> Result
     let worktrees = worktrees
         .lines()
         .filter_map(|line| line.strip_prefix("worktree "));
-    // It counts a folder inside another one only once, and leaves out what this user can't read.
+    let folders = worktrees.chain(more.iter().copied()).map(Path::new);
+    sum_mb(folders.chain([project.lab.as_path()]))
+}
+
+/// Counts a folder inside another one only once, follows a link, and leaves out what this user can't read.
+fn sum_mb<'a>(folders: impl Iterator<Item = &'a Path>) -> Result<u64> {
     let du = Command::new("du")
-        .args(["-sc", "--block-size=1M"])
-        .arg(&project.lab)
-        .args(worktrees)
-        .args(more)
+        .args(["-scD", "--block-size=1M"])
+        .args(folders)
         .output()?;
     let total = String::from_utf8_lossy(&du.stdout);
     let total = total
@@ -62,4 +71,19 @@ fn used_mb<'a>(project: &Project, more: impl Iterator<Item = &'a str>) -> Result
     total
         .and_then(|size| size.parse().ok())
         .context("du gave no size")
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_folder_behind_a_link_counts() {
+        let dir = tempfile::tempdir().unwrap();
+        let (real, link) = (dir.path().join("real"), dir.path().join("link"));
+        fs::create_dir(&real).unwrap();
+        fs::write(real.join("big"), "x".repeat(3 << 20)).unwrap();
+        std::os::unix::fs::symlink(&real, &link).unwrap();
+        assert!(sum_mb([link.as_path()].into_iter()).unwrap() >= 3);
+    }
 }

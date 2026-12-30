@@ -17,7 +17,7 @@ use crate::{
     shared::Shared,
     stop,
     timeline::Answer,
-    ui::{Recorder, Ui},
+    ui::{Recorder, Ui, Waiting},
 };
 
 /// What a test showed, with a second try after a failure.
@@ -157,17 +157,17 @@ fn side_by_side(
     let mut shown = vec![Shown::Failed; tests.len()];
     let mut error = None;
     let broken = AtomicBool::new(false);
-    let work = |(index, test): (usize, &&Test)| {
+    let work = |(index, test): (usize, &&Test), waiting: &Waiting| {
         if broken.load(Ordering::SeqCst) {
             return None;
         }
-        let record = Recorder::default();
+        let record = Recorder::new(waiting);
         let done = run_one(project, &record, test, vm, args);
         broken.fetch_or(done.is_err(), Ordering::SeqCst);
-        Some((index, record, done))
+        Some((index, record.kept(), done))
     };
     let items = tests.iter().enumerate().collect();
-    lanes::each(args.jobs, items, work, |done| {
+    lanes::each(ui, args.jobs, items, work, |done| {
         let Some((index, record, done)) = done else {
             return;
         };
@@ -220,7 +220,7 @@ fn run_one(
         // The quick tests start no VM.
         let _lane = match test.about.layer {
             Layer::Quick => None,
-            _ => Some(Lane::wait(project, ui)?),
+            _ => Some(Lane::wait(project, ui, test.about.vms)?),
         };
         let (ok, _) = start(project, ui, test, task, vm, &args.extra)?;
         if stop::requested() {
