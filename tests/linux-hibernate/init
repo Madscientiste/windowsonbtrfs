@@ -1,0 +1,54 @@
+#!/bin/busybox sh
+# The whole small Linux of test.sh. The kernel's command line gives mode= and freeze=.
+/bin/busybox --install -s /bin
+export PATH=/bin
+mount -t proc proc /proc
+mount -t sysfs sys /sys
+mount -t devtmpfs dev /dev
+for a in $(cat /proc/cmdline); do case "$a" in mode=* | freeze=*) eval "$a" ;; esac; done
+say() { echo "STEP $*"; }
+sums() { (cd /mnt && find "$@" -type f | sort | xargs sha256sum); }
+
+case "$mode" in
+first)
+    mkswap /dev/vda >/dev/null && swapon /dev/vda
+    echo "$freeze" >/sys/power/freeze_filesystems
+    mount /dev/vdb /mnt
+    mkdir /mnt/linux
+    dd if=/dev/urandom of=/mnt/linux/big bs=1M count=50 2>/dev/null
+    echo hello >/mnt/linux/small
+    sync
+    sums linux >/tmp/linux.sha256
+    exec 3>>/mnt/linux/open.txt
+    echo before >&3
+    echo shutdown >/sys/power/disk
+    say HIBERNATING freeze=$(cat /sys/power/freeze_filesystems)
+    echo disk >/sys/power/state || say HIBERNATE-FAILED
+    say RESUMED
+    dmesg | grep -i 'btrfs' | grep -i 'modified\|transid\|read-only\|readonly\|error' | sed 's/^/DMESG /'
+    say MOUNT "$(grep ' /mnt ' /proc/mounts | cut -d' ' -f4 | cut -d, -f1)"
+    echo after >&3 2>/dev/null && sync && say OPEN-FILE-WRITE ok || say OPEN-FILE-WRITE refused
+    dd if=/dev/urandom of=/mnt/linux/after bs=1M count=20 2>/dev/null && sync && say NEW-WRITE ok || say NEW-WRITE refused
+    exec 3>&-
+    umount /mnt
+    mount /dev/vdb /mnt && echo again >/mnt/linux/again && sync && say REMOUNT writable || say REMOUNT failed
+    [ ! -f /mnt/other.sha256 ] || { (cd /mnt && sha256sum -c other.sha256 >/dev/null 2>&1) && say OTHER-FILES right || say OTHER-FILES wrong; }
+    sums linux/big linux/small | diff /tmp/linux.sha256 - >/dev/null && say LINUX-FILES right || say LINUX-FILES wrong
+    umount /mnt
+    ;;
+other)
+    mount /dev/vdb /mnt
+    mkdir /mnt/other
+    dd if=/dev/urandom of=/mnt/other/big bs=1M count=100 2>/dev/null
+    for i in $(seq 50); do echo "$i" >/mnt/other/f$i; done
+    sums other >/mnt/other.sha256
+    umount /mnt && say OTHER-WROTE
+    ;;
+resume)
+    # Wakes the first start up here, if the swap holds its image.
+    cat /sys/block/vda/dev >/sys/power/resume
+    say NO-IMAGE
+    ;;
+esac
+sync
+poweroff -f

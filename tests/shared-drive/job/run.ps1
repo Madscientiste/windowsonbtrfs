@@ -1,5 +1,5 @@
-# See test.sh. First start: links a user to uid 1000, and lets the driver write to the shared drive.
-# Second start: one turn as that user, then hibernation while a program writes.
+# See test.sh. First start: links a user to uid 1000, and lets the driver write to the shared drive with
+# tools/share-drive.ps1. Second start: one turn as that user, then hibernation while a program writes.
 # After waking up: one more turn. Every result goes to the serial port as a line that starts with WIN.
 param([string]$Out)
 $ErrorActionPreference = 'Stop'
@@ -32,9 +32,13 @@ if (-not (Test-Path $phase)) {
     New-Item -ItemType Directory -Force C:\lab\results | Out-Null
     icacls C:\lab\results /grant '*S-1-5-32-545:(OI)(CI)M' | Out-Null
     Copy-Item "$job\as-user.ps1" C:\lab\
-    $key = "HKLM:\SYSTEM\CurrentControlSet\Services\btrfs\$((Get-Content "$job\uuids.txt")[0])"
-    New-Item -Force $key | Out-Null
-    Set-ItemProperty $key Readonly 0 -Type DWord
+    Drive linuxsys | Out-Null
+    $uuids = Get-Content "$job\uuids.txt"
+    try { & "$job\share-drive.ps1" -Label linuxsys -Uuid $uuids[1] | Out-Null; Say 'FAIL: a Linux system became writable' }
+    catch { Say "REFUSED linuxsys: $_" }
+    try { & "$job\share-drive.ps1" -Label shared -Uuid $uuids[1] | Out-Null; Say 'FAIL: a wrong label was taken' }
+    catch { Say "REFUSED wrong label: $_" }
+    & "$job\share-drive.ps1" -Label shared -Uuid $uuids[0] | ForEach-Object { Say "ENABLE $_" }
     # Fast Startup would turn a normal shutdown into a hibernation too.
     reg add 'HKLM\SYSTEM\CurrentControlSet\Control\Session Manager\Power' /v HiberbootEnabled /t REG_DWORD /d 0 /f | Out-Null
     powercfg /h on

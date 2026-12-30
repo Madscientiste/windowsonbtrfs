@@ -19,8 +19,8 @@ causes it, stopping is safe enough for now, and the items below come later.
 
 ## Sharing files between Linux and Windows
 
-- **One shared btrfs drive that both can write:** for example with a work folder and a music folder. Until then, Windows
-  shows the disks of Linux read-only.
+- **Notice a hibernated Linux:** Windows should keep a shared drive read-only then, from a sign in the swap partition.
+  Until then, Linux protects itself, as [this page](shared-drive.md#when-linux-hibernates) says.
 
 ## Going back when Windows breaks
 

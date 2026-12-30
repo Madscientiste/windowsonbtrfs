@@ -61,6 +61,8 @@ with `KEEP=1` to look at the disks. A test makes small disks on top of a base VM
   Linux must still replay its log.
 - **`shared-drive/test.sh VM`:** Linux and Windows take turns on one btrfs drive, also while Windows hibernates.
   Each Linux turn runs `btrfs check`, a scrub, and compares every file's hash and owner.
+- **`linux-hibernate/test.sh`:** a Linux with Arch's kernel hibernates with a btrfs mounted, and another writes to it.
+  With `/sys/power/freeze_filesystems` 1, the drive must turn read-only and lose nothing. About 2 minutes.
 - **`linux-disk-asleep/test.sh VM`:** Windows hibernates, then a real Linux changes files on its own disk, and Windows
   wakes up. The session must go on, because Windows only reads that disk, and the changes must show. A file that was
   open during sleep must give an error, not old data. The test also writes to the bare disk as an administrator, and
