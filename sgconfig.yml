@@ -1,0 +1,6 @@
+# The rules about which part of the code may do what. ast-grep reads this file.
+ruleDirs: [tools/check/rules]
+testConfigs: [{ testDir: tools/check/rule-tests }]
+# One language for all C and C++: a header of the boot loader is C++, and this setting only knows file names.
+languageGlobs:
+  cpp: ["*.c", "*.h"]
