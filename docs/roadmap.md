@@ -22,6 +22,12 @@ causes it, stopping is safe enough for now, and this comes later:
   counts the errors of each drive, as Linux does. The message needs
   [the helper](decisions/2026-12-30-background-program.md).
 
+## Snapshots on another disk or in the cloud
+
+For now, `C:` keeps its [last 7 daily snapshots](requirements.md). They undo a bad update, but they are on the same
+disk, so they are lost with it. Later, the user chooses in a setting how many stay. The setting also sends them to
+another disk or to cloud storage, and gives an easy way to restore from there.
+
 ## Sharing files between Linux and Windows
 
 - **Notice a hibernated Linux:** Windows should keep a shared drive read-only then, from a sign in the swap partition.

@@ -1,6 +1,6 @@
 # Requirements
 
-**Proposed on 30 December 2026.** Shaade approved the [architecture](architecture.md), but not this page yet. [Five
+**Proposed on 30 December 2026.** Shaade approved the [architecture](architecture.md), but not this page yet. [Four
 decisions](#open-decisions-for-shaade) at the end are still open.
 
 This page says what a person must see before we call "Windows on btrfs" ready, and which test proves it. What works
@@ -58,7 +58,7 @@ Microsoft. The [roadmap](roadmap.md) says which of them may come later.
 
 | You see | Proof |
 | --- | --- |
-| **12. A snapshot exists before anything risky happens.** You install a bad update, pick yesterday in the boot menu, and work again | `snapshot` for going back. Missing: the automatic snapshot |
+| **12. A snapshot exists before anything risky happens.** You install a bad update, pick yesterday in the boot menu, and work again. One snapshot a day, and one before each new driver. The last 7 daily ones stay | `snapshot` for going back. Missing: the automatic snapshot |
 | **13. You can repair Windows and keep today's work** | Missing |
 | **14. The USB stick can rescue a Windows that no longer starts** | Missing: break the boot files, start the stick, reach the desktop |
 
@@ -101,13 +101,6 @@ Each milestone ends with something that a command or a filled list can show. Sev
 ## Open decisions for Shaade
 
 Nothing here is decided. Until Shaade answers, the rules of today stay.
-
-### How many automatic snapshots stay?
-
-We want a snapshot before each update, and one each day. Each one holds on to old files, so the disk fills up.
-
-**How many do we keep?** *Recommendation:* the last 3 before an update or a driver, and the last 7 daily ones. The
-oldest goes when less than 10 percent of the disk is free.
 
 ### Which speed is good enough?
 
