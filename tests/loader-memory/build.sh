@@ -11,10 +11,10 @@ CACHE="$LAB/cache"
 FT="$CACHE/freetype-2.13.0" HB="$CACHE/harfbuzz-6.0.0"
 [ -d "$HB" ] || die "no HarfBuzz in $CACHE: run system/bootloader/build.sh first"
 
-sanitize=(-g -O1 -fsanitize=address,undefined -fno-sanitize=alignment,vptr,shift)
+sanitize=(-g -O1 -U_FORTIFY_SOURCE -fsanitize=address,undefined -fno-sanitize=alignment,vptr,shift)
 efi=(-isystem "$CACHE/gnu-efi-4.0.4/inc" -isystem "$CACHE/gnu-efi-4.0.4/inc/x86_64" "-I$OUT/src" "-I$ROOT/system/bootloader/libs")
 fonts=("-I$FT/include" "-I$HB/src" -DFT_CONFIG_OPTION_DISABLE_STREAM_SUPPORT)
-loader=(-std=c++20 -U_FORTIFY_SOURCE -ffreestanding -fshort-wchar -fno-exceptions -w "-D__stdcall=__attribute__((ms_abi))" -include "$HERE/stubs/prelude.h" "-I$HERE/stubs")
+loader=(-std=c++20 -ffreestanding -fshort-wchar -fno-exceptions -w "-D__stdcall=__attribute__((ms_abi))" -include "$HERE/stubs/prelude.h" "-I$HERE/stubs")
 
 # print.cpp and boot.cpp have stand-ins for parts of the C library. Here they would clash with the real ones.
 cp -r "$SRC" "$OUT/src"
@@ -24,7 +24,7 @@ sed -i -E 's/^void abort\(/void boot_abort(/; /^ *initialize_idt\(idt_pa\);/d' "
 sed -i '/^void print_string(/a test_log(s.data(), s.size());' "$OUT/src/menu/print.cpp"
 
 # The fonts' libraries never change, and HarfBuzz alone takes half a minute.
-LIBS="$CACHE/loader-memory-fonts"
+LIBS="$CACHE/loader-memory-fonts-$(sha256sum <"$HERE/build.sh" | cut -c1-12)"
 if [ ! -d "$LIBS" ]; then
     parts="$(mktemp -d -p "$CACHE" loader-memory-fonts.XXXX)"
     printf 'FT_USE_MODULE( %s )\n' 'FT_Module_Class, autofit_module_class' 'FT_Driver_ClassRec, tt_driver_class' \
