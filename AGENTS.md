@@ -50,7 +50,8 @@ All worktrees and all agents on a computer use the same `.lab` folder, in the ma
   `BUILD`, it takes the build without a name. Only give it a VM that you made, never `win11-btrfs`.
 - **Small disks:** put an overlay on a base VM, as `tools/lab/vm.sh run` does. Never copy a whole disk.
 - **Load:** at most 4 VMs at the same time, those of other agents included. More of them make tests fail for no real
-  reason. This counts them: `pgrep -fc '^qemu-system.*-name lab-'`. When 4 run, wait.
+  reason. `cargo wob test` and `cargo wob try` wait by themselves. Before you start a script yourself, count them:
+  `pgrep -fc '^qemu-system.*-name lab-'`. When 4 run, wait.
 - **Disk space:** on the maintainer's server, `.lab`, your scratch folder and the worktrees stay under 120 GB together.
   Check with `du -sh` before a large test. Over the limit, remove your own finished files. If that is not enough, say so.
 - **No backup:** `.lab` can be lost at any time, and git ignores it. Put a result worth keeping in the pull request.

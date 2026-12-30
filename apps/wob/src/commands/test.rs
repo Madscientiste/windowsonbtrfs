@@ -4,6 +4,7 @@ use clap::ValueEnum;
 use crate::{
     cli::TestArgs,
     event::Event,
+    lanes::Lane,
     project::{Layer, Project, Test},
     runner::Script,
     stop,
@@ -106,6 +107,11 @@ fn run_one(project: &Project, ui: &dyn Ui, test: &Test, args: &TestArgs) -> Resu
         )
     };
     script_args.extend_from_slice(&args.extra);
+    // The quick tests start no VM.
+    let _lane = match test.about.layer {
+        Layer::Quick => None,
+        _ => Some(Lane::wait(project, ui)?),
+    };
     Script::new(format!("test {}", test.name), script, script_args).run(project, ui)
 }
 

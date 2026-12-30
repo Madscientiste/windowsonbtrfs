@@ -3,7 +3,7 @@ use std::{fs, io, path::Path};
 use anyhow::{Context, Result};
 use tempfile::TempDir;
 
-use crate::{cli::TryArgs, event::Event, project::Project, runner::Script, ui::Ui};
+use crate::{cli::TryArgs, event::Event, lanes::Lane, project::Project, runner::Script, ui::Ui};
 
 /// Keeps what the script prints, and still fails when the script fails.
 const WRAPPER: &str = r#"param([string]$Out)
@@ -46,6 +46,7 @@ pub fn run(project: &Project, ui: &dyn Ui, args: &TryArgs) -> Result<bool> {
     vm.env.push(("RUN_DIR", run.to_string_lossy().into_owned()));
     vm.env
         .push(("DISK_DIR", disk.path().to_string_lossy().into_owned()));
+    let _lane = Lane::wait(project, ui)?;
     let finished = vm.run(project, ui)?;
 
     let out = run.join("out");
