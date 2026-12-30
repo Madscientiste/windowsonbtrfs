@@ -34,8 +34,6 @@ pub struct WindowsStart {
     pub clock: Option<DateTime>,
     /// It went on from hibernation. Our loader runs then too, but Windows writes no normal start.
     pub woke: bool,
-    /// False when the log begins in the middle of this start.
-    pub whole: bool,
     /// When Windows wrote its last event of this start.
     pub last: Timestamp,
     /// In the order in which Windows wrote them. The clock can be set back in between.
@@ -51,7 +49,6 @@ pub enum End {
     /// Windows stopped without a shutdown.
     Cut {
         power_button: bool,
-        during_shutdown: bool,
     },
     Hibernated,
     /// The newest start of a Windows that is off, without a shutdown at its end.
@@ -76,14 +73,12 @@ pub enum End {
 pub struct Crash {
     pub code: u32,
     pub parameters: Vec<String>,
-    /// The next start wrote nothing, so the crash can be from that one too.
-    pub shared: bool,
 }
 
 /// `running` says that the events come from the Windows that runs now.
 /// The oldest start comes first.
 pub fn put_together(loader: Vec<LoaderStart>, events: Vec<Event>, running: bool) -> Vec<Start> {
-    let mut starts = merge(loader, windows_starts(events));
+    let mut starts = merge(loader, windows_starts(events), running);
     set_times(&mut starts);
     let oldest_clock = starts.iter().find_map(|s| s.windows.as_ref()?.clock);
     let last = starts.iter().rposition(|s| s.windows.is_some());
@@ -100,7 +95,7 @@ pub fn put_together(loader: Vec<LoaderStart>, events: Vec<Event>, running: bool)
 }
 
 /// The last start tells how one before it ended. This finds out which one.
-fn give_back(starts: &mut [Start], mut report: End) {
+fn give_back(starts: &mut [Start], report: End) {
     let Some((teller, before)) = starts.split_last_mut() else {
         return;
     };
@@ -123,17 +118,32 @@ fn give_back(starts: &mut [Start], mut report: End) {
         return;
     }
     let last = before.iter().rposition(Start::reached_windows);
-    let silent = last.filter(|last| *last != windows);
     // When the older one has no end either, nobody knows which of the two it was.
-    let target = silent.filter(|_| before[windows].end != End::Unknown);
-    match &mut report {
-        End::Crashed(crash) => crash.shared = silent.is_some() && target.is_none(),
-        End::Cut {
-            during_shutdown, ..
-        } => *during_shutdown = target.is_none() && before[windows].end == End::Clean,
-        _ => {}
+    let known = before[windows].end != End::Unknown;
+    before[last.filter(|_| known).unwrap_or(windows)].end = report;
+}
+
+/// Can a start be missing between `i` and the one before it, or after the newest one? A start that never got to Windows
+/// is only in the log of our loader, which counts them all.
+pub fn can_miss(starts: &[Start], i: usize) -> bool {
+    let number = |start: &Start| Some(start.loader.as_ref()?.number);
+    let Some(start) = starts.get(i) else {
+        let last = starts.last().filter(|s| s.loader.is_none());
+        return last.is_some_and(|s| !matches!(s.end, End::Running | End::Damaged));
+    };
+    match number(start) {
+        None => true,
+        Some(1) => false,
+        Some(this) => starts[..i].iter().rev().find_map(number) != Some(this - 1),
     }
-    before[target.unwrap_or(windows)].end = report;
+}
+
+/// The next start of Windows only tells that one before it failed. That can be this one, or a later one without events.
+pub fn can_be_later(starts: &[Start], i: usize) -> bool {
+    let next = (i + 1..starts.len()).find(|&n| starts[n].windows.is_some());
+    let next = next.unwrap_or(starts.len());
+    (i + 1..=next).any(|n| can_miss(starts, n))
+        || starts[i + 1..next].iter().any(|s| s.end == End::NoTrace)
 }
 
 /// Inside a snapshot, the starts of the normal Windows have no events. That is no failure.
@@ -165,6 +175,12 @@ impl Start {
 
     fn is_snapshot(&self) -> bool {
         self.loader.as_ref().is_some_and(LoaderStart::is_snapshot)
+    }
+
+    /// Windows wrote that it shut down. The next start can still tell that this did not finish.
+    pub fn shut_down(&self) -> bool {
+        let windows = self.windows.as_ref();
+        windows.is_some_and(|w| last_word(&w.events) == Some(End::Clean))
     }
 
     pub fn went_well(&self) -> bool {
@@ -214,7 +230,7 @@ fn windows_starts(events: Vec<Event>) -> Vec<WindowsStart> {
     for (event, owner) in events.into_iter().zip(owner) {
         groups[owner].push(event);
     }
-    for (number, events) in groups.into_iter().enumerate() {
+    for events in groups {
         let first = events.iter().find(|e| is_first(e)).or(events.first());
         let (Some(first), Some(last)) = (first, events.last()) else {
             continue;
@@ -227,7 +243,6 @@ fn windows_starts(events: Vec<Event>) -> Vec<WindowsStart> {
             began: corrected.unwrap_or(first).time,
             clock: clock(normal, "EfiTime").or_else(|| clock(corrected, "CmosTime")),
             woke,
-            whole: number > 0,
             last: last.time,
             events,
         });
@@ -240,11 +255,12 @@ fn clock(event: Option<&Event>, field: &str) -> Option<DateTime> {
     event?.get(field)?.trim_end_matches('Z').parse().ok()
 }
 
-fn merge(loader: Vec<LoaderStart>, windows: Vec<WindowsStart>) -> Vec<Start> {
+fn merge(loader: Vec<LoaderStart>, windows: Vec<WindowsStart>, running: bool) -> Vec<Start> {
     let mut partner = vec![None; loader.len()];
     for (w, start) in windows.iter().enumerate() {
-        let mut fits =
-            (0..loader.len()).filter(|&l| partner[l].is_none() && same_start(&loader[l], start));
+        let newest = |l: usize| running && w + 1 == windows.len() && l + 1 == loader.len();
+        let mut fits = (0..loader.len())
+            .filter(|&l| partner[l].is_none() && same_start(&loader[l], start, newest(l)));
         if let Some(l) = fits.next_back() {
             partner[l] = Some(w);
         }
@@ -309,12 +325,16 @@ fn as_utc(time: DateTime) -> Option<Timestamp> {
     TimeZone::UTC.to_timestamp(time).ok()
 }
 
-fn same_start(loader: &LoaderStart, windows: &WindowsStart) -> bool {
+/// `newest` is for the last start of the loader and the Windows that runs now. These two belong together, unless Windows
+/// came so late that it must have been started in another way.
+fn same_start(loader: &LoaderStart, windows: &WindowsStart, newest: bool) -> bool {
+    let newest = newest && loader.end() == LoaderEnd::HandedOver;
     let (Some(from), Some(clock)) = (loader.time, windows.clock) else {
-        return false;
+        return newest;
     };
     let steps = loader.steps.last().map_or(0, |s| i64::from(s.at) / 100);
-    let latest = from.checked_add((steps + HAND_OVER_SECONDS).seconds());
+    let wait = if newest { 5 } else { 1 } * HAND_OVER_SECONDS;
+    let latest = from.checked_add((steps + wait).seconds());
     from <= clock && latest.is_ok_and(|latest| clock <= latest)
 }
 
@@ -381,7 +401,6 @@ fn bad_end(events: &[Event]) -> Option<End> {
     let held = field("LongPowerButtonPressDetected") == Some("true");
     Some(End::Cut {
         power_button: pressed || held,
-        during_shutdown: false,
     })
 }
 
@@ -393,7 +412,6 @@ fn crash_of_power_event(event: &Event) -> Option<Crash> {
     Some(Crash {
         code,
         parameters: parameters.map(str::to_owned).collect(),
-        shared: false,
     })
 }
 
@@ -408,7 +426,6 @@ fn crash_of_report(text: &str) -> Option<Crash> {
     Some(Crash {
         code,
         parameters: parameters.map(str::to_owned).collect(),
-        shared: false,
     })
 }
 

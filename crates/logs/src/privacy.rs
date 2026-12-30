@@ -100,17 +100,17 @@ impl Private {
 
 /// Control codes can colour or erase text in a terminal, and the others can make a text run backwards.
 fn changes_the_screen(c: char) -> bool {
-    c.is_control() || matches!(c, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
+    c.is_control()
+        || matches!(c, '\u{61c}' | '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
 }
 
 /// Windows Update names a driver as "Intel - Display - 31.0.101.21", which looks like an address.
 fn is_version(before: &str, word: &str) -> bool {
     let before = before.trim_start_matches('(').to_lowercase();
     let number = word.trim_matches(['(', ')']);
-    let home = ["192.168.", "169.254.", "127."];
-    ["-", "version", "update"].contains(&before.as_str())
-        && number.parse::<std::net::Ipv4Addr>().is_ok()
-        && !home.iter().any(|home| number.starts_with(home))
+    let public =
+        |ip: std::net::Ipv4Addr| !ip.is_private() && !ip.is_link_local() && !ip.is_loopback();
+    ["-", "version", "update"].contains(&before.as_str()) && number.parse().is_ok_and(public)
 }
 
 /// Finds a lowercase name in a text, whatever its case there.

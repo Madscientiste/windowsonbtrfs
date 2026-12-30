@@ -41,7 +41,7 @@ fn a_doubt_is_not_shown_as_ok() {
     assert!(
         screen
             .one(&report)
-            .starts_with("\n  [UNCLEAR]  Nothing went wrong in the last start that we can see.")
+            .starts_with("\n  [UNCLEAR]  The last start that we can see went well,")
     );
 }
 
