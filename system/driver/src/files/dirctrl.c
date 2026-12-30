@@ -80,7 +80,7 @@ ULONG get_reparse_tag_fcb(fcb* fcb) {
 
     if (fcb->type == BTRFS_FT_SYMLINK)
         return IO_REPARSE_TAG_SYMLINK;
-    else if (fcb->type == BTRFS_FT_DIR) {
+    else if (!reparse_in_data(fcb)) {
         if (!fcb->reparse_xattr.Buffer || fcb->reparse_xattr.Length < sizeof(ULONG))
             return 0;
 
@@ -879,8 +879,13 @@ static NTSTATUS query_reparse_list(device_extension* Vcb, fcb* fcb, ccb* ccb, PI
     if (length < sizeof(reparse_point_information))
         return STATUS_INFO_LENGTH_MISMATCH;
 
+    // The list is written under the tree lock, where a fault in the program's memory would stop Windows.
+    Status = lock_user_buffer(Irp, length, IoWriteAccess);
+    if (!NT_SUCCESS(Status))
+        return Status;
+
     out = map_user_buffer(Irp, NormalPagePriority);
-    if (Irp->MdlAddress && !out)
+    if (!out)
         return STATUS_INSUFFICIENT_RESOURCES;
 
     if (!ccb->reparse_entries) {
@@ -1111,9 +1116,13 @@ static NTSTATUS query_directory(PIRP Irp) {
 
     ccb->query_dir_offset = newoffset;
 
+    Status = lock_user_buffer(Irp, IrpSp->Parameters.QueryDirectory.Length, IoWriteAccess);
+    if (!NT_SUCCESS(Status))
+        goto end;
+
     buf = map_user_buffer(Irp, NormalPagePriority);
 
-    if (Irp->MdlAddress && !buf) {
+    if (!buf) {
         ERR("MmGetSystemAddressForMdlSafe returned NULL\n");
         Status = STATUS_INSUFFICIENT_RESOURCES;
         goto end;

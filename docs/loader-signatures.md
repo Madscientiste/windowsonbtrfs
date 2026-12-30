@@ -75,8 +75,8 @@ turns test mode on too, and a list of bad words can't keep up with seventy optio
 With Secure Boot on, the loader does the opposite. A word passes only when all of it is on a short list.
 The loader blanks every other word, and says so on the screen.
 
-- **The list:** `BASEVIDEO`, `BOOTLOG`, `CHECKSIGNATURES`, `NOGUIBOOT`, `NORESUME`, `SAFEBOOT:MINIMAL`,
-  `SAFEBOOT:NETWORK`, `SOS`, and `SUBVOL=` followed by a snapshot's number.
+- **The list:** `BASEVIDEO`, `BOOTLOG`, `CHECKSIGNATURES`, `MSLOADER`, `NOGUIBOOT`, `NORESUME`,
+  `SAFEBOOT:MINIMAL`, `SAFEBOOT:NETWORK`, `SOS`, and `SUBVOL=` followed by a snapshot's number.
 - **What is lost:** a harmless option that is not on the list is ignored too, such as `NOEXECUTE=OPTIN`.
   Quibble's own `KERNEL=`, `HAL=` and `DEBUGPORT=` are ignored as well. To allow one more option, add it
   to `safe_options` in `system/bootloader/src/signatures/sigcheck.cpp`.

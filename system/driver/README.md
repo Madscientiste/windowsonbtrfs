@@ -31,6 +31,8 @@ Harmstone, and our fixes from December 2026 are on top.
 - `reparse.c` and `fsrtl.c`: links.
 - `worker-thread.c`: reads and writes that wait on another thread, so the program can go on.
 - `pagefile.c`: a map of the page file.
+- `kernel-marks.c`: the `$KERNEL.` marks that code integrity and the app service set on a file. Windows
+  trusts them, so only the kernel sets one, and a change of the data drops it.
 - `txf.c`: undoes cancelled file transactions, which Windows uses to install its parts.
   [This page](../../docs/transactions.md) explains them.
 
@@ -48,6 +50,7 @@ Harmstone, and our fixes from December 2026 are on top.
 
 - `name-policy.c`: picks the name that a program hears when it asks for the file system.
 - `fsctl.c` and `devctrl.c`: special requests, to a file or to the disk.
+- `usn.c`: the few requests of the change journal that the app service needs, without keeping records.
 - `search.c`, `volume.c` and `pnp.c`: notice disks that come and go, and show them to Windows.
 - `refusals.c`: only for test builds with `DEFINE=LOG_REFUSALS`. The driver then writes each request that it
   refuses to the serial port, with the name of the program that asked. It shows what Windows misses.

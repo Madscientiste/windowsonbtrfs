@@ -1321,6 +1321,12 @@ static NTSTATUS __stdcall drv_set_volume_information(_In_ PDEVICE_OBJECT DeviceO
         goto end;
     }
 
+    // As NTFS: only a handle on the volume, which Windows opened for writing, changes the volume.
+    if (!IrpSp->FileObject || IrpSp->FileObject->FsContext != Vcb->volume_fcb) {
+        Status = STATUS_ACCESS_DENIED;
+        goto end;
+    }
+
     switch (IrpSp->Parameters.SetVolume.FsInformationClass) {
         case FileFsControlInformation:
             FIXME("STUB: FileFsControlInformation\n");
@@ -1328,6 +1334,13 @@ static NTSTATUS __stdcall drv_set_volume_information(_In_ PDEVICE_OBJECT DeviceO
 
         case FileFsLabelInformation:
             TRACE("FileFsLabelInformation\n");
+
+            if (IrpSp->Parameters.SetVolume.Length < offsetof(FILE_FS_LABEL_INFORMATION, VolumeLabel) ||
+                ((FILE_FS_LABEL_INFORMATION*)Irp->AssociatedIrp.SystemBuffer)->VolumeLabelLength >
+                IrpSp->Parameters.SetVolume.Length - offsetof(FILE_FS_LABEL_INFORMATION, VolumeLabel)) {
+                Status = STATUS_INVALID_PARAMETER;
+                break;
+            }
 
             Status = set_label(Vcb, Irp->AssociatedIrp.SystemBuffer);
             break;
@@ -5352,6 +5365,14 @@ static NTSTATUS __stdcall drv_file_system_control(_In_ PDEVICE_OBJECT DeviceObje
 
     Irp->IoStatus.Information = 0;
 
+    // \\.\Btrfs mounts volumes and forgets them. The requests about one volume need that volume's own device.
+    if (Vcb->type == VCB_TYPE_CONTROL && IrpSp->MinorFunction != IRP_MN_MOUNT_VOLUME &&
+        ((IrpSp->MinorFunction != IRP_MN_USER_FS_REQUEST && IrpSp->MinorFunction != IRP_MN_KERNEL_CALL) ||
+         IrpSp->Parameters.FileSystemControl.FsControlCode != FSCTL_INVALIDATE_VOLUMES)) {
+        Status = STATUS_INVALID_DEVICE_REQUEST;
+        goto end;
+    }
+
     switch (IrpSp->MinorFunction) {
         case IRP_MN_MOUNT_VOLUME:
             TRACE("IRP_MN_MOUNT_VOLUME\n");
@@ -5429,9 +5450,12 @@ static NTSTATUS __stdcall drv_lock_control(_In_ PDEVICE_OBJECT DeviceObject, _In
 
     TRACE("lock control\n");
 
-    if (!fcb) {
-        ERR("fcb was NULL\n");
+    if (!Vcb || Vcb->type != VCB_TYPE_FS || !fcb) {
         Status = STATUS_INVALID_PARAMETER;
+
+        Irp->IoStatus.Status = Status;
+        IoCompleteRequest(Irp, IO_NO_INCREMENT);
+
         goto exit;
     }
 
@@ -5735,8 +5759,7 @@ NTSTATUS check_file_name_valid(_In_ PUNICODE_STRING us, _In_ bool posix, _In_ bo
         return STATUS_OBJECT_NAME_INVALID;
 
     for (i = 0; i < us->Length / sizeof(WCHAR); i++) {
-        if (us->Buffer[i] == '/' || us->Buffer[i] == 0 ||
-            (!posix && (us->Buffer[i] == '/' || us->Buffer[i] == ':')) ||
+        if (us->Buffer[i] == '/' || us->Buffer[i] == '\\' || us->Buffer[i] == 0 || (!posix && us->Buffer[i] == ':') ||
             (!posix && !stream && (us->Buffer[i] == '<' || us->Buffer[i] == '>' || us->Buffer[i] == '"' ||
             us->Buffer[i] == '|' || us->Buffer[i] == '?' || us->Buffer[i] == '*' || (us->Buffer[i] >= 1 && us->Buffer[i] <= 31))))
             return STATUS_OBJECT_NAME_INVALID;
