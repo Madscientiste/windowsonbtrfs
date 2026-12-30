@@ -11,15 +11,17 @@ BASE="$LAB/vms/$VM"
 [ -f "$BASE/freeldr.ini" ] || die "$VM does not start from btrfs"
 RUN="${RUN_DIR:-$LAB/runs/$(date +%Y%m%d-%H%M%S)-$VM-loader-fault}"
 mkdir -p "$RUN/vm"
+name="fault-test-$$" # its own, or the build of another checkout gets in the way
 pid=
 cleanup() {
     [ -z "$pid" ] || ! kill -0 "$pid" 2>/dev/null || python3 -I "$ROOT/tools/lab/qmp.py" "$RUN/vm/qmp.sock" quit || true
-    rm -rf "$RUN/vm/disk.qcow2" "$RUN/vm/job.img" "$RUN/vm/vars.fd" "$RUN/vm/tpm" "$RUN/esp.raw" "$RUN/signed"
+    rm -rf "$RUN/vm/disk.qcow2" "$RUN/vm/job.img" "$RUN/vm/vars.fd" "$RUN/vm/tpm" "$RUN/esp.raw" "$RUN/signed" \
+        "$LAB/bootloader-$name" "$LAB/cache/bootloader-build-$name"
 }
 trap cleanup EXIT
 
-BUILD=fault-test DEFINE=TEST_FAULT=20 "$ROOT/system/bootloader/build.sh"
-loader="$LAB/bootloader-fault-test"
+BUILD="$name" DEFINE=TEST_FAULT=20 "$ROOT/system/bootloader/build.sh"
+loader="$LAB/bootloader-$name"
 if [ -e "$BASE/secure-boot" ]; then
     "$ROOT/tools/lab/sign-efi.sh" "$loader" "$RUN/signed"
     loader="$RUN/signed"
