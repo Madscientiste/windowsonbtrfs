@@ -200,7 +200,7 @@ def cut_first():
     lost = [problem for problem, _ in results if problem]
     # fsck.fat's words for space that no file uses. Anything else would be damage.
     harmless = r"\s*(Reclaimed \d+ unused clusters? \(\d+ bytes\)\.|Free cluster summary wrong .*|Auto-correcting\.|" \
-               r"FATs differ .*|Using first FAT\\.|Leaving filesystem unchanged\..*)?"
+               r"FATs differ .*|Using first FAT\.|Leaving filesystem unchanged\..*)?"
     bad = [line for problem in lost for line in problem.split("\n") if not re.fullmatch(harmless, line)]
     check(f"the first start: {len(results)} cuts, {len(lost)} only lost free space {bad[:3]}", len(results) > 40 and not bad)
 
@@ -219,7 +219,7 @@ def older(loader, to):
     data = open(loader, "rb").read()
     found = re.findall(rb"[0-9a-f]{7,}\+? \d{4}-\d\d-\d\d\0", data)
     assert len(found) == 1, found
-    open(to, "wb").write(data.replace(found[0], b"the older one".ljust(len(found[0]), b"\0")))
+    open(to, "wb").write(data.replace(found[0], b"the older one".ljust(len(found[0]), b".")))
 
 
 def count(name, ends, keys, spare=True, secure=None, signed=False):
@@ -261,7 +261,7 @@ def failed():
     said, new = count("failed", [GOOD, HANG], ["up", "ret"])
     check(f"the menu says: {said}", said == "The last start stopped before Windows at this step: linking file 47, btrfs.sys, to ntoskrnl.exe.")
     check("the last entry of the menu starts the older loader",
-          bootlog.steps(new[13])[-1] == "starting the older boot loader" and facts(new[14])["loader"] == "the older one")
+          bootlog.steps(new[13])[-1] == "starting the older boot loader" and facts(new[14])["loader"].startswith("the older one"))
     said, new = count("nobody", ["linking files", "linking files", "stopped: page fault at loader+12."], [])
     check(f"the menu says: {said}", said == "The last 3 starts stopped before Windows, the last one with this message: page fault at loader+12.")
     check("without a person, the new loader goes on", list(new) == [14] and bootlog.steps(new[14])[-1] == LAST)
@@ -280,7 +280,7 @@ def secure():
         said, new = count(f"secure-{signed}", [HANG], ["up", "ret"], secure=os.environ["SECURE_VARS"], signed=signed)
         on = facts(new[12])["secure boot"] == "on"
         if signed:
-            check("Secure Boot: a signed older loader starts", on and facts(new[13])["loader"] == "the older one")
+            check("Secure Boot: a signed older loader starts", on and facts(new[13])["loader"].startswith("the older one"))
         else:
             print("\n".join(new[12]))
             check("Secure Boot: an older loader without our signature is refused", on and list(new) == [12] and
