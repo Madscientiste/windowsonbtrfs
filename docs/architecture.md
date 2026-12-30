@@ -64,8 +64,8 @@ pass. The approval of this plan is not that go.
 - **The new driver leaves some things out.** It reads RAID5 and RAID6 when all disks are there, and never writes them,
   because [btrfs itself](https://btrfs.readthedocs.io/en/latest/Status.html) calls them unstable. It can't send a
   snapshot, run a full balance, or add and remove disks. Linux can do all of these.
-- **Until the core is in, today's driver gets fixes for bugs that can lose files, crash Windows, or turn `C:`
-  read-only.** Other bugs in it wait.
+- **Until the core is in, today's driver gets fixes for bugs that can lose files or turn `C:` read-only.**
+  Other bugs in it wait.
 - **No new features in the old save code from step 5 on.** Each one would be written twice. This also stops faster
   safe writes until the core has them. Features everywhere else go on.
 - **No step makes the driver more than 10 percent slower.** Five runs of `tests/benchmark` on the driver from before

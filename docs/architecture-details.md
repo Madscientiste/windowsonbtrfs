@@ -202,12 +202,14 @@ Each `File` has two numbers, because one is not enough:
 
 The rules:
 
-1. **C first writes out what Windows' cache still holds** of the file. Then the question notes both numbers.
+1. **C first writes out what Windows' cache still holds** of the file. If that fails, the program gets the error.
+   Then the question notes both numbers.
 2. **The path comes first.** When no save has the present name of the file, or of a folder above it, only a full save
    gives the answer.
 3. **The log notes the count when it reads the file,** under the file's lock. It keeps that count only after its last
-   flush. A write that comes in between isn't in the log, so it must not count.
-4. **The answer is yes** when the noted save has finished, or when the log kept the noted count or a higher one.
+   flush. A write that comes in between isn't in the log, so it must not count. A full save empties the log, and the
+   log then forgets all counts. A file that is closed and opened again counts from zero.
+4. **The answer is yes** when the noted save has reached `Saved`, or when the log kept the noted count or a higher one.
 5. **When the log can't hold a change,** such as a shorter file or a running transaction, it stores nothing of that
    file. A full save gives the answer.
 
