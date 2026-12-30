@@ -116,8 +116,8 @@ Windows, one after the other or at the same moment. Shaade asked for this on 30 
 
 ### 9. One timeline for each run
 
-Everything goes into one log with the same clock: each step of each test, the driver's messages, and what the host did,
-such as "power cut". It also holds the driver, the tests, their order and their random numbers.
+Everything goes into one log with the same clock. That is each step of each test, the driver's messages, and what the
+host did, such as "power cut". It also holds the driver, the tests, their order and their random numbers.
 
 ### 10. `wob replay RUN`: find what broke
 
@@ -144,6 +144,3 @@ An unclear result counts as "no".
 
 - **Saving a running Windows** and going on from there saves about 35 seconds for each start. But the old driver is
   inside, it hides mistakes at the start, and our QEMU 6.2 can't save its NVMe disk.
-
-`boot`, `start-features`, `secure-boot`, `backup-start`, `hibernate`, `snapshot`, `damaged-copies` and `failing-disk`
-need a real start each time. So does every test with `cut` or `asleep` in its name.
