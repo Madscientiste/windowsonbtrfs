@@ -88,10 +88,18 @@
 #define EA_EA "user.EA"
 #define EA_EA_HASH 0x8270dd43
 
+#define EA_KERNEL "trusted.EA"
+#define EA_KERNEL_HASH 0x72001093
+
 #define EA_CASE_SENSITIVE "user.casesensitive"
 #define EA_CASE_SENSITIVE_HASH 0x1a9d97d4
 
 #define EA_PROP_COMPRESSION "btrfs.compression"
+
+// The inode flags that chattr may change in Linux. The others belong to the file system.
+#define BTRFS_INODE_SETTABLE (BTRFS_INODE_NODATACOW | BTRFS_INODE_NOCOMPRESS | BTRFS_INODE_SYNC | BTRFS_INODE_IMMUTABLE | \
+                              BTRFS_INODE_APPEND | BTRFS_INODE_NODUMP | BTRFS_INODE_NOATIME | BTRFS_INODE_DIRSYNC | BTRFS_INODE_COMPRESS)
+#define BTRFS_INODE_KNOWN (0xfffULL | ((uint64_t)BTRFS_INODE_RO_VERITY << 32))
 #define EA_PROP_COMPRESSION_HASH 0x20ccdf69
 
 #define MAX_EXTENT_SIZE 0x8000000 // 128 MB
@@ -345,6 +353,10 @@ typedef struct _fcb {
     bool extents_changed;
     bool reparse_xattr_changed;
     bool ea_changed;
+    bool kernel_ea_on_disk;     // trusted.EA is on the disk
+    uint64_t kernel_ea_seq;     // the sequence in its stamp
+    bool write_counted;         // write_seq counts a cached write, so more writes may take the fast way
+    uint64_t write_seq;
     bool prop_compression_changed;
     bool xattrs_changed;
     bool created;
@@ -1356,15 +1368,24 @@ typedef struct {
     LIST_ENTRY list_entry;
 } ea_item;
 
-// Name in capitals. As on NTFS, $KERNEL. marks are trusted, so programs can't set them, and are told nothing.
-// $KERNEL.PURGE. marks must vanish when the file changes. We don't do that, so nobody can set those.
-static __inline bool ignore_ea(const ANSI_STRING* name, KPROCESSOR_MODE mode) {
-    static const char kernel[] = "$KERNEL.", purge[] = "$KERNEL.PURGE.";
+// in kernel-marks.c
+#define EA_USER 1   // a program's own attribute
+#define EA_KEPT 2   // a $KERNEL. mark
+#define EA_PURGE 4  // a $KERNEL.PURGE. mark, which goes when the data changes
+ULONG ea_kind(const char* name, ULONG len);
+ULONG ea_size(const ANSI_STRING* list);
+NTSTATUS ea_join(ANSI_STRING* out, const ANSI_STRING* a, ULONG akeep, const ANSI_STRING* b, ULONG bkeep);
+void ea_replace(fcb* fcb, ANSI_STRING* list);
+void purge_kernel_eas(fcb* fcb);
+uint64_t usn_journal_id(device_extension* Vcb, root* r);
+NTSTATUS load_user_eas(fcb* fcb, const uint8_t* data, USHORT len);
+NTSTATUS load_kernel_eas(fcb* fcb, const uint8_t* data, USHORT len);
+bool kernel_eas_need_save(fcb* fcb);
+NTSTATUS split_kernel_eas(fcb* fcb, ANSI_STRING* user, bool* own_user, ANSI_STRING* kernel);
 
-    if (name->Length >= sizeof(purge) - 1 && RtlCompareMemory(name->Buffer, purge, sizeof(purge) - 1) == sizeof(purge) - 1)
-        return true;
-
-    return mode != KernelMode && name->Length >= sizeof(kernel) - 1 && RtlCompareMemory(name->Buffer, kernel, sizeof(kernel) - 1) == sizeof(kernel) - 1;
+// As on NTFS, only the kernel may set a $KERNEL. mark. A program or a remote user is told nothing.
+static __inline bool ignore_ea(const ANSI_STRING* name, bool from_kernel) {
+    return !from_kernel && ea_kind(name->Buffer, name->Length) != EA_USER;
 }
 
 static const char lxuid[] = "$LXUID";
@@ -1483,6 +1504,7 @@ NTSTATUS __stdcall drv_directory_control(IN PDEVICE_OBJECT DeviceObject, IN PIRP
 
 ULONG get_reparse_tag(device_extension* Vcb, root* subvol, uint64_t inode, uint8_t type, ULONG atts, bool lxss, PIRP Irp);
 ULONG get_reparse_tag_fcb(fcb* fcb);
+bool reparse_in_data(fcb* fcb);
 
 // in security.c
 
@@ -1500,6 +1522,7 @@ void add_group_mapping(WCHAR* sidstring, ULONG sidstringlength, uint32_t gid);
 uint32_t sid_to_uid(PSID sid);
 NTSTATUS uid_to_sid(uint32_t uid, PSID* sid);
 NTSTATUS fcb_get_new_sd(fcb* fcb, file_ref* parfileref, ACCESS_STATE* as);
+bool sd_fits(device_extension* Vcb, PSECURITY_DESCRIPTOR sd);
 bool gid_has_sid(uint32_t gid, PSID sid);
 void find_gid(struct _fcb* fcb, struct _fcb* parfcb, PSECURITY_SUBJECT_CONTEXT subjcont);
 
@@ -1527,7 +1550,14 @@ NTSTATUS fileref_get_filename(file_ref* fileref, PUNICODE_STRING fn, USHORT* nam
 void insert_dir_child_into_hash_lists(fcb* fcb, dir_child* dc);
 void remove_dir_child_from_hash_lists(fcb* fcb, dir_child* dc);
 NTSTATUS duplicate_fcb(fcb* oldfcb, fcb** pfcb);
-NTSTATUS create_directory_fcb(device_extension* Vcb, root* r, fcb* parfcb, fcb** pfcb);
+NTSTATUS create_directory_fcb(device_extension* Vcb, root* r, fcb* parfcb, PSECURITY_SUBJECT_CONTEXT subjcont, fcb** pfcb);
+
+// A save writes an xattr as one item, and an item must fit in one tree node. Every way in that takes an xattr from a
+// caller asks this first: a save that fails sets the volume read-only.
+static inline bool xattr_fits(device_extension* Vcb, ULONG namelen, ULONG valuelen) {
+    return (uint64_t)namelen + valuelen + sizeof(struct btrfs_header) + sizeof(struct btrfs_item) + sizeof(struct btrfs_dir_item) <=
+           Vcb->superblock.nodesize;
+}
 NTSTATUS rename_in_same_directory(file_ref* fileref, ccb* ccb, file_ref* related, ANSI_STRING* utf8, UNICODE_STRING* fnus, PIRP Irp);
 NTSTATUS move_across_directories(file_ref* fileref, ccb* ccb, file_ref* related, ANSI_STRING* utf8, UNICODE_STRING* fnus, PIRP Irp);
 void add_fcb_to_subvol(_In_ _Requires_exclusive_lock_held_(_Curr_->Vcb->fcb_lock) fcb* fcb);
@@ -1535,7 +1565,8 @@ void remove_fcb_from_subvol(_In_ _Requires_exclusive_lock_held_(_Curr_->Vcb->fcb
 
 // in reparse.c
 NTSTATUS get_reparse_point(PFILE_OBJECT FileObject, void* buffer, DWORD buflen, ULONG_PTR* retlen);
-NTSTATUS set_reparse_point2(fcb* fcb, REPARSE_DATA_BUFFER* rdb, ULONG buflen, ccb* ccb, file_ref* fileref, PIRP Irp, LIST_ENTRY* rollback);
+NTSTATUS set_reparse_point2(fcb* fcb, REPARSE_DATA_BUFFER* rdb, ULONG buflen, ccb* ccb, file_ref* fileref, PIRP Irp, LIST_ENTRY* rollback, bool link);
+bool may_make_symlink(KPROCESSOR_MODE processor_mode);
 NTSTATUS set_reparse_point(PIRP Irp);
 NTSTATUS delete_reparse_point(PIRP Irp);
 
@@ -1570,10 +1601,16 @@ uint32_t inherit_mode(fcb* parfcb, bool is_dir);
 // in linux-rules.c
 NTSTATUS linux_rules_acl(fcb* fcb, ACL* dacl, PSID owner, PSID group, ACL** out);
 void linux_rules_changed(fcb* fcb);
+bool linux_root(KPROCESSOR_MODE processor_mode);
+bool may_act_as(PSECURITY_SUBJECT_CONTEXT subjcont);
+NTSTATUS capture_caller(PSECURITY_SUBJECT_CONTEXT subjcont);
+bool linux_owner(fcb* fcb, KPROCESSOR_MODE processor_mode);
+NTSTATUS linux_change_allowed(fcb* fcb, ACCESS_MASK access, KPROCESSOR_MODE processor_mode, uint32_t uid, uint32_t gid, uint32_t mode);
 NTSTATUS copy_folder_rules(file_ref* fileref, SECURITY_DESCRIPTOR** out) __attribute__((nonnull(1,2)));
 NTSTATUS current_linux_rules(file_ref* fileref, PIRP Irp);
 void remember_identity(file_ref* fileref);
-void inherit_identity(fcb* fcb, struct _fcb* parent, PUNICODE_STRING name, struct _fcb* replaced, bool keep_sd);
+void inherit_identity(fcb* fcb, struct _fcb* parent, PUNICODE_STRING name, struct _fcb* replaced, bool keep_sd,
+                      KPROCESSOR_MODE processor_mode);
 file_ref* create_fileref(device_extension* Vcb);
 NTSTATUS open_fileref_by_inode(_Requires_exclusive_lock_held_(_Curr_->fcb_lock) device_extension* Vcb, root* subvol, uint64_t inode, file_ref** pfr, PIRP Irp);
 NTSTATUS fcb_load_csums(_Requires_lock_held_(_Curr_->tree_lock) device_extension* Vcb, fcb* fcb, PIRP Irp);
@@ -1586,6 +1623,17 @@ void flush_subvol_fcbs(root* subvol);
 NTSTATUS copy_boot_snapshot(device_extension* Vcb, root* snapshot, root** copy, PIRP Irp);
 bool fcb_is_inline(fcb* fcb);
 NTSTATUS dismount_volume(device_extension* Vcb, bool shutdown, PIRP Irp);
+void copy_guarded(void* to, const void* from, SIZE_T len);
+NTSTATUS capture_buffer(PIRP Irp, const void* from, ULONG len, bool probe, void** out);
+NTSTATUS return_buffer(PIRP Irp, void* to, const void* from, ULONG len, bool probe);
+NTSTATUS lock_user_buffer(PIRP Irp, ULONG len, LOCK_OPERATION op);
+NTSTATUS answer_start(ULONG* len, void** buf);
+
+// in usn.c
+NTSTATUS usn_request(PIRP Irp, uint32_t code);
+void count_cached_write(fcb* fcb, file_ref* fileref);
+bool cached_write_counted(fcb* fcb, ccb* ccb);
+NTSTATUS answer_end(PIRP Irp, void* buf, ULONG len, NTSTATUS Status);
 NTSTATUS drop_volume(device_extension* Vcb, PVPB newvpb, PIRP Irp);
 
 // in flushthread.c
@@ -1857,9 +1905,7 @@ static __inline FAST_IO_POSSIBLE fast_io_possible(fcb* fcb) {
     if (!FsRtlOplockIsFastIoPossible(fcb_oplock(fcb)))
         return FastIoIsNotPossible;
 
-    if (!FsRtlAreThereCurrentFileLocks(&fcb->lock) && !fcb->Vcb->readonly)
-        return FastIoIsPossible;
-
+    // So each fast write asks fast_io_check_if_possible, which keeps the file's number up to date.
     return FastIoIsQuestionable;
 }
 

@@ -24,6 +24,13 @@ typedef struct {
     char name[1];
 } REPARSE_DATA_BUFFER_LX_SYMLINK;
 
+// A reparse point is kept as an xattr, so that the data of the file stays its own, as on NTFS. Older versions kept the
+// reparse point of a file as its data, and such a file still reads the same.
+bool reparse_in_data(fcb* fcb) {
+    return fcb->type == BTRFS_FT_REG_FILE && fcb->atts & FILE_ATTRIBUTE_REPARSE_POINT &&
+           (!fcb->reparse_xattr.Buffer || fcb->reparse_xattr.Length == 0);
+}
+
 NTSTATUS get_reparse_point(PFILE_OBJECT FileObject, void* buffer, DWORD buflen, ULONG_PTR* retlen) {
     USHORT subnamelen, printnamelen, i;
     ULONG stringlen;
@@ -140,17 +147,18 @@ NTSTATUS get_reparse_point(PFILE_OBJECT FileObject, void* buffer, DWORD buflen, 
 
         Status = STATUS_SUCCESS;
     } else if (fcb->atts & FILE_ATTRIBUTE_REPARSE_POINT) {
-        if (fcb->type == BTRFS_FT_REG_FILE) {
+        if (reparse_in_data(fcb)) {
             ULONG len;
 
             Status = read_file(fcb, buffer, 0, buflen, &len, NULL);
 
             if (!NT_SUCCESS(Status)) {
                 ERR("read_file returned %08lx\n", Status);
-            }
+            } else if (len < fcb->inode_item.size)
+                Status = STATUS_BUFFER_OVERFLOW;
 
             *retlen = len;
-        } else if (fcb->type == BTRFS_FT_DIR) {
+        } else if (fcb->type == BTRFS_FT_DIR || fcb->type == BTRFS_FT_REG_FILE) {
             if (!fcb->reparse_xattr.Buffer || fcb->reparse_xattr.Length < sizeof(ULONG)) {
                 Status = STATUS_NOT_A_REPARSE_POINT;
                 goto end;
@@ -283,6 +291,7 @@ static NTSTATUS set_symlink(PIRP Irp, file_ref* fileref, fcb* fcb, ccb* ccb, REP
     KeQuerySystemTime(&time);
     win_time_to_unix(time, &now);
 
+    purge_kernel_eas(fcb);
     fcb->inode_item.transid = fcb->Vcb->superblock.generation;
     fcb->inode_item.sequence++;
 
@@ -304,7 +313,44 @@ static NTSTATUS set_symlink(PIRP Irp, file_ref* fileref, fcb* fcb, ccb* ccb, REP
     return Status;
 }
 
-NTSTATUS set_reparse_point2(fcb* fcb, REPARSE_DATA_BUFFER* rdb, ULONG buflen, ccb* ccb, file_ref* fileref, PIRP Irp, LIST_ENTRY* rollback) {
+// NTFS lets a program make a symbolic link without the privilege in Developer Mode, which it reads from here.
+static bool developer_mode() {
+    static const WCHAR key[] = L"\\Registry\\Machine\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\AppModelUnlock";
+    static const WCHAR value[] = L"AllowDevelopmentWithoutDevLicense";
+    UNICODE_STRING us;
+    OBJECT_ATTRIBUTES oa;
+    HANDLE h;
+    uint8_t buf[sizeof(KEY_VALUE_PARTIAL_INFORMATION) + sizeof(uint32_t)];
+    KEY_VALUE_PARTIAL_INFORMATION* kvpi = (KEY_VALUE_PARTIAL_INFORMATION*)buf;
+    ULONG len;
+    bool on = false;
+
+    us.Buffer = (WCHAR*)key;
+    us.Length = us.MaximumLength = sizeof(key) - sizeof(WCHAR);
+    InitializeObjectAttributes(&oa, &us, OBJ_KERNEL_HANDLE | OBJ_CASE_INSENSITIVE, NULL, NULL);
+
+    if (!NT_SUCCESS(ZwOpenKey(&h, KEY_QUERY_VALUE, &oa)))
+        return false;
+
+    us.Buffer = (WCHAR*)value;
+    us.Length = us.MaximumLength = sizeof(value) - sizeof(WCHAR);
+
+    if (NT_SUCCESS(ZwQueryValueKey(h, &us, KeyValuePartialInformation, kvpi, sizeof(buf), &len)) &&
+        kvpi->Type == REG_DWORD && kvpi->DataLength == sizeof(uint32_t))
+        on = *(uint32_t*)kvpi->Data != 0;
+
+    ZwClose(h);
+
+    return on;
+}
+
+// As NTFS: a backup program restores links with its SeRestorePrivilege alone.
+bool may_make_symlink(KPROCESSOR_MODE processor_mode) {
+    return processor_mode == KernelMode || SeSinglePrivilegeCheck(RtlConvertLongToLuid(SE_RESTORE_PRIVILEGE), processor_mode) ||
+           SeSinglePrivilegeCheck(RtlConvertLongToLuid(SE_CREATE_SYMBOLIC_LINK_PRIVILEGE), processor_mode) || developer_mode();
+}
+
+NTSTATUS set_reparse_point2(fcb* fcb, REPARSE_DATA_BUFFER* rdb, ULONG buflen, ccb* ccb, file_ref* fileref, PIRP Irp, LIST_ENTRY* rollback, bool link) {
     NTSTATUS Status;
     ULONG tag;
 
@@ -338,7 +384,7 @@ NTSTATUS set_reparse_point2(fcb* fcb, REPARSE_DATA_BUFFER* rdb, ULONG buflen, cc
     if (tag == IO_REPARSE_TAG_MOUNT_POINT && fcb->type != BTRFS_FT_DIR)
         return STATUS_NOT_A_DIRECTORY;
 
-    if (fcb->type == BTRFS_FT_REG_FILE &&
+    if (link && fcb->type == BTRFS_FT_REG_FILE &&
         ((tag == IO_REPARSE_TAG_SYMLINK && rdb->SymbolicLinkReparseBuffer.Flags & SYMLINK_FLAG_RELATIVE) || tag == IO_REPARSE_TAG_LX_SYMLINK)) {
         Status = set_symlink(Irp, fileref, fcb, ccb, rdb, buflen, rollback);
         if (!NT_SUCCESS(Status))
@@ -346,47 +392,41 @@ NTSTATUS set_reparse_point2(fcb* fcb, REPARSE_DATA_BUFFER* rdb, ULONG buflen, cc
 
         fcb->atts |= FILE_ATTRIBUTE_REPARSE_POINT;
     } else {
-        LARGE_INTEGER offset, time;
+        LARGE_INTEGER time;
         struct btrfs_timespec now;
+        ANSI_STRING buf;
 
-        if (fcb->type == BTRFS_FT_DIR || fcb->type == BTRFS_FT_CHRDEV || fcb->type == BTRFS_FT_BLKDEV) { // store as xattr
-            ANSI_STRING buf;
+        // NTFS takes 16 KB. Kept as an xattr, a reparse point has a little less, and nothing larger is taken.
+        if (!xattr_fits(fcb->Vcb, sizeof(EA_REPARSE) - 1, buflen))
+            return STATUS_IO_REPARSE_DATA_INVALID;
 
-            buf.Buffer = ExAllocatePoolWithTag(PagedPool, buflen, ALLOC_TAG);
-            if (!buf.Buffer) {
-                ERR("out of memory\n");
-                return STATUS_INSUFFICIENT_RESOURCES;
-            }
-            buf.Length = buf.MaximumLength = (uint16_t)buflen;
-
-            if (fcb->reparse_xattr.Buffer)
-                ExFreePool(fcb->reparse_xattr.Buffer);
-
-            fcb->reparse_xattr = buf;
-            RtlCopyMemory(buf.Buffer, rdb, buflen);
-
-            fcb->reparse_xattr_changed = true;
-
-            Status = STATUS_SUCCESS;
-        } else { // otherwise, store as file data
+        if (reparse_in_data(fcb)) {
             Status = truncate_file(fcb, 0, Irp, rollback);
             if (!NT_SUCCESS(Status)) {
                 ERR("truncate_file returned %08lx\n", Status);
                 return Status;
             }
-
-            offset.QuadPart = 0;
-
-            Status = write_file2(fcb->Vcb, Irp, offset, rdb, &buflen, false, true, true, false, false, rollback);
-            if (!NT_SUCCESS(Status)) {
-                ERR("write_file2 returned %08lx\n", Status);
-                return Status;
-            }
         }
+
+        buf.Buffer = ExAllocatePoolWithTag(PagedPool, buflen, ALLOC_TAG);
+        if (!buf.Buffer) {
+            ERR("out of memory\n");
+            return STATUS_INSUFFICIENT_RESOURCES;
+        }
+        buf.Length = buf.MaximumLength = (uint16_t)buflen;
+
+        if (fcb->reparse_xattr.Buffer)
+            ExFreePool(fcb->reparse_xattr.Buffer);
+
+        fcb->reparse_xattr = buf;
+        RtlCopyMemory(buf.Buffer, rdb, buflen);
+
+        fcb->reparse_xattr_changed = true;
 
         KeQuerySystemTime(&time);
         win_time_to_unix(time, &now);
 
+        purge_kernel_eas(fcb);
         fcb->inode_item.transid = fcb->Vcb->superblock.generation;
         fcb->inode_item.sequence++;
 
@@ -420,6 +460,7 @@ NTSTATUS set_reparse_point(PIRP Irp) {
     ccb* ccb;
     file_ref* fileref;
     LIST_ENTRY rollback;
+    bool link;
 
     TRACE("(%p)\n", Irp);
 
@@ -459,10 +500,17 @@ NTSTATUS set_reparse_point(PIRP Irp) {
         fcb = fileref->fcb;
     }
 
+    // A Linux symbolic link is also one for Windows here. Without the right to make links, it stays a plain
+    // reparse point, which Windows does not follow, as on NTFS.
+    link = may_make_symlink(Irp->RequestorMode);
+
+    if (!link && buflen >= sizeof(ULONG) && rdb->ReparseTag == IO_REPARSE_TAG_SYMLINK)
+        return STATUS_PRIVILEGE_NOT_HELD;
+
     ExAcquireResourceSharedLite(&fcb->Vcb->tree_lock, true);
     ExAcquireResourceExclusiveLite(fcb->Header.Resource, true);
 
-    Status = set_reparse_point2(fcb, rdb, buflen, ccb, fileref, Irp, &rollback);
+    Status = set_reparse_point2(fcb, rdb, buflen, ccb, fileref, Irp, &rollback, link);
     if (!NT_SUCCESS(Status)) {
         ERR("set_reparse_point2 returned %08lx\n", Status);
         goto end;
@@ -562,6 +610,7 @@ NTSTATUS delete_reparse_point(PIRP Irp) {
         KeQuerySystemTime(&time);
         win_time_to_unix(time, &now);
 
+        purge_kernel_eas(fileref->fcb);
         fileref->fcb->type = BTRFS_FT_REG_FILE;
         fileref->fcb->inode_item.mode &= ~__S_IFLNK;
         fileref->fcb->inode_item.mode |= __S_IFREG;
@@ -587,43 +636,28 @@ NTSTATUS delete_reparse_point(PIRP Irp) {
 
         fileref->fcb->subvol->root_item.ctransid = fcb->Vcb->superblock.generation;
         fileref->fcb->subvol->root_item.ctime = now;
-    } else if (fcb->type == BTRFS_FT_REG_FILE) {
+    } else {
         LARGE_INTEGER time;
         struct btrfs_timespec now;
 
-        // FIXME - do we need to check that the reparse tags match?
-
-        Status = truncate_file(fcb, 0, Irp, &rollback);
-        if (!NT_SUCCESS(Status)) {
-            ERR("truncate_file returned %08lx\n", Status);
+        // As on NTFS: only the reparse point that is there, of the tag the caller names.
+        if (!(fcb->atts & FILE_ATTRIBUTE_REPARSE_POINT)) {
+            Status = STATUS_NOT_A_REPARSE_POINT;
             goto end;
         }
 
-        fcb->atts &= ~FILE_ATTRIBUTE_REPARSE_POINT;
-        fcb->atts_changed = true;
+        if (get_reparse_tag_fcb(fcb) != rdb->ReparseTag) {
+            Status = STATUS_IO_REPARSE_TAG_MISMATCH;
+            goto end;
+        }
 
-        KeQuerySystemTime(&time);
-        win_time_to_unix(time, &now);
-
-        fcb->inode_item.transid = fcb->Vcb->superblock.generation;
-        fcb->inode_item.sequence++;
-
-        if (!ccb->user_set_change_time)
-            fcb->inode_item.ctime = now;
-
-        if (!ccb->user_set_write_time)
-            fcb->inode_item.mtime = now;
-
-        fcb->inode_item_changed = true;
-        mark_fcb_dirty(fcb);
-
-        fcb->subvol->root_item.ctransid = fcb->Vcb->superblock.generation;
-        fcb->subvol->root_item.ctime = now;
-    } else if (fcb->type == BTRFS_FT_DIR) {
-        LARGE_INTEGER time;
-        struct btrfs_timespec now;
-
-        // FIXME - do we need to check that the reparse tags match?
+        if (reparse_in_data(fcb)) {
+            Status = truncate_file(fcb, 0, Irp, &rollback);
+            if (!NT_SUCCESS(Status)) {
+                ERR("truncate_file returned %08lx\n", Status);
+                goto end;
+            }
+        }
 
         fcb->atts &= ~FILE_ATTRIBUTE_REPARSE_POINT;
         fcb->atts_changed = true;
@@ -631,6 +665,7 @@ NTSTATUS delete_reparse_point(PIRP Irp) {
         if (fcb->reparse_xattr.Buffer) {
             ExFreePool(fcb->reparse_xattr.Buffer);
             fcb->reparse_xattr.Buffer = NULL;
+            fcb->reparse_xattr.Length = fcb->reparse_xattr.MaximumLength = 0;
         }
 
         fcb->reparse_xattr_changed = true;
@@ -638,6 +673,7 @@ NTSTATUS delete_reparse_point(PIRP Irp) {
         KeQuerySystemTime(&time);
         win_time_to_unix(time, &now);
 
+        purge_kernel_eas(fcb);
         fcb->inode_item.transid = fcb->Vcb->superblock.generation;
         fcb->inode_item.sequence++;
 
@@ -652,10 +688,6 @@ NTSTATUS delete_reparse_point(PIRP Irp) {
 
         fcb->subvol->root_item.ctransid = fcb->Vcb->superblock.generation;
         fcb->subvol->root_item.ctime = now;
-    } else {
-        ERR("unsupported file type %u\n", fcb->type);
-        Status = STATUS_INVALID_PARAMETER;
-        goto end;
     }
 
     Status = STATUS_SUCCESS;
