@@ -34,6 +34,18 @@ impl Plain {
         }
     }
 
+    fn details(block: &mut String, lines: &[String], log: &str, rerun: Option<&str>) {
+        for line in lines {
+            let _ = writeln!(block, "  {line}");
+        }
+        if !log.is_empty() {
+            let _ = writeln!(block, "  log: {log}");
+        }
+        if let Some(cmd) = rerun {
+            let _ = writeln!(block, "  again: {cmd}");
+        }
+    }
+
     fn dump_pending(&self) {
         let pending: Vec<_> = self.tasks.lock().unwrap().drain().collect();
         if pending.is_empty() {
@@ -42,15 +54,7 @@ impl Plain {
         let mut block = String::new();
         for (log, (task, rerun, lines)) in pending {
             let _ = writeln!(block, "{task}: interrupted");
-            for line in lines {
-                let _ = writeln!(block, "  {line}");
-            }
-            if !log.is_empty() {
-                let _ = writeln!(block, "  log: {log}");
-            }
-            if let Some(cmd) = rerun {
-                let _ = writeln!(block, "  again: {cmd}");
-            }
+            Self::details(&mut block, &lines, &log, rerun.as_deref());
         }
         Self::write_stdout(&block);
     }
@@ -106,13 +110,7 @@ impl Ui for Plain {
                     let _ = writeln!(block, "{task}: passed in {time} (log: {log})");
                 } else {
                     let _ = writeln!(block, "{task}: FAILED in {time}");
-                    for line in lines {
-                        let _ = writeln!(block, "  {line}");
-                    }
-                    let _ = writeln!(block, "  log: {log}");
-                    if let Some(cmd) = rerun {
-                        let _ = writeln!(block, "  again: {cmd}");
-                    }
+                    Self::details(&mut block, &lines, log, *rerun);
                 }
                 Self::write_stdout(&block);
             }
@@ -140,7 +138,8 @@ impl Ui for Plain {
                 Self::write_stdout(&format!("\n{}\n", body.join("\n")));
             }
             Event::Verdict(report) => {
-                Self::write_stdout(&format!("{}\n", report.lines().join("\n")))
+                let lines: Vec<_> = report.lines().iter().map(|l| Self::clean(l)).collect();
+                Self::write_stdout(&format!("{}\n", lines.join("\n")));
             }
             Event::Summary { ok, message } => Self::write_stdout(&format!(
                 "{}  {message}\n",
