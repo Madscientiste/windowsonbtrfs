@@ -98,6 +98,18 @@ them again.
 - **Risk:** programs that an old driver installed can carry its mistakes. So the test from an empty Windows stays,
   before a release.
 
+### 8. `wob test --together`: several tests in one Windows
+
+Starting Windows costs more than many tests. So the tests that only need a running Windows share one, one after the
+other. At the end, one disk check covers them all. Shaade asked for this on 30 December 2026.
+
+- **Each test says if it can share,** in its `test.toml`. One that cuts the power, sleeps, breaks a disk or changes how
+  Windows starts keeps its own VM.
+- **A failure is never blamed on the wrong test.** Each test that failed, or that didn't run because Windows stopped,
+  runs again alone in a fresh Windows. Both results are shown. A failed disk check runs all of them again alone.
+- **One test alone stays easy:** `wob test NAME` runs only that one, as today.
+- **Risk:** a test can pass only because of what another one left. So the full run before a release gives each its own VM.
+
 ## Three experiments first
 
 An unclear result counts as "no".
@@ -112,7 +124,6 @@ An unclear result counts as "no".
 
 - **Saving a running Windows** and going on from there saves about 35 seconds for each start. But the old driver is
   inside, it hides mistakes at the start, and our QEMU 6.2 can't save its NVMe disk.
-- **Several tests in one start** save 2 to 5 minutes in all. It is only honest when a test leaves nothing behind.
 
 `boot`, `start-features`, `secure-boot`, `backup-start`, `hibernate`, `snapshot`, `damaged-copies` and `failing-disk`
 need a real start each time. So does every test with `cut` or `asleep` in its name.
