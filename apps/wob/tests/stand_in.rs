@@ -525,3 +525,126 @@ fn nothing_starts_on_a_full_computer() {
         assert!(text.contains("over the limit of 0 GB"), "{text}");
     }
 }
+
+#[test]
+fn piped_output_keeps_logs_benchmarks_errors_and_quoted_rerun() {
+    let repository = Repository::new();
+    let mode = fs::Permissions::from_mode(0o755);
+    repository.write(
+        "tests/bench/test.toml",
+        "summary = \"Speed\"\nlayer = \"speed\"\nargs = []\n",
+    );
+    repository.write(
+        "tests/bench/test.sh",
+        "#!/usr/bin/env bash\necho 'NTFS 100 MB/s'\n",
+    );
+    fs::set_permissions(repository.path().join("tests/bench/test.sh"), mode.clone()).unwrap();
+    let (code, text) = repository.wob(&["test", "bench"]);
+    assert_eq!(code, Some(0), "{text}");
+    assert!(
+        text.contains("test bench: started (log:") && text.contains("NTFS 100 MB/s"),
+        "{text}"
+    );
+
+    repository.write(
+        "tests/lost/test.toml",
+        "summary = \"Lost\"\nlayer = \"quick\"\nargs = []\n",
+    );
+    repository.write("tests/lost/test.sh", "#!/usr/bin/env bash\nmkdir -p \"$RUN_DIR/vm\"\ntouch \"$RUN_DIR/vm/disk.qcow2\"\nchmod 555 \"$RUN_DIR/vm\"\necho 'FAIL: real reason'\nexit 1\n");
+    fs::set_permissions(repository.path().join("tests/lost/test.sh"), mode).unwrap();
+    let (code, text) = repository.wob(&["test", "lost", "--once"]);
+    assert_eq!(code, Some(2), "{text}");
+    assert!(
+        text.contains("FAIL: real reason"),
+        "complaint lost on cleanup error: {text}"
+    );
+    for entry in fs::read_dir(repository.path().join(".lab/runs")).unwrap() {
+        let vm = entry.unwrap().path().join("vm");
+        if vm.is_dir() {
+            let _ = fs::set_permissions(vm, fs::Permissions::from_mode(0o755));
+        }
+    }
+
+    let (code, text) = repository.wob(&["test", "fix", "--once", "--", "two words", "$(x)"]);
+    assert_eq!(code, Some(1), "{text}");
+    assert!(
+        text.contains("again: cargo wob test fix -- 'two words' '$(x)'"),
+        "{text}"
+    );
+}
+
+#[test]
+fn tty_shows_output_without_stderr_and_falls_back_on_dumb_term() {
+    let repository = Repository::new();
+    let bin = env!("CARGO_BIN_EXE_wob");
+    let run = |term: &str, redir: &str| {
+        let cmd = format!("'{bin}' test other {redir}");
+        let out = Command::new("script")
+            .args(["-qec", &cmd, "/dev/null"])
+            .current_dir(repository.path())
+            .env("TERM", term)
+            .env("NO_COLOR", "1")
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{out:?}");
+        String::from_utf8_lossy(&out.stdout).into_owned()
+    };
+    let no_stderr = run("xterm-256color", "2>/dev/null");
+    assert!(
+        no_stderr.contains("[PASS]") && no_stderr.contains("test other"),
+        "expected rich output on stdout with stderr=/dev/null: {no_stderr:?}"
+    );
+    let dumb = run("dumb", "");
+    assert!(
+        dumb.contains("test other: started (log:") && dumb.contains("test other: passed"),
+        "expected plain fallback on TERM=dumb: {dumb:?}"
+    );
+}
+
+#[test]
+fn piped_jobs_do_not_interleave_failure_blocks() {
+    let repository = Repository::new();
+    let mode = fs::Permissions::from_mode(0o755);
+    for i in 1..=4 {
+        let name = format!("mix{i}");
+        repository.write(
+            &format!("tests/{name}/test.toml"),
+            "summary = \"Mix\"\nlayer = \"damage\"\nargs = []\n",
+        );
+        let script = format!(
+            "#!/usr/bin/env bash\nfor n in $(seq 1 200); do echo \"TAG={name} line $n\"; done\nexit 1\n"
+        );
+        repository.write(&format!("tests/{name}/test.sh"), &script);
+        fs::set_permissions(
+            repository.path().join(format!("tests/{name}/test.sh")),
+            mode.clone(),
+        )
+        .unwrap();
+    }
+    let (code, text) = repository.wob(&["test", "--layer", "damage", "--jobs", "4", "--once"]);
+    assert_eq!(code, Some(1), "{text}");
+    let mut current: Option<&str> = None;
+    let mut seen = 0;
+    for line in text.lines() {
+        if let Some(rest) = line.strip_prefix("test ")
+            && let Some((name, _)) = rest.split_once(": FAILED")
+        {
+            assert!(
+                current.is_none(),
+                "nested failure block for {name} inside {current:?}"
+            );
+            current = Some(name);
+            seen += 1;
+        } else if let Some(name) = current {
+            if line.starts_with("  again:") {
+                current = None;
+            } else if let Some(tag) = line.trim().strip_prefix("TAG=") {
+                assert!(
+                    tag.starts_with(&format!("{name} ")),
+                    "interleaved line {line:?} inside block for {name}"
+                );
+            }
+        }
+    }
+    assert_eq!(seen, 4, "expected 4 failure blocks in:\n{text}");
+}

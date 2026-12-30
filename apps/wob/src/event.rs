@@ -9,6 +9,7 @@ use crate::verdict::Report;
 pub enum Event<'a> {
     Started {
         task: &'a str,
+        log: &'a str,
     },
     Output {
         task: &'a str,
