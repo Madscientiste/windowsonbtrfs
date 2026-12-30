@@ -29,6 +29,16 @@ file's kernel marks are not saved when they need more than one tree node, about 
 
 ## Packages installed with an older driver
 
-Those packages were flagged at install, and the new driver doesn't change that by itself. With internet, the Store
-repairs them on its own: in a test, it repaired 25 of 49 in 16 minutes, and `winget` worked again. Without internet,
-we found no way to repair them in place.
+Those packages were flagged at install, and the new driver doesn't change that by itself. Alone, the Store repairs
+only part of them: in a test, it stopped at 15 of 49 still flagged, because those used flagged frameworks.
+
+After the driver update and a restart, run this once as an administrator, with internet:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File tools\repair-store-apps.ps1
+```
+
+It checks each flagged package against the hashes in its `AppxBlockMap.xml`, and clears the flag when all files match.
+Then it asks the Store for updates and waits for them. A test with 49 flagged packages took 34 minutes. All
+46 checked packages matched, the Store installed 44 updates, and no package stayed flagged. Notepad, Calculator and
+the Store started. Without internet, the flags are cleared, but an app may still refuse to start.
