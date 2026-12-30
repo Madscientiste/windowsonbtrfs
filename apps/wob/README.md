@@ -14,9 +14,13 @@ cargo wob try -c 'Get-Volume'   # run a line of PowerShell in a throwaway Window
 cargo wob vm list
 ```
 
-**When 4 VMs run already:** a test waits for its turn, because more VMs at once make tests fail for no real reason. VMs that
-were started without `wob` count too. The first in line gets the next free place. A test has one place, also when it starts
-several of the small Linux VMs of `tools/lab/linux-vm.sh` at once, as `hard-cut` does: those extra ones do not count. `VNC=20` in front of a command gives its VM a screen number of 20 or higher.
+**When 4 VMs run already:** a test waits for its turn, because more VMs at once make tests fail for no real reason. VMs
+that were started without `wob` count too. The first in line gets the next free place.
+
+`hard-cut` does not wait for places for its extra Linux VMs, so the computer can go over 4. While they run, they count
+for everyone who waits.
+
+`VNC=20` in front of a command gives its VM a screen number of 20 or higher.
 
 **Your own build:** `--mine` builds the driver and the boot loader from your files, without a commit. It then makes a VM
 with both on top of `--vm`. The same files are never built twice. The last 4 of these VMs stay, and older ones go
