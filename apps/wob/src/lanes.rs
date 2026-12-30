@@ -24,31 +24,33 @@ pub struct Lane {
 impl Lane {
     /// Waits until fewer than `LIMIT` places are taken, those of other programs included.
     pub fn wait(project: &Project, ui: &dyn Ui) -> Result<Self> {
-        let locks = project.lab.join("locks");
-        fs::create_dir_all(&locks)?;
+        Self::wait_in(&project.lab.join("locks"), ui, vm_owners)
+    }
+
+    fn wait_in(locks: &Path, ui: &dyn Ui, vms: fn() -> Result<Vec<Vec<u32>>>) -> Result<Self> {
+        fs::create_dir_all(locks)?;
         let queue = File::create(locks.join("queue"))?;
-        let mut told = false;
-        loop {
+        let mut first = false;
+        for round in 0.. {
             if stop::requested() {
                 bail!("stopped");
             }
-            // Only one program at a time counts and takes a place.
-            if queue.try_lock().is_ok() {
-                if let Some(lane) = Self::take(&locks, &vm_owners()?)? {
-                    return Ok(lane);
-                }
-                queue.unlock()?;
-                if !told {
-                    told = true;
-                    ui.emit(&Event::Item {
-                        kind: "queue",
-                        name: "waiting",
-                        summary: &format!("{LIMIT} VMs are the most this computer runs at once"),
-                    });
-                }
+            // The first in line keeps the queue until it has a place. Otherwise a program that starts one VM
+            // after the other would take each free place before it.
+            first = first || queue.try_lock().is_ok();
+            if first && let Some(lane) = Self::take(locks, &vms()?)? {
+                return Ok(lane);
+            }
+            if round == 5 {
+                ui.emit(&Event::Item {
+                    kind: "queue",
+                    name: "waiting",
+                    summary: &format!("{LIMIT} VMs are the most this computer runs at once"),
+                });
             }
             sleep(Duration::from_millis(200));
         }
+        unreachable!("the loop only ends with a place or an error")
     }
 
     fn take(locks: &Path, vms: &[Vec<u32>]) -> Result<Option<Self>> {
@@ -143,6 +145,12 @@ fn is_lab_vm(command: &[impl AsRef<str>]) -> bool {
 mod tests {
     use super::*;
 
+    struct Quiet;
+
+    impl Ui for Quiet {
+        fn emit(&self, _: &Event) {}
+    }
+
     #[test]
     fn a_vm_in_its_lane_counts_once() {
         assert_eq!(taken(&[10], &[vec![12, 11, 10, 1]]), 1);
@@ -191,6 +199,34 @@ mod tests {
         assert!(take().is_none());
         lanes.pop();
         assert!(soon().is_some());
+    }
+
+    #[test]
+    fn the_first_in_line_keeps_its_turn() {
+        let dir = tempfile::tempdir().unwrap();
+        let locks = dir.path();
+        let nobody = || Ok(Vec::new());
+        let wait = move || Lane::wait_in(locks, &Quiet, nobody).unwrap();
+        let queue_is_free = || {
+            let queue = File::create(locks.join("queue")).unwrap();
+            queue.try_lock().is_ok()
+        };
+        let mut lanes: Vec<_> = (0..LIMIT).map(|_| wait()).collect();
+        std::thread::scope(|scope| {
+            let first = scope.spawn(wait);
+            sleep(Duration::from_millis(300));
+            let mut looks = (0..100).map(|_| {
+                sleep(Duration::from_millis(5));
+                queue_is_free()
+            });
+            assert!(!looks.any(|free| free));
+            lanes.pop();
+            first.join().unwrap();
+        });
+        assert!((0..50).any(|_| {
+            sleep(Duration::from_millis(20));
+            queue_is_free()
+        }));
     }
 
     #[test]
