@@ -17,9 +17,10 @@ change.
   disassembly. All files but one have public symbols. `AppXDeploymentServer.dll` has none,
   and was read by hand.
 - **The scan:** `system/driver/ntfs-scan.py` now repeats the search on a whole Windows image, in more
-  places and in any usual letter case. It found 171 more files. All but four are read now: `ntfs.sys`
-  and `refs.sys` are the file systems themselves, and two app files were not in the image. The section
-  "Scanning a new Windows build" explains the scan.
+  places and in any usual letter case. It found 171 more files. Four of them are not read:
+  `ntfs.sys` and `refs.sys` are the file systems themselves, and two app files were not in the image. A few
+  others only have a guess, and the data file says so. The section "Scanning a new Windows build" explains
+  the scan.
 
 Each entry has an evidence label:
 
@@ -65,7 +66,6 @@ What this means for our driver, best value first:
 
 | Work | Who gains | Size | Needs a name answer |
 | --- | --- | --- | --- |
-| Grow and shrink C: in our own tool | anyone who moves to a bigger disk. The driver already resizes | small | no |
 | Change journal | Windows Search finds changes without watching folders | large | no |
 | Upgrade from an ISO | the yearly Windows upgrade, when started by hand | not known | probably, for `Setup.exe` |
 | NTFS volume data, bitmap, moving blocks | Optimize Drives, shadow copies: we replace those | large, risky | yes |
@@ -78,7 +78,10 @@ Defender uses it to skip files it has already scanned.
 
 ## What a person notices, most important first
 
-### Store apps don't install
+### Store apps
+
+Built-in apps such as Notepad register and start, because this file gets the answer "NTFS". Installing an app from
+the Microsoft Store is not tested yet.
 
 **What asks:** `AppXDeploymentServer.dll`, in a part its own log calls `fspolicy.cpp`.
 Evidence: code.
@@ -93,7 +96,7 @@ not in the list, it fails with 0x80073CFD. Microsoft lists that code as
 
 **Why:** a pure name list. No bit can stand for "Btrfs", so a registry change can't help.
 
-**What a person sees:** "Windows cannot deploy to path ... of file system type Btrfs".
+**What a person sees without that answer:** "Windows cannot deploy to path ... of file system type Btrfs".
 On a new Windows, the taskbar never appears. Measured.
 
 **Best fix:** answer "NTFS" to this file, as the driver does now. Measured on a converted Windows:
@@ -118,7 +121,7 @@ widget package.
 **What a person sees:** guess: widgets from Store packages are not offered on the lock
 screen.
 
-**Best fix:** answer "NTFS" to both files, once a test shows the problem.
+**Best fix:** answer "NTFS" to both files, as the driver does now. No test shows the problem yet.
 
 **Test:** missing. First find a widget package and watch it on NTFS and on btrfs.
 
@@ -132,9 +135,12 @@ screen.
 **What a person sees:** without the answer "NTFS", the UAC prompt could not raise rights
 (the driver's own comment). It works today.
 
-**Test:** `Start-Process cmd -Verb RunAs`, by hand. Expected: the prompt shows.
+**Test:** `Start-Process cmd -Verb RunAs`, by hand. Expected: the prompt shows. For another
+function of `mpr.dll`, `tests/ntfs-checks` has an automatic check.
 
-### Windows Search does not run
+### Windows Search
+
+It runs on btrfs, without the answer "NTFS".
 
 **What asks:** `mssrch.dll`, in `FileNameIndexingUtils::IsLocalNtfsVolume`. Evidence: code.
 
@@ -148,30 +154,12 @@ Search decides about the change journal in another way: `IsUsnJournalSupportedFo
 reads the volume's "supports a change journal" flag. That is the right way to ask, and our
 driver does not set the flag.
 
-**Why:** a real NTFS feature, not a name list.
+**Best fix:** keep "Btrfs". Answering "NTFS" would send Search into the NTFS path.
 
-**What a person sees:** on a Windows installed on btrfs from the start, the WSearch service
-stops with 0xD0000002. That value is the kernel code "not implemented"
-(STATUS_NOT_IMPLEMENTED) wrapped as an error number.
+**Test:** `tests/ntfs-checks` starts the service, and it must still run after 20 seconds. Windows itself
+starts it about 3 minutes after a boot. Before that, `Get-Service WSearch` shows "stopped", which is normal.
 
-**In the lab VM it runs.** Measured on 2026-12-28 in the lab's Windows on btrfs: WSearch
-started by itself about 3 minutes after each of 3 boots. It did so with former patch 41 and without it.
-Windows starts this service late on purpose. Before that, it shows "stopped" with error 1077,
-which only means "not started yet in this boot". Evidence: test.
-
-**Cause:** not known. The name check is not it. Guess: some request our driver answers
-with "not implemented". The driver does that in four places. They are an unknown folder
-listing class (`dirctrl.c`) and an unknown "set file information" class (`fileinfo.c`).
-The others are "set volume information" (`btrfs.c`) and unknown device requests
-(`devctrl.c`).
-
-**Best fix:** keep "Btrfs" here. Answering "NTFS" would send Search into the NTFS path.
-Find the real cause with the driver's debug log while the service starts.
-
-**Test:** `Get-Service WSearch`. Expected: Running. Then the driver log must show no
-"unknown" line while it starts.
-
-### SysMain stopped
+### SysMain
 
 **What asks:** `sysmain.dll`, in `PfsVolumeGetInfo` and `DvcInfoGetFileSystemInfo`.
 Evidence: code.
@@ -320,9 +308,9 @@ the NTFS checker never runs.
 driver refuses both. Settings also refuses to mount a volume into a folder unless the
 folder is on NTFS or ReFS.
 
-**What a person sees:** Shrink Volume is greyed out, and C: can't grow.
+**What a person sees:** Shrink Volume is greyed out, and Disk Management can't grow C:.
 
-**Best fix:** keep "Btrfs". Growing is a real feature to add to the driver later.
+**Best fix:** keep "Btrfs". [`wob-resize`](../apps/resize/README.md) shrinks and grows C: instead.
 
 **Test:** `Get-PartitionSupportedSize -DriveLetter C`. Expected: a clear error or no
 change, never a resize.
@@ -459,7 +447,8 @@ Found in each filter's code, with public symbols. Evidence: code, unless marked.
   `.Bitmap.N`.
 - **`wof.sys`:** it moves a file's data into a named stream, `:WofCompressedData`, and marks the
   file with a reparse point. It also reads the reparse index above. It enlists in file transactions
-  (`FltEnlistInTransaction`), which our normal driver refuses.
+  (`FltEnlistInTransaction`). Our driver accepts these, but other programs see the changes before the
+  commit. [The design](transactions.md) says why.
 - **`wcifs.sys` and `bindflt.sys`:** they work with their own reparse tags. Their code also holds
   `FSCTL_DUPLICATE_EXTENTS_TO_FILE` (copy by sharing blocks), `FSCTL_QUERY_USN_JOURNAL` and
   `FSCTL_MARK_HANDLE`. Which of their paths send these was not traced.
@@ -486,9 +475,6 @@ Found in each filter's code, with public symbols. Evidence: code, unless marked.
 the safe route. One example is a virtual disk file on C: that holds the OneDrive folder. Guess: not
 tested. ReFS through the name `\FileSystem\Refsv1` is only worth a try in an experimental build, with
 a test for each of `wof`, `wcifs` and `bindflt` first.
-
-Still to read: Defender (`WdFilter.sys`, `MsSense.dll`), Windows Update and servicing, and the other
-unreviewed files.
 
 ## Choosing who gets "NTFS"
 
@@ -540,7 +526,7 @@ ReFS is Microsoft's other file system. A Dev Drive is a ReFS volume
   Users report that packaged apps fail on ReFS
   ([Microsoft Q&A](https://learn.microsoft.com/en-us/answers/questions/1292510/how-to-install-uwp-or-packaged-apps-to-an-refs-vol)).
 
-So Microsoft ships ReFS with the same gaps: no Store apps, no System Restore, no OneDrive.
+So Microsoft ships ReFS with gaps of its own: no Store apps, no System Restore, no OneDrive.
 Answering "ReFS" instead of "NTFS" would not fix Store apps or UAC.
 
 ### Callers in the kernel
@@ -557,18 +543,11 @@ OneDrive's. In the kernel files searched,
 Keep option 1, as a data-driven allow list. Add option 3 where a feature is cheap and
 proven to matter. Don't take option 2.
 
-The allow list stays short: 8 files out of 72. Each entry has a reason and a test. Every
-other file gets the true answer, and the true answer is the safe one.
+The allow list stays short: 8 files out of 72. Each entry has a reason. Four have a
+test, and the other four say why they have none. Every other file gets the true answer, and the true
+answer is the safe one.
 
-Order of work:
-
-1. **Prove Store apps:** run the Notepad test with `AppXDeploymentServer.dll` in the list.
-2. **Find the Search cause:** start the service with the driver's debug log on. Record every
-   "unknown" or "not implemented" line. Then fix that request in the driver (option 3). SysMain
-   is fixed by former patch 41, and `tests/sysmain` shows it.
-3. **Read the places not searched:** OneDrive first, then the drivers.
-4. **Bigger features later:** a change journal would help Search, backups and sync tools.
-   Growing the volume would help Disk Management.
+Later, a change journal would help Search, backups and sync tools.
 
 ## How the driver uses the list
 
@@ -648,10 +627,10 @@ trusts that folder. `tests/ntfs-scan` tests the scan on small made-up files.
 
 ## Not proven
 
-- **Search on a new Windows:** the driver log showed the refused request, a "storage reserve" mark on a
-  file. Former patch 38 answers it. Search has not yet been checked on a finished new Windows.
-- **Why SysMain fails only sometimes:** the ReadyBoost device open was read in the code, not traced live.
+- **Why SysMain failed only sometimes:** the ReadyBoost device open was read in the code, not traced live.
 - **Danger of "NTFS" for shadow copies, BitLocker and Reset:** reasoning, not tested.
 - **Visible effect of the lock screen widget check:** a guess.
 - **What the filters do on btrfs if they get 2 or 28:** reasoning from their code, never tried.
-- **The 171 unreviewed files:** found by the scan, most not read yet.
+- **Files that only have a guess:** in the data file, their entry says `evidence = "guess"`. For example,
+  `FileSyncConfig.exe` of OneDrive.
+- **Four files are not read:** in the data file, their category is "unreviewed".
