@@ -136,7 +136,7 @@ There is a table for requests with a number, one for the kinds of file informati
 | What comes in | Its function | What differs |
 | --- | --- | --- |
 | A program reads or writes | `run_data` | It can end with `LATER`. When the disk is full, it saves once and tries again. A write that must be safe asks [`is_safe`](architecture-details.md#is-it-safe) after the locks are back, and the save may keep the request |
-| Windows' cache reads or writes a page | `run_page` | No rights and no transaction. The cache mostly took both locks before, through `base/cache.c`. It never ends with `LATER`. When the disk is full, it only wakes the save, and Windows tries again. The page file goes to `files/pagefile.c` first, without our locks |
+| Windows' cache reads or writes a page | `run_page` | No rights and no transaction. The cache mostly took both locks before, through `base/cache.c`. It never ends with `LATER`. When the disk is full, it only wakes the save, and Windows tries again. The page file goes to `files/pagefile.c` first, without its locks |
 | A fast call, which has no request | `run_fast` | It never waits and completes nothing. It answers "no", and Windows sends a normal request. A write that makes the file longer takes the file's lock alone, until the core has the new size |
 | A program opens or closes a file | `run_open`, `run_close` | An open has no handle yet, and also takes the list of open names. A close can't fail |
 
