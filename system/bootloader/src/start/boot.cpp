@@ -1650,6 +1650,8 @@ static EFI_STATUS load_drivers(EFI_BOOT_SERVICES* bs, EFI_REGISTRY_HIVE* hive, H
             return Status;
         }
 
+        length = sizeof(type);
+
         Status = hive->QueryValue(hive, key, L"Type", &type, &length, &reg_type);
 
         if (EFI_ERROR(Status) || reg_type != REG_DWORD || (type != SERVICE_KERNEL_DRIVER && type != SERVICE_FILE_SYSTEM_DRIVER &&
@@ -1848,7 +1850,7 @@ static EFI_STATUS load_drivers(EFI_BOOT_SERVICES* bs, EFI_REGISTRY_HIVE* hive, H
                 LIST_ENTRY* le2 = le->Flink;
                 driver* d = _CR(le, driver, list_entry);
 
-                if (!wcsicmp(s, d->group)) {
+                if (d->group && !wcsicmp(s, d->group)) {
                     RemoveEntryList(&d->list_entry);
                     InsertTailList(&list, &d->list_entry);
                 }
@@ -1986,7 +1988,7 @@ static EFI_STATUS load_drivers(EFI_BOOT_SERVICES* bs, EFI_REGISTRY_HIVE* hive, H
 
             bdle->LdrEntry = NULL;
 
-            if (core_drivers && !wcsicmp(d->group, L"Core")) {
+            if (core_drivers && d->group && !wcsicmp(d->group, L"Core")) {
                 InsertTailList(core_drivers, &bdle->Link);
             } else {
                 InsertTailList(boot_drivers, &bdle->Link);

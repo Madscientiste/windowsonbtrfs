@@ -1,0 +1,35 @@
+#!/usr/bin/env bash
+# Runs our boot loader's own start on Linux, with the boot files of a VM's disk. The compiler's sanitizers watch each
+# memory access. It goes up to the point where the loader needs the real processor.
+# Usage: tests/loader-memory/test.sh DISK.qcow2
+#   DISK: the disk of a lab VM with Windows on btrfs. The VM must be off.
+# FILES=FOLDER takes the files from a folder that holds Windows/System32 instead, for example those of a laptop.
+set -euo pipefail
+HERE="$(cd "$(dirname "$0")" && pwd)"
+. "$HERE/../../tools/lab/env.sh"
+use_btrfs_progs
+TMP="$(mktemp -d)"
+trap 'rm -rf "$TMP"' EXIT
+fail() { echo "FAIL: $*" >&2; exit 1; }
+
+mkdir "$TMP/build" "$TMP/files"
+"$HERE/build.sh" "$TMP/build"
+if [ -z "${FILES:-}" ]; then
+    FILES="$TMP/files"
+    "$ROOT/tools/lab/check-disk.sh" "${1:?usage: test.sh DISK.qcow2}" btrfs restore -i -c --path-regex \
+        '^/(|Windows(|/System32(|/drivers(|/[^/]*\.sys|/wd(|/.*))|/config(|/SYSTEM)|/DriverStore(|/FileRepository(|/[^/]*(|/[^/]*\.sys)))|/ntoskrnl\.exe|/[^/]*\.sys|/(apisetschema|bootvid|ci|hal|kd[^/]*|mcupdate_[^/]*|pshed|symcryptk)\.dll)))$' \
+        {} "$FILES" >/dev/null
+fi
+
+# Nothing may depend on what the memory held before, so both runs must print the same.
+for garbage in 165 90; do
+    ASAN_OPTIONS=detect_leaks=0 UBSAN_OPTIONS=halt_on_error=1 timeout 60 \
+        "$TMP/build/test" "$FILES" "$garbage" >"$TMP/$garbage.txt" 2>"$TMP/$garbage-error.txt" ||
+        { tail -5 "$TMP/$garbage.txt"; grep -m1 -A6 'ERROR\|runtime error' "$TMP/$garbage-error.txt"; fail "the loader stopped"; }
+done
+diff "$TMP/165.txt" "$TMP/90.txt" || fail "the loader used memory that it never set"
+loaded="$(grep -c '^Loaded ' "$TMP/165.txt")"
+[ "$loaded" -ge 50 ] || fail "only $loaded files were loaded"
+# This driver has the table that the loader once read past the end.
+grep -q '^Loaded btrfs' "$TMP/165.txt" || fail "our btrfs driver was not loaded"
+echo "PASS: $loaded files loaded and linked"
