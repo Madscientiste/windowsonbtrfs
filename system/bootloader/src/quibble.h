@@ -45,7 +45,8 @@
 
 #define UNUSED(x) (void)(x)
 
-#define STACK_SIZE 8 // pages
+// Pages. UEFI promises a program 128 KB, and the top page stays unused.
+#define STACK_SIZE 33
 #define KERNEL_STACK_SIZE 8 // pages
 
 typedef struct {
