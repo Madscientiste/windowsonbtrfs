@@ -10,5 +10,7 @@ pub fn run(project: &Project, ui: &dyn Ui, part: Part) -> Result<bool> {
         Part::Installer => ("build installer", "apps/installer/build.sh", &[]),
     };
     let args = args.iter().map(ToString::to_string).collect();
-    Script::new(task, project.root.join(script), args).run(project, ui)
+    let mut script = Script::new(task, project.root.join(script), args);
+    script.rerun = Some(format!("wob {task}"));
+    script.run(project, ui)
 }

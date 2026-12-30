@@ -1,22 +1,54 @@
-use super::{Ui, duration};
+use std::{collections::HashMap, sync::Mutex};
+
+use super::{Ui, theme::duration};
 use crate::event::{Event, Status};
 
-/// Text without colours or movement, for logs and pipes.
-pub struct Plain;
+/// Compact text without colours or movement, for logs and pipes.
+#[derive(Default)]
+pub struct Plain {
+    tasks: Mutex<HashMap<String, Vec<String>>>,
+}
 
 impl Ui for Plain {
     fn emit(&self, event: &Event) {
         match event {
-            Event::Started { task } => println!("{task}: started"),
-            Event::Output { line } => println!("  {line}"),
+            Event::Started { task } => {
+                self.tasks
+                    .lock()
+                    .unwrap()
+                    .insert((*task).to_owned(), Vec::new());
+            }
+            Event::Output { task, line } => {
+                if !line.trim().is_empty() {
+                    self.tasks
+                        .lock()
+                        .unwrap()
+                        .entry((*task).to_owned())
+                        .or_default()
+                        .push((*line).to_owned());
+                }
+            }
             Event::Finished {
                 task,
                 ok,
                 seconds,
                 log,
+                rerun,
             } => {
-                let word = if *ok { "passed" } else { "FAILED" };
-                println!("{task}: {word} in {}\nlog: {log}", duration(*seconds));
+                let lines = self.tasks.lock().unwrap().remove(*task).unwrap_or_default();
+                let time = duration(*seconds);
+                if *ok {
+                    println!("PASS  {task} ({time})");
+                } else {
+                    println!("FAIL  {task} ({time})");
+                    for line in lines {
+                        println!("  {line}");
+                    }
+                    println!("  log: {log}");
+                    if let Some(cmd) = rerun {
+                        println!("  again: {cmd}");
+                    }
+                }
             }
             Event::Check(check) => {
                 let word = match check.status {
@@ -29,12 +61,15 @@ impl Ui for Plain {
                     println!("{:<8} fix: {fix}", "");
                 }
             }
-            Event::Item { name, summary, .. } => println!("{name:<40} {summary}"),
+            Event::Item { name, summary, .. } => println!("{name:<24} {summary}"),
             Event::Group { name, summary } => println!("{name}: {summary}"),
-            Event::Skipped { task, reason } => println!("{task}: skipped, {reason}"),
+            Event::Skipped { task, reason } => println!("SKIP  {task} ({reason})"),
             Event::Result { text } => println!("\n{text}"),
             Event::Verdict(report) => println!("{}", report.lines().join("\n")),
-            Event::Summary { message, .. } => println!("{message}"),
+            Event::Summary { ok, message } => {
+                let word = if *ok { "PASS" } else { "FAIL" };
+                println!("{word}  {message}");
+            }
             Event::Error { message } => eprintln!("error: {message}"),
         }
     }

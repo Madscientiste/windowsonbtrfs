@@ -19,6 +19,8 @@ pub struct Script {
     pub path: PathBuf,
     pub args: Vec<String>,
     pub env: Vec<(&'static str, String)>,
+    /// Exact command to run this task again alone.
+    pub rerun: Option<String>,
 }
 
 impl Script {
@@ -28,6 +30,7 @@ impl Script {
             path,
             args,
             env: Vec::new(),
+            rerun: None,
         }
     }
 
@@ -77,7 +80,7 @@ impl Script {
             // Windows writes some of its files with two bytes per character.
             let line = String::from_utf8_lossy(&line?).replace(['\0', '\r'], "");
             writeln!(log, "{line}")?;
-            ui.emit(&Event::Output { line: &line });
+            ui.emit(&Event::Output { task, line: &line });
         }
         let ok = child.wait()?.success();
         stop::unwatch(child.id());
@@ -90,6 +93,7 @@ impl Script {
             ok,
             seconds: start.elapsed().as_secs(),
             log: &log_path.to_string_lossy(),
+            rerun: self.rerun.as_deref(),
         });
         Ok(ok)
     }

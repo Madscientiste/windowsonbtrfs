@@ -11,6 +11,7 @@ pub enum Event<'a> {
         task: &'a str,
     },
     Output {
+        task: &'a str,
         line: &'a str,
     },
     Finished {
@@ -18,6 +19,8 @@ pub enum Event<'a> {
         ok: bool,
         seconds: u64,
         log: &'a str,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        rerun: Option<&'a str>,
     },
     Check(&'a Check),
     Item {
