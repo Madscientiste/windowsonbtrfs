@@ -96,13 +96,15 @@ impl Build {
     pub fn make_vm(&self, project: &Project, ui: &dyn Ui) -> Result<File> {
         make(project, ui, &self.vm(), || {
             let ready = format!("{}-{}", self.base, self.ready);
-            let _keep = make(project, ui, &ready, || {
+            let keep = make(project, ui, &ready, || {
                 let args = vec![self.base.clone()];
                 let mut script = self.script(project, "update-driver", args, &self.ready);
                 script.env.push(("DRIVER_NAME", "btrfs-swap.sys".into()));
-                Ok(script)
+                Ok((script, None))
             })?;
-            Ok(self.script(project, "swap-driver", vec![ready, self.vm()], &self.name))
+            let args = vec![ready, self.vm()];
+            let script = self.script(project, "swap-driver", args, &self.name);
+            Ok((script, Some(keep)))
         })
     }
 
@@ -156,12 +158,13 @@ fn reports(dir: &Path) -> Result<Vec<String>> {
     Ok(lines)
 }
 
-/// Runs the script for a VM that does not exist yet. The returned file keeps the VM.
+/// Runs the script for a VM that does not exist yet, and keeps the VM below it until that has ended. The returned file
+/// keeps the new VM.
 fn make(
     project: &Project,
     ui: &dyn Ui,
     vm: &str,
-    script: impl Fn() -> Result<Script>,
+    script: impl Fn() -> Result<(Script, Option<File>)>,
 ) -> Result<File> {
     let dir = project.lab.join("vms").join(vm);
     loop {
@@ -173,7 +176,7 @@ fn make(
         drop(shared);
         let _alone = lock(project, &dir, false)?;
         if !dir.join("os.txt").is_file() {
-            let script = script()?;
+            let (script, _below) = script()?;
             let _lane = Lane::wait(project, ui)?;
             run(project, &script)?;
         }

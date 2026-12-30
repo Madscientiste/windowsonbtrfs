@@ -19,11 +19,12 @@ cargo wob vm list
 commit where your branch left `origin/main`. A test is proven when it fails on the old driver and passes on yours, and
 on NTFS too with `--ntfs`. When it passes on both, it "proves nothing". A run that ends without a clear answer, such as
 on a full disk or at the time limit of the VM, is "unclear". One exception: QEMU never pauses a VM for an error of an
-NVMe disk. On a full disk, `failing-disk` can therefore still say `FAIL`, and that counts as a failure of the driver. For
-a bug that comes at random, `--times 5` runs each test 5 times on each side.
+NVMe disk. On a full disk, `failing-disk` can therefore still say `FAIL`, and that counts as a failure of the driver.
+For a bug that comes at random, `--times 5` runs each test 5 times on each side.
 
-**The driver of each run:** Windows says after its start which driver it has loaded. `prove` stops when that is not the one
-of the build.
+**The driver of each run:** Windows says after its start which driver it has loaded. `prove` stops when that is not the
+one of the build. Without such a report, the run is "unclear". So `prove` can't prove a fix for a freeze before the
+desktop.
 
 **When 4 VMs run already:** a test waits for its turn, because more VMs at once make tests fail for no real reason. VMs
 that were started without `wob` count too. The first in line gets the next free place.

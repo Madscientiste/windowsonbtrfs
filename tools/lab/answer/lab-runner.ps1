@@ -12,8 +12,13 @@ $n = (Get-ChildItem $out -Filter 'transcript-*.txt' -ErrorAction SilentlyContinu
 Start-Transcript "$out\transcript-$n.txt"
 # Before the job, because a job can end in a power cut. tools/lab/update-driver.sh makes this file.
 if (Test-Path C:\lab\loaded-driver.dll) {
-    try { Add-Type -Path C:\lab\loaded-driver.dll; $driver = [LoadedDriver]::Report() } catch { $driver = "error: $_" }
+    # From memory: Windows would lock the file, and update-driver.sh replaces it.
+    try {
+        [void][Reflection.Assembly]::Load([IO.File]::ReadAllBytes('C:\lab\loaded-driver.dll'))
+        $driver = [LoadedDriver]::Report()
+    } catch { $driver = "error: $_" }
     $driver | Out-File -Append -Encoding ascii "$out\driver.txt"
+    Write-VolumeCache $vol.DriveLetter
 }
 try {
     & "$job\run.ps1" -Out $out
