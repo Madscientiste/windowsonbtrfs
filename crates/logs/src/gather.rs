@@ -126,9 +126,13 @@ impl Gathered {
             }
         }
         let Some(log) = newest else {
-            self.missing.push(
-                "We found no log of our boot loader. Mount the boot partition, or name the file with --boot-log.".into(),
-            );
+            let help = if cfg!(windows) {
+                "Only an administrator can read it."
+            } else {
+                "Mount the boot partition, or name the file with --boot-log."
+            };
+            self.missing
+                .push(format!("We found no log of our boot loader. {help}"));
             return Ok(BootLog::default());
         };
         if log.damaged > 0 {
