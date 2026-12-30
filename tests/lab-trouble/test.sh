@@ -51,6 +51,25 @@ expect() {
 disk="$TMP/disk.qcow2"
 echo true >"$TMP/linux.sh"
 
+# Two runs at once that both need the small Linux: one makes it, and the other waits.
+cat >"$TMP/bin/docker" <<'SH'
+#!/usr/bin/env bash
+cd "$LAB/cache/linux-vm-2"
+echo made >>"$LAB/made"
+touch base.cpio.new
+sleep 0.5
+mv base.cpio.new base.cpio
+SH
+chmod +x "$TMP/bin/docker"
+mkdir "$TMP/new-lab"
+runs=()
+for _ in 1 2; do
+    LAB="$TMP/new-lab" "$TMP/root/tools/lab/linux-vm.sh" prepare 2>>"$TMP/log" &
+    runs+=($!)
+done
+for run in "${runs[@]}"; do wait "$run" || fail "two runs made the small Linux at once: $(cat "$TMP/log")"; done
+[ "$(wc -l <"$TMP/new-lab/made")" = 1 ] || fail "the small Linux was made twice"
+
 FAKE_QEMU='echo EXIT-CODE 3' expect 3 "" linux-vm.sh "$disk" "$TMP/linux.sh"
 FAKE_QEMU='kill -9 $$' expect 1 "QEMU exit 137" linux-vm.sh "$disk" "$TMP/linux.sh"
 RUN_TIMEOUT=1s FAKE_QEMU='exec sleep 9' expect 1 "QEMU exit 124" linux-vm.sh "$disk" "$TMP/linux.sh"
