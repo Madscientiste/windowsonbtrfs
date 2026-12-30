@@ -8,7 +8,10 @@ use std::{
 
 use anyhow::{Context, Result, bail};
 
-use crate::{host, project::Project};
+use crate::{
+    host,
+    project::{Project, git},
+};
 
 /// Room for 4 VMs that each write a few GB.
 const FREE_GB: u64 = 25;
@@ -28,7 +31,7 @@ pub fn check(project: &Project) -> Result<()> {
             );
         }
     }
-    // Such as "120 /home/me/scratch": what the lab, the worktrees and those folders may hold together, in GB.
+    // Such as "180 /home/me/scratch": what the lab, the worktrees and those folders may hold together, in GB.
     let file = project.lab.join("disk-limit");
     if !file.exists() {
         return Ok(());
@@ -41,7 +44,7 @@ pub fn check(project: &Project) -> Result<()> {
     if let Some(gone) = folders.iter().find(|folder| !Path::new(folder).is_dir()) {
         bail!(".lab/disk-limit names the folder {gone}, and there is none. Write its full path");
     }
-    let used = used_mb(project, &folders)?;
+    let used = used_mb(&project.lab, &folders)?;
     if used > most * 1024 {
         bail!(
             "the lab and its folders hold {} GB, over the limit of {most} GB: remove old files first",
@@ -51,17 +54,13 @@ pub fn check(project: &Project) -> Result<()> {
     Ok(())
 }
 
-fn used_mb(project: &Project, more: &[&str]) -> Result<u64> {
-    let git = Command::new("git")
-        .current_dir(&project.root)
-        .args(["worktree", "list", "--porcelain"])
-        .output()?;
-    let worktrees = String::from_utf8_lossy(&git.stdout);
+fn used_mb(lab: &Path, more: &[&str]) -> Result<u64> {
+    let worktrees = git(&["worktree", "list", "--porcelain"])?;
     let worktrees = worktrees
         .lines()
         .filter_map(|line| line.strip_prefix("worktree "));
     let folders = worktrees.chain(more.iter().copied()).map(Path::new);
-    let places = places(&project.lab);
+    let places = places(lab);
     sum_mb(folders.chain(places.iter().map(PathBuf::as_path)))
 }
 

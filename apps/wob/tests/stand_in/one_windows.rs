@@ -1,0 +1,38 @@
+use super::*;
+
+/// For a test with a `test.ps1`, `says.txt` has what it sends. The word STOP ends Windows.
+pub const VM_SH: &str = r#"mkdir -p "$RUN_DIR/out"; touch "$RUN_DIR/disk.qcow2"
+[ -f "$3/plan.txt" ] || cp "$3/results.txt" "$RUN_DIR/out/"
+n=0
+while read -r name _; do
+    while read -r line; do
+        [ "$line" != STOP ] || { echo "error: Windows crashed"; exit 1; }
+        n=$((n + 1)); echo "WOB $n $name $line" >>"$RUN_DIR/serial.log"
+    done <"$3/$name/says.txt"
+done < <(cat "$3/plan.txt" 2>/dev/null)"#;
+
+#[test]
+fn a_test_in_one_file_must_reach_its_end() {
+    let repository = Repository::new();
+    let about = "summary = \"A test\"\nlayer = \"features\"\n";
+    repository.write("tests/a/test.toml", about);
+    repository.write("tests/a/test.ps1", "");
+    for (says, code, told) in [
+        ("START A\nPASS one\nEND A 1 0\nDONE\n", 0, "PASS one"),
+        ("START A\nFAIL two\nEND A 0 1\nDONE\n", 1, "FAIL two"),
+        ("START A\nPASS one\nSTOP\n", 1, "Windows crashed"),
+    ] {
+        repository.write("tests/a/says.txt", says);
+        let _ = fs::remove_dir_all(repository.path().join(".lab/runs"));
+        let (given, text) = repository.wob(&["test", "a", "--once"]);
+        assert_eq!(given, Some(code), "{text}");
+        // The screen keeps quiet about a test that passed.
+        assert_eq!(text.contains(told), code == 1, "{text}");
+        let runs = fs::read_dir(repository.path().join(".lab/runs")).unwrap();
+        let run = runs.last().unwrap().unwrap().path();
+        let timeline = fs::read_to_string(run.join("timeline.jsonl")).unwrap();
+        assert!(timeline.contains("tests: a"), "{timeline}");
+        assert!(timeline.contains(told), "{timeline}");
+        assert!(!run.join("vm/disk.qcow2").exists());
+    }
+}

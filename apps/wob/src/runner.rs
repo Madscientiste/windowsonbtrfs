@@ -114,7 +114,7 @@ impl Script {
         let mut ok = child.wait()?.success();
         if let Some(known) = &self.only_job {
             let results = fs::read(run_dir.join("out/results.txt")).unwrap_or_default();
-            for line in judge(&text(results), known) {
+            for line in judge(&text(results), known, ok) {
                 ok &= !line.starts_with("FAIL");
                 writeln!(log, "{line}")?;
                 ui.emit(&Event::Output {
@@ -154,7 +154,8 @@ fn text(mut bytes: Vec<u8>) -> String {
 
 /// The known failures of a job, then the new ones: a terminal keeps only the last lines.
 /// A known one that does not fail any more is a failure too, so that the list stays true.
-fn judge(results: &str, known: &[Known]) -> Vec<String> {
+/// Only a job that `ended` well can say so: another one may have stopped before that check.
+fn judge(results: &str, known: &[Known], ended: bool) -> Vec<String> {
     let failures = || results.lines().filter(|line| line.starts_with("FAIL"));
     let error = |line: &str, known: &Known| {
         let rest = line.strip_prefix("FAIL")?.trim_start();
@@ -171,7 +172,7 @@ fn judge(results: &str, known: &[Known]) -> Vec<String> {
         let Known { check, says, page } = known;
         if failures().any(|line| expected(line, known)) {
             told.push(format!("known: {check}: {says} See {page}"));
-        } else if !failures().any(|line| error(line, known).is_some()) {
+        } else if ended && !failures().any(|line| error(line, known).is_some()) {
             gone.push(format!(
                 "FAIL  {check}  no longer fails, so take it off the list in test.toml"
             ));
@@ -261,7 +262,7 @@ mod tests {
             says: "The type is RAW.".into(),
             page: "docs/x.md".into(),
         }];
-        let judge = |results: &str| super::judge(results, &known).join("; ");
+        let judge = |results: &str| super::judge(results, &known, true).join("; ");
         let (raw, good) = (
             "FAIL  chkdsk  exit 3 The type is RAW. No chkdsk",
             "known: chkdsk: The type is RAW. See docs/x.md",
@@ -274,6 +275,7 @@ mod tests {
         assert_eq!(judge(ntfs), ntfs);
         assert!(judge("PASS  chkdsk  ").starts_with("FAIL  chkdsk  no longer"));
         assert!(judge("").starts_with("FAIL  chkdsk  no longer"));
+        assert!(super::judge("PASS  one", &known, false).is_empty());
     }
 
     #[test]

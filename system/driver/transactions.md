@@ -255,7 +255,7 @@ The driver's lock order stays: `tree_lock`, then `size_lock`, then the file's `H
 - **A name that someone else took in the meantime.** If the old name of a file is taken when the
   file must move back, the rollback stops there, as described above. Nothing is deleted.
 - **Registry and files together, at a power cut.** Windows updates change the registry in the same
-  transaction. NTFS and the registry agree on the result through KTM's own log. Our driver decides
+  transaction. NTFS and the registry agree on the result through KTM's own log. My driver decides
   alone: a transaction counts as confirmed once its index save is on the disk. A cut in the short
   time between the two can leave the registry confirmed and the files undone. Closing this gap means
   registering as a "durable" member with KTM, which is a later step.
@@ -308,7 +308,7 @@ The whole update used three file transactions. The largest made 137 changes: 21 
 and 42 changed files. The two others made one change each. Windows moves most update files without a
 transaction.
 
-On 2026-12-28 the same update ran on a Windows that our own installer made. It used nine
+On 2026-12-28 the same update ran on a Windows that my own installer made. It used nine
 transactions there. The largest made 655 moves. The one of 137 changes came back with the same
 counts.
 
