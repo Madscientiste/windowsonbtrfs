@@ -104,6 +104,7 @@ expect 1 "the lab itself failed" check-disk.sh "$TMP/no-disk"
 
 RUN_DIR="$TMP/run" expect 1 "the lab itself failed" vm.sh run base "$TMP/job"
 # A VM that something killed after its restart: the first start of the job had already written "exit-ok".
+# shellcheck disable=SC2016  # the stand-in for QEMU reads this code later
 job_ends() { # job_ends FILE...: these are on the job's disk when the VM stops
     printf 'eval "img=$(printf "%%s\\n" "$@" | sed -n "s/^if=none,id=job.*file=//p")"; '
     printf 'mmd -i "$img@@1M" ::/out; '
