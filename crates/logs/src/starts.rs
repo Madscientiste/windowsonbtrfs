@@ -15,8 +15,6 @@ pub const EVENT_LOG: &str = "EventLog";
 
 /// Between the last line of the loader and the moment Windows reads the same clock.
 const HAND_OVER_SECONDS: i64 = 120;
-/// After a refused wake-up, the computer starts again by itself within this time.
-const RESTART_SECONDS: i64 = 300;
 /// In the power events, sleep state 5 is hibernation.
 const HIBERNATE: &str = "5";
 
@@ -64,7 +62,7 @@ pub enum End {
     InSnapshot,
     /// We read the log of a snapshot, and this start was in the other Windows.
     Elsewhere,
-    /// Windows was hibernated, wrote nothing at the next start, and the computer started again at once.
+    /// Windows was hibernated, or should wake up in this start, but the next one was a fresh start.
     DidNotWake,
     /// The newest part of the loader's log is damaged.
     Damaged,
@@ -91,7 +89,6 @@ pub fn put_together(loader: Vec<LoaderStart>, events: Vec<Event>, running: bool)
         start.end = own_end(start, Some(i) == last, running, oldest_clock);
     }
     find_other_windows(&mut starts);
-    find_refused_wakes(&mut starts);
     for i in 1..starts.len() {
         if let Some(report) = starts[i].windows.as_ref().and_then(|w| bad_end(&w.events)) {
             give_back(&mut starts[..=i], report);
@@ -115,10 +112,12 @@ fn give_back(starts: &mut [Start], mut report: End) {
         }
         return;
     }
-    if let Some(refused) = before.iter_mut().rfind(|s| s.end == End::DidNotWake) {
-        if matches!(report, End::Crashed(_)) {
-            refused.end = report;
-        }
+    if report == End::DidNotWake {
+        let silent = before[windows + 1..].iter_mut();
+        silent
+            .filter(|s| s.end == End::NoTrace)
+            .for_each(|s| s.end = End::DidNotWake);
+        before[windows].end = report;
         return;
     }
     let last = before.iter().rposition(Start::reached_windows);
@@ -143,19 +142,6 @@ fn find_other_windows(starts: &mut [Start]) {
         let after = starts[i + 1..].iter().find_map(in_snapshot);
         if starts[i].end == End::NoTrace && after.or(before) == Some(true) {
             starts[i].end = End::Elsewhere;
-        }
-    }
-}
-
-/// Windows refuses to wake up when Linux changed its disk in between. It restarts the computer, and starts fresh.
-fn find_refused_wakes(starts: &mut [Start]) {
-    for i in 1..starts.len().saturating_sub(1) {
-        let time = |s: &Start| s.loader.as_ref().and_then(|l| as_utc(l.time?));
-        let soon = time(&starts[i])
-            .zip(time(&starts[i + 1]))
-            .is_some_and(|(this, next)| next.as_second() - this.as_second() <= RESTART_SECONDS);
-        if soon && starts[i].end == End::NoTrace && starts[i - 1].end == End::Hibernated {
-            starts[i].end = End::DidNotWake;
         }
     }
 }
@@ -374,6 +360,9 @@ fn bad_end(events: &[Event]) -> Option<End> {
         return None;
     }
     let field = |name| power.and_then(|e| e.get(name));
+    if field("SleepInProgress") == Some(HIBERNATE) {
+        return Some(End::DidNotWake);
+    }
     let pressed = field("PowerButtonTimestamp")
         .and_then(number)
         .is_some_and(|time| time != 0);
