@@ -176,6 +176,7 @@ mod tests {
                 args: Vec::new(),
                 seconds: None,
                 last: None,
+                known: Vec::new(),
                 needs: None,
             },
         };
