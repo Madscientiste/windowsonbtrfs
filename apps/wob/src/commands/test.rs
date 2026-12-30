@@ -5,10 +5,10 @@ use clap::ValueEnum;
 
 use crate::{
     builds,
-    cli::TestArgs,
+    cli::{self, TestArgs},
     event::Event,
     lanes::Lane,
-    project::{Layer, Project, Test},
+    project::{DEFAULT_VM, Layer, Project, Test},
     runner::Script,
     stop,
     ui::Ui,
@@ -117,7 +117,21 @@ fn run_one(project: &Project, ui: &dyn Ui, test: &Test, vm: &str, args: &TestArg
         Layer::Quick => None,
         _ => Some(Lane::wait(project, ui)?),
     };
-    script(project, test, vm, &args.extra)?.run(project, ui)
+    let mut cmd = script(project, test, vm, &args.extra)?;
+    cmd.rerun = Some(rerun_command(&test.name, args));
+    cmd.show_output = test.about.layer == Layer::Speed;
+    cmd.run(project, ui)
+}
+
+fn rerun_command(name: &str, args: &TestArgs) -> String {
+    let mut sub = vec!["test", name];
+    if args.vm != DEFAULT_VM {
+        sub.extend(["--vm", args.vm.as_str()]);
+    }
+    if args.mine {
+        sub.push("--mine");
+    }
+    cli::rerun(&sub, &args.extra, false)
 }
 
 pub fn script(project: &Project, test: &Test, vm: &str, extra: &[String]) -> Result<Script> {
