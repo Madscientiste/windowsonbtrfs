@@ -97,22 +97,6 @@ impl Theme {
         let cut = truncate_str(left, budget.saturating_sub(rw + 2), "...");
         format!("{cut}  {right}")
     }
-
-    pub fn kv(&self, indent: usize, label: &str, label_w: usize, value: &str) -> Vec<String> {
-        let pad = " ".repeat(indent);
-        let val_w = self
-            .line_width()
-            .saturating_sub(indent - Self::MARGIN + label_w + 2);
-        let wrapped = wrap(value, val_w);
-        let mut lines = vec![format!(
-            "{pad}{}  {}",
-            self.dim(&format!("{label:<label_w$}")),
-            wrapped[0]
-        )];
-        let cont = " ".repeat(indent + label_w + 2);
-        lines.extend(wrapped[1..].iter().map(|part| format!("{cont}{part}")));
-        lines
-    }
 }
 
 pub fn duration(seconds: u64) -> String {
@@ -120,37 +104,4 @@ pub fn duration(seconds: u64) -> String {
         0..60 => format!("{seconds}s"),
         _ => format!("{}m {:02}s", seconds / 60, seconds % 60),
     }
-}
-
-/// Wraps plain text on word boundaries to fit `width` columns.
-pub fn wrap(text: &str, width: usize) -> Vec<String> {
-    let width = width.max(12);
-    let (mut lines, mut cur) = (Vec::new(), String::new());
-    for word in text.split_whitespace() {
-        let w = measure_text_width(word);
-        if !cur.is_empty() && measure_text_width(&cur) + 1 + w <= width {
-            cur.push(' ');
-            cur.push_str(word);
-            continue;
-        }
-        if !cur.is_empty() {
-            lines.push(std::mem::take(&mut cur));
-        }
-        let mut rest = word;
-        while measure_text_width(rest) > width {
-            let cut = rest
-                .char_indices()
-                .take_while(|&(i, ch)| measure_text_width(&rest[..i + ch.len_utf8()]) <= width)
-                .last()
-                .map_or(rest.len(), |(i, ch)| i + ch.len_utf8());
-            let (head, tail) = rest.split_at(cut.max(1));
-            lines.push(head.to_owned());
-            rest = tail;
-        }
-        cur.push_str(rest);
-    }
-    if !cur.is_empty() || lines.is_empty() {
-        lines.push(cur);
-    }
-    lines
 }

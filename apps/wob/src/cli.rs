@@ -121,6 +121,47 @@ pub enum VmAction {
     List,
 }
 
+/// Builds a copy-pasteable `cargo wob` command with optional `BUILD=` and shell quoting.
+pub fn rerun(sub: &[&str], extra: &[String], include_build: bool) -> String {
+    let build = include_build
+        .then(|| std::env::var("BUILD").ok())
+        .flatten()
+        .filter(|value| !value.is_empty());
+    rerun_with_build(sub, extra, build.as_deref())
+}
+
+fn rerun_with_build(sub: &[&str], extra: &[String], build: Option<&str>) -> String {
+    let mut out = String::new();
+    if let Some(build) = build {
+        out.push_str(&format!("BUILD={} ", shell_quote(build)));
+    }
+    out.push_str("cargo wob");
+    for arg in sub {
+        out.push(' ');
+        out.push_str(&shell_quote(arg));
+    }
+    if !extra.is_empty() {
+        out.push_str(" --");
+        for arg in extra {
+            out.push(' ');
+            out.push_str(&shell_quote(arg));
+        }
+    }
+    out
+}
+
+fn shell_quote(arg: &str) -> String {
+    let safe = !arg.is_empty()
+        && arg
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"._/:=@+-".contains(&b));
+    if safe {
+        arg.to_owned()
+    } else {
+        format!("'{}'", arg.replace('\'', "'\\''"))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use clap::CommandFactory;
@@ -128,5 +169,18 @@ mod tests {
     #[test]
     fn arguments_are_consistent() {
         super::Cli::command().debug_assert();
+    }
+
+    #[test]
+    fn rerun_keeps_build_quotes_and_cargo_wob() {
+        assert_eq!(
+            super::rerun_with_build(&["build", "driver"], &[], Some("mine")),
+            "BUILD=mine cargo wob build driver"
+        );
+        let extra = vec!["two words".into(), "$(x)".into(), "it's".into()];
+        assert_eq!(
+            super::rerun_with_build(&["test", "bad"], &extra, None),
+            "cargo wob test bad -- 'two words' '$(x)' 'it'\\''s'"
+        );
     }
 }

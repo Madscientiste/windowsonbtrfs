@@ -391,3 +391,51 @@ fn a_test_gives_its_exit_code_and_keeps_only_its_logs() {
         assert!(!vm.join("disk.qcow2").exists());
     }
 }
+
+#[test]
+fn piped_output_keeps_logs_benchmarks_errors_and_quoted_rerun() {
+    let repository = Repository::new();
+    let mode = fs::Permissions::from_mode(0o755);
+    repository.write(
+        "tests/bench/test.toml",
+        "summary = \"Speed\"\nlayer = \"speed\"\nargs = []\n",
+    );
+    repository.write(
+        "tests/bench/test.sh",
+        "#!/usr/bin/env bash\necho 'NTFS 100 MB/s'\n",
+    );
+    fs::set_permissions(repository.path().join("tests/bench/test.sh"), mode.clone()).unwrap();
+    let (code, text) = repository.wob(&["test", "bench"]);
+    assert_eq!(code, Some(0), "{text}");
+    assert!(
+        text.contains("test bench: started (log:") && text.contains("NTFS 100 MB/s"),
+        "{text}"
+    );
+
+    repository.write(
+        "tests/lost/test.toml",
+        "summary = \"Lost\"\nlayer = \"quick\"\nargs = []\n",
+    );
+    repository.write("tests/lost/test.sh", "#!/usr/bin/env bash\nmkdir -p \"$RUN_DIR/vm\"\ntouch \"$RUN_DIR/vm/disk.qcow2\"\nchmod 555 \"$RUN_DIR/vm\"\necho 'FAIL: real reason'\nexit 1\n");
+    fs::set_permissions(repository.path().join("tests/lost/test.sh"), mode).unwrap();
+    let (code, text) = repository.wob(&["test", "lost"]);
+    assert_eq!(code, Some(2), "{text}");
+    assert!(
+        text.contains("FAIL: real reason"),
+        "complaint lost on cleanup error: {text}"
+    );
+    // Restore permissions so TempDir cleanup succeeds.
+    for entry in fs::read_dir(repository.path().join(".lab/runs")).unwrap() {
+        let vm = entry.unwrap().path().join("vm");
+        if vm.is_dir() {
+            let _ = fs::set_permissions(vm, fs::Permissions::from_mode(0o755));
+        }
+    }
+
+    let (code, text) = repository.wob(&["test", "fix", "--", "two words", "$(x)"]);
+    assert_eq!(code, Some(1), "{text}");
+    assert!(
+        text.contains("again: cargo wob test fix -- 'two words' '$(x)'"),
+        "{text}"
+    );
+}
