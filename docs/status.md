@@ -61,6 +61,8 @@ All of this was tested on Windows 11, in [virtual machines](#test-machines). Sin
 - **NTFS-only features:** the change journal, shadow copies, NTFS compression, file encryption (EFS) and `chkdsk`.
   [This page](alternatives.md) says what to use instead.
 - **Resizing with Windows' own tools:** use `wob-resize`.
+- **Finding the partition of `C:`:** `Get-Partition -DriveLetter C` finds nothing, so a tool that asks Windows this way
+  can't work with that partition. We don't know the cause yet.
 - **Crash dumps:** when Windows crashes, it can't save its memory for later study.
 - **Hiding a file transaction:** other programs see the changes before the whole group is confirmed.
 - **Tasks from before Windows Vista:** the part that reads their old format doesn't start. Normal scheduled tasks work.

@@ -45,7 +45,7 @@ pub fn run(project: &Project, ui: &dyn Ui, args: &ReplayArgs) -> Result<bool> {
                 number: None,
                 seed: plan.seed,
             };
-            let _lane = Lane::wait(project, ui)?;
+            let _lane = Lane::wait(project, ui, 1)?;
             let answers = shared.run(project, ui)?.answers;
             if stop::requested() {
                 bail!("stopped");
@@ -182,6 +182,7 @@ mod tests {
                 cuts: None,
                 last: None,
                 known: Vec::new(),
+                vms: 1,
                 needs: None,
             },
         };
