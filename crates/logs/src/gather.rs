@@ -1,7 +1,8 @@
 //! Finds the logs and reads them. It never writes and never mounts a disk.
 
 use std::{
-    fs, io,
+    fs,
+    io::{self, Read},
     path::{Path, PathBuf},
 };
 
@@ -11,9 +12,11 @@ use crate::{
     boot_log::{self, BootLog},
     event,
     privacy::Private,
-    starts::{self, Start},
+    starts::{self, End, Start},
 };
 
+/// The log of our loader has 128 KB. A much larger file is something else.
+const BOOT_LOG_SIZE: u64 = 256 * 1024;
 const LOGS: [&str; 4] = ["Windows", "System32", "winevt", "Logs"];
 
 /// All that we could read of one computer.
@@ -66,6 +69,13 @@ impl Gathered {
         }
         self.private.learn(&system);
         self.starts = starts::put_together(loader.starts, system, running);
+        // A Windows that runs now is the newest start itself.
+        if loader.newest_damaged && !running {
+            self.starts.push(Start {
+                end: End::Damaged,
+                ..Start::default()
+            });
+        }
         starts::add_events(&mut self.starts, setup);
         Ok(self)
     }
@@ -108,7 +118,7 @@ impl Gathered {
         );
         let mut newest: Option<BootLog> = None;
         for path in paths {
-            match fs::read(&path) {
+            match read_start(&path) {
                 Ok(bytes) => {
                     let log = boot_log::parse(&bytes);
                     let time = |log: &BootLog| log.starts.last().and_then(|s| s.time);
@@ -160,6 +170,13 @@ impl Gathered {
             self.private.add(&user.file_name().to_string_lossy());
         }
     }
+}
+
+fn read_start(path: &Path) -> io::Result<Vec<u8>> {
+    let mut bytes = Vec::new();
+    let file = fs::File::open(path)?;
+    file.take(BOOT_LOG_SIZE).read_to_end(&mut bytes)?;
+    Ok(bytes)
 }
 
 fn places(count: usize) -> String {
