@@ -133,6 +133,75 @@ pub enum VmAction {
     List,
 }
 
+/// Builds a copy-pasteable `cargo wob` command with optional env vars and shell quoting.
+pub fn rerun(sub: &[&str], extra: &[String], include_build: bool) -> String {
+    let vars: &[&str] = if include_build {
+        &["BUILD", "SECURE_BOOT", "VENTOY"]
+    } else {
+        &["SECURE_BOOT", "VENTOY"]
+    };
+    let env: Vec<(&str, String)> = vars
+        .iter()
+        .filter_map(|&k| {
+            let v = std::env::var(k).ok()?;
+            (!v.is_empty()).then_some((k, v))
+        })
+        .collect();
+    let refs: Vec<(&str, &str)> = env.iter().map(|(k, v)| (*k, v.as_str())).collect();
+    rerun_with_env(sub, extra, &refs)
+}
+
+/// Builds the rerun command for one test inside `wob prove`, keeping all flags.
+pub fn rerun_prove(name: &str, args: &ProveArgs) -> String {
+    let times = args.times.to_string();
+    let mut sub: Vec<&str> = vec!["prove", name];
+    if args.ntfs {
+        sub.push("--ntfs");
+    }
+    if let Some(commit) = &args.before {
+        sub.extend(["--before", commit.as_str()]);
+    }
+    if args.times != 1 {
+        sub.extend(["--times", times.as_str()]);
+    }
+    if args.vm != DEFAULT_VM {
+        sub.extend(["--vm", args.vm.as_str()]);
+    }
+    rerun(&sub, &args.extra, false)
+}
+
+fn rerun_with_env(sub: &[&str], extra: &[String], env: &[(&str, &str)]) -> String {
+    let mut out = String::new();
+    for (k, v) in env {
+        out.push_str(&format!("{k}={} ", shell_quote(v)));
+    }
+    out.push_str("cargo wob");
+    for arg in sub {
+        out.push(' ');
+        out.push_str(&shell_quote(arg));
+    }
+    if !extra.is_empty() {
+        out.push_str(" --");
+        for arg in extra {
+            out.push(' ');
+            out.push_str(&shell_quote(arg));
+        }
+    }
+    out
+}
+
+fn shell_quote(arg: &str) -> String {
+    let safe = !arg.is_empty()
+        && arg
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"._/:=@+-".contains(&b));
+    if safe {
+        arg.to_owned()
+    } else {
+        format!("'{}'", arg.replace('\'', "'\\''"))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use clap::CommandFactory;
@@ -140,5 +209,35 @@ mod tests {
     #[test]
     fn arguments_are_consistent() {
         super::Cli::command().debug_assert();
+    }
+
+    #[test]
+    fn rerun_keeps_build_quotes_and_cargo_wob() {
+        assert_eq!(
+            super::rerun_with_env(
+                &["build", "installer"],
+                &[],
+                &[("BUILD", "mine"), ("SECURE_BOOT", "1"), ("VENTOY", "1")]
+            ),
+            "BUILD=mine SECURE_BOOT=1 VENTOY=1 cargo wob build installer"
+        );
+        let extra = vec!["two words".into(), "$(x)".into(), "it's".into()];
+        assert_eq!(
+            super::rerun_with_env(&["test", "bad"], &extra, &[]),
+            "cargo wob test bad -- 'two words' '$(x)' 'it'\\''s'"
+        );
+        let args = super::ProveArgs {
+            names: vec!["fix".into()],
+            ntfs: true,
+            before: Some("HEAD~2".into()),
+            times: 3,
+            jobs: 4,
+            vm: "win11-alt".into(),
+            extra: vec!["10".into(), "two words".into()],
+        };
+        assert_eq!(
+            super::rerun_prove("fix", &args),
+            "cargo wob prove fix --ntfs --before 'HEAD~2' --times 3 --vm win11-alt -- 10 'two words'"
+        );
     }
 }

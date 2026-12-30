@@ -31,6 +31,8 @@ pub struct Shared<'a> {
     pub vm: String,
     /// Instead of the seconds in each `test.toml`.
     pub seconds: Option<u64>,
+    /// What the user types to run it again.
+    pub rerun: Option<String>,
 }
 
 pub struct Found {
@@ -61,9 +63,15 @@ impl Shared<'_> {
         let mut told = Told {
             timeline: Timeline::new(&run)?,
             log: File::create(&log)?,
+            task: &self.task,
+            log_path: log.to_string_lossy().into_owned(),
             ui,
         };
-        ui.emit(&Event::Started { task: &self.task });
+        ui.emit(&Event::Started {
+            task: &self.task,
+            log: &told.log_path,
+            rerun: self.rerun.as_deref(),
+        });
         let names: Vec<_> = self.tests.iter().map(|test| test.name.as_str()).collect();
         told.host(format!("start of {}, tests: {}", self.vm, names.join(", ")))?;
         let trouble = self.windows_and_disk(project, &run, &mut told);
@@ -79,7 +87,8 @@ impl Shared<'_> {
             task: &self.task,
             ok: answers.iter().all(|answer| *answer == Answer::Passed),
             seconds: told.timeline.elapsed().as_secs(),
-            log: &log.to_string_lossy(),
+            log: &told.log_path,
+            rerun: self.rerun.as_deref(),
         });
         Ok(Found { answers, run })
     }
@@ -178,6 +187,8 @@ fn blame(mut answers: Vec<Answer>, trouble: Option<Trouble>) -> Vec<Answer> {
 struct Told<'a> {
     timeline: Timeline,
     log: File,
+    log_path: String,
+    task: &'a str,
     ui: &'a dyn Ui,
 }
 
@@ -189,7 +200,11 @@ impl Told<'_> {
 
     fn show(&mut self, line: &str) -> Result<()> {
         writeln!(self.log, "{line}")?;
-        self.ui.emit(&Event::Output { line });
+        self.ui.emit(&Event::Output {
+            task: self.task,
+            log: &self.log_path,
+            line,
+        });
         Ok(())
     }
 

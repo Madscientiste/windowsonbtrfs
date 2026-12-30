@@ -4,7 +4,11 @@ use std::{
     collections::{HashMap, VecDeque},
     fs::{self, File},
     path::Path,
-    sync::{Mutex, mpsc},
+    sync::{
+        Mutex,
+        atomic::{AtomicBool, AtomicUsize, Ordering::SeqCst},
+        mpsc,
+    },
     thread::{self, sleep},
     time::Duration,
 };
@@ -12,13 +16,7 @@ use std::{
 use anyhow::{Result, bail};
 use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, System, UpdateKind};
 
-use crate::{
-    disk,
-    event::Event,
-    project::Project,
-    stop,
-    ui::{Ui, Waiting},
-};
+use crate::{disk, event::Event, project::Project, stop, ui::Ui};
 
 /// More VMs at once make tests fail for no real reason.
 pub const LIMIT: usize = 4;
@@ -28,11 +26,23 @@ pub struct Lane {
     _locks: Vec<File>,
 }
 
+/// The tests of this command that wait. The user hears it once, until nobody waits any more.
+#[derive(Default)]
+struct Waiting {
+    count: AtomicUsize,
+    told: AtomicBool,
+}
+
 impl Lane {
     /// Waits until there is room for `count` more VMs, those of other programs included.
     pub fn wait(project: &Project, ui: &dyn Ui, count: usize) -> Result<Self> {
+        static WAITING: Waiting = Waiting {
+            count: AtomicUsize::new(0),
+            told: AtomicBool::new(false),
+        };
         let count = count.clamp(1, LIMIT);
-        let lane = Self::wait_in(&project.lab.join("locks"), ui, count, vm_owners)?;
+        let locks = project.lab.join("locks");
+        let lane = Self::wait_in(&locks, ui, count, vm_owners, &WAITING)?;
         // After the wait, because the others also fill the disk.
         disk::check(project)?;
         Ok(lane)
@@ -43,6 +53,22 @@ impl Lane {
         ui: &dyn Ui,
         count: usize,
         vms: fn() -> Result<Vec<Vec<u32>>>,
+        waiting: &Waiting,
+    ) -> Result<Self> {
+        waiting.count.fetch_add(1, SeqCst);
+        let lane = Self::wait_for_room(locks, ui, count, vms, waiting);
+        if waiting.count.fetch_sub(1, SeqCst) == 1 {
+            waiting.told.store(false, SeqCst);
+        }
+        lane
+    }
+
+    fn wait_for_room(
+        locks: &Path,
+        ui: &dyn Ui,
+        count: usize,
+        vms: fn() -> Result<Vec<Vec<u32>>>,
+        waiting: &Waiting,
     ) -> Result<Self> {
         fs::create_dir_all(locks)?;
         let queue = File::create(locks.join("queue"))?;
@@ -57,9 +83,12 @@ impl Lane {
             if first && let Some(lane) = Self::take(locks, count, &vms()?)? {
                 return Ok(lane);
             }
-            if round == 5 {
-                let why = format!("{LIMIT} VMs are the most this computer runs at once");
-                ui.emit(&waiting(&why));
+            if round >= 5 && !waiting.told.swap(true, SeqCst) {
+                ui.emit(&Event::Item {
+                    kind: "queue",
+                    name: "waiting",
+                    summary: &format!("{LIMIT} VMs are the most this computer runs at once"),
+                });
             }
             sleep(Duration::from_millis(200));
         }
@@ -91,14 +120,6 @@ impl Lane {
             lanes.push(lock);
         }
         Ok(Some(Self { _locks: lanes }))
-    }
-}
-
-fn waiting(why: &str) -> Event<'_> {
-    Event::Item {
-        kind: "queue",
-        name: "waiting",
-        summary: why,
     }
 }
 
@@ -163,18 +184,11 @@ fn is_lab_vm(command: &[impl AsRef<str>]) -> bool {
             .any(|pair| pair[0].as_ref() == "-name" && pair[1].as_ref().starts_with("lab-"))
 }
 
-enum Said<R> {
-    Waiting(String),
-    Done(R),
-}
-
 /// Does `work` for each item, at most `width` at once, and gives each result to `done` in this thread.
-/// `work` calls its second argument when it waits for a place. The user sees that once.
 pub fn each<T: Send, R: Send>(
-    ui: &dyn Ui,
     width: usize,
     items: Vec<T>,
-    work: impl Fn(T, &Waiting) -> R + Sync,
+    work: impl Fn(T) -> R + Sync,
     mut done: impl FnMut(R),
 ) {
     let items = Mutex::new(VecDeque::from(items));
@@ -187,33 +201,17 @@ pub fn each<T: Send, R: Send>(
                     // Apart from the work, so that the list is free again meanwhile.
                     let item = items.lock().unwrap().pop_front();
                     let Some(item) = item else { break };
-                    let waiting = |why: &str| {
-                        let _ = sender.send(Said::Waiting(why.into()));
-                    };
-                    let result = work(item, &waiting);
-                    let _ = sender.send(Said::Done(result));
+                    let _ = sender.send(work(item));
                 }
             });
         }
         drop(sender);
-        let mut told = false;
-        for said in results {
-            match said {
-                Said::Done(result) => done(result),
-                Said::Waiting(_) if told => {}
-                Said::Waiting(why) => {
-                    ui.emit(&waiting(&why));
-                    told = true;
-                }
-            }
-        }
+        results.into_iter().for_each(&mut done);
     });
 }
 
 #[cfg(test)]
 mod tests {
-    use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
-
     use super::*;
     use crate::ui::Recorder;
 
@@ -293,7 +291,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let locks = dir.path();
         let nobody = || Ok(Vec::new());
-        let wait = move || Lane::wait_in(locks, &Quiet, 1, nobody).unwrap();
+        let wait = move || Lane::wait_in(locks, &Quiet, 1, nobody, &Waiting::default()).unwrap();
         let queue_is_free = || {
             let queue = File::create(locks.join("queue")).unwrap();
             queue.try_lock().is_ok()
@@ -349,32 +347,49 @@ mod tests {
     fn everything_is_done_and_never_too_much_at_once() {
         let (now, most) = (AtomicUsize::new(0), AtomicUsize::new(0));
         let mut sum = 0;
-        let work = |number: u32, _: &Waiting| {
+        let work = |number: u32| {
             most.fetch_max(now.fetch_add(1, SeqCst) + 1, SeqCst);
             sleep(Duration::from_millis(5));
             now.fetch_sub(1, SeqCst);
             number
         };
-        each(&Quiet, 3, (1..=10).collect(), work, |number| sum += number);
+        each(3, (1..=10).collect(), work, |number| sum += number);
         assert_eq!(sum, 55);
         assert!(most.into_inner() <= 3);
     }
     #[test]
     fn a_wait_is_shown_at_once_and_only_once() {
         #[derive(Default)]
-        struct Shown(std::cell::RefCell<Vec<String>>);
+        struct Shown(Mutex<Vec<String>>);
         impl Ui for Shown {
             fn emit(&self, event: &Event) {
-                if let Event::Item { name, summary, .. } = event {
-                    self.0.borrow_mut().push(format!("{name}: {summary}"));
+                if let Event::Item { name, .. } = event {
+                    self.0.lock().unwrap().push((*name).to_owned());
                 }
             }
         }
-        let shown = Shown::default();
-        let work = |_, why: &Waiting| Recorder::new(why).emit(&waiting("full"));
-        each(&shown, 2, vec![1, 2, 3], work, |()| {
-            assert_eq!(shown.0.borrow().len(), 1);
-        });
-        assert_eq!(*shown.0.borrow(), ["waiting: full"]);
+        let locks = tempfile::tempdir().unwrap();
+        let (shown, waiting) = (Shown::default(), Waiting::default());
+        let nobody = || Ok(Vec::new());
+        // As `prove` does it.
+        let wait = || {
+            let record = Recorder::beside(&shown);
+            Lane::wait_in(locks.path(), &record, LIMIT, nobody, &waiting).unwrap()
+        };
+        let times = || shown.0.lock().unwrap().len();
+        for round in 1..=2 {
+            let taken = wait();
+            thread::scope(|scope| {
+                let tests = [(); 2].map(|()| scope.spawn(|| drop(wait())));
+                sleep(Duration::from_millis(1600));
+                let told = times();
+                drop(taken);
+                for test in tests {
+                    test.join().unwrap();
+                }
+                assert_eq!(told, round);
+            });
+        }
+        assert_eq!(times(), 2);
     }
 }
