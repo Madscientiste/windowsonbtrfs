@@ -145,6 +145,10 @@ for copy in "$RUN"/partition-table-*; do
 done
 ! grep '^error:' "$RUN/wob-install.log" || die "FAIL: see $RUN/wob-install.log"
 echo "installed in $((SECONDS - start)) s"
+find_windows "$disk"
+part "$ESP_START" "$ESP_SIZE" "$TMP/new.boot"
+mtype -i "$TMP/new.boot" ::/EFI/WindowsOnBtrfs/boot.log | cmp - "$LAB/bootloader${BUILD:+-$BUILD}/boot.log" ||
+    die "FAIL: the installer made no empty boot log"
 "$ROOT/tools/lab/check-disk.sh" "$disk" >"$RUN/check-1.txt" || die "FAIL: btrfs check, see $RUN/check-1.txt"
 
 list="$(uvx --quiet --from virt-firmware==26.12.1 virt-fw-vars -i "$RUN/vm/vars.fd" --print 2>/dev/null | grep '^Boot')"

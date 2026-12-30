@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Build the boot loader (quibble.efi) and its btrfs reader (btrfs.efi) on Linux.
 # Usage: system/bootloader/build.sh
-# Output: .lab/bootloader/
+# Output: .lab/bootloader/, with an empty boot.log for the boot partition
 # BUILD=NAME keeps a build apart, in .lab/bootloader-NAME/, so two people can build at once.
 # DEFINE=NAME=VALUE builds with that macro set, such as TEST_FAULT=20 (tests/README.md).
 # DRIVER_CERT=FILE is the certificate that signs our btrfs driver (default: the lab's test certificate).
@@ -52,4 +52,6 @@ for f in "$WORK"/{quibble,btrfs}.efi; do
     fi
     cp "$f" "$OUT/"
 done
+# An empty boot log (docs/boot-log.md): 64 blocks of spaces. With this file there, the loader never has to make one.
+for _ in {1..64}; do printf '%2047s\n' ""; done >"$OUT/boot.log"
 echo "Built the boot loader in $OUT"

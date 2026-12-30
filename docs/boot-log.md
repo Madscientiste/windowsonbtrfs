@@ -112,8 +112,16 @@ Windows. These starts change nothing, so the loader skips them:
 
 **The older loader:** the menu then also offers `EFI\WindowsOnBtrfs\loader-old.efi`, when that file is there. It comes
 below the entries for Windows, and above "Snapshots". The default choice stays the normal start, so nothing changes
-without a person. Whoever updates the loader can keep the one before it under this name. There is only ever one, and it
-uses the same `freeldr.ini` and `drivers` folder. The installer does not make this file yet.
+without a person. It uses the same `freeldr.ini` and `drivers` folder.
+
+**Who puts it there:** the update tool of the lab, `tools/lab/update-bootloader.sh`. It keeps the loader that it replaces,
+and there is only ever one.
+
+- **The same loader again:** the older one stays, so it never becomes a copy of the new one.
+- **Little room:** when less than 2 MB would stay free, the tool only puts the new loader there, and says so.
+- **Secure Boot:** the older one gets the same signature as the new one.
+
+Our installer always makes a new boot partition, so it has no older loader to keep.
 
 **With Secure Boot on**, the firmware checks the signature of the older loader, as for any program it starts. When it
 refuses, the loader says so and restarts the computer after a key.
@@ -141,9 +149,10 @@ other bytes in them are the same as before. So a power cut leaves old bytes or n
 **A cut in the middle of a new block:** its first line is saved last. Until then, the block still belongs to the oldest
 start. Each step saves the whole block again, with the same text and one more line.
 
-**The first start makes the file**, and that one time it does take space. The loader first lets the firmware save the
-list of used space, then the file's entry. A cut in between can lose 128 KB of free space, which `chkdsk` or `fsck.fat`
-gives back. The loader makes no file when less than 2 MB would stay free.
+**Our installer makes the file**, still empty, so the loader never takes any space. On a computer without it, the first
+start makes it, and that one time it does take space. The loader first lets the firmware save the list of used space,
+then the file's entry. A cut in between can lose 128 KB of free space, which `chkdsk` or `fsck.fat` gives back. The
+loader makes no file when less than 2 MB would stay free.
 
 **When there is no log:** the partition is full or read-only, or the disk gives an error. Windows then starts as usual,
 and the loader says nothing. When all writes together take over 0.2 seconds, the loader only writes its last step.

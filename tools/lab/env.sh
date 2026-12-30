@@ -156,4 +156,30 @@ put_quibble() {
         mcopy -o -i "$esp" "$ini" "$dir/freeldr.ini"
         mcopy -o -i "$esp" "$build/btrfs.efi" "$dir/drivers/btrfs.efi"
     done
+    dir=::/EFI/WindowsOnBtrfs
+    if [ -f "$build/boot.log" ] && mdir -i "$esp" "$dir" >/dev/null 2>&1 && ! mdir -i "$esp" "$dir/boot.log" >/dev/null 2>&1 &&
+        has_room "$esp" 131072; then
+        mcopy -i "$esp" "$build/boot.log" "$dir/boot.log"
+    fi
+}
+
+# has_room ESP BYTES: whether a file of this size still leaves 2 MB on ESP, a FAT partition for mtools.
+has_room() {
+    local free
+    free="$(mdir -i "$1" ::/ | sed -n 's/ bytes free$//p' | tr -d ' ')"
+    [ $((free - $2)) -ge $((2 << 20)) ]
+}
+
+# same_loader UNSIGNED FILE: whether FILE is this loader, signed or not. A signature is at the end, and changes the first KB.
+same_loader() { cmp -s -i 1024 -n $(($(stat -c %s "$1") - 1024)) "$1" "$2"; }
+
+# keep_older ESP FILE: FILE becomes the only older loader that the menu can offer (docs/boot-log.md), if there is room.
+keep_older() {
+    local older=::/EFI/WindowsOnBtrfs/loader-old.efi before
+    before="$(mtype -i "$1" "$older" 2>/dev/null | wc -c)" || before=0
+    if has_room "$1" $(($(stat -c %s "$2") - before)); then
+        mcopy -o -i "$1" "$2" "$older"
+    else
+        echo "No room to keep the loader from before" >&2
+    fi
 }

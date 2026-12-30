@@ -128,6 +128,9 @@ with `KEEP=1` to look at the disks. A test makes small disks on top of a base VM
   its size, and a full or read-only partition must not stop a start. The power is cut after each write, and `fsck.fat`
   must find no damage. After a failed start, the menu must say so and offer the older loader. With Secure Boot on, one
   without a signature must be refused. It takes about 3 minutes.
+- **`older-loader/test.sh`:** updates the boot loader on a small boot partition, with made-up loaders. The one from before
+  must stay as the only older one, with a signature when Secure Boot is on. The same loader again, or a full partition,
+  must change nothing else. A few seconds, without a VM.
 - **`failing-disk/test.sh VM`:** an NVMe disk refuses every write. When it comes back after 15 seconds, no save may
   have failed. When it stays away, or when one sector stays bad, the program must get an error. The same holds when the
   disk only once refuses to confirm what it kept. After such an error, Windows must not call any file safe. Linux must
