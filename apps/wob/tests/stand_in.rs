@@ -111,15 +111,15 @@ impl Repository {
     }
 
     fn wob(&self, args: &[&str]) -> (Option<i32>, String) {
-        self.start(args, "")
+        self.start(args, &[])
     }
 
     /// The test starts another `wob` while it runs.
     fn wob_inside(&self, args: &[&str]) -> (Option<i32>, String) {
-        self.start(args, "1")
+        self.start(args, &[("INSIDE", "1")])
     }
 
-    fn start(&self, args: &[&str], inside: &str) -> (Option<i32>, String) {
+    fn start(&self, args: &[&str], env: &[(&str, &str)]) -> (Option<i32>, String) {
         let Output {
             status,
             stdout,
@@ -128,9 +128,11 @@ impl Repository {
             .current_dir(self.path())
             .env("LAB", self.path().join(".lab"))
             .env("WOB_COUNT_VMS", "0")
-            .env("INSIDE", inside)
+            .env("WOB_FREE_GB", "0")
+            .env("INSIDE", "")
             .env("WOB", env!("CARGO_BIN_EXE_wob"))
             .env_remove("DEFINE")
+            .envs(env.iter().copied())
             .args(args)
             .output()
             .unwrap();
@@ -438,4 +440,33 @@ fn a_fail_line_of_a_job_fails_the_test() {
     let (code, text) = repository.wob(&["test", "job-bad"]);
     assert_eq!(code, Some(1), "{text}");
     assert!(text.contains("FAIL  two  it broke"), "{text}");
+}
+
+#[test]
+fn nothing_starts_on_a_full_computer() {
+    let repository = Repository::new();
+    repository.write(".lab/big", &"x".repeat(3 << 20));
+    let limit = |text: &str| repository.write(".lab/disk-limit", text);
+    limit("1000 /tmp\n");
+    let (code, text) = repository.wob(&["test", "other"]);
+    assert_eq!(code, Some(0), "{text}");
+
+    limit("1000 /no/such/folder\n");
+    let (code, text) = repository.wob(&["test", "other"]);
+    assert_eq!(code, Some(2), "{text}");
+    assert!(text.contains("the folder /no/such/folder"), "{text}");
+
+    limit("1000 /tmp\n");
+    let (code, text) = repository.start(&["test", "other"], &[("WOB_FREE_GB", "9999999")]);
+    assert_eq!(code, Some(2), "{text}");
+    assert!(text.contains("a run needs 9999999 GB"), "{text}");
+    assert!(!text.contains("started"), "{text}");
+
+    repository.write(".lab/disk-limit", "0");
+    repository.write("system/driver/driver.c", "good\n");
+    for args in [["test", "other"], ["prove", "fix"], ["try", "-cdir"]] {
+        let (code, text) = repository.wob(&args);
+        assert_eq!(code, Some(2), "{text}");
+        assert!(text.contains("over the limit of 0 GB"), "{text}");
+    }
 }
