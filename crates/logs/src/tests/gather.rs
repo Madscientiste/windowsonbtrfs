@@ -1,6 +1,9 @@
 use std::{fs, path::Path};
 
-use crate::{gather::from_folder, starts::End};
+use crate::{
+    gather::{from_folder, read_start},
+    starts::End,
+};
 
 fn boot_log(path: &Path) {
     let mut file = vec![b' '; 64 * 2048];
@@ -80,8 +83,6 @@ fn a_damaged_block_after_the_last_start_leaves_a_doubt() {
 fn a_huge_file_is_not_read_whole() {
     let dir = tempfile::tempdir().unwrap();
     let log = dir.path().join("boot.log");
-    boot_log(&log);
-    let file = fs::OpenOptions::new().write(true).open(&log).unwrap();
-    file.set_len(1 << 40).unwrap();
-    assert_eq!(from_folder(None, Some(&log)).unwrap().starts.len(), 1);
+    fs::write(&log, vec![b' '; 1 << 20]).unwrap();
+    assert_eq!(read_start(&log).unwrap().len(), 256 * 1024);
 }

@@ -172,7 +172,7 @@ impl Gathered {
     }
 }
 
-fn read_start(path: &Path) -> io::Result<Vec<u8>> {
+pub(crate) fn read_start(path: &Path) -> io::Result<Vec<u8>> {
     let mut bytes = Vec::new();
     let file = fs::File::open(path)?;
     file.take(BOOT_LOG_SIZE).read_to_end(&mut bytes)?;
