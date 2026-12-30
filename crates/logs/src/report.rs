@@ -2,7 +2,7 @@ use jiff::{Timestamp, civil::DateTime, tz::TimeZone};
 use serde::Serialize;
 
 use crate::{
-    answer::{self, Answer, moment},
+    answer::{self, moment},
     facts::{self, Fact},
     privacy::Private,
     starts::{End, Start},
@@ -86,132 +86,68 @@ pub fn report(
     zone: &TimeZone,
     private: &Private,
 ) -> Report {
+    let newest = starts
+        .iter()
+        .rev()
+        .find_map(|s| s.began)
+        .unwrap_or_else(Timestamp::now);
     let entries: Vec<Entry> = (0..starts.len())
         .rev()
-        .map(|i| entry(starts, i, zone, private))
+        .map(|i| entry(starts, i, newest, zone, private))
         .collect();
-    let (answer, about, outcome) = match (chosen, entries.as_slice()) {
-        (_, []) => {
-            let text = "We found no start of this computer in the logs.".into();
-            (
-                Answer {
-                    text,
-                    note: None,
-                    sure: false,
-                },
-                None,
-                Outcome::Unknown,
-            )
+    let told = chosen.map_or_else(|| last(starts, &entries), |ago| vec![ago]);
+    // The sentences are in the order in which it happened, so the start that matters most is the first.
+    let told: Vec<&Entry> = told
+        .iter()
+        .rev()
+        .filter_map(|&ago| entries.get(ago))
+        .collect();
+    let texts: Vec<_> = told.iter().map(|e| e.answer.as_str()).collect();
+    let mut notes: Vec<&str> = Vec::new();
+    for note in told.iter().filter_map(|e| e.note.as_deref()) {
+        // Two starts can have the same doubt.
+        if !notes.iter().any(|n| n.contains(note)) {
+            notes.push(note);
         }
-        (Some(ago), _) => {
-            let entry = &entries[ago.min(entries.len() - 1)];
-            (entry.answer(), Some(ago), entry.outcome)
-        }
-        (None, _) => last(starts, &entries),
-    };
+    }
     let missing = missing.iter().map(|m| private.clean(m)).collect();
     Report {
-        answer: answer.text,
-        note: answer.note,
-        sure: answer.sure,
-        outcome,
-        time_zone: time_zone(starts, zone),
-        about,
+        answer: if texts.is_empty() {
+            "We found no start of this computer in the logs.".into()
+        } else {
+            texts.join(" ")
+        },
+        note: (!notes.is_empty()).then(|| notes.join(" ")),
+        sure: !told.is_empty() && told.iter().all(|e| e.sure),
+        outcome: told.first().map_or(Outcome::Unknown, |e| e.outcome),
+        time_zone: zone_name(newest, zone),
+        about: told.first().map(|e| e.ago),
         missing,
         starts: entries,
     }
 }
 
-/// Why a start that stopped in our loader can be missing from the list, and how to see it.
-const NO_LOADER_LOG: &str = if cfg!(windows) {
-    "Try again as administrator, or name the log of our boot loader with --boot-log FILE."
-} else {
-    "Mount the boot partition, or name the log with --boot-log FILE. It is EFI/WindowsOnBtrfs/boot.log there."
-};
-
-/// The answer is about the last start that tried Windows. After a crash, Windows often runs again when somebody asks,
-/// so it can also be about the start before that one.
-fn last(starts: &[Start], entries: &[Entry]) -> (Answer, Option<usize>, Outcome) {
-    let tried = |from: usize| (from..entries.len()).find(|&i| entries[i].outcome != Outcome::Menu);
-    let newest = tried(0).unwrap_or(0);
-    let entry = &entries[newest];
-    let mut answer = entry.answer();
-    let menu = if newest > 0 {
-        "The last start ended in the boot menu. "
-    } else {
-        ""
+/// The starts that the answer needs. It is about the last one that tried Windows, and the menu is no such try. After a
+/// crash, Windows often runs again when somebody asks, so a good start also needs the one before it.
+fn last(starts: &[Start], entries: &[Entry]) -> Vec<usize> {
+    let end = |ago: usize| &starts[starts.len() - 1 - ago].end;
+    let mut tried = (0..starts.len()).filter(|&ago| entries[ago].outcome != Outcome::Menu);
+    let Some(newest) = tried.next() else {
+        return (0..starts.len().min(1)).collect();
     };
-    if entry.outcome != Outcome::Good {
-        answer.text = format!("{menu}{}", answer.text);
-        return (answer, Some(newest), entry.outcome);
+    let mut told: Vec<usize> = (0..newest.min(1)).chain([newest]).collect();
+    if starts[starts.len() - 1 - newest].went_well() {
+        let mut before = tried.next();
+        // The start in between wrote nothing, and the crash can be from both. That one says so.
+        if let (Some(silent), Some(older)) = (before, tried.next())
+            && *end(silent) == End::NoTrace
+            && matches!(end(older), End::Crashed(_))
+        {
+            before = Some(older);
+        }
+        told.extend(before.filter(|&ago| entries[ago].outcome != Outcome::Good));
     }
-    let name = if newest > 0 {
-        "The one before"
-    } else {
-        "The last start"
-    };
-    let gap = can_hide_a_start(&starts[..starts.len() - newest]);
-    let mut before = tried(newest + 1);
-    if let Some(older) = before.and_then(|b| tried(b + 1))
-        && before.is_some_and(|b| starts[starts.len() - 1 - b].end == End::NoTrace)
-        && matches!(&starts[starts.len() - 1 - older].end, End::Crashed(crash) if crash.shared)
-    {
-        before = Some(older);
-    }
-    if let Some(b) = before
-        && matches!(entries[b].outcome, Outcome::Crashed | Outcome::Stopped)
-    {
-        let mut bad = entries[b].answer();
-        let one = if b == 1 && !gap {
-            "the one before"
-        } else {
-            "an earlier one"
-        };
-        bad.text = format!("{menu}{name} went well, but {one} did not. {}", bad.text);
-        return (bad, Some(b), entries[b].outcome);
-    }
-    let new = entry.problems.iter().filter(|p| !p.usual).count();
-    let problems = match new {
-        0 => None,
-        1 => Some("Windows reported 1 problem".to_owned()),
-        _ => Some(format!("Windows reported {new} problems")),
-    };
-    let trouble = entry.loader.as_ref().and_then(loader_trouble);
-    let bad: Vec<_> = trouble.into_iter().chain(problems).collect();
-    if gap {
-        let bad = bad.join(", and ");
-        let seen = if bad.is_empty() {
-            "Nothing went wrong".into()
-        } else {
-            bad
-        };
-        let text = format!(
-            "{menu}{seen} in the last start that we can see. But the log of our boot loader is missing or has a gap, \
-             so another start can have stopped there."
-        );
-        let note = entry.loader.is_none().then(|| NO_LOADER_LOG.to_owned());
-        let answer = Answer {
-            text,
-            note,
-            sure: false,
-        };
-        return (answer, Some(newest), Outcome::Unknown);
-    }
-    answer.text = match (bad.is_empty(), newest) {
-        (true, 0) => "Nothing went wrong in the last start.".into(),
-        (true, _) => format!("{menu}Nothing went wrong in the one before."),
-        _ => format!("{menu}{name} went well, but {}.", bad.join(", and ")),
-    };
-    (answer, Some(newest), Outcome::Good)
-}
-
-/// A start that stopped in our loader is only in the loader's own log, which counts all starts.
-fn can_hide_a_start(starts: &[Start]) -> bool {
-    let mut numbers = starts.iter().rev().map(|s| Some(s.loader.as_ref()?.number));
-    let Some(newest) = numbers.next().flatten() else {
-        return true;
-    };
-    newest > 1 && numbers.flatten().next() != Some(newest - 1)
+    told
 }
 
 /// What failed in our loader although Windows started in the end.
@@ -231,12 +167,8 @@ fn loader_trouble(loader: &Loader) -> Option<String> {
     Some(format!("a step of our boot loader failed ({error})"))
 }
 
-fn time_zone(starts: &[Start], zone: &TimeZone) -> String {
-    let newest = starts.iter().rev().find_map(|s| s.began);
-    let minutes = zone
-        .to_offset(newest.unwrap_or_else(Timestamp::now))
-        .seconds()
-        / 60;
+fn zone_name(at: Timestamp, zone: &TimeZone) -> String {
+    let minutes = zone.to_offset(at).seconds() / 60;
     let (sign, minutes) = (if minutes < 0 { '-' } else { '+' }, minutes.abs());
     match (minutes / 60, minutes % 60) {
         (0, 0) => "UTC".into(),
@@ -245,27 +177,16 @@ fn time_zone(starts: &[Start], zone: &TimeZone) -> String {
     }
 }
 
-impl Entry {
-    fn answer(&self) -> Answer {
-        Answer {
-            text: self.answer.clone(),
-            note: self.note.clone(),
-            sure: self.sure,
-        }
-    }
-}
-
-fn entry(starts: &[Start], i: usize, zone: &TimeZone, private: &Private) -> Entry {
-    let (start, ago) = (&starts[i], starts.len() - 1 - i);
-    let name = match ago {
-        0 => "The last start".to_owned(),
-        _ => began(start, zone).map_or_else(
-            || "This start".into(),
-            |at| format!("The start {}", moment(at)),
-        ),
-    };
+fn entry(
+    starts: &[Start],
+    i: usize,
+    newest: Timestamp,
+    zone: &TimeZone,
+    private: &Private,
+) -> Entry {
+    let start = &starts[i];
     let loader = start.loader.as_ref().map(|l| loader_of(l, private));
-    let answer = answer::about(start, &name, zone, private);
+    let mut answer = answer::about(starts, i, zone, private);
     let good = (0..i)
         .rev()
         .find(|&g| starts[g].went_well() && starts[g].windows.is_some());
@@ -281,15 +202,40 @@ fn entry(starts: &[Start], i: usize, zone: &TimeZone, private: &Private) -> Entr
             .iter_mut()
             .for_each(|p| p.usual = usual.iter().any(|u| u.text == p.text));
     }
+    let (mut outcome, mut short) = (outcome(&start.end), answer::in_short(start, zone, private));
+    if start.went_well() {
+        let new = match problems.iter().filter(|p| !p.usual).count() {
+            0 => None,
+            1 => Some("Windows reported 1 problem".to_owned()),
+            new => Some(format!("Windows reported {new} problems")),
+        };
+        let trouble: Vec<_> = loader
+            .as_ref()
+            .and_then(loader_trouble)
+            .into_iter()
+            .chain(new)
+            .collect();
+        if !trouble.is_empty() {
+            answer.text += &format!(" But {}.", trouble.join(", and "));
+        }
+        if !answer.sure {
+            outcome = Outcome::Unknown;
+            short += ", but another start can be missing";
+        }
+    }
+    let mut time = began(start, zone).map(|at| at.strftime(CLOCK).to_string());
+    // Summer time ends or begins between two starts.
+    if let (Some(time), Some(at)) = (&mut time, start.began)
+        && zone.to_offset(at) != zone.to_offset(newest)
+    {
+        *time += &format!(" {}", zone_name(at, zone));
+    }
     Entry {
-        ago,
-        began: began(start, zone).map(|at| at.strftime(CLOCK).to_string()),
-        outcome: outcome(&start.end),
-        answer: match loader.as_ref().and_then(loader_trouble) {
-            Some(trouble) if start.went_well() => format!("{} But {trouble}.", answer.text),
-            _ => answer.text,
-        },
-        short: answer::in_short(start, zone, private),
+        ago: starts.len() - 1 - i,
+        began: time,
+        outcome,
+        answer: answer.text,
+        short,
         note: answer.note,
         sure: answer.sure,
         loader,
