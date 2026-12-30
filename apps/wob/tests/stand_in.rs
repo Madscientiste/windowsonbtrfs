@@ -309,6 +309,8 @@ fn trouble_in_any_log_of_a_run_is_no_proof() {
         ("cut-1/check.txt", "error: QEMU did not show the partition"),
         ("cut-1/linux.txt", "error: QEMU exit 137"),
         ("cut-1/linux.txt", "error: QEMU exit 124"),
+        ("vm.log", "qemu-system-x86_64: terminating on signal 15"),
+        ("vm.log", "error: the lab itself failed at: qemu-img"),
         ("check.txt", "check-disk.sh: line 47: 4242 Killed btrfs"),
         ("result-cut-1.txt", "the cut itself failed, see lost.txt"),
     ] {

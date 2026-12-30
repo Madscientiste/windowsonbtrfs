@@ -24,6 +24,7 @@
 set -euo pipefail
 
 . "$(dirname "$0")/env.sh"
+tell_trouble
 VNC="${VNC:-1}"
 JOB_MB=256
 

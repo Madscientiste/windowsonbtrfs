@@ -33,6 +33,8 @@ const TROUBLE: &[&str] = &[
     "Address already in use",
     "QEMU exit ",
     " Killed ",
+    "terminating on signal ",
+    "the lab itself failed",
     "QEMU did not show ",
     "Failed to get \"",
     "no finished base VM",
