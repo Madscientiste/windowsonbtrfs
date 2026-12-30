@@ -15,6 +15,8 @@ pub const EVENT_LOG: &str = "EventLog";
 
 /// Between the last line of the loader and the moment Windows reads the same clock.
 const HAND_OVER_SECONDS: i64 = 120;
+/// After a refused wake-up, the computer starts again by itself within this time.
+const RESTART_SECONDS: i64 = 300;
 /// In the power events, sleep state 5 is hibernation.
 const HIBERNATE: &str = "5";
 
@@ -62,6 +64,12 @@ pub enum End {
     NoTrace,
     /// Its events are in the snapshot that was started.
     InSnapshot,
+    /// We read the log of a snapshot, and this start was in the other Windows.
+    Elsewhere,
+    /// Windows was hibernated, wrote nothing at the next start, and the computer started again at once.
+    DidNotWake,
+    /// The newest part of the loader's log is damaged.
+    Damaged,
     #[default]
     Unknown,
 }
@@ -70,6 +78,8 @@ pub enum End {
 pub struct Crash {
     pub code: u32,
     pub parameters: Vec<String>,
+    /// The next start wrote nothing, so the crash can be from that one too.
+    pub shared: bool,
 }
 
 /// `running` says that the events come from the Windows that runs now.
@@ -82,20 +92,74 @@ pub fn put_together(loader: Vec<LoaderStart>, events: Vec<Event>, running: bool)
     for (i, start) in starts.iter_mut().enumerate() {
         start.end = own_end(start, Some(i) == last, running, oldest_clock);
     }
+    find_other_windows(&mut starts);
+    find_refused_wakes(&mut starts);
     for i in 1..starts.len() {
-        let report = starts[i].windows.as_ref().and_then(|w| bad_end(&w.events));
-        let before = starts[..i].iter_mut().rev().find(|s| s.reached_windows());
-        if let (Some(mut report), Some(before)) = (report, before) {
-            if let End::Cut {
-                during_shutdown, ..
-            } = &mut report
-            {
-                *during_shutdown = before.end == End::Clean;
-            }
-            before.end = report;
+        if let Some(report) = starts[i].windows.as_ref().and_then(|w| bad_end(&w.events)) {
+            give_back(&mut starts[..=i], report);
         }
     }
     starts
+}
+
+/// The last start tells how one before it ended. This finds out which one.
+fn give_back(starts: &mut [Start], mut report: End) {
+    let Some((teller, before)) = starts.split_last_mut() else {
+        return;
+    };
+    let Some(windows) = before.iter().rposition(|s| s.windows.is_some()) else {
+        return;
+    };
+    // A snapshot was taken while Windows ran, so its first start always finds an unfinished one.
+    if teller.is_snapshot() && !before[windows].is_snapshot() {
+        if before[windows].end == End::Unknown {
+            before[windows].end = End::Elsewhere;
+        }
+        return;
+    }
+    if let Some(refused) = before.iter_mut().rfind(|s| s.end == End::DidNotWake) {
+        if matches!(report, End::Crashed(_)) {
+            refused.end = report;
+        }
+        return;
+    }
+    let last = before.iter().rposition(Start::reached_windows);
+    let silent = last.filter(|last| *last != windows);
+    // When the older one has no end either, nobody knows which of the two it was.
+    let target = silent.filter(|_| before[windows].end != End::Unknown);
+    match &mut report {
+        End::Crashed(crash) => crash.shared = silent.is_some() && target.is_none(),
+        End::Cut {
+            during_shutdown, ..
+        } => *during_shutdown = target.is_none() && before[windows].end == End::Clean,
+        _ => {}
+    }
+    before[target.unwrap_or(windows)].end = report;
+}
+
+/// Inside a snapshot, the starts of the normal Windows have no events. That is no failure.
+fn find_other_windows(starts: &mut [Start]) {
+    let in_snapshot = |s: &Start| s.windows.is_some().then(|| s.is_snapshot());
+    for i in 0..starts.len() {
+        let before = starts[..i].iter().rev().find_map(in_snapshot);
+        let after = starts[i + 1..].iter().find_map(in_snapshot);
+        if starts[i].end == End::NoTrace && after.or(before) == Some(true) {
+            starts[i].end = End::Elsewhere;
+        }
+    }
+}
+
+/// Windows refuses to wake up when Linux changed its disk in between. It restarts the computer, and starts fresh.
+fn find_refused_wakes(starts: &mut [Start]) {
+    for i in 1..starts.len().saturating_sub(1) {
+        let time = |s: &Start| s.loader.as_ref().and_then(|l| as_utc(l.time?));
+        let soon = time(&starts[i])
+            .zip(time(&starts[i + 1]))
+            .is_some_and(|(this, next)| next.as_second() - this.as_second() <= RESTART_SECONDS);
+        if soon && starts[i].end == End::NoTrace && starts[i - 1].end == End::Hibernated {
+            starts[i].end = End::DidNotWake;
+        }
+    }
 }
 
 /// Adds the events of another log, such as the one of the updates, each to the start in which it happened.
@@ -111,6 +175,10 @@ pub fn add_events(starts: &mut [Start], events: Vec<Event>) {
 impl Start {
     fn reached_windows(&self) -> bool {
         self.windows.is_some() || matches!(self.end, End::NoTrace | End::Unknown)
+    }
+
+    fn is_snapshot(&self) -> bool {
+        self.loader.as_ref().is_some_and(LoaderStart::is_snapshot)
     }
 
     pub fn went_well(&self) -> bool {
@@ -336,6 +404,7 @@ fn crash_of_power_event(event: &Event) -> Option<Crash> {
     Some(Crash {
         code,
         parameters: parameters.map(str::to_owned).collect(),
+        shared: false,
     })
 }
 
@@ -350,6 +419,7 @@ fn crash_of_report(text: &str) -> Option<Crash> {
     Some(Crash {
         code,
         parameters: parameters.map(str::to_owned).collect(),
+        shared: false,
     })
 }
 

@@ -16,6 +16,9 @@ when Windows does not start.
 **In Windows:** open a terminal as administrator, and run `wob-logs`. Without those rights, the diary of the boot loader
 is missing.
 
+Windows keeps its logs open. So its own tool `wevtutil` first copies them to a temporary folder. The program deletes these
+copies at the end, also after an error.
+
 **In Linux:** mount the Windows drive in a way that writes nothing. Then name its folder.
 
 ```sh
@@ -45,7 +48,10 @@ The exit code is 0 when there is a report, also about a crash. It is 2 when no l
 - **A blue screen on btrfs:** Windows can't save its code there. It leaves the same trace as a freeze or a power loss, so
   the answer says that it is not sure.
 - **A wake-up from hibernation** is a start of its own in the list, because our boot loader runs then too.
-- **A snapshot:** its events are in the snapshot, not in the normal Windows.
+- **A snapshot:** its events are in the snapshot, not in the normal Windows. Inside a snapshot, it is the other way round.
+- **The exact time of a crash:** the logs only have the last event before it. So the answer says "some time after 18:12".
+- **A start without the boot loader's log:** only that log knows a start that never reached Windows. Without it, the
+  answer is `UNCLEAR`, even when all the rest is good.
 
 ## Your private data
 

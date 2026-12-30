@@ -38,7 +38,16 @@ pub fn read(boot_log: Option<&Path>) -> Result<Gathered> {
             ));
         }
     }
-    all.read(Some(folder.path()), boot_log, true)
+    let result = all.read(Some(folder.path()), boot_log, true);
+    let kept = folder.path().to_owned();
+    // Also after an error. Only a program that holds a copy open, such as a virus scanner, can stop this.
+    if let Err(error) = folder.close() {
+        eprintln!(
+            "Please delete the copies of the logs yourself, in {}: {error}",
+            kept.display()
+        );
+    }
+    result
 }
 
 /// The partition that this Windows was started from. It has no letter, so it is named by its device.
