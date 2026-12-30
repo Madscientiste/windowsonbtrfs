@@ -5,14 +5,18 @@ $ErrorActionPreference = 'Stop'
 $job = Split-Path -Parent $MyInvocation.MyCommand.Path
 function Say($text) { "$(Get-Date -Format T)  $text" | Out-File -Append -Encoding ascii "$Out\results.txt" }
 function Free { [Math]::Round([IO.DriveInfo]::new('C').AvailableFreeSpace / 1MB) }
+function Check($name, $ok, $text) { "$(if ($ok) { 'PASS' } else { 'FAIL' })  $name  $text" | Out-File -Append -Encoding ascii "$Out\results.txt" }
+# Returns the error, or nothing.
 function Try-Write($name) {
-    try { [IO.File]::WriteAllBytes("C:\lab\$name", (New-Object byte[] 1MB)); Say "$name (1 MB): written" }
-    catch { Say "$name (1 MB): $($_.Exception.InnerException.Message)" }
+    try { [IO.File]::WriteAllBytes("C:\lab\$name", (New-Object byte[] 1MB)) } catch { "$_" }
 }
+function Check-Write($name) { $wrong = Try-Write $name; Check "write $name" (-not $wrong) $wrong }
+function Check-Old($when) { Check "older file intact $when" ((Get-FileHash $old).Hash -eq (Get-Content "$job\hash.txt")) }
 $old = 'C:\lab\old.bin'
 if (Test-Path "$job\hash.txt") {
-    Say "after the reboot: $(Free) MB free, older file intact: $((Get-FileHash $old).Hash -eq (Get-Content "$job\hash.txt"))"
-    Try-Write 'after-reboot.bin'
+    Say "after the reboot: $(Free) MB free"
+    Check-Old 'after the reboot'
+    Check-Write 'after-reboot.bin'
     return
 }
 $buf = New-Object byte[] 50000000
@@ -25,15 +29,17 @@ $total = 0; $n = @(Get-ChildItem C:\lab\fill-*.bin).Count; $full = $false
 while (-not $full) {
     $f = [IO.File]::Create("C:\lab\fill-$n.bin", 1)
     try { for ($i = 0; $i -lt 256; $i++) { $f.Write($zero, 0, $zero.Length); $total += 16 } }
-    catch { $full = $true; Say "after $total MB: $($_.Exception.InnerException.Message)" }
+    catch { $full = $true; Say "after $total MB: $_"; Check 'Windows says that the disk is full' ("$_" -match 'not enough space') }
     try { $f.Close() } catch { Say "close: $_" }
     $n++
 }
 Say "full: $(Free) MB free"
-Try-Write 'while-full.bin'
-Say "older file intact: $((Get-FileHash $old).Hash -eq (Get-Content "$job\hash.txt"))"
-try { Remove-Item C:\lab\fill-*.bin; Say 'delete: ok' } catch { Say "delete: $_" }
+Say "while-full.bin (1 MB): $(Try-Write 'while-full.bin')"
+Check-Old 'on the full disk'
+$wrong = $null
+try { Remove-Item C:\lab\fill-*.bin } catch { $wrong = $_ }
+Check 'delete' (-not $wrong) $wrong
 Start-Sleep 40
 Say "after the delete: $(Free) MB free"
-Try-Write 'after-delete.bin'
+Check-Write 'after-delete.bin'
 New-Item "$job\reboot" | Out-Null

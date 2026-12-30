@@ -42,8 +42,15 @@ find_ovmf() {
     die "no OVMF firmware found (Arch: edk2-ovmf, Ubuntu: ovmf)"
 }
 
+# one_at_a_time NAME COMMAND...: two runs may need the same new file. The second one waits here, and COMMAND then finds it.
+one_at_a_time() {
+    mkdir -p "$LAB/locks"
+    (flock 9 && "${@:2}") 9>"$LAB/locks/making-$1"
+}
+
 # fetch URL SHA256 FILE: downloads FILE once and checks its hash.
-fetch() {
+fetch() { [ -f "$3" ] || one_at_a_time "$(basename "$3")" download "$@"; }
+download() {
     local url="$1" sha="$2" file="$3"
     [ ! -f "$file" ] || return 0
     mkdir -p "$(dirname "$file")"
@@ -53,7 +60,8 @@ fetch() {
 }
 
 # source_at NAME URL TAG COMMIT: puts the source of a library in .lab/cache/NAME, and stops if the tag has moved.
-source_at() {
+source_at() { [ -d "$LAB/cache/$1" ] || one_at_a_time "$1" clone_source "$@"; }
+clone_source() {
     local dir="$LAB/cache/$1"
     [ ! -d "$dir" ] || return 0
     git -c advice.detachedHead=false clone -q --depth 1 --branch "$3" "$2" "$dir.part"
@@ -82,14 +90,18 @@ use_btrfs_progs() {
     PATH="$dir:$PATH"
 }
 
+unpack_winbtrfs() {
+    local dir="$1" zip="$LAB/cache/winbtrfs/btrfs-1.10.zip"
+    [ ! -f "$dir/btrfs.inf" ] || return 0
+    fetch https://github.com/maharmstone/btrfs/releases/download/v1.10/btrfs-1.10.zip \
+        82303494b4fd4c23ad7c6fd69a886cb1a317a0293ee6e283b7c009117133b0c3 "$zip"
+    python3 -I -m zipfile -e "$zip" "$dir.part"
+    mv "$dir.part" "$dir"
+}
 # pack_winbtrfs DIR: puts the WinBtrfs driver and its install script in DIR, for a VM job.
 pack_winbtrfs() {
-    local dir="$1" src="$LAB/cache/winbtrfs/x" zip="$LAB/cache/winbtrfs/btrfs-1.10.zip"
-    if [ ! -f "$src/btrfs.inf" ]; then
-        fetch https://github.com/maharmstone/btrfs/releases/download/v1.10/btrfs-1.10.zip \
-            82303494b4fd4c23ad7c6fd69a886cb1a317a0293ee6e283b7c009117133b0c3 "$zip"
-        python3 -I -m zipfile -e "$zip" "$src"
-    fi
+    local dir="$1" src="$LAB/cache/winbtrfs/x"
+    [ -f "$src/btrfs.inf" ] || one_at_a_time winbtrfs unpack_winbtrfs "$src"
     mkdir -p "$dir"
     cp -r "$src"/btrfs.inf "$src"/btrfs-vol.inf "$src"/btrfs.cat "$src"/amd64 "$ROOT/tests/install-winbtrfs.ps1" "$dir/"
 }
