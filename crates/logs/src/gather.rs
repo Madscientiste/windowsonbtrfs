@@ -68,9 +68,10 @@ impl Gathered {
             );
         }
         self.private.learn(&system);
-        self.starts = starts::put_together(loader.starts, system, running);
+        let newest_damaged = loader.newest_damaged;
+        self.starts = starts::put_together(loader, system, running);
         // A Windows that runs now is the newest start itself.
-        if loader.newest_damaged && !running {
+        if newest_damaged && !running {
             self.starts.push(Start {
                 end: End::Damaged,
                 ..Start::default()
