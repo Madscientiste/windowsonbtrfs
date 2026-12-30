@@ -1,6 +1,6 @@
 # Requirements
 
-**Proposed on 30 December 2026.** Shaade approved the [architecture](architecture.md), but not this page yet. [Four
+**Proposed on 30 December 2026.** Shaade approved the [architecture](architecture.md), but not this page yet. [Three
 decisions](#open-decisions-for-shaade) at the end are still open.
 
 This page says what a person must see before we call "Windows on btrfs" ready, and which test proves it. What works
@@ -126,9 +126,3 @@ about 16 GB of our 120 GB. It replaces each one once, while nobody uses it.
 
 **May we do that once?** *Recommendation:* yes, when [the experiment](test-tools.md#three-experiments-first) works.
 The old file goes only after the new one starts Windows.
-
-### Do we remove the Windows 10 VM?
-
-Windows 10 doesn't start on btrfs, and no test uses this VM. With its DVD image, it takes about 9 GB.
-
-**May it go?** *Recommendation:* yes. The image can be downloaded again.
