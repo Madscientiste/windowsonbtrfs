@@ -5,6 +5,7 @@ use std::{
     os::unix::fs::PermissionsExt,
     path::Path,
     process::{Command, Output},
+    time::SystemTime,
 };
 
 const SCRIPTS: &[(&str, &str)] = &[
@@ -187,7 +188,13 @@ fn a_vm_of_a_person_stays() {
         &["wob-0000000a", "wob-0000000b", "wob-0000000c"],
     );
     old_vms(&repository, &["wob-0000000d", "wob-0000000e"]);
+    let lock = ".lab/locks/win11-btrfs-wob-0000000a";
+    repository.write(lock, "");
+    let lock = fs::File::open(repository.path().join(lock)).unwrap();
+    lock.set_modified(SystemTime::UNIX_EPOCH).unwrap();
     repository.wob(&["test", "fix", "--mine"]);
+    let used = lock.metadata().unwrap().modified().unwrap();
+    assert_eq!(used, SystemTime::UNIX_EPOCH, "to clean up is no use");
     let removed = fs::read_to_string(repository.path().join(".lab/removed")).unwrap();
     assert_eq!(removed, "win11-btrfs-wob-0000000a\n");
 }
@@ -213,6 +220,25 @@ fn a_vm_in_use_stays() {
     // Here the oldest one is the base of the new one.
     let (code, text) = repository.wob(&["test", "other", "--mine", "--vm", oldest]);
     assert_eq!(code, Some(0), "{text}");
+}
+
+#[test]
+fn only_a_quick_test_works_without_any_vm() {
+    let repository = Repository::new();
+    fs::remove_dir_all(repository.path().join(".lab/vms")).unwrap();
+    let about = "summary = \"A test\"\nlayer = \"quick\"\nargs = []\n";
+    repository.write("tests/quick/test.toml", about);
+    let script = repository.path().join("tests/quick/test.sh");
+    fs::copy("/bin/true", script).unwrap();
+    for args in [&["test", "quick"][..], &["test", "--layer", "quick"]] {
+        let (code, text) = repository.wob(args);
+        assert_eq!(code, Some(0), "{text}");
+    }
+    for args in [["test", "other"], ["try", "-cdir"]] {
+        let (code, text) = repository.wob(&args);
+        assert_eq!(code, Some(2), "{text}");
+        assert!(text.contains("there is no VM named win11-btrfs"), "{text}");
+    }
 }
 
 #[test]

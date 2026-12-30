@@ -120,6 +120,7 @@ impl Build {
 
 /// A VM with the driver and the boot loader of the files as they are now, and the lock that keeps it.
 pub fn mine(project: &Project, ui: &dyn Ui, base: &str) -> Result<(String, File)> {
+    project.check_vm(base)?;
     let _base = keep(project, base)?;
     forget_old(project)?;
     let start = Instant::now();
@@ -160,7 +161,7 @@ pub fn forget_old(project: &Project) -> Result<()> {
     old.sort();
     old.truncate(old.len().saturating_sub(KEEP));
     for (_, dir, build) in old {
-        let lock = File::create(lock_path(project, &dir))?;
+        let lock = open_lock(project, &dir)?;
         if lock.try_lock().is_ok() {
             Command::new("bash")
                 .args([
@@ -178,10 +179,9 @@ pub fn forget_old(project: &Project) -> Result<()> {
     Ok(())
 }
 
-/// Nobody removes the VM while the returned file is open.
+/// Nobody removes the VM while the returned file is open. It may not exist: the quick tests need none.
 pub fn keep(project: &Project, vm: &str) -> Result<File> {
     let lock = lock(project, &project.lab.join("vms").join(vm), true)?;
-    project.check_vm(vm)?;
     lock.set_modified(SystemTime::now())?;
     Ok(lock)
 }
@@ -203,13 +203,7 @@ fn run(project: &Project, script: &Script) -> Result<()> {
 }
 
 fn lock(project: &Project, dir: &Path, shared: bool) -> Result<File> {
-    let path = lock_path(project, dir);
-    fs::create_dir_all(path.parent().expect("it is in a folder"))?;
-    let file = File::options()
-        .create(true)
-        .truncate(false)
-        .write(true)
-        .open(path)?;
+    let file = open_lock(project, dir)?;
     loop {
         let free = if shared {
             file.try_lock_shared()
@@ -224,6 +218,14 @@ fn lock(project: &Project, dir: &Path, shared: bool) -> Result<File> {
         }
         sleep(Duration::from_millis(100));
     }
+}
+
+/// The time of this file says when the VM was last used, so opening it changes nothing.
+fn open_lock(project: &Project, dir: &Path) -> Result<File> {
+    fs::create_dir_all(project.lab.join("locks"))?;
+    let mut file = File::options();
+    file.create(true).truncate(false).write(true);
+    Ok(file.open(lock_path(project, dir))?)
 }
 
 fn lock_path(project: &Project, dir: &Path) -> PathBuf {
