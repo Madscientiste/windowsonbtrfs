@@ -11,13 +11,13 @@ CACHE="$LAB/cache"
 FT="$CACHE/freetype-2.13.0" HB="$CACHE/harfbuzz-6.0.0"
 [ -d "$HB" ] || die "no HarfBuzz in $CACHE: run system/bootloader/build.sh first"
 
-sanitize=(-g -O1 -U_FORTIFY_SOURCE -fsanitize=address,undefined -fno-sanitize=alignment,vptr,shift)
+sanitize=(-g -O1 -U_FORTIFY_SOURCE "-fsanitize=address,undefined" "-fno-sanitize=alignment,vptr,shift")
 efi=(-isystem "$CACHE/gnu-efi-4.0.4/inc" -isystem "$CACHE/gnu-efi-4.0.4/inc/x86_64" "-I$OUT/src" "-I$ROOT/system/bootloader/libs")
 fonts=("-I$FT/include" "-I$HB/src" -DFT_CONFIG_OPTION_DISABLE_STREAM_SUPPORT)
 loader=(-std=c++20 -ffreestanding -fshort-wchar -fno-exceptions -w "-D__stdcall=__attribute__((ms_abi))" -include "$HERE/stubs/prelude.h" "-I$HERE/stubs")
 
 # print.cpp and boot.cpp have stand-ins for parts of the C library. Here they would clash with the real ones.
-cp -r "$SRC" "$OUT/src"
+cp -R "$SRC" "$OUT/src"
 sed -i -E 's/\b_setjmp\b/loader_setjmp/; s/\b(getenv|strrchr|strncpy|strtoul|abort)\(/loader\1(/' "$OUT/src/menu/print.cpp"
 sed -i '/^void print_string(/a test_log(s.data(), s.size());' "$OUT/src/menu/print.cpp"
 

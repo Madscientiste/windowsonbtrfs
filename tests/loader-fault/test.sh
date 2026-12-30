@@ -32,7 +32,7 @@ fi
 qemu-img create -q -f qcow2 -b "$BASE/disk.qcow2" -F qcow2 "$RUN/vm/disk.qcow2"
 cp "$BASE/vars.fd" "$RUN/vm/vars.fd"
 chmod u+w "$RUN/vm/vars.fd"
-[ ! -d "$BASE/tpm" ] || cp -r "$BASE/tpm" "$RUN/vm/"
+[ ! -d "$BASE/tpm" ] || cp -R "$BASE/tpm" "$RUN/vm/"
 truncate -s 1M "$RUN/vm/job.img"
 find_windows "$RUN/vm/disk.qcow2"
 qemu-img convert -O raw --image-opts \
