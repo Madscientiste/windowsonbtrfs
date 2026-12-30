@@ -44,12 +44,13 @@ pub fn about(starts: &[Start], i: usize, zone: &TimeZone, private: &Private) -> 
         None => "This start".into(),
     };
     let later = can_be_later(starts, i);
-    let (text, doubt) = one(start, &name, later, zone, private);
+    let (text, doubt) = one(start, &name, later, is_newest(starts, i), zone, private);
 
     let is_menu = |s: &Start| s.end == End::InLoader(LoaderEnd::Menu);
     let newest = starts[i + 1..].iter().all(is_menu);
-    // A failure is still true when the start before it is missing. "It went well" would hide that one.
-    let from = i + usize::from(!start.went_well());
+    // "It went well" would hide a missing start before it, also one below a visit to the menu. A failure stays true.
+    let menus = starts[..i].iter().rev().take_while(|s| is_menu(s)).count();
+    let from = if start.went_well() { i - menus } else { i + 1 };
     let missing = newest && (from..=end).any(|n| can_miss(starts, n));
     let told = matches!(start.end, End::Crashed(_) | End::Cut { .. });
     let unseen = match starts.iter().all(|s| s.loader.is_none()) {
@@ -70,11 +71,17 @@ pub fn about(starts: &[Start], i: usize, zone: &TimeZone, private: &Private) -> 
     }
 }
 
+/// No later start of Windows is there. Only that one could tell that the last shutdown never finished.
+fn is_newest(starts: &[Start], i: usize) -> bool {
+    starts[i + 1..].iter().all(|s| s.windows.is_none())
+}
+
 /// What happened, and what else it can have been. `later` says that a later start can be the one that failed.
 fn one(
     start: &Start,
     name: &str,
     later: bool,
+    newest: bool,
     zone: &TimeZone,
     private: &Private,
 ) -> (String, Option<&'static str>) {
@@ -90,6 +97,12 @@ fn one(
     let (sure, unsure) = (|text| (text, None), |text, doubt| (text, Some(doubt)));
     match &start.end {
         End::Running => sure(format!("{name} went well, and Windows runs now.")),
+        End::Clean if newest => sure(format!(
+            "Windows wrote {when} that it shuts down. Only its next start can tell if that finished."
+        )),
+        End::Hibernated if newest => sure(format!(
+            "Windows wrote {when} that it hibernates. Only its next start can tell if that finished."
+        )),
         End::Clean => sure(format!("{name} went well, and Windows shut down {when}.")),
         End::Hibernated => sure(format!("{name} went well, and Windows hibernated {when}.")),
         End::Crashed(crash) if later && start.shut_down() => sure(format!(
@@ -121,9 +134,10 @@ fn one(
             format!("Our boot loader started Windows {when}, but Windows wrote nothing about it."),
             "Windows stopped very early, its last events were lost, or it is another Windows than this one. The logs do not say which.",
         ),
-        End::InSnapshot => sure(format!(
-            "{name} opened a snapshot. Its events are in that snapshot, not here."
-        )),
+        End::InSnapshot => unsure(
+            format!("{name} opened a snapshot. Its events are in that snapshot, not here."),
+            "To see how that start ended, read the log of the snapshot.",
+        ),
         End::Elsewhere => unsure(
             format!(
                 "{name} was in the normal Windows. Its log is there, and this one is of a snapshot."
@@ -159,7 +173,8 @@ fn one(
 }
 
 /// The same in a few words, for a list.
-pub fn in_short(start: &Start, zone: &TimeZone, private: &Private) -> String {
+pub fn in_short(starts: &[Start], i: usize, zone: &TimeZone, private: &Private) -> String {
+    let start = &starts[i];
     let last = start
         .windows
         .as_ref()
@@ -171,6 +186,7 @@ pub fn in_short(start: &Start, zone: &TimeZone, private: &Private) -> String {
     let (at, after) = (word("at"), word("after"));
     match &start.end {
         End::Running => "Windows runs now".into(),
+        End::Clean if is_newest(starts, i) => format!("Windows wrote {at} that it shuts down"),
         End::Clean => format!("Windows shut down {at}"),
         End::Hibernated => format!("Windows hibernated {at}"),
         End::Crashed(crash) => format!("Windows crashed {after}: {}", crash_name(crash)),
