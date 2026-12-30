@@ -43,13 +43,18 @@ static EFI_STATUS EFIAPI allocate_pool(EFI_MEMORY_TYPE, UINTN size, VOID** out) 
     return EFI_SUCCESS;
 }
 static EFI_STATUS EFIAPI free_pool(VOID* p) { free(p); return EFI_SUCCESS; }
-static EFI_STATUS EFIAPI install(EFI_HANDLE*, EFI_GUID* guid, EFI_INTERFACE_TYPE, VOID* interface) {
+static EFI_STATUS EFIAPI install(EFI_HANDLE* handle, EFI_GUID* guid, EFI_INTERFACE_TYPE, VOID* interface) {
+    *handle = interface;
     EFI_GUID registry = WINDOWS_REGISTRY_PROTOCOL;
     if (!memcmp(guid, &registry, sizeof(registry)))
         reg = (EFI_REGISTRY_PROTOCOL*)interface;
     else
         pe = (EFI_PE_LOADER_PROTOCOL*)interface;
     return EFI_SUCCESS;
+}
+// The firmware refuses anything that is not a handle, and then the service stays.
+static EFI_STATUS EFIAPI uninstall(EFI_HANDLE handle, EFI_GUID*, VOID* interface) {
+    return handle == interface ? EFI_SUCCESS : EFI_INVALID_PARAMETER;
 }
 static EFI_STATUS EFIAPI handle_protocol(EFI_HANDLE, EFI_GUID*, VOID**) { return EFI_NOT_FOUND; }
 static EFI_STATUS EFIAPI locate_handles(EFI_LOCATE_SEARCH_TYPE, EFI_GUID*, VOID*, UINTN* count, EFI_HANDLE** out) {
@@ -222,6 +227,7 @@ int main(int argc, char** argv) {
     bs.AllocatePool = allocate_pool;
     bs.FreePool = free_pool;
     bs.InstallProtocolInterface = install;
+    bs.UninstallProtocolInterface = uninstall;
     bs.HandleProtocol = handle_protocol;
     bs.LocateHandleBuffer = locate_handles;
     bs.LocateProtocol = locate_protocol;
@@ -233,6 +239,10 @@ int main(int argc, char** argv) {
     if (!setjmp(finished))
         test_boot(&st, new_file(argv[1], {}), malloc((size_t)width * height * 4), width, height,
                   34, &reg, &pe);
+    if (EFI_ERROR(pe_unregister()) || EFI_ERROR(reg_unregister())) {
+        puts("FAIL: the firmware still has the loader's services");
+        return 1;
+    }
     puts(complete ? "COMPLETE" : "FAIL: the loader stopped early");
     return !complete;
 }
