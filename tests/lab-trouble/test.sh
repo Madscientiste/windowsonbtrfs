@@ -6,6 +6,7 @@ set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
+export TMPDIR="$TMP"
 fail() { echo "FAIL: $*" >&2; exit 1; }
 
 export LAB="$TMP/lab"
@@ -44,7 +45,7 @@ expect() {
     if [ -n "$words" ]; then
         grep -q -- "$words" "$TMP/log" || fail "$script did not say '$words': $(cat "$TMP/log")"
     else
-        ! grep -q '^error: \| Killed ' "$TMP/log" || fail "$script told of trouble: $(cat "$TMP/log")"
+        ! grep -q '^error: \| Killed \|No space' "$TMP/log" || fail "$script told of trouble: $(cat "$TMP/log")"
     fi
 }
 disk="$TMP/disk.qcow2"
@@ -64,4 +65,29 @@ expect 1 "the lab itself failed" check-disk.sh "$TMP/no-disk"
 RUN_DIR="$TMP/run" expect 1 "the lab itself failed" vm.sh run base "$TMP/job"
 touch "$TMP/run/writes.raw" # but no disk
 expect 1 "the lab itself failed" lose-writes.sh "$TMP/run"
+
+# answer DIR STATUS: takes the place of the QEMU that runs in DIR, for one connection.
+answer() {
+    mkdir "$1"
+    python3 -I - "$1/qmp.sock" "$2" <<'PY' &
+import json, socket, sys
+server = socket.socket(socket.AF_UNIX)
+server.bind(sys.argv[1])
+server.listen()
+talk = server.accept()[0].makefile("rw")
+print("{}", file=talk, flush=True)
+for line in talk:
+    print(json.dumps({"return": {"status": sys.argv[2]}}), file=talk, flush=True)
+PY
+    until [ -S "$1/qmp.sock" ]; do sleep 0.1; done
+    sleep 0.1 # until it listens
+}
+answer "$TMP/fine" running
+expect 0 "" qmp.py "$TMP/fine/qmp.sock" quit
+answer "$TMP/full" io-error
+expect 0 "No space left on device" qmp.py "$TMP/full/qmp.sock" quit
+answer "$TMP/shot" io-error
+expect 1 "No space left on device" vm.sh shot "$TMP/shot" "$TMP/shot.png"
+expect 1 "no screenshot" vm.sh shot "$TMP/full" "$TMP/shot.png" # that VM is gone
+! grep -q "the lab itself failed" "$TMP/log" || fail "a VM that had stopped was called trouble"
 echo "PASS: every dead program is told"
