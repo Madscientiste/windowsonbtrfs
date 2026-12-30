@@ -20,18 +20,20 @@ answers for the journal, `files/txf.c` holds the transactions, and `windows/name
 One folder, `ntfs-compat`, in the Windows part of the driver.
 
 1. **The core never knows NTFS.** The word doesn't appear in it.
-2. **Only for a real need.** A piece comes in when Windows or a real program needs it, and its test names that program.
+2. **Only for a real need,** as [the roadmap](../roadmap.md#how-much-of-ntfs-we-copy) says. The test of a piece names the
+   program that needs it.
 3. **Linux still reads the disk.** What the folder stores is a normal file or attribute that Linux can ignore.
 
-**Named streams stay outside.** So do rights and reparse points, which are links and similar marks. Every file that
-Windows opens needs them.
+**Named streams stay outside.** So do rights and reparse points, which are links and similar marks. Every open has to
+look for them. The marks that Windows' kernel sets on files stay outside too, because each write must check them.
 
 ## What a program hears when it asks
 
 There are two questions, and many programs only ask the second one.
 
-- **"What can you do?"** Windows has a list of features for this, such as named streams or a change journal. We
-  may say yes to what works. This is the right question for a program to ask.
+- **"What can you do?"** Windows has a list of features for this, such as named streams or a change journal. We say yes
+  only to what works. So we don't report a change journal: the driver answers three questions about it, but keeps no
+  records. Object IDs, a kind of file number, are reported today, but a program can only read them. That needs a check.
 - **"What is your name?"** The answer is "Btrfs". A Windows part on [our list](../ntfs-checks.md) hears "NTFS", because
   it compares the name and then works the same way.
 

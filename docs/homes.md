@@ -71,9 +71,17 @@ a disk request. It gets a `request` with everything ready, and returns a status.
 - **`base/gate.c`** holds back every write during sleep. `disk-io` goes through it. `start/sleep.c` closes and opens
   it.
 
-**When a lower folder must wake an upper one,** the upper one hands it a function before. This happens three times. The
-gate calls `start/sleep.c` when the computer runs again. A save calls `request.c` when a file is safe. `files` asks
-`ntfs-compat` before and after a change, because a transaction may hold that file.
+**When a lower folder must wake an upper one,** the upper one hands it a function before. This happens in four
+places:
+
+- **The gate** calls `start/sleep.c` when the computer runs again.
+- **A save** calls `request.c` when a file is safe.
+- **`files` asks `ntfs-compat`** when a name is made, moved or deleted, a file is loaded, or a folder is listed. A
+  transaction may hold that file.
+- **`volume` asks `ntfs-compat`** before a disk is locked or removed, and before a file goes into the log.
+
+The step `prepare` is above `ntfs-compat`, so it calls it directly before a change. A function that is called with locks
+held never takes the disk's lock. The undo note of a change goes in the same hold of the lock as the change.
 
 **[Why `ntfs-compat` is a folder of its own](decisions/2026-12-30-ntfs-compat.md),** and what may go in it.
 
@@ -179,14 +187,15 @@ here.
 | Show and set information, list a folder | `files/info.c`, `files/folder.c` |
 | Windows' cache: flush and drop | `base/cache.c` |
 | Transactions and their undo | `ntfs-compat/transactions.c` |
-| The change journal | `ntfs-compat/journal.c`, today `windows/usn.c` |
-| The name "NTFS" or "Btrfs", and the list of features | `ntfs-compat/identity.c`, today `windows/name-policy.c` |
+| The three answers about the change journal | `ntfs-compat/journal.c`, today in `windows/usn.c`. Counting a write goes to `files/changed.c` |
+| The name "NTFS" or "Btrfs", and the list of features | `ntfs-compat/identity.c`, today `windows/name-policy.c` and `start/btrfs.c`. The name is chosen in the program's own thread, without a lock |
+| NTFS' transaction log and its hidden list of links, which Windows asks for | `ntfs-compat/answers.c` |
 | New and removed subvolumes and snapshots, because they are names in a folder | `files/subvolumes.c` |
 | Holes, ranges, shared pieces, for Windows | `files/ranges.c` |
 | Requests for resizing, the scrub, the name and free space of a disk | one file each in `volume` |
 
 - **Already one home:** `start/sleep.c` without its gate, `start/boot.c`, `files/kernel-marks.c`,
-  `files/linux-rules.c`, `files/pagefile.c` and `windows/usn.c`, which only moves. They show that it works.
+  `files/linux-rules.c` and `files/pagefile.c`. They show that it works.
 - **A scrub is not a normal read.** `give` stops at the first good copy, and a scrub must look at all of them. So it
   has its own loop, with the same check.
 
