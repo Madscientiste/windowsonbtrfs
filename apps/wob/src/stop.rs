@@ -1,9 +1,13 @@
 //! Stops the script and everything it started. Ctrl+C alone is not enough: the VMs run in a process group
 //! of their own, so they never hear it. `wob` itself goes on, to remove its temporary files.
 
-use std::sync::{
-    Mutex,
-    atomic::{AtomicBool, Ordering},
+use std::{
+    sync::{
+        Mutex,
+        atomic::{AtomicBool, Ordering},
+    },
+    thread::sleep,
+    time::Duration,
 };
 
 use sysinfo::{Pid, ProcessesToUpdate, Signal, System};
@@ -24,6 +28,8 @@ pub fn on_request() {
         REQUESTED.store(true, Ordering::SeqCst);
         let scripts = SCRIPTS.lock().unwrap().clone();
         if scripts.is_empty() {
+            // A wait for a free place ends by itself, and removes its temporary files.
+            sleep(Duration::from_secs(2));
             std::process::exit(130);
         }
         for script in scripts {

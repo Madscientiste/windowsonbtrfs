@@ -56,6 +56,24 @@ fn only_the_vm() -> Vec<String> {
     vec!["{vm}".into()]
 }
 
+impl Test {
+    /// Its own script, when it has one. The others only run their job in a VM.
+    pub fn own_script(&self) -> Option<PathBuf> {
+        Some(self.dir.join("test.sh")).filter(|script| script.is_file())
+    }
+
+    pub fn uses_vm(&self) -> bool {
+        self.own_script().is_none() || self.about.args.iter().any(|arg| arg.contains("{vm}"))
+    }
+
+    pub fn check_extra(&self, extra: &[String]) -> Result<()> {
+        if let (Some(needs), true) = (&self.about.needs, extra.is_empty()) {
+            bail!("this test needs {needs}: wob test {} -- {needs}", self.name);
+        }
+        Ok(())
+    }
+}
+
 impl Project {
     pub fn find() -> Result<Self> {
         let root = PathBuf::from(git(&["rev-parse", "--show-toplevel"])?);

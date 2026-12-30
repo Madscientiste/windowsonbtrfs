@@ -21,11 +21,11 @@ Then read only what your task needs:
 ## Tests
 
 - **Virtual disks only:** never write to a real disk.
-- **Test your own build:** `cargo wob test` uses the VM `win11-btrfs`, which holds an older driver and boot loader. So build
-  both parts and put them in a VM first, with the three commands of [Your builds](#the-shared-lab) below. Then give that
-  VM to the test: `cargo wob test boot --vm win11-btrfs-sleep-fix`.
-- **After a change:** build again and run the same three commands. `tools/lab/update-driver.sh` replaces the VM that the
-  same `BUILD` made, and never another one. If you made other VMs from it, it stops and names them: remove those first.
+- **Test your own build:** `cargo wob test` uses the VM `win11-btrfs`, which holds an older driver and boot loader. Add
+  `--mine` to test your files: `cargo wob test boot --mine`. It builds both parts, and makes a VM only when they changed.
+- **A script of your own** needs a build with a name, and the three commands of [Your builds](#the-shared-lab) below.
+  `tools/lab/update-driver.sh` replaces the VM that the same `BUILD` made, and never another one. If you made other VMs
+  from it, it stops and names them: remove those first.
 - **A fix gets a test** that fails without it. Say what you did not check.
 - **Clean up:** `cargo wob test` removes the disks of a test when it ends, also when it fails. A script that you start
   yourself does not always do it, so check.
