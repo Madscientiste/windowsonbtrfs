@@ -85,6 +85,20 @@ With `prove`, a test that only fails beside others is "unclear", and never a pro
 group. When only the group fails, it leaves out tests until no smaller group fails. The order, the seed and the seconds
 stay the same. The timing never does, so each try runs twice. `--times 5` tries more.
 
+## Several tests in one power cut
+
+A test with `cuts = 3` in its `test.toml` wants 3 power cuts. `Change` then writes until the power goes, and `Check` looks
+after the next start. `--together` puts all such tests in one Windows, where they write at the same time. A test with
+fewer cuts than another one ends earlier. The number after `--` is the number of cuts.
+
+- **`Safe TEXT`:** Windows called this safe on the disk. `Get-Safe` gives all these texts back in `Check`.
+- **`Ready`:** there is enough on the disk. When every test has said it, the power goes 3 to 23 seconds later.
+- **`$Round`:** 0 in the first start, 1 after the first cut.
+- **`after-cut.sh DISK SAFE FOLDER ROUND`:** looks at the disk from Linux after each cut. `SAFE` is a file with the safe
+  texts. Its lines with PASS, FAIL or NOTE count for the test.
+
+The disk is checked after every cut. What a test leaves behind is not compared here.
+
 A run before a release still gives each test its own Windows.
 
 ## What each test does
@@ -150,7 +164,7 @@ A run before a release still gives each test its own Windows.
   end, Windows itself starts from one more cut. The test also checks itself: it must notice a disk that ignores
   flushes, and safe writes that are missing. It can miss a driver that calls a write safe one flush
   too early. It takes about 10 minutes, and `wob test` removes the recording (3 GB) at the end.
-- **`registry-cut/test.sh VM [CUTS]`:** the same for a value in Windows' registry. With `WAIT=40`
+- **`registry-cut`:** the same for a value in Windows' registry. With `WAIT=40`
   the cut lands while Windows copies the registry, so the boot loader has to repair it.
 - **`hive-log/test.sh DISK`:** runs the boot loader's registry repair on Linux. It uses the disk
   of a VM that was stopped dead, then damaged copies of its registry.

@@ -112,7 +112,14 @@ pub fn run(project: &Project, ui: &dyn Ui, args: &ProveArgs) -> Result<bool> {
     let (sharing, alone): (Vec<_>, Vec<_>) =
         (0..tests.len()).partition(|test| args.together && tests[*test].can_share());
     let mut groups: Vec<_> = alone.chunks(1).collect();
-    groups.extend((!sharing.is_empty()).then_some(&sharing[..]));
+    let (cut, running): (Vec<_>, Vec<_>) = sharing
+        .iter()
+        .partition(|test| tests[**test].about.cuts.is_some());
+    groups.extend(
+        [&running[..], &cut[..]]
+            .into_iter()
+            .filter(|group| !group.is_empty()),
+    );
     for _ in 0..args.times {
         for group in &groups {
             let run = |side| Step::Run {
@@ -221,7 +228,7 @@ fn run_group(project: &Project, tests: Vec<&Test>, side: &Side, seed: u32) -> Re
         task: format!("tests together {}", side.name),
         tests,
         vm: vm.into(),
-        seconds: None,
+        number: None,
         seed,
     };
     let found = {

@@ -16,6 +16,8 @@ pub enum From {
     /// `wob` itself, such as "start" or "power cut".
     Host,
     Test,
+    /// A script on Linux that looks at the disk of a test.
+    Linux,
     /// Anything else on the serial port: the boot loader and the driver.
     Windows,
 }
@@ -43,11 +45,13 @@ pub struct Plan {
     pub tests: Vec<(String, u64)>,
 }
 
+pub const POWER_CUT: &str = "power cut";
+
 impl Moment {
     pub fn line(&self) -> String {
         let from = match self.from {
             From::Host => "host",
-            From::Test => &self.test,
+            From::Test | From::Linux => &self.test,
             From::Windows => "windows",
         };
         format!("{:>7.1}  {from:<20} {}", self.at, self.text)
@@ -133,6 +137,22 @@ impl Timeline {
         Ok(moment)
     }
 
+    pub fn linux(&mut self, test: &str, text: &str) -> Result<&Moment> {
+        self.add(From::Linux, test, text, None)
+    }
+
+    /// Windows starts again, and its tests count their lines from 1.
+    pub fn new_start(&mut self) {
+        self.last = 0;
+    }
+
+    /// What a test called safe so far. After a power cut, it must still be there.
+    pub fn safe(&self, name: &str) -> Vec<&str> {
+        let said = self.moments.iter().filter(|moment| moment.test == name);
+        said.filter_map(|moment| moment.text.strip_prefix("SAFE "))
+            .collect()
+    }
+
     pub fn answer(&self, name: &str) -> Answer {
         answer(&self.moments, name, self.lost)
     }
@@ -140,16 +160,17 @@ impl Timeline {
 
 /// What a test showed. Only a test that ran to its end, with a check that passed, has passed.
 pub fn answer(moments: &[Moment], name: &str, lost: bool) -> Answer {
-    let said: Vec<_> = moments
-        .iter()
-        .filter(|moment| moment.from == From::Test && moment.test == name)
+    let about = || moments.iter().filter(|moment| moment.test == name);
+    let mut texts = about().map(|moment| &moment.text);
+    if let Some(fail) = texts.find(|text| text.starts_with("FAIL")) {
+        return Answer::Failed(fail.clone());
+    }
+    let said: Vec<_> = about()
+        .filter(|moment| moment.from == From::Test)
         .map(|moment| moment.text.as_str())
         .collect();
     if said.is_empty() {
         return Answer::DidNotRun;
-    }
-    if let Some(fail) = said.iter().find(|text| text.starts_with("FAIL")) {
-        return Answer::Failed((*fail).to_owned());
     }
     if said.last() != Some(&"DONE") {
         let part = said
@@ -168,7 +189,10 @@ pub fn answer(moments: &[Moment], name: &str, lost: bool) -> Answer {
             .collect()
     };
     let ends: Vec<Vec<usize>> = ends.map(numbers).collect();
-    if ends.len() < count("START ") {
+    // A power cut always comes during "Change", which then can't tell its end.
+    let cut = moments.iter().any(|moment| moment.text == POWER_CUT);
+    let open = if cut { count("START Change") } else { 0 };
+    if ends.len() + open < count("START ") {
         return Answer::Failed("FAIL a part of the test died without a word".into());
     }
     let passes = count("PASS");
@@ -240,6 +264,31 @@ mod tests {
             "END Change 0 1",
             "DONE"
         ]));
+    }
+
+    #[test]
+    fn a_power_cut_ends_only_the_part_that_writes() {
+        let run = tempfile::tempdir().unwrap();
+        let mut answers = Vec::new();
+        for check in ["END Check 1 0", "NOTE it died"] {
+            let mut timeline = Timeline::new(run.path()).unwrap();
+            timeline.serial("WOB 1 a START Change").unwrap();
+            timeline.serial("WOB 2 a SAFE 7").unwrap();
+            timeline.host(POWER_CUT).unwrap();
+            timeline.new_start();
+            assert_eq!(timeline.safe("a"), ["7"]);
+            for (index, text) in ["START Check", "PASS 7", check, "DONE"].iter().enumerate() {
+                let line = format!("WOB {} a {text}", index + 1);
+                timeline.serial(&line).unwrap();
+            }
+            answers.push(timeline.answer("a"));
+            timeline.linux("a", "FAIL 7 is gone").unwrap();
+            answers.push(timeline.answer("a"));
+        }
+        assert_eq!(answers[0], Answer::Passed);
+        for failed in &answers[1..] {
+            assert!(matches!(failed, Answer::Failed(_)), "{failed:?}");
+        }
     }
 
     #[test]

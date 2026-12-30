@@ -14,10 +14,11 @@ use std::{
 use anyhow::Result;
 
 use crate::{
+    cuts::Cut,
     event::Event,
     project::{Project, Test},
     runner::{Script, remove_disks},
-    timeline::{Answer, Plan, Timeline},
+    timeline::{Answer, POWER_CUT, Plan, Timeline},
     ui::{Recorder, Ui},
 };
 
@@ -29,8 +30,8 @@ pub struct Shared<'a> {
     pub task: String,
     pub tests: Vec<&'a Test>,
     pub vm: String,
-    /// Instead of the seconds in each `test.toml`.
-    pub seconds: Option<u64>,
+    /// Instead of the seconds or the power cuts in each `test.toml`.
+    pub number: Option<u64>,
     pub seed: u32,
 }
 
@@ -41,7 +42,7 @@ pub struct Found {
 }
 
 /// What went wrong for all the tests together.
-enum Trouble {
+pub enum Trouble {
     Windows(String),
     Disk(String),
 }
@@ -68,7 +69,11 @@ impl Shared<'_> {
         let names: Vec<_> = self.tests.iter().map(|test| test.name.as_str()).collect();
         let start = told.timeline.start(self.plan())?.line();
         told.show(&start)?;
-        let trouble = self.windows_and_disk(project, &run, &mut told);
+        let trouble = if self.tests.iter().any(|test| test.about.cuts.is_some()) {
+            self.with_cuts(project, &run, &mut told)
+        } else {
+            self.without_cut(project, &run, &mut told)
+        };
         if env::var_os("KEEP").is_none() {
             remove_disks(&run)?;
         }
@@ -86,14 +91,18 @@ impl Shared<'_> {
         Ok(Found { answers, run })
     }
 
+    pub fn number(&self, test: &Test) -> u64 {
+        let own = test.about.cuts.or(test.about.seconds);
+        self.number.or(own).unwrap_or(0)
+    }
+
     fn plan(&self) -> Plan {
-        let seconds = |test: &&Test| self.seconds.or(test.about.seconds).unwrap_or(0);
         let tests = self.tests.iter();
         Plan {
             vm: self.vm.clone(),
             seed: self.seed,
             tests: tests
-                .map(|test| (test.name.clone(), seconds(test)))
+                .map(|test| (test.name.clone(), self.number(test)))
                 .collect(),
         }
     }
@@ -118,23 +127,38 @@ impl Shared<'_> {
         Ok(fs::write(job.join("plan.txt"), plan)?)
     }
 
-    fn windows_and_disk(
-        &self,
-        project: &Project,
-        run: &Path,
-        told: &mut Told,
-    ) -> Result<Option<Trouble>> {
+    pub fn first_start(&self, project: &Project, run: &Path) -> Script {
         let text = |path: PathBuf| path.to_string_lossy().into_owned();
-        let vm = run.join("vm");
         let mut windows = Script::new(
             "windows",
             project.root.join("tools/lab/vm.sh"),
             vec!["run".into(), self.vm.clone(), text(run.join("job"))],
         );
-        windows.env.push(("RUN_DIR", text(vm.clone())));
-        if let Some(trouble) = told.follow(project, &windows, &vm, self.silence())? {
-            return Ok(Some(Trouble::Windows(trouble)));
+        windows.env.push(("RUN_DIR", text(run.join("vm"))));
+        windows
+    }
+
+    fn without_cut(
+        &self,
+        project: &Project,
+        run: &Path,
+        told: &mut Told,
+    ) -> Result<Option<Trouble>> {
+        let windows = self.first_start(project, run);
+        let silence = self.silence();
+        if let Some(why) = told.follow(project, &windows, &run.join("vm"), silence, None)? {
+            return Ok(Some(Trouble::Windows(why)));
         }
+        Ok(self.check_disk(project, run, told)?.map(Trouble::Disk))
+    }
+
+    /// Returns what is wrong with the disk. Only btrfs can be checked.
+    pub fn check_disk(
+        &self,
+        project: &Project,
+        run: &Path,
+        told: &mut Told,
+    ) -> Result<Option<String>> {
         let of_btrfs = format!("vms/{}/freeldr.ini", self.vm);
         if !project.lab.join(of_btrfs).is_file() {
             return Ok(None);
@@ -142,7 +166,7 @@ impl Shared<'_> {
         let check = Script::new(
             "disk check",
             project.root.join("tools/lab/check-disk.sh"),
-            vec![text(vm.join("disk.qcow2"))],
+            vec![run.join("vm/disk.qcow2").to_string_lossy().into_owned()],
         );
         let record = Recorder::default();
         let sound = check.run(project, &record)?;
@@ -156,16 +180,16 @@ impl Shared<'_> {
         let last = error.or(lines.last()).map_or("", String::as_str);
         let why = format!("FAIL disk check: {last}");
         told.host(&why)?;
-        Ok(Some(Trouble::Disk(why)))
+        Ok(Some(why))
     }
 
-    fn silence(&self) -> Duration {
+    pub fn silence(&self) -> Duration {
         let longest = self
             .tests
             .iter()
             .filter_map(|test| test.about.seconds)
             .max();
-        SILENCE + Duration::from_secs(self.seconds.or(longest).unwrap_or(0))
+        SILENCE + Duration::from_secs(self.number.or(longest).unwrap_or(0))
     }
 }
 
@@ -190,8 +214,8 @@ fn blame(mut answers: Vec<Answer>, trouble: Option<Trouble>) -> Vec<Answer> {
 }
 
 /// Keeps each moment in the timeline, and shows it.
-struct Told<'a> {
-    timeline: Timeline,
+pub struct Told<'a> {
+    pub timeline: Timeline,
     log: File,
     ui: &'a dyn Ui,
 }
@@ -208,13 +232,31 @@ impl Told<'_> {
         Ok(())
     }
 
-    /// Reads the serial port until the VM stops. Stops the VM itself when Windows says nothing for too long.
-    fn follow(
+    /// What a script on Linux found about a test.
+    pub fn linux(&mut self, test: &str, text: &str) -> Result<()> {
+        let line = self.timeline.linux(test, text)?.line();
+        self.show(&line)
+    }
+
+    /// Like pulling the plug.
+    fn stop(&mut self, project: &Project, vm: &Path) -> Result<()> {
+        let mut quit = Command::new(project.root.join("tools/lab/qmp.py"));
+        let done = quit.arg(vm.join("qmp.sock")).arg("quit").output()?;
+        // Such as "No space left on device", which makes the run worthless.
+        for line in String::from_utf8_lossy(&done.stdout).lines() {
+            self.host(line)?;
+        }
+        Ok(())
+    }
+
+    /// Reads the serial port until the VM stops, or until the time of the cut. Stops the VM itself when Windows says nothing for too long.
+    pub fn follow(
         &mut self,
         project: &Project,
         windows: &Script,
         vm: &Path,
         silence: Duration,
+        mut cut: Option<&mut Cut>,
     ) -> Result<Option<String>> {
         let mut port = Port::new(vm.join("serial.log"));
         let mut frozen = None;
@@ -227,9 +269,14 @@ impl Told<'_> {
             let mut heard = self.timeline.elapsed();
             loop {
                 let done = script.is_finished();
-                for line in port.lines(done)? {
+                let cut_now = cut.as_ref().is_some_and(|cut| cut.done);
+                // The cut can fall inside a line.
+                for line in port.lines(done && !cut_now)? {
                     heard = self.timeline.elapsed();
                     if let Some(moment) = self.timeline.serial(&line)? {
+                        if let Some(cut) = &mut cut {
+                            cut.hear(moment);
+                        }
                         let line = moment.line();
                         self.show(&line)?;
                     }
@@ -237,23 +284,27 @@ impl Told<'_> {
                 if done {
                     break;
                 }
+                let elapsed = self.timeline.elapsed();
+                if cut.as_mut().is_some_and(|cut| cut.now(elapsed)) {
+                    self.stop(project, vm)?;
+                    self.host(POWER_CUT)?;
+                }
                 if frozen.is_none() && self.timeline.elapsed() - heard > silence {
                     let text = format!("FAIL Windows said nothing for {} s", silence.as_secs());
                     self.host(&text)?;
                     frozen = Some(text);
-                    let qmp = project.root.join("tools/lab/qmp.py");
-                    let quit = Command::new(qmp)
-                        .arg(vm.join("qmp.sock"))
-                        .arg("quit")
-                        .output()?;
-                    self.host(String::from_utf8_lossy(&quit.stdout).trim())?;
+                    self.stop(project, vm)?;
                 }
                 thread::sleep(Duration::from_millis(50));
             }
             script.join().expect("the thread of the VM does not panic")
         })?;
         fs::write(vm.with_file_name("vm.log"), lines.join("\n"))?;
-        if ok || frozen.is_some() {
+        let wanted = match &cut {
+            Some(cut) => cut.done,
+            None => ok,
+        };
+        if wanted || frozen.is_some() {
             return Ok(frozen);
         }
         let last = lines.last().map_or("it printed nothing", String::as_str);

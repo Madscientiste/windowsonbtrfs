@@ -1,2 +1,3 @@
 summary = "Cut the power while Windows writes its registry"
 layer = "damage"
+cuts = 3

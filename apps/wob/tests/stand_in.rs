@@ -20,7 +20,10 @@ const SCRIPTS: &[(&str, &str)] = &[
         // For a test with a `test.ps1`, `says.txt` has what it sends. The word STOP ends Windows.
         // `says-after-a.txt` takes its place when the test "a" ran before it, on the bad driver only.
         r#"mkdir -p "$RUN_DIR/out"; touch "$RUN_DIR/disk.qcow2"
+if [ "$1" = again ]; then RUN_DIR="$2"; else cp -rT "$3" "$RUN_DIR/job"; fi
+set -- "$1" "$2" "$RUN_DIR/job"
 [ -f "$3/plan.txt" ] || { cp "$3/results.txt" "$RUN_DIR/out/"; exit; }
+! grep -q ' .* .* ' "$3/plan.txt" || exec "$(dirname "$0")/cuts.sh" "$3"
 echo "sha256 $(sha256sum <"$LAB/vms/$2/btrfs.sys")" >"$RUN_DIR/out/driver.txt"
 bad=; ! grep -q bad "$LAB/vms/$2/btrfs.sys" || bad=yes
 sed 's/ .*//' "$3/plan.txt" | tr '\n' ' ' >>"$LAB/shared"; echo >>"$LAB/shared"
@@ -34,6 +37,32 @@ while read -r name _; do
         n=$((n + 1)); echo "WOB $n $name $line" >>"$RUN_DIR/serial.log"
     done <"$says"
 done <"$3/plan.txt""#,
+    ),
+    (
+        // One start of tests that share power cuts. "saved-NAME" is the disk, and a disk that lies forgets the change.
+        "tools/lab/cuts.sh",
+        r#"vm="$(dirname "$1")"; n=0; writes=
+say() { n=$((n + 1)); echo "WOB $n $*" >>"$vm/serial.log"; }
+while read -r name cuts _ round; do
+    round="${round%$'\r'}"
+    if [ "$round" != 0 ]; then
+        say "$name" START Check; safe="$(tail -n 1 "$1/$name/safe.txt")"
+        if [ "$safe" = "$(cat "$vm/saved-$name")" ]; then say "$name" PASS "$safe"; say "$name" END Check 1 0
+        else say "$name" FAIL "$safe is gone"; say "$name" END Check 0 1; fi
+    fi
+    if [ "$round" = "$cuts" ]; then say "$name" DONE; continue; fi
+    writes=yes; say "$name" START Change
+    [ -e "$LAB/disk-lies" ] && [ "$round" = 1 ] || echo "change $round" >"$vm/saved-$name"
+    say "$name" SAFE "change $round"; say "$name" READY
+done <"$1/plan.txt"
+[ -n "$writes" ] || exit 0
+until [ -e "$vm/quit" ]; do sleep 0.02; done
+rm "$vm/quit"; printf 'WOB 99 half a li' >>"$vm/serial.log"; exit 1"#,
+    ),
+    ("tools/lab/qmp.py", r#"touch "$(dirname "$1")/quit""#),
+    (
+        "bin/mcopy",
+        r#"to="${5#::/}"; cp "$4" "${3%/job.img@@1M}/$to""#,
     ),
     ("tools/lab/linux-vm.sh", ""),
     ("tools/lab/guest/run-tests.ps1", ""),
@@ -140,6 +169,8 @@ impl Repository {
     }
 
     fn start(&self, args: &[&str], env: &[(&str, &str)]) -> (Option<i32>, String) {
+        let bin = self.path().join("bin").display().to_string();
+        let path = bin + ":" + &std::env::var("PATH").unwrap();
         let Output {
             status,
             stdout,
@@ -149,6 +180,8 @@ impl Repository {
             .env("LAB", self.path().join(".lab"))
             .env("WOB_COUNT_VMS", "0")
             .env("WOB_FREE_GB", "0")
+            .env("WOB_FAST_CUTS", "1")
+            .env("PATH", path)
             .env("INSIDE", "")
             .env("WOB", env!("CARGO_BIN_EXE_wob"))
             .env_remove("DEFINE")
@@ -639,6 +672,39 @@ fn tests_that_share_a_windows_prove_a_fix_without_wrong_blame() {
         "{text}"
     );
     assert_eq!(shared(&repository), "a b c; a; c; a b c; ");
+}
+
+#[test]
+fn tests_share_power_cuts_and_nothing_safe_may_be_lost() {
+    let repository = Repository::new();
+    repository.write(".lab/vms/win11-btrfs/freeldr.ini", "");
+    for (name, cuts) in [("a", 1), ("b", 3)] {
+        sharing(&repository, name, "");
+        let about = format!("summary = \"A test\"\nlayer = \"damage\"\ncuts = {cuts}\n");
+        repository.write(&format!("tests/{name}/test.toml"), &about);
+    }
+    let run = ["test", "a", "b", "--together", "--once"];
+    let (code, text) = repository.wob(&run);
+    assert_eq!(code, Some(0), "{text}");
+    assert_eq!(text.matches("  power cut").count(), 3, "{text}");
+    assert_eq!(text.matches("the disk is sound").count(), 4, "{text}");
+    assert_eq!(text.matches("PASS change").count(), 1 + 3, "{text}");
+
+    repository.write(".lab/disk-lies", "");
+    let (code, text) = repository.wob(&run);
+    assert_eq!(code, Some(1), "{text}");
+    assert!(text.contains("FAIL change 1 is gone"), "{text}");
+    assert!(text.contains("1 passed, 1 failed: b"), "{text}");
+    fs::remove_file(repository.path().join(".lab/disk-lies")).unwrap();
+
+    let linux = "#!/bin/sh\ntail -n 1 $2 | grep -q 'change 1' && exit 1; echo PASS looked\n";
+    let script = repository.path().join("tests/a/after-cut.sh");
+    fs::write(&script, linux.replace("change 1", "change 0")).unwrap();
+    fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).unwrap();
+    let (code, text) = repository.wob(&run);
+    assert_eq!(code, Some(1), "{text}");
+    assert!(text.contains("FAIL after-cut.sh stopped"), "{text}");
+    assert!(text.contains("1 passed, 1 failed: a"), "{text}");
 }
 
 #[test]

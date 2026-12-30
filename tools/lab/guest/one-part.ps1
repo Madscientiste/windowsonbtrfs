@@ -1,5 +1,6 @@
 # Runs one part of one test, in a PowerShell of its own. A test uses these functions, and $Dir, $Seconds and $Seed.
-param([string]$Name, [string]$Part, [int]$Seconds, [int]$Seed)
+# With power cuts, $Seconds is the number of cuts, and $Round is 0 until the first one.
+param([string]$Name, [string]$Part, [int]$Seconds, [int]$Seed, [int]$Round)
 $ErrorActionPreference = 'Stop'
 $Dir = "C:\lab\$Name"
 New-Item -ItemType Directory -Force $Dir | Out-Null
@@ -11,6 +12,10 @@ function Fail($text) { $script:failed++; Tell FAIL $text }
 # Windows said that this is safe on the disk.
 function Safe($text) { Tell SAFE $text }
 function Note($text) { Tell NOTE $text }
+# Enough is on the disk, so the power may go from now on.
+function Ready { [Console]::Out.WriteLine('READY') }
+# Everything this test called safe before the last cut.
+function Get-Safe { @(Get-Content "$PSScriptRoot\$Name\safe.txt" | Where-Object { $_ }) }
 # Passes when the block throws nothing.
 function Must($text, [scriptblock]$block) {
     try { & $block | Out-Null } catch { Fail "$text  $_"; return }

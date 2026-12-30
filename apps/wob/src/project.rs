@@ -34,6 +34,8 @@ pub struct TestFile {
     pub args: Vec<String>,
     /// How long a test of the new shape works. The user can give another number after `--`.
     pub seconds: Option<u64>,
+    /// How many power cuts it wants, for a test of the new shape that writes until the power goes.
+    pub cuts: Option<u64>,
     /// What the user has to add after `--`, for a test that can't run without it.
     pub needs: Option<String>,
 }

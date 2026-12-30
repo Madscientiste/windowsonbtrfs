@@ -25,11 +25,15 @@ pub fn run(project: &Project, ui: &dyn Ui, args: &ReplayArgs) -> Result<bool> {
     let mut all = project.tests()?;
     all.retain(|test| test.can_share());
     let mut tests = Vec::new();
-    for (name, seconds) in &plan.tests {
+    for (name, number) in &plan.tests {
         let index = all.iter().position(|test| test.name == *name);
         let mut test =
             all.swap_remove(index.with_context(|| format!("there is no test {name} now"))?);
-        test.about.seconds = Some(*seconds);
+        let about = &mut test.about;
+        match about.cuts {
+            Some(_) => about.cuts = Some(*number),
+            None => about.seconds = Some(*number),
+        }
         tests.push(test);
     }
     let again = |group: &[&Test], task: &str| -> Result<bool> {
@@ -38,7 +42,7 @@ pub fn run(project: &Project, ui: &dyn Ui, args: &ReplayArgs) -> Result<bool> {
                 task: task.into(),
                 tests: group.to_vec(),
                 vm: vm.clone(),
-                seconds: None,
+                number: None,
                 seed: plan.seed,
             };
             let _lane = Lane::wait(project, ui)?;
@@ -175,6 +179,7 @@ mod tests {
                 layer: Layer::Features,
                 args: Vec::new(),
                 seconds: None,
+                cuts: None,
                 needs: None,
             },
         };

@@ -74,8 +74,14 @@ fn run_all(
     let (sharing, alone): (Vec<&Test>, Vec<&Test>) = tests
         .iter()
         .partition(|test| args.together && test.can_share());
+    let (cut, running): (Vec<_>, Vec<_>) =
+        sharing.iter().partition(|test| test.about.cuts.is_some());
     let mut groups: Vec<_> = alone.chunks(1).collect();
-    groups.extend((!sharing.is_empty()).then_some(&sharing[..]));
+    groups.extend(
+        [&running[..], &cut[..]]
+            .into_iter()
+            .filter(|group| !group.is_empty()),
+    );
     let shown = if args.jobs > 1 {
         side_by_side(project, ui, &groups, vm, args)?
     } else {
@@ -228,7 +234,7 @@ fn run_group(
         task: "tests together".into(),
         tests: group.to_vec(),
         vm: vm.into(),
-        seconds: None,
+        number: None,
         seed: seed(args.seed),
     };
     let found = {
@@ -326,14 +332,14 @@ pub fn start(
     seed: u32,
 ) -> Result<(bool, PathBuf)> {
     if test.can_share() {
-        let seconds = extra.first().map(|word| word.parse());
+        let number = extra.first().map(|word| word.parse());
         let alone = Shared {
             task: task.into(),
             tests: vec![test],
             vm: vm.into(),
-            seconds: seconds
+            number: number
                 .transpose()
-                .context("after -- goes a number of seconds")?,
+                .context("after -- goes a number of seconds, or of power cuts")?,
             seed,
         };
         let found = alone.run(project, ui)?;
