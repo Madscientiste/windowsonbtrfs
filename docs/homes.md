@@ -76,12 +76,14 @@ places:
 
 - **The gate** calls `start/sleep.c` when the computer runs again.
 - **A save** calls `request.c` when a file is safe.
-- **`files` asks `ntfs-compat`** when a name is made, moved or deleted, a file is loaded, or a folder is listed. A
-  transaction may hold that file.
+- **`files` asks `ntfs-compat`** when a file is opened, loaded or closed, when a name is made, moved or deleted, and
+  when a folder is listed. A transaction may hold that file.
 - **`volume` asks `ntfs-compat`** before a disk is locked or removed, and before a file goes into the log.
 
 The step `prepare` is above `ntfs-compat`, so it calls it directly before a change. A function that is called with locks
-held never takes the disk's lock. The undo note of a change goes in the same hold of the lock as the change.
+held never takes the disk's lock.
+
+The undo note is always there before the change. For a name that is made or moved, both go in the same hold of the lock.
 
 **[Why `ntfs-compat` is a folder of its own](decisions/2026-12-30-ntfs-compat.md),** and what may go in it.
 
