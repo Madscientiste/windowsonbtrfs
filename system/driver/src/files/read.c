@@ -315,7 +315,7 @@ static NTSTATUS read_data_dup(device_extension* Vcb, uint8_t* buf, uint64_t addr
                         recovered = true;
 
                         if (!Vcb->readonly && !devices[stripe]->readonly) { // write good data over bad
-                            Status = write_data_phys(devices[stripe]->devobj, devices[stripe]->fileobj, ci->stripe[stripe].offset + context->stripes[stripe].stripestart,
+                            Status = write_data_phys(devices[stripe], ci->stripe[stripe].offset + context->stripes[stripe].stripestart,
                                                      t2, Vcb->superblock.nodesize);
                             if (!NT_SUCCESS(Status)) {
                                 WARN("write_data_phys returned %08lx\n", Status);
@@ -369,7 +369,7 @@ static NTSTATUS read_data_dup(device_extension* Vcb, uint8_t* buf, uint64_t addr
                                 recovered = true;
 
                                 if (!Vcb->readonly && !devices[stripe]->readonly) { // write good data over bad
-                                    Status = write_data_phys(devices[stripe]->devobj, devices[stripe]->fileobj,
+                                    Status = write_data_phys(devices[stripe],
                                                              ci->stripe[stripe].offset + context->stripes[stripe].stripestart + ((uint64_t)i << Vcb->sector_shift),
                                                              sector, Vcb->superblock.sectorsize);
                                     if (!NT_SUCCESS(Status)) {
@@ -554,7 +554,7 @@ static NTSTATUS read_data_raid10(device_extension* Vcb, uint8_t* buf, uint64_t a
                         recovered = true;
 
                         if (!Vcb->readonly && !devices[stripe + badsubstripe]->readonly && devices[stripe + badsubstripe]->devobj) { // write good data over bad
-                            Status = write_data_phys(devices[stripe + badsubstripe]->devobj, devices[stripe + badsubstripe]->fileobj,
+                            Status = write_data_phys(devices[stripe + badsubstripe],
                                                      ci->stripe[stripe + badsubstripe].offset + off, t2, Vcb->superblock.nodesize);
                             if (!NT_SUCCESS(Status)) {
                                 WARN("write_data_phys returned %08lx\n", Status);
@@ -623,7 +623,7 @@ static NTSTATUS read_data_raid10(device_extension* Vcb, uint8_t* buf, uint64_t a
                                 recovered = true;
 
                                 if (!Vcb->readonly && !devices[stripe2 + badsubstripe]->readonly && devices[stripe2 + badsubstripe]->devobj) { // write good data over bad
-                                    Status = write_data_phys(devices[stripe2 + badsubstripe]->devobj, devices[stripe2 + badsubstripe]->fileobj,
+                                    Status = write_data_phys(devices[stripe2 + badsubstripe],
                                                              ci->stripe[stripe2 + badsubstripe].offset + off, sector, Vcb->superblock.sectorsize);
                                     if (!NT_SUCCESS(Status)) {
                                         WARN("write_data_phys returned %08lx\n", Status);
@@ -807,7 +807,7 @@ static NTSTATUS read_data_raid5(device_extension* Vcb, uint8_t* buf, uint64_t ad
                 recovered = true;
 
                 if (!Vcb->readonly && devices[stripe] && !devices[stripe]->readonly && devices[stripe]->devobj) { // write good data over bad
-                    Status = write_data_phys(devices[stripe]->devobj, devices[stripe]->fileobj, ci->stripe[stripe].offset + off, t2, Vcb->superblock.nodesize);
+                    Status = write_data_phys(devices[stripe], ci->stripe[stripe].offset + off, t2, Vcb->superblock.nodesize);
                     if (!NT_SUCCESS(Status)) {
                         WARN("write_data_phys returned %08lx\n", Status);
                         log_device_error(Vcb, devices[stripe], BTRFS_DEV_STAT_WRITE_ERRS);
@@ -893,7 +893,7 @@ static NTSTATUS read_data_raid5(device_extension* Vcb, uint8_t* buf, uint64_t ad
                         recovered = true;
 
                         if (!Vcb->readonly && devices[stripe] && !devices[stripe]->readonly && devices[stripe]->devobj) { // write good data over bad
-                            Status = write_data_phys(devices[stripe]->devobj, devices[stripe]->fileobj, ci->stripe[stripe].offset + off,
+                            Status = write_data_phys(devices[stripe], ci->stripe[stripe].offset + off,
                                                      sector, Vcb->superblock.sectorsize);
                             if (!NT_SUCCESS(Status)) {
                                 WARN("write_data_phys returned %08lx\n", Status);
@@ -1165,7 +1165,7 @@ static NTSTATUS read_data_raid6(device_extension* Vcb, uint8_t* buf, uint64_t ad
                     recovered = true;
 
                     if (!Vcb->readonly && devices[physstripe] && devices[physstripe]->devobj && !devices[physstripe]->readonly) { // write good data over bad
-                        Status = write_data_phys(devices[physstripe]->devobj, devices[physstripe]->fileobj, ci->stripe[physstripe].offset + off,
+                        Status = write_data_phys(devices[physstripe], ci->stripe[physstripe].offset + off,
                                                  sector + (stripe * Vcb->superblock.nodesize), Vcb->superblock.nodesize);
                         if (!NT_SUCCESS(Status)) {
                             WARN("write_data_phys returned %08lx\n", Status);
@@ -1219,7 +1219,7 @@ static NTSTATUS read_data_raid6(device_extension* Vcb, uint8_t* buf, uint64_t ad
                     RtlCopyMemory(buf, sector + (ci->num_stripes * Vcb->superblock.nodesize), Vcb->superblock.nodesize);
 
                     if (!Vcb->readonly && devices[physstripe] && devices[physstripe]->devobj && !devices[physstripe]->readonly) { // write good data over bad
-                        Status = write_data_phys(devices[physstripe]->devobj, devices[physstripe]->fileobj, ci->stripe[physstripe].offset + off,
+                        Status = write_data_phys(devices[physstripe], ci->stripe[physstripe].offset + off,
                                                  sector + (ci->num_stripes * Vcb->superblock.nodesize), Vcb->superblock.nodesize);
                         if (!NT_SUCCESS(Status)) {
                             WARN("write_data_phys returned %08lx\n", Status);
@@ -1256,7 +1256,7 @@ static NTSTATUS read_data_raid6(device_extension* Vcb, uint8_t* buf, uint64_t ad
                     }
 
                     if (!Vcb->readonly && devices[error_stripe_phys] && devices[error_stripe_phys]->devobj && !devices[error_stripe_phys]->readonly) { // write good data over bad
-                        Status = write_data_phys(devices[error_stripe_phys]->devobj, devices[error_stripe_phys]->fileobj, ci->stripe[error_stripe_phys].offset + off,
+                        Status = write_data_phys(devices[error_stripe_phys], ci->stripe[error_stripe_phys].offset + off,
                                                  sector + (error_stripe * Vcb->superblock.nodesize), Vcb->superblock.nodesize);
                         if (!NT_SUCCESS(Status)) {
                             WARN("write_data_phys returned %08lx\n", Status);
@@ -1356,7 +1356,7 @@ static NTSTATUS read_data_raid6(device_extension* Vcb, uint8_t* buf, uint64_t ad
                             recovered = true;
 
                             if (!Vcb->readonly && devices[physstripe] && devices[physstripe]->devobj && !devices[physstripe]->readonly) { // write good data over bad
-                                Status = write_data_phys(devices[physstripe]->devobj, devices[physstripe]->fileobj, ci->stripe[physstripe].offset + off,
+                                Status = write_data_phys(devices[physstripe], ci->stripe[physstripe].offset + off,
                                                          sector + ((unsigned int)stripe << Vcb->sector_shift), Vcb->superblock.sectorsize);
                                 if (!NT_SUCCESS(Status)) {
                                     WARN("write_data_phys returned %08lx\n", Status);
@@ -1412,7 +1412,7 @@ static NTSTATUS read_data_raid6(device_extension* Vcb, uint8_t* buf, uint64_t ad
                             RtlCopyMemory(buf + (i << Vcb->sector_shift), sector + ((unsigned int)ci->num_stripes << Vcb->sector_shift), Vcb->superblock.sectorsize);
 
                             if (!Vcb->readonly && devices[physstripe] && devices[physstripe]->devobj && !devices[physstripe]->readonly) { // write good data over bad
-                                Status = write_data_phys(devices[physstripe]->devobj, devices[physstripe]->fileobj, ci->stripe[physstripe].offset + off,
+                                Status = write_data_phys(devices[physstripe], ci->stripe[physstripe].offset + off,
                                                          sector + ((unsigned int)ci->num_stripes << Vcb->sector_shift), Vcb->superblock.sectorsize);
                                 if (!NT_SUCCESS(Status)) {
                                     WARN("write_data_phys returned %08lx\n", Status);
@@ -1451,7 +1451,7 @@ static NTSTATUS read_data_raid6(device_extension* Vcb, uint8_t* buf, uint64_t ad
                             }
 
                             if (!Vcb->readonly && devices[error_stripe_phys] && devices[error_stripe_phys]->devobj && !devices[error_stripe_phys]->readonly) { // write good data over bad
-                                Status = write_data_phys(devices[error_stripe_phys]->devobj, devices[error_stripe_phys]->fileobj, ci->stripe[error_stripe_phys].offset + off,
+                                Status = write_data_phys(devices[error_stripe_phys], ci->stripe[error_stripe_phys].offset + off,
                                                          sector + ((unsigned int)error_stripe << Vcb->sector_shift), Vcb->superblock.sectorsize);
                                 if (!NT_SUCCESS(Status)) {
                                     WARN("write_data_phys returned %08lx\n", Status);

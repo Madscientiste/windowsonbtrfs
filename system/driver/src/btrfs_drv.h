@@ -749,6 +749,7 @@ typedef struct {
 #define VCB_TYPE_PDO        4
 #define VCB_TYPE_BUS        5
 #define VCB_TYPE_WATCHER    6 // see sleep.c
+#define VCB_TYPE_DEAD_END   7 // see sleep.c
 
 #define BALANCE_OPTS_DATA       0
 #define BALANCE_OPTS_METADATA   1
@@ -1614,6 +1615,7 @@ NTSTATUS lock_user_buffer(PIRP Irp, ULONG len, LOCK_OPERATION op);
 NTSTATUS answer_start(ULONG* len, void** buf);
 NTSTATUS answer_end(PIRP Irp, void* buf, ULONG len, NTSTATUS Status);
 NTSTATUS drop_volume(device_extension* Vcb, PVPB newvpb, PIRP Irp);
+void flush_fcb_caches(device_extension* Vcb);
 
 // in flushthread.c
 
@@ -1639,6 +1641,7 @@ void watch_sleep(PDEVICE_OBJECT devobj);
 void remember_superblock(device* dev);
 LONG sleep_count(void);
 void begin_disk_write(void);
+PDEVICE_OBJECT disk_for_write(device* dev, PDEVICE_OBJECT devobj);
 bool is_gone(NTSTATUS Status);
 void end_disk_write(void);
 
@@ -1652,8 +1655,7 @@ NTSTATUS write_file_safe(device_extension* Vcb, PIRP Irp, bool wait, bool deferr
 void release_space(fcb* fcb, uint64_t length);
 NTSTATUS get_tree_new_address(device_extension* Vcb, tree* t, PIRP Irp);
 NTSTATUS flush_fcb(fcb* fcb, bool cache, LIST_ENTRY* batchlist, PIRP Irp);
-NTSTATUS write_data_phys(_In_ PDEVICE_OBJECT device, _In_ PFILE_OBJECT fileobj, _In_ uint64_t address,
-                         _In_reads_bytes_(length) void* data, _In_ uint32_t length);
+NTSTATUS write_data_phys(_In_ device* dev, _In_ uint64_t address, _In_reads_bytes_(length) void* data, _In_ uint32_t length);
 bool is_tree_unique(device_extension* Vcb, tree* t, PIRP Irp);
 // in retry.c
 NTSTATUS retry_write(device_extension* Vcb, device* dev, PMDL mdl, void* buf, uint64_t offset, uint32_t length,
