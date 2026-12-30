@@ -20,20 +20,8 @@ use crate::{
     ui::{Recorder, Ui},
 };
 
-/// VMs that stay for the next time: a prepared one of about 500 MB, and those with a driver, of 100 MB at most.
+/// VMs that stay for the next time: a prepared one of about 500 MB, and small ones on top of it with a driver.
 const KEEP: usize = 5;
-/// What decides how a VM is made.
-const VM_TOOLS: &[&str] = &[
-    "answer/lab-runner.ps1",
-    "linux-vm.sh",
-    "loaded-driver.cs",
-    "swap-driver.sh",
-    "env.sh",
-    "sign-efi.sh",
-    "update-bootloader.sh",
-    "update-driver.sh",
-    "vm.sh",
-];
 
 pub struct Build {
     /// `BUILD` of the lab's scripts.
@@ -56,15 +44,13 @@ impl Build {
         let disk = project.lab.join("vms").join(base).join("disk.qcow2");
         let disk = fs::metadata(&disk).with_context(|| format!("no disk at {}", disk.display()))?;
         let changed = disk.modified()?.duration_since(SystemTime::UNIX_EPOCH)?;
-        let mut ready = format!("{base} {} {changed:?}", disk.len());
-        for tool in VM_TOOLS {
-            ready += &tools.id(&project.root, &format!("tools/lab/{tool}"))?;
-        }
-        let ready = format!("wob-ready-{}", short_hash(&ready)?);
+        // What decides how a VM is made.
+        let tools = tools.id(&project.root, "tools/lab")?;
+        let ready = short_hash(&format!("{tools} {base} {} {changed:?}", disk.len()))?;
 
         let build = Self {
             name: format!("wob-{}", short_hash(&format!("{driver} {loader} {ready}"))?),
-            ready,
+            ready: format!("wob-{ready}"),
             base: base.to_owned(),
             driver: project.lab.join(format!("winbtrfs-wob-{driver}")),
             loader: project.lab.join(format!("bootloader-wob-{loader}")),
@@ -91,15 +77,13 @@ impl Build {
                 Vec::new(),
             );
             build.env.push(("BUILD", part.to_owned()));
+            let cache = project.lab.join("cache");
+            let rest = cache.join(format!("bootloader-build-{part}"));
+            // CMake refuses the folder that a stopped build left.
+            remove(&rest)?;
             run(project, &build)?;
+            remove(&rest)?;
             File::create(done)?;
-            let rest = project
-                .lab
-                .join("cache")
-                .join(format!("bootloader-build-{part}"));
-            if rest.is_dir() {
-                fs::remove_dir_all(rest)?;
-            }
         }
         Ok(build)
     }
@@ -199,6 +183,7 @@ fn make(
 /// A VM with the driver and the boot loader of the files as they are now, and the lock that keeps it.
 pub fn mine(project: &Project, ui: &dyn Ui, base: &str) -> Result<(String, File)> {
     project.check_vm(base)?;
+    let _base = keep(project, base)?;
     forget_old(project)?;
     let start = Instant::now();
     let now = Source::now(&project.root)?;
@@ -223,7 +208,10 @@ pub fn forget_old(project: &Project) -> Result<()> {
         let dir = entry?.path();
         let build = fs::read_to_string(dir.join("build")).unwrap_or_default();
         let build = build.trim();
-        if build.starts_with("wob-") && name(&dir).ends_with(&format!("-{build}")) {
+        // A person can name a build "wob-fix".
+        let hash = build.strip_prefix("wob-").unwrap_or_default();
+        let ours = hash.len() == 8 && hash.bytes().all(|byte| byte.is_ascii_hexdigit());
+        if ours && name(&dir).ends_with(&format!("-{build}")) {
             let used = fs::metadata(lock_path(project, &dir)).and_then(|lock| lock.modified());
             old.push((
                 used.unwrap_or(SystemTime::UNIX_EPOCH),
@@ -235,7 +223,7 @@ pub fn forget_old(project: &Project) -> Result<()> {
     old.sort();
     old.truncate(old.len().saturating_sub(KEEP));
     for (_, dir, build) in old {
-        let lock = File::create(lock_path(project, &dir))?;
+        let lock = open_lock(project, &dir)?;
         if lock.try_lock().is_ok() {
             Command::new("bash")
                 .args([
@@ -253,6 +241,20 @@ pub fn forget_old(project: &Project) -> Result<()> {
     Ok(())
 }
 
+/// Nobody removes the VM while the returned file is open. It may not exist: the quick tests need none.
+pub fn keep(project: &Project, vm: &str) -> Result<File> {
+    let lock = lock(project, &project.lab.join("vms").join(vm), true)?;
+    lock.set_modified(SystemTime::now())?;
+    Ok(lock)
+}
+
+fn remove(dir: &Path) -> Result<()> {
+    if dir.is_dir() {
+        fs::remove_dir_all(dir)?;
+    }
+    Ok(())
+}
+
 fn run(project: &Project, script: &Script) -> Result<()> {
     let record = Recorder::default();
     if !script.run(project, &record)? {
@@ -263,13 +265,7 @@ fn run(project: &Project, script: &Script) -> Result<()> {
 }
 
 fn lock(project: &Project, dir: &Path, shared: bool) -> Result<File> {
-    let path = lock_path(project, dir);
-    fs::create_dir_all(path.parent().expect("it is in a folder"))?;
-    let file = File::options()
-        .create(true)
-        .truncate(false)
-        .write(true)
-        .open(path)?;
+    let file = open_lock(project, dir)?;
     loop {
         let free = if shared {
             file.try_lock_shared()
@@ -284,6 +280,14 @@ fn lock(project: &Project, dir: &Path, shared: bool) -> Result<File> {
         }
         sleep(Duration::from_millis(100));
     }
+}
+
+/// The time of this file says when the VM was last used, so opening it changes nothing.
+fn open_lock(project: &Project, dir: &Path) -> Result<File> {
+    fs::create_dir_all(project.lab.join("locks"))?;
+    let mut file = File::options();
+    file.create(true).truncate(false).write(true);
+    Ok(file.open(lock_path(project, dir))?)
 }
 
 fn lock_path(project: &Project, dir: &Path) -> PathBuf {

@@ -25,31 +25,33 @@ pub struct Lane {
 impl Lane {
     /// Waits until fewer than `LIMIT` places are taken, those of other programs included.
     pub fn wait(project: &Project, ui: &dyn Ui) -> Result<Self> {
-        let locks = project.lab.join("locks");
-        fs::create_dir_all(&locks)?;
+        Self::wait_in(&project.lab.join("locks"), ui, vm_owners)
+    }
+
+    fn wait_in(locks: &Path, ui: &dyn Ui, vms: fn() -> Result<Vec<Vec<u32>>>) -> Result<Self> {
+        fs::create_dir_all(locks)?;
         let queue = File::create(locks.join("queue"))?;
-        let mut told = false;
-        loop {
+        let mut first = false;
+        for round in 0.. {
             if stop::requested() {
                 bail!("stopped");
             }
-            // Only one program at a time counts and takes a place.
-            if queue.try_lock().is_ok() {
-                if let Some(lane) = Self::take(&locks, &vm_owners()?)? {
-                    return Ok(lane);
-                }
-                queue.unlock()?;
-                if !told {
-                    told = true;
-                    ui.emit(&Event::Item {
-                        kind: "queue",
-                        name: "waiting",
-                        summary: &format!("{LIMIT} VMs are the most this computer runs at once"),
-                    });
-                }
+            // The first in line keeps the queue until it has a place. Otherwise a program that starts one VM
+            // after the other would take each free place before it.
+            first = first || queue.try_lock().is_ok();
+            if first && let Some(lane) = Self::take(locks, &vms()?)? {
+                return Ok(lane);
+            }
+            if round == 5 {
+                ui.emit(&Event::Item {
+                    kind: "queue",
+                    name: "waiting",
+                    summary: &format!("{LIMIT} VMs are the most this computer runs at once"),
+                });
             }
             sleep(Duration::from_millis(200));
         }
+        unreachable!("the loop only ends with a place or an error")
     }
 
     fn take(locks: &Path, vms: &[Vec<u32>]) -> Result<Option<Self>> {
@@ -168,7 +170,15 @@ pub fn each<T: Send, R: Send>(
 
 #[cfg(test)]
 mod tests {
+    use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
+
     use super::*;
+
+    struct Quiet;
+
+    impl Ui for Quiet {
+        fn emit(&self, _: &Event) {}
+    }
 
     #[test]
     fn a_vm_in_its_lane_counts_once() {
@@ -221,6 +231,36 @@ mod tests {
     }
 
     #[test]
+    fn the_first_in_line_keeps_its_turn() {
+        let dir = tempfile::tempdir().unwrap();
+        let locks = dir.path();
+        let nobody = || Ok(Vec::new());
+        let wait = move || Lane::wait_in(locks, &Quiet, nobody).unwrap();
+        let queue_is_free = || {
+            let queue = File::create(locks.join("queue")).unwrap();
+            queue.try_lock().is_ok()
+        };
+        let mut lanes: Vec<_> = (0..LIMIT).map(|_| wait()).collect();
+        let kept = std::thread::scope(|scope| {
+            let first = scope.spawn(wait);
+            sleep(Duration::from_millis(300));
+            let kept = (0..100).all(|_| {
+                sleep(Duration::from_millis(5));
+                !queue_is_free()
+            });
+            // Before the check: the scope would wait for ever for a thread that has no place.
+            lanes.pop();
+            first.join().unwrap();
+            kept
+        });
+        assert!(kept);
+        assert!((0..50).any(|_| {
+            sleep(Duration::from_millis(20));
+            queue_is_free()
+        }));
+    }
+
+    #[test]
     fn a_running_vm_is_found_with_its_owner() {
         let mut vm = std::process::Command::new("bash")
             .args([
@@ -249,20 +289,16 @@ mod tests {
 
     #[test]
     fn everything_is_done_and_never_too_much_at_once() {
-        let (now, most) = (Mutex::new(0), Mutex::new(0));
+        let (now, most) = (AtomicUsize::new(0), AtomicUsize::new(0));
         let mut sum = 0;
         let work = |number: u32| {
-            *now.lock().unwrap() += 1;
-            let running = *now.lock().unwrap();
-            let mut most = most.lock().unwrap();
-            *most = running.max(*most);
-            drop(most);
+            most.fetch_max(now.fetch_add(1, SeqCst) + 1, SeqCst);
             sleep(Duration::from_millis(5));
-            *now.lock().unwrap() -= 1;
+            now.fetch_sub(1, SeqCst);
             number
         };
         each(3, (1..=10).collect(), work, |number| sum += number);
         assert_eq!(sum, 55);
-        assert!(*most.lock().unwrap() <= 3);
+        assert!(most.into_inner() <= 3);
     }
 }

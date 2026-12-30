@@ -31,10 +31,17 @@ const TROUBLE: &[&str] = &[
     "No space left on device",
     "Cannot allocate memory",
     "Address already in use",
-    "QEMU exit 1 ",
+    "QEMU exit ",
+    " Killed ",
+    "terminating on signal ",
+    "the lab itself failed",
+    "QEMU did not show ",
+    "Failed to get \"",
     "no finished base VM",
     "socket path over 107",
     "proves nothing",
+    "the cut itself failed",
+    "the check itself stopped",
     "/build.sh first",
     "/build.sh once",
 ];
@@ -42,29 +49,23 @@ const TROUBLE: &[&str] = &[
 const FAILURE: &[&str] = &["FAIL", "Windows crashed", "exit-error"];
 
 impl Outcome {
-    /// `vm_log` is what `tools/lab/vm.sh` printed, when the test keeps that in a file.
-    pub fn read(ok: bool, output: &[String], vm_log: &str) -> Self {
+    /// `vm_log` is what `tools/lab/vm.sh` printed. `files` has all the text that the run left, that one too.
+    pub fn read(ok: bool, output: &[String], vm_log: &str, files: &[String]) -> Self {
         if ok {
             return Self::Passed;
         }
-        let lines = || output.iter().map(String::as_str).chain(vm_log.lines());
-        let first =
-            |words: &[&str]| lines().find(|line| words.iter().any(|word| line.contains(word)));
-        if let Some(line) = first(TROUBLE) {
+        let has = |line: &&str, words: &[&str]| words.iter().any(|word| line.contains(word));
+        let printed = || output.iter().map(String::as_str);
+        let mut all = printed().chain(files.iter().flat_map(|file| file.lines()));
+        if let Some(line) = all.find(|line| has(line, TROUBLE)) {
             return Self::Unclear(clean(line));
         }
-        let late = if vm_log.contains("QEMU exit 124") {
-            " (the VM ran until its time limit)"
-        } else {
-            ""
-        };
-        match first(FAILURE) {
-            Some(line) => Self::Failed(clean(line) + late),
-            None => {
-                let last = output.iter().rfind(|line| !line.trim().is_empty());
-                Self::Unclear(clean(last.map_or("it printed nothing", |line| line)) + late)
-            }
+        let mut told = printed().chain(vm_log.lines());
+        if let Some(line) = told.find(|line| has(line, FAILURE)) {
+            return Self::Failed(clean(line));
         }
+        let last = printed().rfind(|line| !line.trim().is_empty());
+        Self::Unclear(clean(last.unwrap_or("it printed nothing")))
     }
 
     /// Without the driver's hash, a result says nothing about a driver.
@@ -84,20 +85,15 @@ impl Outcome {
 }
 
 fn clean(line: &str) -> String {
-    let line = line.trim();
-    let words = line
-        .strip_prefix("error: ")
-        .unwrap_or(line)
-        .split_whitespace();
-    words.collect::<Vec<_>>().join(" ")
+    let words: Vec<_> = line.split_whitespace().collect();
+    let line = words.join(" ");
+    line.strip_prefix("error: ").unwrap_or(&line).to_owned()
 }
 
 /// Each run comes with its log. `ntfs` is empty when nobody asked for it.
 pub fn judge(before: &[Run], now: &[Run], ntfs: &[Run]) -> Verdict {
-    let failed = |runs: &[Run]| {
-        let failed = |(outcome, _): &&Run| matches!(outcome, Outcome::Failed(_));
-        runs.iter().filter(failed).count()
-    };
+    let bad = |run: &&Run| matches!(run.0, Outcome::Failed(_));
+    let failed = |runs: &[Run]| runs.iter().filter(bad).count();
     let unclear = |(outcome, _): &Run| matches!(outcome, Outcome::Unclear(_));
     let answered = !before.is_empty() && !now.is_empty();
     if !answered || [before, now, ntfs].concat().iter().any(unclear) {
@@ -129,6 +125,47 @@ impl Verdict {
             Self::FailsOnNtfs => "NOT PROVEN, it fails on NTFS too, so look at the test",
             Self::Unclear => "UNCLEAR, a run ended without an answer",
         }
+    }
+}
+
+/// What `wob prove` tells about one test.
+#[derive(Serialize)]
+pub struct Report {
+    test: String,
+    pub verdict: Verdict,
+    before: Runs,
+    now: Runs,
+    ntfs: Option<Runs>,
+}
+
+impl Report {
+    /// `sides` has the runs on the old driver, on the new one, and on NTFS when somebody asked for it.
+    pub fn new(test: &str, sides: &[Vec<Run>]) -> Self {
+        let runs = |side: usize| sides.get(side).map_or(&[][..], Vec::as_slice);
+        Self {
+            test: test.into(),
+            verdict: judge(runs(0), runs(1), runs(2)),
+            before: Runs::sum(runs(0)),
+            now: Runs::sum(runs(1)),
+            ntfs: sides.get(2).map(|runs| Runs::sum(runs)),
+        }
+    }
+
+    /// One line for the test, and one for each log that is worth reading.
+    pub fn lines(&self) -> Vec<String> {
+        let mut sides = vec![("before", &self.before), ("now", &self.now)];
+        sides.extend(self.ntfs.iter().map(|runs| ("on NTFS", runs)));
+        let told: Vec<_> = sides
+            .iter()
+            .map(|(name, runs)| format!("{name}: {}", runs.text()))
+            .collect();
+        let (test, verdict) = (&self.test, self.verdict.text());
+        let mut lines = vec![format!("{test}: {verdict}. {}", told.join(", "))];
+        if self.verdict != Verdict::Proven {
+            let logs = sides.iter();
+            lines.extend(logs.map(|(name, runs)| format!("  log {name}: {}", runs.log)));
+        }
+        lines
     }
 }
 
@@ -175,7 +212,7 @@ mod tests {
 
     fn read(output: &str, vm_log: &str) -> Outcome {
         let lines: Vec<_> = output.lines().map(Into::into).collect();
-        Outcome::read(false, &lines, vm_log)
+        Outcome::read(false, &lines, vm_log, &[vm_log.into()])
     }
 
     /// One run for each letter: passed, failed or unclear.
@@ -208,35 +245,21 @@ mod tests {
 
     #[test]
     fn trouble_of_the_computer_is_no_failure_of_the_driver() {
-        let full = read(
-            "error: FAIL: Windows is frozen",
-            "qemu: No space left on device",
-        );
-        assert_eq!(
-            full,
-            Outcome::Unclear("qemu: No space left on device".into())
-        );
-        assert!(matches!(
-            read("error: this run proves nothing", ""),
-            Outcome::Unclear(_)
-        ));
-        assert!(matches!(
-            read("error: the VM did not stop", ""),
-            Outcome::Unclear(_)
-        ));
-        assert!(matches!(read("", ""), Outcome::Unclear(_)));
-    }
-
-    #[test]
-    fn a_time_limit_is_told() {
-        let frozen = read(
-            "error: FAIL: Windows is frozen",
-            "error: QEMU exit 124 (124 means",
-        );
-        assert_eq!(
-            frozen,
-            Outcome::Failed("FAIL: Windows is frozen (the VM ran until its time limit)".into())
-        );
+        for (output, vm_log) in [
+            ("error: FAIL: frozen", "qemu: No space left on device"),
+            ("error: FAIL: frozen", "error: QEMU exit 124 (124 means"),
+            ("error: FAIL: frozen", "error: QEMU exit 137 (124 means"),
+            ("error: this run proves nothing", ""),
+            ("cut-1: the cut itself failed\nerror: FAIL: 1 of 12", ""),
+            ("error: the VM did not stop", ""),
+            ("", ""),
+        ] {
+            let told = read(output, vm_log);
+            assert!(
+                matches!(told, Outcome::Unclear(_)),
+                "{output} {vm_log}: {told:?}"
+            );
+        }
     }
 
     #[test]

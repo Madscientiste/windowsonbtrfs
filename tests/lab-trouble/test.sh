@@ -1,0 +1,93 @@
+#!/usr/bin/env bash
+# Kills the programs that the lab scripts use, and checks that each script says so in words that `wob prove` knows.
+# Small stand-ins take the place of QEMU and btrfs.
+# Usage: tests/lab-trouble/test.sh
+set -euo pipefail
+HERE="$(cd "$(dirname "$0")" && pwd)"
+TMP="$(mktemp -d)"
+trap 'rm -rf "$TMP"' EXIT
+export TMPDIR="$TMP"
+fail() { echo "FAIL: $*" >&2; exit 1; }
+
+export LAB="$TMP/lab"
+BTRFS="$LAB/tools/btrfs-progs-7.3"
+mkdir -p "$TMP/bin" "$TMP/root/tools" "$LAB/cache/linux-vm-2" "$BTRFS" "$LAB/vms/base" "$TMP/job"
+cp -r "$HERE/../../tools/lab" "$TMP/root/tools/"
+echo 'find_ovmf() { :; }' >>"$TMP/root/tools/lab/env.sh"
+touch "$LAB/cache/linux-vm-2/base.cpio" "$LAB/vms/base/os.txt" "$TMP/job/run.ps1"
+cat >"$TMP/bin/qemu-system-x86_64" <<'SH'
+#!/usr/bin/env bash
+eval "$FAKE_QEMU"
+SH
+# Shows a file of the right size, as the real one does through FUSE.
+cat >"$TMP/bin/qemu-storage-daemon" <<'SH'
+#!/usr/bin/env bash
+truncate -s "$(sed 's/.*,size=\([0-9]*\).*/\1/' <<<"$*")" "$(sed 's/.*mountpoint=\([^,]*\).*/\1/' <<<"$*")"
+echo "$$" >"$LAB/daemon"
+exec sleep 20
+SH
+cat >"$BTRFS/btrfs" <<'SH'
+#!/usr/bin/env bash
+eval "$FAKE_CHECK"
+SH
+chmod +x "$TMP/bin/"* "$BTRFS/btrfs"
+export PATH="$TMP/bin:$BTRFS:$PATH" FAKE_QEMU=: FAKE_CHECK=:
+truncate -s 8M "$TMP/disk.raw"
+printf 'label: gpt\nstart=2048, size=4096, type=EBD0A0A2-B9E5-4433-87C0-68B6B72699C7\n' | sfdisk --quiet "$TMP/disk.raw"
+qemu-img convert -O qcow2 "$TMP/disk.raw" "$TMP/disk.qcow2"
+
+# expect CODE WORDS SCRIPT [ARG]...: the script ends with this code, and says these words. No words: no trouble.
+expect() {
+    local code=0 want="$1" words="$2" script="$3"
+    shift 3
+    "$TMP/root/tools/lab/$script" "$@" >"$TMP/log" 2>&1 || code=$?
+    [ "$code" = "$want" ] || fail "$script ended with $code, not $want: $(cat "$TMP/log")"
+    if [ -n "$words" ]; then
+        grep -q -- "$words" "$TMP/log" || fail "$script did not say '$words': $(cat "$TMP/log")"
+    else
+        ! grep -q '^error: \| Killed \|No space' "$TMP/log" || fail "$script told of trouble: $(cat "$TMP/log")"
+    fi
+}
+disk="$TMP/disk.qcow2"
+echo true >"$TMP/linux.sh"
+
+FAKE_QEMU='echo EXIT-CODE 3' expect 3 "" linux-vm.sh "$disk" "$TMP/linux.sh"
+FAKE_QEMU='kill -9 $$' expect 1 "QEMU exit 137" linux-vm.sh "$disk" "$TMP/linux.sh"
+RUN_TIMEOUT=1s FAKE_QEMU='exec sleep 9' expect 1 "QEMU exit 124" linux-vm.sh "$disk" "$TMP/linux.sh"
+expect 1 "the lab itself failed" linux-vm.sh "$TMP/no-disk" "$TMP/linux.sh"
+
+expect 0 "" check-disk.sh "$disk"
+FAKE_CHECK='echo damage; exit 1' expect 1 "" check-disk.sh "$disk"
+FAKE_CHECK='kill -9 $$' expect 137 " Killed " check-disk.sh "$disk"
+FAKE_CHECK='kill -9 "$(cat "$LAB/daemon")"; sleep 0.2; exit 1' expect 1 "QEMU did not show" check-disk.sh "$disk"
+expect 1 "the lab itself failed" check-disk.sh "$TMP/no-disk"
+
+RUN_DIR="$TMP/run" expect 1 "the lab itself failed" vm.sh run base "$TMP/job"
+touch "$TMP/run/writes.raw" # but no disk
+expect 1 "the lab itself failed" lose-writes.sh "$TMP/run"
+
+# answer DIR STATUS: takes the place of the QEMU that runs in DIR, for one connection.
+answer() {
+    mkdir "$1"
+    python3 -I - "$1/qmp.sock" "$2" <<'PY' &
+import json, socket, sys
+server = socket.socket(socket.AF_UNIX)
+server.bind(sys.argv[1])
+server.listen()
+talk = server.accept()[0].makefile("rw")
+print("{}", file=talk, flush=True)
+for line in talk:
+    print(json.dumps({"return": {"status": sys.argv[2]}}), file=talk, flush=True)
+PY
+    until [ -S "$1/qmp.sock" ]; do sleep 0.1; done
+    sleep 0.1 # until it listens
+}
+answer "$TMP/fine" running
+expect 0 "" qmp.py "$TMP/fine/qmp.sock" quit
+answer "$TMP/full" io-error
+expect 0 "No space left on device" qmp.py "$TMP/full/qmp.sock" quit
+answer "$TMP/shot" io-error
+expect 1 "No space left on device" vm.sh shot "$TMP/shot" "$TMP/shot.png"
+expect 1 "no screenshot" vm.sh shot "$TMP/full" "$TMP/shot.png" # that VM is gone
+! grep -q "the lab itself failed" "$TMP/log" || fail "a VM that had stopped was called trouble"
+echo "PASS: every dead program is told"

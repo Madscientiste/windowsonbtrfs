@@ -8,7 +8,7 @@ use std::{
     time::Instant,
 };
 
-use anyhow::{Context, Result, anyhow, bail};
+use anyhow::{Context, Result, bail};
 
 use crate::{
     builds::{self, Build},
@@ -20,7 +20,7 @@ use crate::{
     source::Source,
     stop,
     ui::{Recorder, Ui},
-    verdict::{Outcome, Runs, Verdict, judge},
+    verdict::{Outcome, Report, Run, Verdict},
 };
 
 const NTFS_VM: &str = "win11";
@@ -30,7 +30,17 @@ struct Side {
     name: &'static str,
     build: Option<Build>,
     /// The name of the VM, and the lock that keeps it.
-    vm: OnceLock<Result<(String, Option<File>), String>>,
+    vm: OnceLock<Result<(String, File), String>>,
+}
+
+impl Side {
+    /// Waits until the VM is made.
+    fn vm(&self) -> Result<&str> {
+        match self.vm.wait() {
+            Ok((vm, _)) => Ok(vm),
+            Err(problem) => bail!("{problem}"),
+        }
+    }
 }
 
 enum Step<'a> {
@@ -61,6 +71,7 @@ pub fn run(project: &Project, ui: &dyn Ui, args: &ProveArgs) -> Result<bool> {
     };
     let tests = choose(&copy, args)?;
     project.check_vm(&args.vm)?;
+    let _base = builds::keep(project, &args.vm)?;
     builds::forget_old(project)?;
     let mut sides = Vec::new();
     for (name, source) in [("old", &before), ("new", &now)] {
@@ -78,10 +89,11 @@ pub fn run(project: &Project, ui: &dyn Ui, args: &ProveArgs) -> Result<bool> {
     let mut all: Vec<_> = sides.iter().collect();
     if args.ntfs {
         project.check_vm(NTFS_VM)?;
+        let lock = builds::keep(project, NTFS_VM)?;
         ntfs = Side {
             name: "ntfs",
             build: None,
-            vm: OnceLock::from(Ok((NTFS_VM.into(), None))),
+            vm: OnceLock::from(Ok((NTFS_VM.into(), lock))),
         };
         all.push(&ntfs);
     }
@@ -95,25 +107,15 @@ pub fn run(project: &Project, ui: &dyn Ui, args: &ProveArgs) -> Result<bool> {
     let mut proven = 0;
     let mut error = None;
     let broken = AtomicBool::new(false);
-    let work = |step| {
-        if broken.load(Ordering::SeqCst) {
-            return Ok(None);
-        }
-        let done = match step {
-            Step::MakeVm(side) => make_vm(&copy, side).map(|()| None),
-            Step::Run { test, side } => run_test(&copy, &tests[test], all[side], &args.extra)
-                .map(|run| Some((test, side, run))),
-        };
-        broken.fetch_or(done.is_err(), Ordering::SeqCst);
-        done
-    };
+    let work = |step| do_step(&copy, &tests, &all, &args.extra, &broken, step);
     lanes::each(args.jobs, steps, work, |done| match done {
         Ok(None) => {}
         Ok(Some((test, side, run))) => {
             runs[test][side].push(run);
             if runs[test].iter().all(|side| side.len() == args.times) {
-                let verdict = tell(ui, &tests[test].name, &runs[test]);
-                proven += usize::from(verdict == Verdict::Proven);
+                let report = Report::new(&tests[test].name, &runs[test]);
+                ui.emit(&Event::Verdict(&report));
+                proven += usize::from(report.verdict == Verdict::Proven);
             }
         }
         Err(problem) => error = error.take().or(Some(problem)),
@@ -132,16 +134,11 @@ pub fn run(project: &Project, ui: &dyn Ui, args: &ProveArgs) -> Result<bool> {
 /// Finds the tests, and refuses one that can't tell two drivers apart.
 fn choose(project: &Project, args: &ProveArgs) -> Result<Vec<Test>> {
     let mut tests = project.tests()?;
-    let mut names = args.names.clone();
-    names.sort();
-    names.dedup();
-    if let Some(name) = names
-        .iter()
-        .find(|name| !tests.iter().any(|test| test.name == **name))
-    {
+    let known = |name: &&String| tests.iter().any(|test| test.name == **name);
+    if let Some(name) = args.names.iter().find(|name| !known(name)) {
         bail!("there is no test named {name}. `wob test` lists them");
     }
-    tests.retain(|test| names.contains(&test.name));
+    tests.retain(|test| args.names.contains(&test.name));
     for test in &tests {
         if test.about.layer == Layer::Speed || !test.uses_vm() {
             bail!("{} can't compare two drivers side by side", test.name);
@@ -151,27 +148,43 @@ fn choose(project: &Project, args: &ProveArgs) -> Result<Vec<Test>> {
     Ok(tests)
 }
 
+/// Does nothing more once `broken` is set, and sets it when the step fails.
+fn do_step(
+    project: &Project,
+    tests: &[Test],
+    sides: &[&Side],
+    extra: &[String],
+    broken: &AtomicBool,
+    step: Step,
+) -> Result<Option<(usize, usize, Run)>> {
+    if broken.load(Ordering::SeqCst) {
+        if let Step::MakeVm(side) = step {
+            // A run may wait for this VM already.
+            let _ = side.vm.set(Err("another step failed first".into()));
+        }
+        return Ok(None);
+    }
+    let done = match step {
+        Step::MakeVm(side) => make_vm(project, side).map(|()| None),
+        Step::Run { test, side } => {
+            run_test(project, &tests[test], sides[side], extra).map(|run| Some((test, side, run)))
+        }
+    };
+    broken.fetch_or(done.is_err(), Ordering::SeqCst);
+    done
+}
+
 fn make_vm(project: &Project, side: &Side) -> Result<()> {
     let build = side.build.as_ref().context("this side has its VM")?;
     let made = build.make_vm(project, &Recorder::default());
     let made = made.map_err(|error| format!("no VM for the {} driver: {error:#}", side.name));
-    let result = made
-        .as_ref()
-        .map(|_| ())
-        .map_err(|error| anyhow!("{error}"));
     // The tests wait for this, also when it is an error.
-    let _ = side.vm.set(made.map(|lock| (build.vm(), Some(lock))));
-    result
+    let _ = side.vm.set(made.map(|lock| (build.vm(), lock)));
+    side.vm().map(|_| ())
 }
 
-fn run_test(
-    project: &Project,
-    test: &Test,
-    side: &Side,
-    extra: &[String],
-) -> Result<(Outcome, String)> {
-    let vm = side.vm.wait().as_ref();
-    let (vm, _) = vm.map_err(|problem| anyhow!("{problem}"))?;
+fn run_test(project: &Project, test: &Test, side: &Side, extra: &[String]) -> Result<Run> {
+    let vm = side.vm()?;
     let record = Recorder::default();
     let _lane = Lane::wait(project, &record)?;
     let mut script = test::script(project, test, vm, extra);
@@ -184,15 +197,18 @@ fn run_test(
     let run = Path::new(&log).file_stem().unwrap_or_default();
     let run = project.lab.join("runs").join(run);
     // Most tests send the output of `tools/lab/vm.sh` there.
-    let vm_log = fs::read(run.join("vm.log")).unwrap_or_default();
-    let vm_log = String::from_utf8_lossy(&vm_log);
-    let outcome = Outcome::read(ok, &record.lines(), &vm_log);
-    let told = match &side.build {
+    let vm_log = read_text(&run.join("vm.log")).unwrap_or_default();
+    let mut files = Vec::new();
+    if !ok && run.is_dir() {
+        read_files(&run, &mut files)?;
+    }
+    let outcome = Outcome::read(ok, &record.lines(), &vm_log, &files);
+    let known = match &side.build {
         Some(build) => build.check_loaded(&run)?,
         None => true,
     };
     Ok((
-        if told {
+        if known {
             outcome
         } else {
             outcome.of_unknown_driver()
@@ -201,15 +217,42 @@ fn run_test(
     ))
 }
 
-fn tell(ui: &dyn Ui, test: &str, sides: &[Vec<(Outcome, String)>]) -> Verdict {
-    let runs = |side: usize| sides.get(side).map_or(&[][..], Vec::as_slice);
-    let verdict = judge(runs(0), runs(1), runs(2));
-    ui.emit(&Event::Verdict {
-        test,
-        verdict,
-        before: &Runs::sum(runs(0)),
-        now: &Runs::sum(runs(1)),
-        ntfs: sides.get(2).map(|runs| Runs::sum(runs)).as_ref(),
-    });
-    verdict
+/// The text of every `.txt` and `.log` file in `dir`, and in the folders below it.
+fn read_files(dir: &Path, files: &mut Vec<String>) -> Result<()> {
+    for entry in fs::read_dir(dir)? {
+        let path = entry?.path();
+        let end = path.extension().unwrap_or_default();
+        if path.is_dir() && !path.is_symlink() {
+            read_files(&path, files)?;
+        } else if end == "txt" || end == "log" {
+            files.push(read_text(&path)?);
+        }
+    }
+    Ok(())
+}
+
+/// Some files of Windows have two bytes for each letter.
+fn read_text(path: &Path) -> Result<String> {
+    Ok(String::from_utf8_lossy(&fs::read(path)?).replace('\0', ""))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn nobody_waits_for_a_vm_that_is_skipped() {
+        let (root, lab) = Default::default();
+        let project = Project { root, lab };
+        let side = Side {
+            name: "new",
+            build: None,
+            vm: OnceLock::new(),
+        };
+        let broken = AtomicBool::new(true);
+        let step = Step::MakeVm(&side);
+        let done = do_step(&project, &[], &[], &[], &broken, step);
+        assert!(done.unwrap().is_none());
+        assert!(side.vm.get().is_some_and(Result::is_err));
+    }
 }

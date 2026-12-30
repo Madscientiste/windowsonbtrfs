@@ -3,7 +3,7 @@ use std::{cell::RefCell, thread::sleep, time::Duration};
 use console::{Term, style, truncate_str};
 use indicatif::{ProgressBar, ProgressStyle};
 
-use super::{Ui, duration, verdict_lines};
+use super::{Ui, duration};
 use crate::{
     event::{Event, Status},
     verdict::Verdict,
@@ -126,19 +126,9 @@ impl Ui for Rich {
                 );
             }
             Event::Result { text } => println!("\n{text}"),
-            Event::Verdict {
-                test,
-                verdict,
-                before,
-                now,
-                ntfs,
-            } => {
-                let lines = verdict_lines(test, *verdict, before, now, *ntfs);
-                println!(
-                    "{} {}",
-                    mark(*verdict == Verdict::Proven),
-                    lines.join("\n   ")
-                );
+            Event::Verdict(report) => {
+                let proven = report.verdict == Verdict::Proven;
+                println!("{} {}", mark(proven), report.lines().join("\n   "));
             }
             Event::Summary { ok, message } => println!("\n{} {}", mark(*ok), style(message).bold()),
             Event::Error { message } => eprintln!("{} {message}", style("no").red().bold()),

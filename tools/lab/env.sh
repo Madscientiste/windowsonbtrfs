@@ -6,6 +6,12 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 
 die() { echo "error: $*" >&2; exit 1; }
 
+# After this, a program that stops the script says so. `wob prove` then knows that it was not the driver's fault.
+tell_trouble() {
+    set -E
+    trap 'echo "error: the lab itself failed at: $BASH_COMMAND" >&2' ERR
+}
+
 # BUILD becomes a part of folder names.
 case "${BUILD:-}" in *[!A-Za-z0-9._-]*) die "BUILD=$BUILD can only have letters, digits, dots, dashes and underscores" ;; esac
 

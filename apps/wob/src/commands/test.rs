@@ -39,12 +39,12 @@ pub fn run(project: &Project, ui: &dyn Ui, args: &TestArgs) -> Result<bool> {
     }
 }
 
-fn choose_vm(project: &Project, ui: &dyn Ui, args: &TestArgs) -> Result<(String, Option<File>)> {
-    if !args.mine {
-        return Ok((args.vm.clone(), None));
+/// The VM of the tests, and the lock that keeps it.
+fn choose_vm(project: &Project, ui: &dyn Ui, args: &TestArgs) -> Result<(String, File)> {
+    if args.mine {
+        return builds::mine(project, ui, &args.vm);
     }
-    let (vm, lock) = builds::mine(project, ui, &args.vm)?;
-    Ok((vm, Some(lock)))
+    Ok((args.vm.clone(), builds::keep(project, &args.vm)?))
 }
 
 fn list(ui: &dyn Ui, tests: &[Test]) {

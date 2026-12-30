@@ -1,4 +1,4 @@
-use super::{Ui, duration, verdict_lines};
+use super::{Ui, duration};
 use crate::event::{Event, Status};
 
 /// Text without colours or movement, for logs and pipes.
@@ -33,17 +33,7 @@ impl Ui for Plain {
             Event::Group { name, summary } => println!("{name}: {summary}"),
             Event::Skipped { task, reason } => println!("{task}: skipped, {reason}"),
             Event::Result { text } => println!("\n{text}"),
-            Event::Verdict {
-                test,
-                verdict,
-                before,
-                now,
-                ntfs,
-            } => {
-                for line in verdict_lines(test, *verdict, before, now, *ntfs) {
-                    println!("{line}");
-                }
-            }
+            Event::Verdict(report) => println!("{}", report.lines().join("\n")),
             Event::Summary { message, .. } => println!("{message}"),
             Event::Error { message } => eprintln!("error: {message}"),
         }

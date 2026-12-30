@@ -84,7 +84,8 @@ pub struct ProveArgs {
     /// Commit with the old driver [default: where your branch left origin/main]
     #[arg(long, value_name = "COMMIT")]
     pub before: Option<String>,
-    /// Run each test this many times on each side, for a bug that comes at random
+    /// Run each test this many times on each side, for a bug that comes at random. One run is
+    /// weak proof there
     #[arg(long, default_value_t = 1, value_parser = clap::builder::RangedU64ValueParser::<usize>::new().range(1..=20))]
     pub times: usize,
     /// How many VMs may run at once. It always waits when the whole computer runs 4
