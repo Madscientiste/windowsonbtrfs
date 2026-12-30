@@ -38,7 +38,7 @@ Start with the [README](../README.md) of the project. These pages go further.
 
 ## Where a new page goes
 
-- **About one part:** in the README of its folder.
+- **About one part:** in the README of its folder, or in a page beside it.
 - **About several parts:** here, with a line in this list.
 - **A feature that a person switches on:** in [`features/`](features/).
 - **A big choice:** in the [architecture](architecture.md#what-i-chose-and-why), in a few sentences.
@@ -63,9 +63,10 @@ crates/          Rust code that the apps share
 tools/           helpers used only while building
   lab/             test VMs
   converter/       NTFS to btrfs, for tests
+  check/           checks the code before a commit
 tests/           one folder per test
 docs/            only what covers several parts
-  features/        what I wanted on top of a Windows that starts
+  features/        features that a person switches on
 ```
 
 **One way only:** `apps` may use `crates`, never the other way around. Nothing that a person installs depends on
