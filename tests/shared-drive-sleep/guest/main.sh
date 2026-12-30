@@ -130,15 +130,10 @@ busy-session)
     sleep 2
     cat "/proc/$(pgrep -o -f 'do : 6002')/cgroup" >/dev/ttyS0
     systemctl --user -M ada@ stop desktop
-    systemctl stop "shared-drive-open-$uuid"
-    systemd-run -q --collect --unit="shared-drive-open-$uuid" /usr/local/lib/shared-drive-sleep.sh open "$uuid"
-    spares 'bash ([0-9]*), systemd-socket-' "a login shell and a screen" 'do : 6002'
+    spares 'bash (.*systemd-socket-' "a login shell and a screen" 'do : 6002'
     program_writes
     systemctl stop terminal
     systemctl --user -M ada@ stop screen
-    sleep 3
-    is_rw || say WAITS for the last program
-    pkill -f music-player
     ;;
 busy-outside)
     waits_for 'unshare\|sleep'

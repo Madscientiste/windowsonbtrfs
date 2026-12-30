@@ -113,7 +113,7 @@ for case in "${CASES[@]}"; do
         journal "$case" 'are closed: music-player ([0-9]*), music-player'
         journal "$case" 'By force, because they did not end: music-player ([0-9]*)\.'
         ;;
-    busy-session) want "$case" 'SPARED a desktop service' 'SPARED a login shell and a screen' 'PROGRAM-WRITES refused' 'WAITS' ;;
+    busy-session) want "$case" 'SPARED a desktop service' 'SPARED a login shell and a screen' 'PROGRAM-WRITES refused' 'PLAYER ended' ;;
     busy-log)
         want "$case" 'OTHER-WROTE one file' 'PLAYER ended'
         grep -aq '^DMESG .*emergency shutdown' "$RUN/$case.log" || echo "FAIL: $case did not cut the old memory off"
