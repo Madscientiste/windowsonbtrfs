@@ -12,14 +12,14 @@ use anyhow::{Context, Result, bail};
 
 use crate::{
     builds::{self, Build},
-    cli::ProveArgs,
+    cli::{self, ProveArgs},
     commands::test,
     event::Event,
     lanes::{self, Lane},
     project::{Layer, Project, Test},
     source::Source,
     stop,
-    ui::{Recorder, Ui, Waiting},
+    ui::{Recorder, Ui},
     verdict::{Outcome, Report, Run, Verdict},
 };
 
@@ -107,16 +107,17 @@ pub fn run(project: &Project, ui: &dyn Ui, args: &ProveArgs) -> Result<bool> {
     let mut proven = 0;
     let mut error = None;
     let broken = AtomicBool::new(false);
-    let work = |step, waiting: &Waiting| {
-        let record = Recorder::new(waiting);
+    let work = |step| {
+        let record = Recorder::beside(ui);
         do_step(&copy, &record, &tests, &all, &args.extra, &broken, step)
     };
-    lanes::each(ui, args.jobs, steps, work, |done| match done {
+    lanes::each(args.jobs, steps, work, |done| match done {
         Ok(None) => {}
         Ok(Some((test, side, run))) => {
             runs[test][side].push(run);
             if runs[test].iter().all(|side| side.len() == args.times) {
-                let report = Report::new(&tests[test].name, &runs[test]);
+                let mut report = Report::new(&tests[test].name, &runs[test]);
+                report.rerun = Some(cli::rerun_prove(&tests[test].name, args));
                 ui.emit(&Event::Verdict(&report));
                 proven += usize::from(report.verdict == Verdict::Proven);
             }

@@ -8,13 +8,13 @@ use clap::ValueEnum;
 
 use crate::{
     builds,
-    cli::TestArgs,
+    cli::{self, TestArgs},
     event::Event,
     lanes::{self, Lane},
-    project::{Layer, Project, Test},
+    project::{DEFAULT_VM, Layer, Project, Test},
     runner::Script,
     stop,
-    ui::{Recorder, Ui, Waiting},
+    ui::Ui,
 };
 
 /// What a test showed, with a second try after a failure.
@@ -143,7 +143,6 @@ fn list(ui: &dyn Ui, tests: &[Test]) {
     }
 }
 
-/// Shows each test when it has ended.
 fn side_by_side(
     project: &Project,
     ui: &dyn Ui,
@@ -154,21 +153,19 @@ fn side_by_side(
     let mut shown = vec![Shown::Failed; tests.len()];
     let mut error = None;
     let broken = AtomicBool::new(false);
-    let work = |(index, test): (usize, &&Test), waiting: &Waiting| {
+    let work = |(index, test): (usize, &&Test)| {
         if broken.load(Ordering::SeqCst) {
             return None;
         }
-        let record = Recorder::new(waiting);
-        let done = run_one(project, &record, test, vm, args);
+        let done = run_one(project, ui, test, vm, args);
         broken.fetch_or(done.is_err(), Ordering::SeqCst);
-        Some((index, record.kept(), done))
+        Some((index, done))
     };
     let items = tests.iter().enumerate().collect();
-    lanes::each(ui, args.jobs, items, work, |done| {
-        let Some((index, record, done)) = done else {
+    lanes::each(args.jobs, items, work, |done| {
+        let Some((index, done)) = done else {
             return;
         };
-        record.show(ui);
         match done {
             Ok(result) => shown[index] = result,
             Err(problem) => error = error.take().or(Some(problem)),
@@ -211,6 +208,8 @@ fn run_one(
     args: &TestArgs,
 ) -> Result<Shown> {
     let mut script = script(project, test, vm, &args.extra)?;
+    script.rerun = Some(rerun_command(&test.name, args));
+    script.show_output = test.about.layer == Layer::Speed;
     if test.uses_vm() {
         project.check_vm(vm)?;
     }
@@ -238,6 +237,17 @@ fn run_one(
     } else {
         Shown::Failed
     })
+}
+
+fn rerun_command(name: &str, args: &TestArgs) -> String {
+    let mut sub = vec!["test", name];
+    if args.vm != DEFAULT_VM {
+        sub.extend(["--vm", args.vm.as_str()]);
+    }
+    if args.mine {
+        sub.push("--mine");
+    }
+    cli::rerun(&sub, &args.extra, false)
 }
 
 pub fn script(project: &Project, test: &Test, vm: &str, extra: &[String]) -> Result<Script> {

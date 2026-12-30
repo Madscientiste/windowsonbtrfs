@@ -26,6 +26,10 @@ pub struct Script {
     pub env: Vec<(&'static str, String)>,
     /// A job without a script of its own: a line with FAIL in its `results.txt` is a failure, except these.
     pub only_job: Option<Vec<Known>>,
+    /// Exact command to run this task again alone.
+    pub rerun: Option<String>,
+    /// Show the script's output on pass too (used for benchmarks). Known failures always show.
+    pub show_output: bool,
 }
 
 impl Script {
@@ -36,6 +40,8 @@ impl Script {
             args,
             env: Vec::new(),
             only_job: None,
+            rerun: None,
+            show_output: false,
         }
     }
 
@@ -80,12 +86,25 @@ impl Script {
         stop::watch(child.id());
 
         let task = &self.task;
-        ui.emit(&Event::Started { task });
+        let log_text = log_path.to_string_lossy().into_owned();
+        ui.emit(&Event::Started {
+            task,
+            log: &log_text,
+            rerun: self.rerun.as_deref(),
+        });
+        let mut shown = Vec::new();
         for line in BufReader::new(reader).split(b'\n') {
             // Windows writes some of its files with two bytes per character.
             let line = String::from_utf8_lossy(&line?).replace(['\0', '\r'], "");
             writeln!(log, "{line}")?;
-            ui.emit(&Event::Output { line: &line });
+            if self.show_output && !line.trim().is_empty() {
+                shown.push(line.clone());
+            }
+            ui.emit(&Event::Output {
+                task,
+                log: &log_text,
+                line: &line,
+            });
         }
         let mut ok = child.wait()?.success();
         if let Some(known) = &self.only_job {
@@ -93,7 +112,12 @@ impl Script {
             for line in judge(&text(results), known) {
                 ok &= !line.starts_with("FAIL");
                 writeln!(log, "{line}")?;
-                ui.emit(&Event::Output { line: &line });
+                ui.emit(&Event::Output {
+                    task,
+                    log: &log_text,
+                    line: &line,
+                });
+                shown.push(line);
             }
         }
         stop::unwatch(child.id());
@@ -105,8 +129,14 @@ impl Script {
             task,
             ok,
             seconds: start.elapsed().as_secs(),
-            log: &log_path.to_string_lossy(),
+            log: &log_text,
+            rerun: self.rerun.as_deref(),
         });
+        if ok && !shown.is_empty() {
+            ui.emit(&Event::Result {
+                text: &shown.join("\n"),
+            });
+        }
         Ok(ok)
     }
 }
