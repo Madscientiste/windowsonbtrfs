@@ -2488,6 +2488,7 @@ static NTSTATUS set_zero_data(device_extension* Vcb, PFILE_OBJECT FileObject, vo
     KeQuerySystemTime(&time);
     win_time_to_unix(time, &now);
 
+    purge_kernel_eas(fcb);
     fcb->inode_item.transid = Vcb->superblock.generation;
     fcb->inode_item.sequence++;
 
@@ -4287,6 +4288,7 @@ static NTSTATUS duplicate_extents(device_extension* Vcb, PFILE_OBJECT FileObject
         ccb->fileref->parent->fcb->inode_item_changed = true;
         mark_fcb_dirty(ccb->fileref->parent->fcb);
     } else {
+        purge_kernel_eas(fcb);
         fcb->inode_item.nbytes += nbytes;
         fcb->inode_item.sequence++;
 
@@ -4992,6 +4994,10 @@ static NTSTATUS fsctl_set_xattr(device_extension* Vcb, PFILE_OBJECT FileObject, 
     if (bsxa->namelen >= sizeof(txf_prefix) - 1 && RtlCompareMemory(bsxa->data, txf_prefix, sizeof(txf_prefix) - 1) == sizeof(txf_prefix) - 1)
         return STATUS_ACCESS_DENIED;
 
+    // Windows trusts these marks, so only the kernel sets them.
+    if (bsxa->namelen == sizeof(EA_KERNEL) - 1 && RtlCompareMemory(bsxa->data, EA_KERNEL, sizeof(EA_KERNEL) - 1) == sizeof(EA_KERNEL) - 1)
+        return STATUS_ACCESS_DENIED;
+
     is_ntacl = bsxa->namelen == sizeof(EA_NTACL) - 1 &&
                RtlCompareMemory(bsxa->data, EA_NTACL, sizeof(EA_NTACL) - 1) == sizeof(EA_NTACL) - 1;
 
@@ -5137,13 +5143,7 @@ static NTSTATUS fsctl_set_xattr(device_extension* Vcb, PFILE_OBJECT FileObject, 
             goto end;
         }
 
-        if (fcb->ea_xattr.Buffer) {
-            ExFreePool(fcb->ea_xattr.Buffer);
-            fcb->ea_xattr.Length = fcb->ea_xattr.MaximumLength = 0;
-            fcb->ea_xattr.Buffer = NULL;
-        }
-
-        fcb->ealen = 0;
+        ANSI_STRING value = { 0 }, joined;
 
         if (bsxa->valuelen > 0) {
             ULONG offset;
@@ -5153,33 +5153,17 @@ static NTSTATUS fsctl_set_xattr(device_extension* Vcb, PFILE_OBJECT FileObject, 
             if (!NT_SUCCESS(Status))
                 WARN("IoCheckEaBufferValidity returned %08lx (error at offset %lu)\n", Status, offset);
             else {
-                FILE_FULL_EA_INFORMATION* eainfo;
-
-                fcb->ea_xattr.Buffer = ExAllocatePoolWithTag(PagedPool, bsxa->valuelen, ALLOC_TAG);
-                if (!fcb->ea_xattr.Buffer) {
-                    ERR("out of memory\n");
-                    Status = STATUS_INSUFFICIENT_RESOURCES;
-                    goto end;
-                }
-
-                RtlCopyMemory(fcb->ea_xattr.Buffer, bsxa->data + bsxa->namelen, bsxa->valuelen);
-
-                fcb->ea_xattr.Length = fcb->ea_xattr.MaximumLength = bsxa->valuelen;
-
-                fcb->ealen = 4;
-
-                // calculate ealen
-                eainfo = (FILE_FULL_EA_INFORMATION*)(bsxa->data + bsxa->namelen);
-                do {
-                    fcb->ealen += 5 + eainfo->EaNameLength + eainfo->EaValueLength;
-
-                    if (eainfo->NextEntryOffset == 0)
-                        break;
-
-                    eainfo = (FILE_FULL_EA_INFORMATION*)(((uint8_t*)eainfo) + eainfo->NextEntryOffset);
-                } while (true);
+                value.Buffer = (char*)bsxa->data + bsxa->namelen;
+                value.Length = value.MaximumLength = bsxa->valuelen;
             }
         }
+
+        // The value's own kernel marks go, and the file keeps those it has.
+        Status = ea_join(&joined, &value, EA_USER, &fcb->ea_xattr, EA_KEPT | EA_PURGE);
+        if (!NT_SUCCESS(Status))
+            goto end;
+
+        ea_replace(fcb, &joined);
 
         fcb->ea_changed = true;
         mark_fcb_dirty(fcb);
@@ -6702,13 +6686,11 @@ NTSTATUS fsctl_request(PDEVICE_OBJECT DeviceObject, PIRP* Pirp, uint32_t type) {
             break;
 
         case FSCTL_READ_FILE_USN_DATA:
-            WARN("STUB: FSCTL_READ_FILE_USN_DATA\n");
-            Status = STATUS_INVALID_DEVICE_REQUEST;
+            Status = usn_request(Irp, FSCTL_READ_FILE_USN_DATA);
             break;
 
         case FSCTL_WRITE_USN_CLOSE_RECORD:
-            WARN("STUB: FSCTL_WRITE_USN_CLOSE_RECORD\n");
-            Status = STATUS_INVALID_DEVICE_REQUEST;
+            Status = usn_request(Irp, FSCTL_WRITE_USN_CLOSE_RECORD);
             break;
 
         case FSCTL_EXTEND_VOLUME:
@@ -6717,8 +6699,7 @@ NTSTATUS fsctl_request(PDEVICE_OBJECT DeviceObject, PIRP* Pirp, uint32_t type) {
             break;
 
         case FSCTL_QUERY_USN_JOURNAL:
-            WARN("STUB: FSCTL_QUERY_USN_JOURNAL\n");
-            Status = STATUS_INVALID_DEVICE_REQUEST;
+            Status = usn_request(Irp, FSCTL_QUERY_USN_JOURNAL);
             break;
 
         case FSCTL_DELETE_USN_JOURNAL:

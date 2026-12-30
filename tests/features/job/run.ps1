@@ -109,7 +109,20 @@ Check 'NTFS compression' { Run compact @('/c', 'a.txt') | Out-Null; Need ((Get-I
 Check 'file encryption (EFS)' { 'x' | Set-Content efs.txt; [IO.File]::Encrypt("$d\efs.txt"); Need ((Get-Item efs.txt).Attributes -match 'Encrypted') 'not encrypted' }
 Check 'resize the partition (query)' { $s = Get-PartitionSupportedSize -DriveLetter C -ErrorAction Stop; "min $([int]($s.SizeMin / 1GB)) GB" }
 Check 'antivirus is on' { $s = Get-MpComputerStatus; Need $s.RealTimeProtectionEnabled 'off' }
-Check 'Store app starts (Notepad)' { Start-Process notepad; Start-Sleep 15; Need (Get-Process notepad -ErrorAction SilentlyContinue) 'not running'; Stop-Process -Name notepad -Force }
+# A package that failed its check at install is flagged, and Windows may start an older program in its place.
+Check 'Store apps start and are not flagged (Notepad, Calculator, winget)' {
+    foreach ($name in 'Microsoft.WindowsNotepad', 'Microsoft.WindowsCalculator', 'Microsoft.DesktopAppInstaller') {
+        $p = Get-AppxPackage $name
+        Need ($p -and "$($p.Status)" -eq 'Ok') "$name is $(if ($p) { $p.Status } else { 'missing' })"
+    }
+    Start-Process notepad; Start-Process calc; Start-Sleep 15
+    Need (Get-Process notepad -ErrorAction SilentlyContinue) 'Notepad is not running'
+    Need (Get-Process CalculatorApp -ErrorAction SilentlyContinue) 'Calculator is not running'
+    Stop-Process -Name notepad, CalculatorApp -Force
+    $v = Run "$env:LOCALAPPDATA\Microsoft\WindowsApps\winget.exe" @('--version')
+    Need ("$v" -match 'v\d') "winget said $v"
+    "$v".Trim()
+}
 Check 'install a Store app (Notepad again)' { $p = Get-AppxPackage Microsoft.WindowsNotepad; Add-AppxPackage -ForceApplicationShutdown -DisableDevelopmentMode -Register "$($p.InstallLocation)\AppxManifest.xml" -ErrorAction Stop }
 Check 'sector sizes' { $t = Run fsutil @('fsinfo', 'sectorinfo', 'C:'); Need ("$t" -match 'LogicalBytesPerSector\s*:\s*512\b') $t }
 Check 'Settings starts' { Start-Process ms-settings:about; Start-Sleep 15; Need (Get-Process SystemSettings -ErrorAction SilentlyContinue) 'not running'; Stop-Process -Name SystemSettings -Force }
