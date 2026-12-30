@@ -42,6 +42,7 @@ All of this was tested on Windows 11, in [virtual machines](#test-machines). Not
 **Share with Linux**
 
 - **Linux disks in Windows:** they show as a drive, read-only. A btrfs on two partitions works too.
+- **One drive that both write:** also while one of them hibernates. [This page](shared-drive.md) says how.
 - **Permissions:** a private file of Linux stays private in Windows. [This page](permissions.md) has the rules.
 - **The Windows disk in Linux:** Linux reads and writes it, and finds the last safe writes after a power cut.
 
