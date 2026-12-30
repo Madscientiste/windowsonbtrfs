@@ -36,7 +36,6 @@ Start with the [README](../README.md) of the project. These pages go further.
 - **[Store apps](store-apps.md):** the marks that Windows keeps on checked files, the small change journal they need,
   and the driver's name.
 - **[Signature checks](loader-signatures.md):** what the boot loader checks with Secure Boot on.
-- **[Research](research/):** notes on tools and on how Windows starts.
 
 ## Where a new page goes
 
