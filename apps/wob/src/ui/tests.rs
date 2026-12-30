@@ -5,7 +5,10 @@ use super::{
     rich::Rich,
     theme::{Theme, duration},
 };
-use crate::event::Event;
+use crate::{
+    event::Event,
+    verdict::{Outcome, Report},
+};
 
 fn render_test_list(theme: Theme) -> String {
     let ui = Rich::captured(theme);
@@ -232,16 +235,116 @@ fn running_failure_and_summary_fit_60_and_120_columns() {
     }
 }
 
+fn render_prove(theme: Theme) -> String {
+    let ui = Rich::captured(theme);
+    ui.emit(&Event::Item {
+        kind: "driver",
+        name: "old driver",
+        summary: "from 656639f, in win11-btrfs-wob-a1b2c3d4",
+    });
+    ui.emit(&Event::Item {
+        kind: "driver",
+        name: "new driver",
+        summary: "from your files, in win11-btrfs-wob-e5f60718",
+    });
+    let proven = Report::new(
+        "defender",
+        &[
+            vec![
+                (
+                    Outcome::Failed("FAIL: Defender missed test virus".into()),
+                    ".lab/logs/1735581101-1-defender-old.log".into(),
+                ),
+                (
+                    Outcome::Failed("FAIL: Defender missed test virus".into()),
+                    ".lab/logs/1735581130-1-defender-old.log".into(),
+                ),
+            ],
+            vec![
+                (
+                    Outcome::Passed,
+                    ".lab/logs/1735581160-2-defender-new.log".into(),
+                ),
+                (
+                    Outcome::Passed,
+                    ".lab/logs/1735581190-2-defender-new.log".into(),
+                ),
+            ],
+            vec![
+                (
+                    Outcome::Passed,
+                    ".lab/logs/1735581220-3-defender-ntfs.log".into(),
+                ),
+                (
+                    Outcome::Passed,
+                    ".lab/logs/1735581250-3-defender-ntfs.log".into(),
+                ),
+            ],
+        ],
+    );
+    let still_fails = Report::new(
+        "power-cut",
+        &[
+            vec![(
+                Outcome::Failed("FAIL: file hash mismatch after cut 4".into()),
+                ".lab/logs/1735581301-1-power-cut-old.log".into(),
+            )],
+            vec![(
+                Outcome::Failed("FAIL: file hash mismatch after cut 7".into()),
+                ".lab/logs/1735581344-2-power-cut-new.log".into(),
+            )],
+            vec![(
+                Outcome::Passed,
+                ".lab/logs/1735581380-3-power-cut-ntfs.log".into(),
+            )],
+        ],
+    );
+    let unclear = Report::new(
+        "hard-cut",
+        &[
+            vec![(
+                Outcome::Failed("FAIL: missing flushed file".into()),
+                ".lab/logs/1735581401-1-hard-cut-old.log".into(),
+            )],
+            vec![(
+                Outcome::Unclear("No space left on device".into()),
+                ".lab/logs/1735581440-2-hard-cut-new.log".into(),
+            )],
+        ],
+    );
+    for report in [&proven, &still_fails, &unclear] {
+        ui.emit(&Event::Verdict(report));
+    }
+    ui.emit(&Event::Summary {
+        ok: false,
+        message: "1 of 3 proven in 2m 14s",
+    });
+    ui.snapshot()
+}
+
+#[test]
+fn prove_table_fits_60_and_120_columns() {
+    for width in [60, 120] {
+        let out = render_prove(Theme::new(width, false));
+        assert_fits(&out, width);
+        assert!(out.contains("[PROVEN]  defender") && out.contains("old driver"));
+        assert!(out.contains("your driver") && out.contains("NTFS"));
+        assert!(out.contains("[FAIL]  power-cut") && out.contains("[UNCLEAR]  hard-cut"));
+        assert!(out.contains("No space left on device"));
+    }
+}
+
 #[test]
 #[ignore]
 fn dump_screens() {
     let dir = std::env::var("WOB_DUMP_DIR").expect("set WOB_DUMP_DIR");
     std::fs::create_dir_all(&dir).unwrap();
     type Screen = (&'static str, fn(Theme) -> String);
-    let screens: [Screen; 3] = [
+    let screens: [Screen; 4] = [
         ("03-test-list", render_test_list),
         ("04-running-parallel", render_running),
         ("05-failure-and-summary", render_failure_and_summary),
+        ("06-prove", render_prove),
     ];
     for (name, render) in screens {
         for (tag, width) in [("wide", 100), ("narrow", 60)] {

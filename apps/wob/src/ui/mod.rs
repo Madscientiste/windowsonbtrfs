@@ -1,5 +1,6 @@
 mod json;
 mod plain;
+mod prove;
 mod record;
 mod rich;
 pub mod theme;

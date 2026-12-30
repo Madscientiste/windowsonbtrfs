@@ -134,11 +134,11 @@ impl Verdict {
 /// What `wob prove` tells about one test.
 #[derive(Serialize)]
 pub struct Report {
-    test: String,
+    pub test: String,
     pub verdict: Verdict,
-    before: Runs,
-    now: Runs,
-    ntfs: Option<Runs>,
+    pub before: Runs,
+    pub now: Runs,
+    pub ntfs: Option<Runs>,
 }
 
 impl Report {
@@ -177,10 +177,16 @@ impl Report {
 pub struct Runs {
     pub runs: usize,
     pub passed: usize,
+    #[serde(skip_serializing_if = "is_zero")]
+    pub unclear: usize,
     /// Why the first run that did not pass stopped.
     pub reason: Option<String>,
     /// The log of that run, or of the first one.
     pub log: String,
+}
+
+fn is_zero(count: &usize) -> bool {
+    *count == 0
 }
 
 impl Runs {
@@ -189,6 +195,10 @@ impl Runs {
         Self {
             runs: runs.len(),
             passed: runs.iter().filter(|run| run.0 == Outcome::Passed).count(),
+            unclear: runs
+                .iter()
+                .filter(|run| matches!(run.0, Outcome::Unclear(_)))
+                .count(),
             reason: bad.and_then(|run| run.0.reason()).map(Into::into),
             log: bad
                 .or(runs.first())

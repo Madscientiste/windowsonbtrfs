@@ -8,13 +8,10 @@ use console::{Color, measure_text_width, truncate_str};
 use indicatif::{MultiProgress, ProgressBar, ProgressStyle};
 
 use super::{
-    Ui,
+    Ui, prove,
     theme::{Badge, Theme, duration, wrap},
 };
-use crate::{
-    event::{Event, Status},
-    verdict::Verdict,
-};
+use crate::event::{Event, Status};
 
 const FRAMES: &[&str] = &["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏", " "];
 const KEEP_TAIL: usize = 6;
@@ -297,18 +294,7 @@ impl Ui for Rich {
             }
             Event::Verdict(report) => {
                 state.saw_verdict = true;
-                let badge = match report.verdict {
-                    Verdict::Proven => Badge::Proven,
-                    Verdict::Unclear => Badge::Unclear,
-                    Verdict::StillFails | Verdict::FailsNow => Badge::Fail,
-                    _ => Badge::NotProven,
-                };
-                let line = format!(
-                    "  {}  {}",
-                    theme.badge(badge),
-                    report.lines().join("\n          ")
-                );
-                self.emit_lines(&mut state, &[line]);
+                self.emit_lines(&mut state, &prove::render(theme, report));
             }
             Event::Summary { ok, message } => {
                 if self.multi.is_some()
