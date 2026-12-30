@@ -1116,6 +1116,7 @@ dependencies = [
  "anyhow",
  "evtx",
  "jiff",
+ "serde",
  "serde_json",
  "tempfile",
 ]
