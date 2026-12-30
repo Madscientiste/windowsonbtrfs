@@ -207,14 +207,17 @@ mod tests {
         let locks = tempfile::tempdir().unwrap();
         let other = vec![vec![1]];
         let take = || Lane::take(locks.path(), &other).unwrap();
-        let mut lanes: Vec<_> = (1..LIMIT).map(|_| take().unwrap()).collect();
+        // A program that another test starts right now holds a copy of a lock for a moment.
+        let soon = || {
+            (0..50).find_map(|_| {
+                sleep(Duration::from_millis(20));
+                take()
+            })
+        };
+        let mut lanes: Vec<_> = (1..LIMIT).map(|_| soon().unwrap()).collect();
         assert!(take().is_none());
         lanes.pop();
-        // A program that another test starts right now holds a copy of the lock for a moment.
-        assert!((0..50).any(|_| {
-            sleep(Duration::from_millis(20));
-            take().is_some()
-        }));
+        assert!(soon().is_some());
     }
 
     #[test]
