@@ -60,8 +60,9 @@ a disk request. It gets a `request` with everything ready, and returns a status.
 
 **`base` holds what several folders need,** so nobody has to call up:
 
-- **`base/locks.c`** is the only file that takes the disk's lock. Only six files may use it: `request/request.c`,
-  `base/cache.c`, `files/transactions.c`, `volume/save.c`, `volume/scrub.c`, and `volume/lock.c` to close a disk.
+- **`base/locks.c`** is the only file that takes the disk's lock. Only eight files may use it: `request/request.c`,
+  `base/cache.c`, `files/transactions.c`, `volume/save.c`, `volume/scrub.c`, `volume/lock.c` to close a disk,
+  `start/mount.c`, and `start/arrival.c` for a disk that comes or goes.
 - **`base/open-files.c`** lists the open files, each with its lock, its `File` of the core, and its place in Windows'
   cache. A save uses it to tell each file about moved pieces. It needs nothing else from `files`.
 - **`base/cache.c`** flushes and drops pages in Windows' cache, and gives that cache the locks that it asks for.
