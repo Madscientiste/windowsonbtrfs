@@ -41,6 +41,9 @@ struct Args {
 }
 
 const HELP: &str = "\
+In Windows, its own tool wevtutil first copies the logs to a temporary folder. These copies are deleted at the end,
+also after an error.
+
 When Windows does not start, read its logs from Linux. Mount its drive without a single write first:
   sudo mount -o ro,rescue=nologreplay /dev/nvme0n1p3 /mnt
   sudo wob-logs --windows /mnt
@@ -99,5 +102,9 @@ fn run(args: &Args) -> Result<()> {
 }
 
 fn gather(args: &Args) -> Result<Gathered> {
+    #[cfg(windows)]
+    if args.windows.is_none() {
+        return wob_logs::live::read(args.boot_log.as_deref());
+    }
     gather::from_folder(args.windows.as_deref(), args.boot_log.as_deref())
 }

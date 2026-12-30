@@ -3,8 +3,8 @@
 It says in one sentence how the last start of Windows went. Below that, it shows the details. Use it when Windows
 crashed, froze, or did not start.
 
-It reads two things: the diary of our boot loader, and the event logs of Windows. You run it in Linux, when Windows
-does not start.
+It reads two things: the diary of our boot loader, and the event logs of Windows. It works in Windows, and in Linux
+when Windows does not start.
 
 ```text
   [STOPPED]  The last start froze in the boot loader, which was busy with: linking file 47,
@@ -12,6 +12,12 @@ does not start.
 ```
 
 ## Use it
+
+**In Windows:** open a terminal as administrator, and run `wob-logs`. Without those rights, the diary of the boot loader
+is missing.
+
+Windows keeps its logs open. So its own tool `wevtutil` first copies them to a temporary folder. The program deletes these
+copies at the end, also after an error.
 
 **In Linux:** mount the Windows drive in a way that writes nothing. Then name its folder.
 
