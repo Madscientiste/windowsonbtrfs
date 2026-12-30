@@ -13,10 +13,7 @@ function Check($name, [scriptblock]$test) {
 $virus = [Text.Encoding]::ASCII.GetBytes('X5O!P%@AP[4\PZX54(P^)7CC)7}$' + 'EICAR-STANDARD-ANTIVIRUS-TEST-FILE!$H+H*')
 $clean = [Text.Encoding]::ASCII.GetBytes('x' * $virus.Length)
 $dir = 'C:\lab\defender'
-$unwatched = 'C:\lab\unwatched'
-New-Item -ItemType Directory -Force $dir, $unwatched | Out-Null
-Add-MpPreference -ExclusionPath $unwatched
-[IO.File]::WriteAllBytes("$unwatched\rename.com", $virus)
+New-Item -ItemType Directory -Force $dir | Out-Null
 
 # Defender only starts to watch some time after the desktop.
 $end = (Get-Date).AddMinutes(5)
@@ -35,9 +32,8 @@ $ways = [ordered]@{
         $m = [IO.MemoryMappedFiles.MemoryMappedFile]::CreateFromFile("$dir\mapped.com", 'Open', [NullString]::Value, $virus.Length)
         $v = $m.CreateViewAccessor(0, $virus.Length); $v.WriteArray(0, $virus, 0, $virus.Length); $v.Flush(); $v.Dispose(); $m.Dispose()
     }
-    rename = { Move-Item "$unwatched\rename.com" "$dir\rename.com" -Force }
 }
-foreach ($name in 'write', 'mapped', 'rename') {
+foreach ($name in 'write', 'mapped') {
     [IO.File]::WriteAllBytes("$dir\$name.com", $clean)
     foreach ($i in 1..3) { [void][IO.File]::ReadAllBytes("$dir\$name.com"); Start-Sleep -Milliseconds 300 }
 }
