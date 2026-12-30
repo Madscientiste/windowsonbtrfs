@@ -266,6 +266,14 @@ mod tests {
     }
 
     #[test]
+    fn a_result_of_an_unknown_driver_is_no_answer() {
+        let told = Outcome::Passed.of_unknown_driver();
+        assert!(matches!(told, Outcome::Unclear(_)), "{told:?}");
+        let full = Outcome::Unclear("full disk".into());
+        assert_eq!(full.clone().of_unknown_driver(), full);
+    }
+
+    #[test]
     fn only_a_change_from_failed_to_passed_is_a_proof() {
         for (before, now, ntfs, verdict) in [
             ("f", "p", "", Verdict::Proven),
