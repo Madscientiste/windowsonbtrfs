@@ -170,6 +170,8 @@ pub fn each<T: Send, R: Send>(
 
 #[cfg(test)]
 mod tests {
+    use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
+
     use super::*;
 
     struct Quiet;
@@ -287,20 +289,16 @@ mod tests {
 
     #[test]
     fn everything_is_done_and_never_too_much_at_once() {
-        let (now, most) = (Mutex::new(0), Mutex::new(0));
+        let (now, most) = (AtomicUsize::new(0), AtomicUsize::new(0));
         let mut sum = 0;
         let work = |number: u32| {
-            *now.lock().unwrap() += 1;
-            let running = *now.lock().unwrap();
-            let mut most = most.lock().unwrap();
-            *most = running.max(*most);
-            drop(most);
+            most.fetch_max(now.fetch_add(1, SeqCst) + 1, SeqCst);
             sleep(Duration::from_millis(5));
-            *now.lock().unwrap() -= 1;
+            now.fetch_sub(1, SeqCst);
             number
         };
         each(3, (1..=10).collect(), work, |number| sum += number);
         assert_eq!(sum, 55);
-        assert!(*most.lock().unwrap() <= 3);
+        assert!(most.into_inner() <= 3);
     }
 }

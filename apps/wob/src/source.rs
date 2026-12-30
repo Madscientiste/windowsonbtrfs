@@ -23,13 +23,10 @@ impl Source {
     }
 
     pub fn commit(root: &Path, commit: &str) -> Result<Self> {
-        Ok(Self {
-            name: git(
-                root,
-                &["rev-parse", "--short", &format!("{commit}^{{commit}}")],
-            )?,
-            tree: git(root, &["rev-parse", &format!("{commit}^{{tree}}")])?,
-        })
+        let hash = format!("{commit}^{{commit}}");
+        let name = git(root, &["rev-parse", "--short", &hash])?;
+        let tree = git(root, &["rev-parse", &format!("{commit}^{{tree}}")])?;
+        Ok(Self { name, tree })
     }
 
     /// The files of the checkout, those without a commit included. Git's own index stays as it is.

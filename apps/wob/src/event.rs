@@ -1,6 +1,6 @@
 use serde::Serialize;
 
-use crate::verdict::{Runs, Verdict};
+use crate::verdict::Report;
 
 /// Everything the program can say. The commands only send events, and each output in `ui` decides
 /// how they look. These names are what scripts read with `--json`, so don't rename them lightly.
@@ -38,13 +38,7 @@ pub enum Event<'a> {
         text: &'a str,
     },
     /// What a test says about a fix, from `wob prove`.
-    Verdict {
-        test: &'a str,
-        verdict: Verdict,
-        before: &'a Runs,
-        now: &'a Runs,
-        ntfs: Option<&'a Runs>,
-    },
+    Verdict(&'a Report),
     Summary {
         ok: bool,
         message: &'a str,

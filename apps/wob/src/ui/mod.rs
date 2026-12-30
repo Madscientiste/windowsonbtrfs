@@ -7,10 +7,7 @@ use std::io::{IsTerminal, stdout};
 
 pub use record::Recorder;
 
-use crate::{
-    event::Event,
-    verdict::{Runs, Verdict},
-};
+use crate::event::Event;
 
 /// One way to show what happens.
 pub trait Ui {
@@ -26,34 +23,6 @@ pub fn choose(json: bool) -> Box<dyn Ui> {
     } else {
         Box::new(plain::Plain)
     }
-}
-
-/// One line for the test, and one for each log that is worth reading.
-fn verdict_lines(
-    test: &str,
-    verdict: Verdict,
-    before: &Runs,
-    now: &Runs,
-    ntfs: Option<&Runs>,
-) -> Vec<String> {
-    let sides = [
-        ("before", Some(before)),
-        ("now", Some(now)),
-        ("on NTFS", ntfs),
-    ];
-    let sides = || {
-        sides
-            .iter()
-            .filter_map(|(name, runs)| Some((name, (*runs)?)))
-    };
-    let told: Vec<_> = sides()
-        .map(|(name, runs)| format!("{name}: {}", runs.text()))
-        .collect();
-    let mut lines = vec![format!("{test}: {}. {}", verdict.text(), told.join(", "))];
-    if verdict != Verdict::Proven {
-        lines.extend(sides().map(|(name, runs)| format!("  log {name}: {}", runs.log)));
-    }
-    lines
 }
 
 fn duration(seconds: u64) -> String {

@@ -32,13 +32,20 @@ echo "$BUILD" >"$vm/build"; echo "OsName: Windows" >"$vm/os.txt"; echo vm >>"$LA
     (
         "tests/fix/test.sh",
         r#"mkdir -p "$RUN_DIR/vm"; touch "$RUN_DIR/vm/disk.qcow2" "$RUN_DIR/vm/serial.log"
-grep -q good "$LAB/vms/$1/btrfs.sys" || { echo "error: FAIL: the bug is there"; exit 1; }"#,
+grep -q good "$LAB/vms/$1/btrfs.sys" || {
+    [ ! -e "$LAB/trouble" ] || install -D "$LAB/trouble" "$RUN_DIR/$(cat "$LAB/trouble-in")"
+    echo "error: FAIL: the bug is there"; exit 1; }"#,
     ),
     (
         "tests/other/test.sh",
         r#"[ -z "$INSIDE" ] || "$WOB" test fix --mine >/dev/null || true
 [ -d "$LAB/vms/$1" ] || { echo "error: FAIL: the VM went away during the test"; exit 1; }"#,
     ),
+];
+
+#[rustfmt::skip]
+const COMMIT: &[&str] = &[
+    "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "--allow-empty", "-qm", "one",
 ];
 
 struct Repository(tempfile::TempDir);
@@ -65,8 +72,7 @@ impl Repository {
         new.write(".lab/vms/win11-btrfs/btrfs.sys", "bad\n");
         new.git(&["init", "-q"]);
         new.git(&["add", "."]);
-        let who = ["-c", "user.name=t", "-c", "user.email=t@example.com"];
-        new.git(&[&who[..], &["commit", "-qm", "first"]].concat());
+        new.git(COMMIT);
         new.git(&["update-ref", "refs/remotes/origin/main", "HEAD"]);
         new
     }
@@ -264,6 +270,31 @@ fn a_fix_that_does_not_work_is_told_to_programs() {
     assert_eq!(verdict["verdict"], "still_fails");
     assert_eq!(verdict["now"]["reason"], "FAIL: the bug is there");
     assert!(Path::new(verdict["now"]["log"].as_str().unwrap()).is_file());
+}
+
+/// The test fails in the same way, but its logs tell of trouble that no driver made.
+#[test]
+fn trouble_in_any_log_of_a_run_is_no_proof() {
+    for (file, trouble) in [
+        (
+            "vm.log",
+            "error: QEMU exit 137 (124 means the run timed out)",
+        ),
+        ("cut-1/check.txt", "error: QEMU did not show the partition"),
+        ("result-cut-1.txt", "the cut itself failed, see lost.txt"),
+    ] {
+        let repository = Repository::new();
+        repository.write("system/driver/driver.c", "good\n");
+        repository.write(".lab/trouble", &format!("{trouble}\n"));
+        repository.write(".lab/trouble-in", file);
+        let (code, text) = repository.wob(&["prove", "fix"]);
+        assert_eq!(code, Some(1), "{text}");
+        assert!(text.contains("fix: UNCLEAR"), "{text}");
+        assert!(
+            text.contains(trouble.trim_start_matches("error: ")),
+            "{text}"
+        );
+    }
 }
 
 #[test]
