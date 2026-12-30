@@ -1,6 +1,6 @@
 //! Puts the diary of the boot loader and the events of Windows together, one entry per start.
 
-use jiff::{Timestamp, ToSpan, civil::DateTime};
+use jiff::{Timestamp, ToSpan, civil::DateTime, tz::TimeZone};
 
 use crate::{
     boot_log::{LoaderEnd, LoaderStart},
@@ -20,6 +20,8 @@ const HIBERNATE: &str = "5";
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Start {
+    /// Unknown when only the boot loader saw this start, and no other start tells the time zone of its clock.
+    pub began: Option<Timestamp>,
     pub loader: Option<LoaderStart>,
     pub windows: Option<WindowsStart>,
     pub end: End,
@@ -72,6 +74,7 @@ pub struct Crash {
 /// The oldest start comes first.
 pub fn put_together(loader: Vec<LoaderStart>, events: Vec<Event>, running: bool) -> Vec<Start> {
     let mut starts = merge(loader, windows_starts(events));
+    set_times(&mut starts);
     let oldest_clock = starts.iter().find_map(|s| s.windows.as_ref()?.clock);
     let last = starts.iter().rposition(|s| s.windows.is_some());
     for (i, start) in starts.iter_mut().enumerate() {
@@ -201,7 +204,7 @@ fn merge(loader: Vec<LoaderStart>, windows: Vec<WindowsStart>) -> Vec<Start> {
         starts.push(Start {
             loader: Some(loader),
             windows: own,
-            end: End::Unknown,
+            ..Start::default()
         });
     }
     starts.extend(windows.map(|(_, start)| Start {
@@ -209,6 +212,35 @@ fn merge(loader: Vec<LoaderStart>, windows: Vec<WindowsStart>) -> Vec<Start> {
         ..Start::default()
     }));
     starts
+}
+
+/// A start with Windows tells how far the computer's clock is from UTC. The starts around it have the same clock.
+fn set_times(starts: &mut [Start]) {
+    const QUARTER: i64 = 15 * 60;
+    let ahead = |start: &Start| {
+        let windows = start.windows.as_ref()?;
+        let seconds = as_utc(windows.clock?)?.as_second() - windows.began.as_second();
+        Some((seconds + QUARTER / 2).div_euclid(QUARTER) * QUARTER)
+    };
+    let known: Vec<_> = starts.iter().map(ahead).collect();
+    for (i, start) in starts.iter_mut().enumerate() {
+        let near = || {
+            known[..i]
+                .iter()
+                .rev()
+                .chain(&known[i..])
+                .find_map(|ahead| *ahead)
+        };
+        start.began = match &start.windows {
+            Some(windows) => Some(windows.began),
+            None => (start.loader.as_ref().and_then(|l| as_utc(l.time?)))
+                .and_then(|time| time.checked_sub(near()?.seconds()).ok()),
+        };
+    }
+}
+
+fn as_utc(time: DateTime) -> Option<Timestamp> {
+    TimeZone::UTC.to_timestamp(time).ok()
 }
 
 fn same_start(loader: &LoaderStart, windows: &WindowsStart) -> bool {
