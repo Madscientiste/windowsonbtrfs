@@ -70,8 +70,9 @@ All of this was tested on Windows 11, in [virtual machines](#test-machines). Sin
 
 - **Built-in apps installed with an older driver:** Windows marked them as damaged, such as Notepad and the Store.
   [A script](store-apps.md#packages-installed-with-an-older-driver) repairs them once. A new installation has no such mark.
-- **Search in the taskbar:** it opens and closes at once.
-- **Windows Terminal, Claude and most desktop apps from the Store:** they don't start. Windows keeps their settings apart
+- **Search in the taskbar, with an older driver:** it opens and closes at once. The newer driver fixes it in virtual
+  machines. We have not checked it on the laptop yet.
+- **Windows Terminal, Claude and other packaged desktop apps:** they don't start. Windows keeps their settings apart
   with a filter, `bindflt`, which accepts only file systems that it knows. Store apps such as Notepad don't need it.
 - **The Recycle Bin of a new account:** Windows says that it is corrupted. The files in it are fine.
 - **Docker Desktop, right after its installation:** when the network doesn't answer, its service can be too late at the
@@ -134,7 +135,7 @@ Defender was on. Each number is the median of three rounds of
 | Read it back | 641 MB/s |
 | Start PowerShell | 1.2 s |
 
-We have no numbers for NTFS on this laptop yet, so we can't say how much of this comes from btrfs.
+Both reads may come from memory, not from the disk. We have no numbers for NTFS on this laptop yet, so we can't say how much of this comes from btrfs.
 
 ## Test machines
 
@@ -146,6 +147,6 @@ virtual machine has 4 processors and 3 to 8 GB of memory.
 | Used for | the results in virtual machines | the first experiments, and the real installation |
 | Processor | Intel Core i5-13500, 14 cores | Intel Core Ultra 7 155H, 16 cores |
 | Memory | 64 GB | 32 GB |
-| Disk | Samsung PM9A1 NVMe, 512 GB | Samsung 990 EVO Plus NVMe, 2 TB |
+| Disk | Samsung PM9A1 NVMe, 512 GB | Samsung 990 EVO Plus NVMe, 2 TB, and Crucial P3 Plus NVMe, 1 TB for the real installation |
 | System | Ubuntu 22.04, Linux 5.15 | Arch Linux |
 | Virtual machines | QEMU 6.2 | QEMU |

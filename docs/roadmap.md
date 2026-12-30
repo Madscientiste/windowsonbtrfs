@@ -40,7 +40,7 @@ causes it, stopping is safe enough for now, and the items below come later.
 
 ## Installing and updating
 
-- **A real computer:** the first test puts a second Windows in free space, beside the systems that are there.
+- **More real computers:** [one laptop](status.md#on-a-real-laptop) runs it, beside its other systems. No other was tried.
 - **More choices in the installer:** its screens can't replace an old Windows, load a driver, or pick the Windows edition
   yet.
 - **Secure Boot on during the installation:** today it must be off until the first start.
