@@ -814,7 +814,7 @@ static NTSTATUS scrub_extent_dup(device_extension* Vcb, chunk* c, uint64_t offse
 
             for (i = 0; i < c->chunk_item->num_stripes; i++) {
                 if (context->stripes[i].csum_error && !c->devices[i]->readonly) {
-                    Status = write_data_phys(c->devices[i]->devobj, c->devices[i]->fileobj, c->chunk_item->stripe[i].offset + offset - c->offset,
+                    Status = write_data_phys(c->devices[i], c->chunk_item->stripe[i].offset + offset - c->offset,
                                              context->stripes[good_stripe].buf, context->stripes[i].length);
 
                     if (!NT_SUCCESS(Status)) {
@@ -899,7 +899,7 @@ static NTSTATUS scrub_extent_dup(device_extension* Vcb, chunk* c, uint64_t offse
 
         for (i = 0; i < c->chunk_item->num_stripes; i++) {
             if (c->devices[i]->devobj && !c->devices[i]->readonly) {
-                Status = write_data_phys(c->devices[i]->devobj, c->devices[i]->fileobj, c->chunk_item->stripe[i].offset + offset - c->offset,
+                Status = write_data_phys(c->devices[i], c->chunk_item->stripe[i].offset + offset - c->offset,
                                          context->stripes[i].buf, context->stripes[i].length);
                 if (!NT_SUCCESS(Status)) {
                     ERR("write_data_phys returned %08lx\n", Status);
@@ -1185,7 +1185,7 @@ static NTSTATUS scrub_extent_raid10(device_extension* Vcb, chunk* c, uint64_t of
                             // write good data over bad
 
                             if (!c->devices[j + k]->readonly) {
-                                Status = write_data_phys(c->devices[j + k]->devobj, c->devices[j + k]->fileobj, c->chunk_item->stripe[j + k].offset + offset - c->offset,
+                                Status = write_data_phys(c->devices[j + k], c->chunk_item->stripe[j + k].offset + offset - c->offset,
                                                          context->stripes[j + goodstripe].buf, context->stripes[j + goodstripe].length);
 
                                 if (!NT_SUCCESS(Status)) {
@@ -1349,7 +1349,7 @@ static NTSTATUS scrub_extent_raid10(device_extension* Vcb, chunk* c, uint64_t of
 
                     for (k = 0; k < sub_stripes; k++) {
                         if (c->devices[j + k]->devobj && !c->devices[j + k]->readonly) {
-                            Status = write_data_phys(c->devices[j + k]->devobj, c->devices[j + k]->fileobj, c->chunk_item->stripe[j + k].offset + offset - c->offset,
+                            Status = write_data_phys(c->devices[j + k], c->chunk_item->stripe[j + k].offset + offset - c->offset,
                                                      context->stripes[j + k].buf, context->stripes[j + k].length);
 
                             if (!NT_SUCCESS(Status)) {
@@ -1599,7 +1599,7 @@ end:
     if (context.stripes) {
         for (i = 0; i < c->chunk_item->num_stripes; i++) {
             if (context.stripes[i].Irp) {
-                if (c->devices[i]->devobj->Flags & DO_DIRECT_IO && context.stripes[i].Irp->MdlAddress) {
+                if (context.stripes[i].Irp->MdlAddress) { // the device may be dead_end now, see sleep.c
                     MmUnlockPages(context.stripes[i].Irp->MdlAddress);
                     IoFreeMdl(context.stripes[i].Irp->MdlAddress);
                 }
@@ -2788,7 +2788,7 @@ static NTSTATUS scrub_chunk_raid56_stripe_run(device_extension* Vcb, chunk* c, u
 end4:
         for (i = 0; i < c->chunk_item->num_stripes; i++) {
             if (context.stripes[i].Irp) {
-                if (c->devices[i]->devobj->Flags & DO_DIRECT_IO && context.stripes[i].Irp->MdlAddress) {
+                if (context.stripes[i].Irp->MdlAddress) { // the device may be dead_end now, see sleep.c
                     MmUnlockPages(context.stripes[i].Irp->MdlAddress);
                     IoFreeMdl(context.stripes[i].Irp->MdlAddress);
                 }
@@ -2796,7 +2796,7 @@ end4:
                 context.stripes[i].Irp = NULL;
 
                 if (context.stripes[i].rewrite) {
-                    Status = write_data_phys(c->devices[i]->devobj, c->devices[i]->fileobj, c->chunk_item->stripe[i].offset + context.stripes[i].offset,
+                    Status = write_data_phys(c->devices[i], c->chunk_item->stripe[i].offset + context.stripes[i].offset,
                                              context.stripes[i].buf, (uint32_t)(read_stripes * c->chunk_item->stripe_len));
 
                     if (!NT_SUCCESS(Status)) {

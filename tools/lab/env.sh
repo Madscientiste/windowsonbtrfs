@@ -64,12 +64,14 @@ use_mbedtls() {
 
 # Puts a btrfs-progs on PATH whose mkfs.btrfs can compress a --rootdir. Ubuntu 22.04 ships
 # 5.16, which can't, so the project's own static build is used there.
+# It also sets BTRFS to that static build, which runs in tools/lab/linux-vm.sh too.
 use_btrfs_progs() {
-    ! mkfs.btrfs --help 2>&1 | grep -q -- --compress || return 0
     local dir="$LAB/tools/btrfs-progs-7.3"
+    BTRFS="$dir/btrfs"
     fetch https://github.com/kdave/btrfs-progs/releases/download/v7.3/btrfs.box.static \
         2053f3b4fa67d76d6756a39e0e2bb78bcb5fffdf03a137965d2f206ed5477f01 "$dir/btrfs"
     chmod +x "$dir/btrfs"
+    ! mkfs.btrfs --help 2>&1 | grep -q -- --compress || return 0
     ln -sf btrfs "$dir/mkfs.btrfs"
     PATH="$dir:$PATH"
 }

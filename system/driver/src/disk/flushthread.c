@@ -70,8 +70,9 @@ static NTSTATUS __stdcall write_completion(PDEVICE_OBJECT DeviceObject, PIRP Irp
     return STATUS_MORE_PROCESSING_REQUIRED;
 }
 
-NTSTATUS write_data_phys(_In_ PDEVICE_OBJECT device, _In_ PFILE_OBJECT fileobj, _In_ uint64_t address,
-                         _In_reads_bytes_(length) void* data, _In_ uint32_t length) {
+NTSTATUS write_data_phys(_In_ device* dev, _In_ uint64_t address, _In_reads_bytes_(length) void* data, _In_ uint32_t length) {
+    PDEVICE_OBJECT device = dev->devobj;
+    PFILE_OBJECT fileobj = dev->fileobj;
     NTSTATUS Status;
     LARGE_INTEGER offset;
     PIRP Irp;
@@ -137,7 +138,7 @@ NTSTATUS write_data_phys(_In_ PDEVICE_OBJECT device, _In_ PFILE_OBJECT fileobj, 
 
     begin_disk_write();
 
-    Status = IoCallDriver(device, Irp);
+    Status = IoCallDriver(disk_for_write(dev, device), Irp);
 
     if (Status == STATUS_PENDING) {
         KeWaitForSingleObject(&context.Event, Executive, KernelMode, false, NULL);
@@ -6565,7 +6566,7 @@ NTSTATUS flush_partial_stripe(device_extension* Vcb, chunk* c, partial_stripe* p
     data = ps->data;
     for (k = 0; k < num_data_stripes; k++) {
         if (c->devices[stripe]->devobj) {
-            Status = write_data_phys(c->devices[stripe]->devobj, c->devices[stripe]->fileobj, c->chunk_item->stripe[stripe].offset + startoff, data, stripe_length);
+            Status = write_data_phys(c->devices[stripe], c->chunk_item->stripe[stripe].offset + startoff, data, stripe_length);
             if (!NT_SUCCESS(Status)) {
                 ERR("write_data_phys returned %08lx\n", Status);
                 return Status;
@@ -6585,7 +6586,7 @@ NTSTATUS flush_partial_stripe(device_extension* Vcb, chunk* c, partial_stripe* p
                 do_xor(ps->data, ps->data + (i * stripe_length), stripe_length);
             }
 
-            Status = write_data_phys(c->devices[parity2]->devobj, c->devices[parity2]->fileobj, c->chunk_item->stripe[parity2].offset + startoff, ps->data, stripe_length);
+            Status = write_data_phys(c->devices[parity2], c->chunk_item->stripe[parity2].offset + startoff, ps->data, stripe_length);
             if (!NT_SUCCESS(Status)) {
                 ERR("write_data_phys returned %08lx\n", Status);
                 return Status;
@@ -6624,7 +6625,7 @@ NTSTATUS flush_partial_stripe(device_extension* Vcb, chunk* c, partial_stripe* p
             }
 
             if (c->devices[parity1]->devobj) {
-                Status = write_data_phys(c->devices[parity1]->devobj, c->devices[parity1]->fileobj, c->chunk_item->stripe[parity1].offset + startoff, scratch, stripe_length);
+                Status = write_data_phys(c->devices[parity1], c->chunk_item->stripe[parity1].offset + startoff, scratch, stripe_length);
                 if (!NT_SUCCESS(Status)) {
                     ERR("write_data_phys returned %08lx\n", Status);
                     ExFreePool(scratch);
@@ -6633,7 +6634,7 @@ NTSTATUS flush_partial_stripe(device_extension* Vcb, chunk* c, partial_stripe* p
             }
 
             if (c->devices[parity2]->devobj) {
-                Status = write_data_phys(c->devices[parity2]->devobj, c->devices[parity2]->fileobj, c->chunk_item->stripe[parity2].offset + startoff,
+                Status = write_data_phys(c->devices[parity2], c->chunk_item->stripe[parity2].offset + startoff,
                                          scratch + stripe_length, stripe_length);
                 if (!NT_SUCCESS(Status)) {
                     ERR("write_data_phys returned %08lx\n", Status);

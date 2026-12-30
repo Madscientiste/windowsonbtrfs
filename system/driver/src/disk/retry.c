@@ -58,7 +58,7 @@ static NTSTATUS send(device* dev, PMDL mdl, void* buf, uint64_t offset, uint32_t
     IoSetCompletionRoutine(Irp, retry_completion, &done, true, true, true);
 
     begin_disk_write();
-    IoCallDriver(devobj, Irp);
+    IoCallDriver(disk_for_write(dev, devobj), Irp);
     KeWaitForSingleObject(&done, Executive, KernelMode, false, NULL);
     Status = Irp->IoStatus.Status;
 
@@ -76,7 +76,8 @@ static NTSTATUS send(device* dev, PMDL mdl, void* buf, uint64_t offset, uint32_t
 // Waiting does not help with these.
 static bool is_final(NTSTATUS Status) {
     return is_gone(Status) || Status == STATUS_MEDIA_WRITE_PROTECTED || Status == STATUS_INVALID_PARAMETER ||
-           Status == STATUS_INVALID_DEVICE_REQUEST || Status == STATUS_VERIFY_REQUIRED || Status == STATUS_WRONG_VOLUME;
+           Status == STATUS_INVALID_DEVICE_REQUEST || Status == STATUS_VERIFY_REQUIRED || Status == STATUS_WRONG_VOLUME ||
+           Status == STATUS_VOLUME_DISMOUNTED; // from dead_end in sleep.c
 }
 
 // Sends one failed write again. buf is only needed without an MDL, and for the first superblock.

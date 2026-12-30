@@ -756,6 +756,7 @@ typedef struct {
 #define VCB_TYPE_PDO        4
 #define VCB_TYPE_BUS        5
 #define VCB_TYPE_WATCHER    6 // see sleep.c
+#define VCB_TYPE_DEAD_END   7 // see sleep.c
 
 #define BALANCE_OPTS_DATA       0
 #define BALANCE_OPTS_METADATA   1
@@ -840,6 +841,7 @@ typedef struct _device_extension {
     bool removing;
     bool stale; // Linux changed this read-only volume while Windows slept
     struct _device_extension* next_stale;
+    LIST_ENTRY mounting_entry; // see watch_mount
     PVPB stale_vpb; // for its next mount
     LONG uninit_started; // a close and a removal can both see the last file go
     bool locked;
@@ -1635,6 +1637,7 @@ void count_cached_write(fcb* fcb, file_ref* fileref);
 bool cached_write_counted(fcb* fcb, ccb* ccb);
 NTSTATUS answer_end(PIRP Irp, void* buf, ULONG len, NTSTATUS Status);
 NTSTATUS drop_volume(device_extension* Vcb, PVPB newvpb, PIRP Irp);
+void flush_fcb_caches(device_extension* Vcb);
 
 // in flushthread.c
 
@@ -1660,6 +1663,12 @@ void watch_sleep(PDEVICE_OBJECT devobj);
 void remember_superblock(device* dev);
 LONG sleep_count(void);
 void begin_disk_write(void);
+PDEVICE_OBJECT disk_for_write(device* dev, PDEVICE_OBJECT devobj);
+LONG awake_count(void);
+void watch_mount(device_extension* Vcb, LONG nap);
+void unwatch_mount(device_extension* Vcb);
+void lock_saving(void);
+void unlock_saving(void);
 bool is_gone(NTSTATUS Status);
 void end_disk_write(void);
 
@@ -1673,8 +1682,7 @@ NTSTATUS write_file_safe(device_extension* Vcb, PIRP Irp, bool wait, bool deferr
 void release_space(fcb* fcb, uint64_t length);
 NTSTATUS get_tree_new_address(device_extension* Vcb, tree* t, PIRP Irp);
 NTSTATUS flush_fcb(fcb* fcb, bool cache, LIST_ENTRY* batchlist, PIRP Irp);
-NTSTATUS write_data_phys(_In_ PDEVICE_OBJECT device, _In_ PFILE_OBJECT fileobj, _In_ uint64_t address,
-                         _In_reads_bytes_(length) void* data, _In_ uint32_t length);
+NTSTATUS write_data_phys(_In_ device* dev, _In_ uint64_t address, _In_reads_bytes_(length) void* data, _In_ uint32_t length);
 bool is_tree_unique(device_extension* Vcb, tree* t, PIRP Irp);
 // in retry.c
 NTSTATUS retry_write(device_extension* Vcb, device* dev, PMDL mdl, void* buf, uint64_t offset, uint32_t length,
