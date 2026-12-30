@@ -5,6 +5,7 @@ mod report;
 mod samples;
 mod starts;
 mod text;
+mod woke;
 
 use jiff::Timestamp;
 

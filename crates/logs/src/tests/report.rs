@@ -472,30 +472,6 @@ fn nothing_personal_is_in_the_report() {
 }
 
 #[test]
-fn a_wake_up_does_not_make_an_old_problem_new() {
-    let failed = |time| {
-        event(
-            time,
-            "Service Control Manager",
-            7000,
-            &[("param1", "wobtest"), ("param2", "%%2")],
-        )
-    };
-    let mut events = begin("10:00:00");
-    events.extend([
-        failed("10:00:20"),
-        event("10:30:00", POWER, 42, &[("TargetState", "5")]),
-    ]);
-    events.push(event("10:30:01", POWER, 107, &[("TargetState", "5")]));
-    events.push(shutdown("11:00:00"));
-    events.extend(begin("12:00:00"));
-    events.push(failed("12:00:20"));
-    let report = made(vec![], events, true);
-    assert_eq!(report.answer, RUNS);
-    assert!(report.starts[1].woke && report.starts[0].problems[0].usual);
-}
-
-#[test]
 fn ends_that_are_no_failure_or_not_known() {
     let report = loader_answer("log pauses here: the block is full");
     assert_eq!(
@@ -510,19 +486,4 @@ fn ends_that_are_no_failure_or_not_known() {
         )
     );
     assert!(!report.sure);
-}
-
-#[test]
-fn one_chosen_start_and_no_start_at_all() {
-    let starts = put_together(vec![], [good_start(), begin("13:20:10")].concat(), true);
-    let report = |starts, ago| report(starts, vec![], ago, &TimeZone::UTC, &Private::default());
-    let first = report(&starts, Some(1));
-    assert_eq!(
-        first.answer,
-        "The start on 30 December at 13:03 went well, and Windows shut down on 30 December at 13:10."
-    );
-    assert_eq!(
-        report(&[], None).answer,
-        "We found no start of this computer in the logs."
-    );
 }
