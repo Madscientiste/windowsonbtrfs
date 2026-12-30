@@ -30,7 +30,8 @@ echo "$BUILD" >"$vm/build"; echo "OsName: Windows" >"$vm/os.txt"; echo vm >>"$LA
     ),
     (
         "tests/fix/test.sh",
-        r#"grep -q good "$LAB/vms/$1/btrfs.sys" || { echo "error: FAIL: the bug is there"; exit 1; }"#,
+        r#"mkdir -p "$RUN_DIR/vm"; touch "$RUN_DIR/vm/disk.qcow2" "$RUN_DIR/vm/serial.log"
+grep -q good "$LAB/vms/$1/btrfs.sys" || { echo "error: FAIL: the bug is there"; exit 1; }"#,
     ),
     ("tests/other/test.sh", "echo PASS"),
 ];
@@ -56,6 +57,7 @@ impl Repository {
             new.write(&format!(".lab/vms/{vm}/disk.qcow2"), "");
         }
         new.write(".lab/vms/win11/btrfs.sys", "good\n");
+        new.write(".lab/vms/win11-btrfs/btrfs.sys", "bad\n");
         new.git(&["init", "-q"]);
         new.git(&["add", "."]);
         let who = ["-c", "user.name=t", "-c", "user.email=t@example.com"];
@@ -164,4 +166,21 @@ fn only_the_last_four_vms_stay() {
         .count();
     // Two are the lab's own. The last round made one after the cleaning.
     assert_eq!(vms, 2 + 5);
+}
+
+#[test]
+fn a_test_gives_its_exit_code_and_keeps_only_its_logs() {
+    let repository = Repository::new();
+    let (code, text) = repository.wob(&["test", "fix"]);
+    assert_eq!(code, Some(1), "{text}");
+    assert!(text.contains("the bug is there"), "{text}");
+    assert_eq!(repository.wob(&["test", "fix", "--vm", "win11"]).0, Some(0));
+
+    let runs = fs::read_dir(repository.path().join(".lab/runs")).unwrap();
+    let runs: Vec<_> = runs.map(|run| run.unwrap().path().join("vm")).collect();
+    assert!(!runs.is_empty());
+    for vm in runs {
+        assert!(vm.join("serial.log").is_file());
+        assert!(!vm.join("disk.qcow2").exists());
+    }
 }
