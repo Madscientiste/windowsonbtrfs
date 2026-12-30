@@ -38,33 +38,16 @@ pub fn render_plain(status: &StatusReport) -> Vec<String> {
             RunState::Pass => "PASS",
             RunState::Fail => "FAIL",
             RunState::Running => "LIVE",
+            RunState::Unknown => "UNKNOWN",
         };
-        lines.push(format!(
-            "  {word}  {} ({}, {})",
-            run.task,
-            duration(run.seconds),
+        let dur = if run.state == RunState::Unknown && run.seconds == 0 {
             age(run.age_secs)
-        ));
+        } else {
+            format!("{}, {}", duration(run.seconds), age(run.age_secs))
+        };
+        lines.push(format!("  {word}  {} ({dur})", run.task));
     }
     lines
-}
-
-fn section(theme: &Theme, title: &str, summary: &str, lines: &mut Vec<String>) {
-    lines.push(String::new());
-    let budget = theme.line_width();
-    if summary.is_empty() {
-        lines.push(format!("  {}", theme.accent_bold(title)));
-    } else if measure_text_width(title) + 2 + measure_text_width(summary) <= budget {
-        lines.push(format!(
-            "  {}  {}",
-            theme.accent_bold(title),
-            theme.dim(summary)
-        ));
-    } else {
-        lines.push(format!("  {}", theme.accent_bold(title)));
-        lines.push(format!("  {}", theme.dim(summary)));
-    }
-    lines.push(format!("  {}", theme.rule(0)));
 }
 
 fn render_lanes(theme: &Theme, status: &StatusReport, lines: &mut Vec<String>) {
@@ -72,7 +55,7 @@ fn render_lanes(theme: &Theme, status: &StatusReport, lines: &mut Vec<String>) {
         "{} of {} VM places used",
         status.lanes_used, status.lanes_limit
     );
-    section(theme, "Running", &summary, lines);
+    lines.extend(theme.heading("Running", &summary));
     if status.running.is_empty() && status.waiting.is_empty() {
         lines.push(format!(
             "    {}  {}",
@@ -98,7 +81,7 @@ fn render_lanes(theme: &Theme, status: &StatusReport, lines: &mut Vec<String>) {
 }
 
 fn render_disk(theme: &Theme, status: &StatusReport, lines: &mut Vec<String>) {
-    section(theme, "Disk", &disk_summary(status), lines);
+    lines.extend(theme.heading("Disk", &disk_summary(status)));
     if let (Some(used_mb), Some(limit_gb)) = (status.disk.used_mb, status.disk.limit_gb) {
         let pct = if limit_gb == 0 {
             100
@@ -149,7 +132,7 @@ fn render_storage(theme: &Theme, status: &StatusReport, lines: &mut Vec<String>)
         plural(wob_vms, "wob VM"),
         plural(status.builds.len(), "wob build")
     );
-    section(theme, "VMs and builds", &summary, lines);
+    lines.extend(theme.heading("VMs and builds", &summary));
     let all: Vec<&Entry> = status.vms.iter().chain(status.builds.iter()).collect();
     if all.is_empty() {
         lines.push(format!("    {}", theme.dim("none yet")));
@@ -183,19 +166,32 @@ fn render_storage(theme: &Theme, status: &StatusReport, lines: &mut Vec<String>)
 }
 
 fn render_runs(theme: &Theme, status: &StatusReport, lines: &mut Vec<String>) {
-    section(theme, "Last 10 runs", "", lines);
+    lines.extend(theme.heading("Last 10 runs", ""));
     if status.runs.is_empty() {
         lines.push(format!("    {}", theme.dim("no runs logged yet")));
         return;
     }
+    let badge_w: usize = if status.runs.iter().any(|r| r.state == RunState::Unknown) {
+        9
+    } else {
+        6
+    };
     for run in &status.runs {
         let badge = match run.state {
             RunState::Pass => Badge::Pass,
             RunState::Fail => Badge::Fail,
             RunState::Running => Badge::Live,
+            RunState::Unknown => Badge::Unknown,
         };
-        let left = format!("  {}  {}", theme.badge(badge), theme.bold(&run.task));
-        let right = format!("{:>6}  {:>7}", duration(run.seconds), age(run.age_secs));
+        let pill = theme.badge(badge);
+        let gap = " ".repeat(badge_w.saturating_sub(measure_text_width(&pill)));
+        let left = format!("  {pill}{gap}  {}", theme.bold(&run.task));
+        let dur = if run.state == RunState::Unknown && run.seconds == 0 {
+            "?".into()
+        } else {
+            duration(run.seconds)
+        };
+        let right = format!("{dur:>6}  {:>7}", age(run.age_secs));
         lines.push(format!(
             "  {}",
             theme.leader_line(&left, &theme.dim(&right))

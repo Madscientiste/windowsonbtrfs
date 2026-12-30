@@ -2,7 +2,7 @@ use console::{Color, measure_text_width};
 
 use super::{
     rich::strip_fail_prefix,
-    theme::{Badge, Theme, wrap},
+    theme::{Badge, KvStyle, Theme, wrap},
 };
 use crate::verdict::{Report, Runs, Verdict};
 
@@ -30,7 +30,7 @@ pub fn render(theme: &Theme, report: &Report) -> Vec<String> {
 
     let indent = if theme.width < 72 { 2 } else { 4 };
     let pad = " ".repeat(indent);
-    let (driver_w, result_w) = (11, 11);
+    let (driver_w, result_w) = (11, 13);
     let detail_w = theme
         .line_width()
         .saturating_sub(indent - Theme::MARGIN + driver_w + 2 + result_w + 2);
@@ -72,7 +72,7 @@ pub fn render(theme: &Theme, report: &Report) -> Vec<String> {
     if report.verdict != Verdict::Proven {
         lines.push(String::new());
         for (label, runs) in [
-            Some(("log old ", &report.before)),
+            Some(("log old", &report.before)),
             Some(("log your", &report.now)),
             report.ntfs.as_ref().map(|r| ("log ntfs", r)),
         ]
@@ -80,14 +80,12 @@ pub fn render(theme: &Theme, report: &Report) -> Vec<String> {
         .flatten()
         {
             if !runs.log.is_empty() {
-                lines.extend(dim_kv(theme, indent, label, &runs.log));
+                lines.extend(theme.kv_styled(&pad, label, 8, &runs.log, KvStyle::Dim));
             }
         }
-        let mut cmd = format!("wob prove {}", report.test);
-        if report.ntfs.is_some() {
-            cmd.push_str(" --ntfs");
-        }
-        lines.extend(accent_kv(theme, indent, "again", &cmd));
+        let fallback = format!("cargo wob prove {}", report.test);
+        let cmd = report.rerun.as_deref().unwrap_or(&fallback);
+        lines.extend(theme.kv_styled(&pad, "again", 8, cmd, KvStyle::Accent));
     }
     lines
 }
@@ -112,54 +110,18 @@ fn verdict_copy(report: &Report) -> (Badge, &'static str) {
 }
 
 fn side_result(theme: &Theme, runs: &Runs) -> (String, usize, bool) {
-    let (label, color, is_fail) = if runs.unclear > 0 || runs.runs == 0 {
-        ("UNCLEAR", Color::Yellow, false)
+    let (label, count, color, is_fail) = if runs.unclear > 0 || runs.runs == 0 {
+        ("UNCLEAR", runs.unclear, Color::Yellow, false)
     } else if runs.passed == runs.runs {
-        ("PASS", Color::Green, false)
+        ("PASS", runs.passed, Color::Green, false)
     } else {
-        ("FAIL", Color::Red, true)
+        ("FAIL", runs.runs - runs.passed, Color::Red, true)
     };
     let text = if runs.runs > 1 {
-        format!("{label} {}/{}", runs.passed, runs.runs)
+        format!("{label} {count}/{}", runs.runs)
     } else {
         label.to_owned()
     };
     let width = measure_text_width(&text);
     (theme.fg_bold(&text, color), width, is_fail)
-}
-
-fn dim_kv(theme: &Theme, indent: usize, label: &str, value: &str) -> Vec<String> {
-    styled_kv(theme, indent, label, value, false)
-}
-
-fn accent_kv(theme: &Theme, indent: usize, label: &str, value: &str) -> Vec<String> {
-    styled_kv(theme, indent, label, value, true)
-}
-
-fn styled_kv(theme: &Theme, indent: usize, label: &str, value: &str, accent: bool) -> Vec<String> {
-    let pad = " ".repeat(indent);
-    let label_w = 8;
-    let val_w = theme
-        .line_width()
-        .saturating_sub(indent - Theme::MARGIN + label_w + 2);
-    let wrapped = wrap(value, val_w);
-    let fmt = |text: &str| {
-        if accent {
-            theme.accent_bold(text)
-        } else {
-            theme.dim(text)
-        }
-    };
-    let mut lines = vec![format!(
-        "{pad}{}  {}",
-        theme.dim(&format!("{label:<label_w$}")),
-        fmt(&wrapped[0])
-    )];
-    let cont = " ".repeat(indent + label_w + 2);
-    lines.extend(
-        wrapped[1..]
-            .iter()
-            .map(|part| format!("{cont}{}", fmt(part))),
-    );
-    lines
 }

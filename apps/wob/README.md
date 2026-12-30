@@ -50,12 +50,13 @@ ones go at the next run.
 ## For scripts and agents
 
 - **JSON (`--json`):** prints one JSON object per line, with stable `event` names from `event.rs`.
-  `output` includes `task` so parallel runs stay separate. `finished` includes `ok`, `seconds`,
-  `log`, and `rerun` (the exact command to run that task alone). `verdict` includes `before`,
-  `now`, and `ntfs` with each side's run counts, reason, and log path.
-- **Plain output (no terminal):** stays compact for logs and pipes. Passing tasks print one line
-  with their duration (plus any `known:` lines). Failing tasks print their output in full, with
-  `log:` and `again:`. The run ends with one summary line.
+  `started` includes `log`. `output` includes `task` so parallel runs stay separate. `finished`
+  includes `ok`, `seconds`, `log`, and `rerun` (a quoted `cargo wob` command to run that task
+  alone). `verdict` includes `before`, `now`, `ntfs`, and `rerun`.
+- **Plain output (no terminal, or `TERM=dumb`):** stays compact for logs and pipes. Each task
+  prints its start line and log path at once. Passing tasks print one line with duration and log
+  path (plus any `known:` lines, or full output for benchmarks). Failing tasks print their output
+  as one atomic block, with `log:` and `again:`. The run ends with one summary line.
 - **Exit codes:** `0` means it worked, `1` means a check or test failed, and `2` means the command
   could not run.
 

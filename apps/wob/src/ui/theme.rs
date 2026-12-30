@@ -1,4 +1,4 @@
-use console::{Color, Style, Term, measure_text_width, truncate_str};
+use console::{Color, Style, Term, measure_text_width, strip_ansi_codes, truncate_str};
 
 /// Visual rules shared by every terminal screen of `wob`.
 #[derive(Clone, Copy, Debug)]
@@ -16,9 +16,17 @@ pub enum Badge {
     Ok,
     Live,
     Wait,
+    Unknown,
     Proven,
     NotProven,
     Unclear,
+}
+
+#[derive(Clone, Copy)]
+pub enum KvStyle {
+    Normal,
+    Dim,
+    Accent,
 }
 
 impl Theme {
@@ -84,6 +92,7 @@ impl Theme {
             Badge::Ok => (" OK ", Color::Black, Color::Green),
             Badge::Live => ("LIVE", Color::Black, Color::Cyan),
             Badge::Wait => ("WAIT", Color::Black, Color::Yellow),
+            Badge::Unknown => ("UNKNOWN", Color::Black, Color::Yellow),
             Badge::Proven => ("PROVEN", Color::Black, Color::Green),
             Badge::NotProven => ("NOT PROVEN", Color::Black, Color::Yellow),
             Badge::Unclear => ("UNCLEAR", Color::Black, Color::Yellow),
@@ -99,6 +108,28 @@ impl Theme {
         self.dim(&"─".repeat(self.line_width().saturating_sub(indent)))
     }
 
+    pub fn heading(&self, title: &str, summary: &str) -> Vec<String> {
+        let (mut lines, budget) = (vec![String::new()], self.line_width());
+        if summary.is_empty() {
+            lines.push(format!("  {}", self.accent_bold(title)));
+        } else if measure_text_width(title) + 2 + measure_text_width(summary) <= budget {
+            lines.push(format!(
+                "  {}  {}",
+                self.accent_bold(title),
+                self.dim(summary)
+            ));
+        } else {
+            lines.push(format!("  {}", self.accent_bold(title)));
+            lines.extend(
+                wrap(summary, budget)
+                    .into_iter()
+                    .map(|p| format!("  {}", self.dim(&p))),
+            );
+        }
+        lines.push(format!("  {}", self.rule(0)));
+        lines
+    }
+
     pub fn leader_line(&self, left: &str, right: &str) -> String {
         self.spread_line(left, right, Some('.'))
     }
@@ -108,35 +139,56 @@ impl Theme {
     }
 
     fn spread_line(&self, left: &str, right: &str, fill: Option<char>) -> String {
-        let lw = measure_text_width(left);
-        let rw = measure_text_width(right);
-        let budget = self.line_width();
+        let (lw, rw, budget) = (
+            measure_text_width(left),
+            measure_text_width(right),
+            self.line_width(),
+        );
         if let Some(ch) = fill
             && lw + rw + 4 <= budget
         {
-            let dots = ch.to_string().repeat(budget - lw - rw - 2);
-            return format!("{left} {} {right}", self.dim(&dots));
+            return format!(
+                "{left} {} {right}",
+                self.dim(&ch.to_string().repeat(budget - lw - rw - 2))
+            );
         }
         if lw + rw + 2 <= budget {
             return format!("{left}{}{right}", " ".repeat(budget - lw - rw));
         }
-        let cut = truncate_str(left, budget.saturating_sub(rw + 2), "...");
-        format!("{cut}  {right}")
+        format!(
+            "{}  {right}",
+            truncate_str(left, budget.saturating_sub(rw + 2), "...")
+        )
     }
 
-    pub fn kv(&self, indent: usize, label: &str, label_w: usize, value: &str) -> Vec<String> {
-        let pad = " ".repeat(indent);
+    pub fn kv_styled(
+        &self,
+        prefix: &str,
+        label: &str,
+        label_w: usize,
+        value: &str,
+        style: KvStyle,
+    ) -> Vec<String> {
         let val_w = self
             .line_width()
-            .saturating_sub(indent - Self::MARGIN + label_w + 2);
+            .saturating_sub(measure_text_width(prefix).saturating_sub(Self::MARGIN) + label_w + 2);
         let wrapped = wrap(value, val_w);
+        let fmt = |text: &str| match style {
+            KvStyle::Normal => text.to_owned(),
+            KvStyle::Dim => self.dim(text),
+            KvStyle::Accent => self.accent_bold(text),
+        };
+        let pad = " ".repeat(label_w + 2);
         let mut lines = vec![format!(
-            "{pad}{}  {}",
+            "{prefix}{}  {}",
             self.dim(&format!("{label:<label_w$}")),
-            wrapped[0]
+            fmt(&wrapped[0])
         )];
-        let cont = " ".repeat(indent + label_w + 2);
-        lines.extend(wrapped[1..].iter().map(|part| format!("{cont}{part}")));
+        lines.extend(
+            wrapped[1..]
+                .iter()
+                .map(|p| format!("{prefix}{pad}{}", fmt(p))),
+        );
         lines
     }
 }
@@ -148,13 +200,23 @@ pub fn duration(seconds: u64) -> String {
     }
 }
 
+/// Strips ANSI escapes and control codes from untrusted test output before printing.
+pub fn sanitize(text: &str) -> String {
+    strip_ansi_codes(text)
+        .chars()
+        .filter_map(|c| match c {
+            '\t' => Some(' '),
+            c if c.is_control() => None,
+            c => Some(c),
+        })
+        .collect()
+}
+
 /// Wraps plain text on word boundaries to fit `width` columns.
 pub fn wrap(text: &str, width: usize) -> Vec<String> {
-    let width = width.max(12);
-    let (mut lines, mut cur) = (Vec::new(), String::new());
+    let (width, mut lines, mut cur) = (width.max(12), Vec::new(), String::new());
     for word in text.split_whitespace() {
-        let w = measure_text_width(word);
-        if !cur.is_empty() && measure_text_width(&cur) + 1 + w <= width {
+        if !cur.is_empty() && measure_text_width(&cur) + 1 + measure_text_width(word) <= width {
             cur.push(' ');
             cur.push_str(word);
             continue;
