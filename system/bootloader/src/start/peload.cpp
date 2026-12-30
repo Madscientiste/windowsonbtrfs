@@ -517,6 +517,10 @@ static EFI_STATUS EFIAPI resolve_imports(EFI_PE_IMAGE* This, char* LibraryName, 
     // find import for library name
 
     for (unsigned int i = 0; i < num_entries; i++) {
+        // The table ends here. Its stated size can be larger: mingw counts all of .idata, as in our btrfs driver.
+        if (iid[i].Name == 0)
+            break;
+
         const char* name = (const char*)((uint8_t*)img->pub.Data + iid[i].Name);
 
         if (!stricmp(name, LibraryName)) {
