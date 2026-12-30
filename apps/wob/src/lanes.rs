@@ -183,7 +183,11 @@ mod tests {
         let mut lanes: Vec<_> = (1..LIMIT).map(|_| take().unwrap()).collect();
         assert!(take().is_none());
         lanes.pop();
-        assert!(take().is_some());
+        // A program that another test starts right now holds a copy of the lock for a moment.
+        assert!((0..50).any(|_| {
+            sleep(Duration::from_millis(20));
+            take().is_some()
+        }));
     }
 
     #[test]
