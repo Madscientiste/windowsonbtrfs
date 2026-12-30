@@ -36,6 +36,9 @@ cargo wob build bootloader
 cargo wob build installer
 ```
 
+`BUILD=NAME` in front of all three commands uses your own driver and boot loader. The two files below always have the
+same names, so a new build replaces the last.
+
 This makes two files of about 9 GB in `.lab/installer`. They hold Microsoft's files, so don't share them.
 
 - **`stick.img`:** for a USB stick of its own. Writing it erases the stick.
@@ -62,9 +65,10 @@ The small Windows runs in test mode, because our driver has a test signature. Se
 while you install.
 
 To use Secure Boot, sign `quibble.efi` and `btrfs.efi` with your own key. The build leaves them in
-`.lab/bootloader`. Put both in the stick's `wob/loader` folder, and a driver policy in its `wob/policy` folder.
-`system/driver/policy/make.sh` makes that policy. Windows decides at its first start whether it accepts it, so turn
-Secure Boot on right after the installation, before that first start.
+`.lab/bootloader`, or in `.lab/bootloader-NAME` with `BUILD=NAME`. Put both in the stick's `wob/loader` folder, and
+a driver policy in its `wob/policy` folder. `system/driver/policy/make.sh` makes that policy. Windows decides at
+its first start whether it accepts it, so turn Secure Boot on right after the installation, before that first
+start.
 
 The boot menu gets two entries for the new Windows. The normal one uses Microsoft's loader. "Backup start" uses only
 ours, for when the normal one stops on an error screen.

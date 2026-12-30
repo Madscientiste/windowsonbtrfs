@@ -69,9 +69,12 @@ They are in [../../tests](../../tests/README.md).
 2. `tests/install/test.sh win11-btrfs` installs Windows from it, next to a small Linux. It keeps the result
    as the base VM `win11-btrfs`.
 3. `tools/lab/update-driver.sh win11-btrfs` makes the base VM `win11-btrfs-patched`, with the driver from
-   `system/driver/build.sh`. Tests run on `win11-btrfs`; give them `--vm win11-btrfs-patched` to try a new driver.
+   `system/driver/build.sh` and the boot loader from `system/bootloader/build.sh`. Build both first. With `BUILD=NAME`, it
+   takes the two builds of that name. Tests run on `win11-btrfs`; give them `--vm win11-btrfs-patched` to try your build.
 
-After a new Quibble build, `tools/lab/update-bootloader.sh win11-btrfs` puts it in that VM without installing again.
+After a new Quibble build, `tools/lab/update-bootloader.sh win11-btrfs-patched` puts it in that VM without installing
+again. If you built with `BUILD=NAME`, put the same in front of it. It writes into the VM itself, so only give it a VM
+that you made.
 
 `tools/lab/to-btrfs.sh win11` converts an NTFS base VM instead, into `win11-btrfs-converted`.
 
@@ -80,6 +83,7 @@ After a new Quibble build, `tools/lab/update-bootloader.sh win11-btrfs` puts it 
 `tools/lab/secure-boot.sh win11-btrfs-patched` makes the base VM `win11-btrfs-patched-secureboot`.
 Its firmware has Secure Boot on, and only starts what our own key or Microsoft's signed. The script signs
 the boot loader and its btrfs reader, and turns test mode off. It needs `uv`.
+If you built with `BUILD=NAME`, put the same in front of it.
 
 - **The keys** are in `.lab/cache/secure-boot/`. They are for test VMs only.
 - **The loader's own check:** with Secure Boot on, Quibble checks the signature of each program it loads,
@@ -96,8 +100,9 @@ the boot loader and its btrfs reader, and turns test mode off. It needs `uv`.
 The driver's source is in `system/driver/`. Its certificate is made on this
 machine. These VMs use Windows' test mode, which also loads the driver later than at start-up.
 
-1. `system/driver/build.sh` builds the driver in a container.
-2. `tools/lab/update-driver.sh win11-btrfs` makes the base VM `win11-btrfs-patched` with it.
+1. `system/driver/build.sh` builds the driver in a container. `system/bootloader/build.sh` builds the boot loader, which
+   the next step needs too.
+2. `tools/lab/update-driver.sh win11-btrfs` makes the base VM `win11-btrfs-patched` with both.
 3. `tools/lab/btrfs-progs/build.sh` builds a `btrfs check` without a false error on snapshots.
    `tools/lab/check-disk.sh` uses it.
 
