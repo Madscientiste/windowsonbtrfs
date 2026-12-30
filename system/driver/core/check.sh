@@ -13,9 +13,9 @@ grep -q ' T core_check_block$' "$TMP/names" || die "the core has no core_check_b
 ! grep -iE 'panic|unwrap_failed|expect_failed' "$TMP/names" || die "the core can panic, see the names above"
 
 # Kernel code may use the SSE registers, but not the wider ones (AVX, whose instructions start with a v), and not the
-# older x87 and MMX: https://learn.microsoft.com/windows-hardware/drivers/kernel/using-floating-point-or-mmx-in-a-wdm-driver
-# Only our own code is looked at. The rest of the library is the compiler's, and is left out of the driver.
+# older x87 (whose instructions start with an f) and MMX: https://learn.microsoft.com/windows-hardware/drivers/kernel/using-floating-point-or-mmx-in-a-wdm-driver
+# Only our own code is looked at. The rest of the library is the compiler's: build.sh checks that the driver has none of it.
 (cd "$TMP" && x86_64-w64-mingw32-ar x "$(realpath "$library")")
 x86_64-w64-mingw32-objdump -d --no-show-raw-insn "$TMP"/driver_core-*.o >"$TMP/code"
 grep -q '<core_check_block>:' "$TMP/code" || die "the code of the core was not found"
-! grep -E '\sv[a-z0-9]+\s|%[yz]mm|%mm[0-7]|%st' "$TMP/code" || die "the core uses registers that a driver may not use"
+! grep -E '^ *[0-9a-f]+:\s+[fv][a-z0-9]+|%[yz]mm|%mm[0-7]|%st' "$TMP/code" || die "the core uses registers that a driver may not use"
