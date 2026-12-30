@@ -369,6 +369,33 @@ fn trouble_in_any_log_of_a_run_is_no_proof() {
     }
 }
 
+/// The old Windows stopped before the check that is known to fail.
+#[test]
+fn a_known_check_that_never_ran_is_no_proof() {
+    let repository = Repository::new();
+    let change = |path: &str, line: &str| {
+        let old = fs::read_to_string(repository.path().join(path)).unwrap();
+        repository.write(path, &format!("{old}{line}\n"));
+    };
+    change("tools/lab/swap-driver.sh", r#"touch "$vm/freeldr.ini""#);
+    let stops = r#"vm="$LAB/vms/$2"; echo "sha256 $(sha256sum <"$vm/btrfs.sys")" >"$RUN_DIR/out/driver.txt"
+grep -q good "$vm/btrfs.sys" || { : >"$RUN_DIR/out/results.txt"; echo "error: the job never finished"; exit 1; }"#;
+    change("tools/lab/vm.sh", stops);
+    let about = "summary = \"A test\"\nlayer = \"features\"\n[[known]]\ncheck = \"two\"\n";
+    let about = format!("{about}says = \"it broke\"\npage = \"docs/why.md\"\n");
+    repository.write("tests/job/test.toml", &about);
+    repository.write("tests/job/job/results.txt", "FAIL  two  it broke\n");
+    repository.write("docs/why.md", "");
+    repository.git(&["add", "."]);
+    repository.git(COMMIT);
+    repository.git(&["update-ref", "refs/remotes/origin/main", "HEAD"]);
+    repository.write("system/driver/driver.c", "good\n");
+    let (code, text) = repository.wob(&["prove", "job"]);
+    assert_eq!(code, Some(1), "{text}");
+    assert!(text.contains("job: UNCLEAR"), "{text}");
+    assert!(text.contains("the job never finished"), "{text}");
+}
+
 #[test]
 fn the_old_driver_comes_from_this_branch() {
     let repository = Repository::new();
