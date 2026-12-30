@@ -1490,10 +1490,12 @@ static void compare_with_core(device_extension* Vcb, uint64_t addr, const uint8_
     if (!reason)
         return;
 
-    ERR("the core refuses the index block at %I64x: %s\n", addr, reason);
+    // Two threads at once can leave the address of one block with the reason of another.
     Vcb->core_last_address = addr;
     Vcb->core_last_reason = reason;
-    InterlockedIncrement64(&Vcb->core_refused);
+
+    if (InterlockedIncrement64(&Vcb->core_refused) <= 10)
+        ERR("the core refuses the index block at %I64x: %s\n", addr, reason);
 }
 
 NTSTATUS read_data(_In_ device_extension* Vcb, _In_ uint64_t addr, _In_ uint32_t length, _In_reads_bytes_opt_(length*sizeof(uint32_t)/Vcb->superblock.sectorsize) void* csum,

@@ -291,6 +291,7 @@ typedef struct {
 } btrfs_csum_info;
 
 // How often the btrfs core in Rust checked an index block that the C code had accepted, since the mount.
+// Both numbers count reads: a block that is read twice counts twice.
 typedef struct {
     uint64_t checked;
     uint64_t refused;

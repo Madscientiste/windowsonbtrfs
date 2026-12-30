@@ -59,7 +59,7 @@ The build scripts also download code and fonts. These parts end up inside the bo
 
 The installer's screens, `stick.exe`, hold the standard library of [Blood](https://github.com/anomalyco/blood)
 0.0.25, under the MIT licence. Two Selawik font files lie beside them. The Rust programs hold the libraries listed
-in `Cargo.lock`, and Rust's own standard library. Programs built with GCC also hold small parts of GCC and
+in `Cargo.lock`, and Rust's own standard library. The driver holds a small part of that library too. Programs built with GCC also hold small parts of GCC and
 mingw-w64.
 
 The USB stick also holds three ready-made files of WinBtrfs 1.10: `mkbtrfs.exe`, `ubtrfs.dll` and

@@ -68,7 +68,7 @@ Harmstone, and our fixes from December 2026 are on top.
 **`core/`:** the Rust part, a small border between the C code and [`crates/btrfs-format`](../../crates/btrfs-format).
 
 - **What it does:** it checks each index block that the C code accepted. It decides nothing. A difference is counted, and
-  `FSCTL_BTRFS_GET_CORE_CHECKS` gives the count.
+  `FSCTL_BTRFS_GET_CORE_CHECKS` gives the count. It counts reads: a block that is read twice counts twice.
 - **`check.sh`:** runs in each build. It refuses a Rust library that can panic, or that uses registers which a driver may
   not use.
 - **`core.h`:** the C header. The build makes it from the Rust code, so nobody edits it.
