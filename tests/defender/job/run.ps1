@@ -56,4 +56,6 @@ Add-Type -Path "$(Split-Path -Parent $MyInvocation.MyCommand.Path)\Busy.cs"
 $errors = [Busy]::Run($dir, 40)
 Say "DEFENDER NOTE  $([Busy]::Opens) scans were asked for during $([Busy]::Changes) changes"
 Check 'programs change a file during its scan' { if ($errors) { throw $errors } }
+$errors = [Busy]::Cancel($dir, 100)
+Check 'a cancelled transaction brings the old content back during a scan' { if ($errors) { throw $errors } }
 Say 'DEFENDER done'

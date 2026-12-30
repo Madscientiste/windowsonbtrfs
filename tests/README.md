@@ -193,7 +193,8 @@ with `KEEP=1` to look at the disks. A test makes small disks on top of a base VM
   Run it on the NTFS VM too: both must pass.
 - **`defender/test.sh VM`:** the EICAR test file, a harmless text that virus scanners report, arrives on `C:` as a new
   file, a write and a mapped write. Windows Defender must find it each time. Then a program changes 40 large files,
-  41 times each, while Defender scans them. It must see no error, and read its new content back at once. Run it on the
+  41 times each, while Defender scans them. It must see no error, and read its new content back at once. Last, 100
+  transactions change a file during its scan and are cancelled. The old content must be back at once. Run it on the
   NTFS VM too.
 - **`transactions/test.sh VM`:** changes files inside a transaction, a group of changes that all happen
   or none does. After a commit the files must be the same as without a transaction. After a rollback, or
