@@ -35,6 +35,9 @@ pub struct TestFile {
     /// For a test without a script of its own.
     #[serde(default)]
     pub known: Vec<Known>,
+    /// How many VMs it runs at the same time.
+    #[serde(default = "one")]
+    pub vms: usize,
     /// What the user has to add after `--`, for a test that can't run without it.
     pub needs: Option<String>,
 }
@@ -64,6 +67,10 @@ pub enum Layer {
     Story,
     /// Benchmarks, with nothing else running
     Speed,
+}
+
+fn one() -> usize {
+    1
 }
 
 fn only_the_vm() -> Vec<String> {

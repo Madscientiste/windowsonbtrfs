@@ -19,7 +19,7 @@ use crate::{
     project::{Layer, Project, Test},
     source::Source,
     stop,
-    ui::{Recorder, Ui},
+    ui::{Recorder, Ui, Waiting},
     verdict::{Outcome, Report, Run, Verdict},
 };
 
@@ -107,8 +107,11 @@ pub fn run(project: &Project, ui: &dyn Ui, args: &ProveArgs) -> Result<bool> {
     let mut proven = 0;
     let mut error = None;
     let broken = AtomicBool::new(false);
-    let work = |step| do_step(&copy, &tests, &all, &args.extra, &broken, step);
-    lanes::each(args.jobs, steps, work, |done| match done {
+    let work = |step, waiting: &Waiting| {
+        let record = Recorder::new(waiting);
+        do_step(&copy, &record, &tests, &all, &args.extra, &broken, step)
+    };
+    lanes::each(ui, args.jobs, steps, work, |done| match done {
         Ok(None) => {}
         Ok(Some((test, side, run))) => {
             runs[test][side].push(run);
@@ -151,6 +154,7 @@ fn choose(project: &Project, args: &ProveArgs) -> Result<Vec<Test>> {
 /// Does nothing more once `broken` is set, and sets it when the step fails.
 fn do_step(
     project: &Project,
+    record: &Recorder,
     tests: &[Test],
     sides: &[&Side],
     extra: &[String],
@@ -165,31 +169,35 @@ fn do_step(
         return Ok(None);
     }
     let done = match step {
-        Step::MakeVm(side) => make_vm(project, side).map(|()| None),
-        Step::Run { test, side } => {
-            run_test(project, &tests[test], sides[side], extra).map(|run| Some((test, side, run)))
-        }
+        Step::MakeVm(side) => make_vm(project, record, side).map(|()| None),
+        Step::Run { test, side } => run_test(project, record, &tests[test], sides[side], extra)
+            .map(|run| Some((test, side, run))),
     };
     broken.fetch_or(done.is_err(), Ordering::SeqCst);
     done
 }
 
-fn make_vm(project: &Project, side: &Side) -> Result<()> {
+fn make_vm(project: &Project, record: &Recorder, side: &Side) -> Result<()> {
     let build = side.build.as_ref().context("this side has its VM")?;
-    let made = build.make_vm(project, &Recorder::default());
+    let made = build.make_vm(project, record);
     let made = made.map_err(|error| format!("no VM for the {} driver: {error:#}", side.name));
     // The tests wait for this, also when it is an error.
     let _ = side.vm.set(made.map(|lock| (build.vm(), lock)));
     side.vm().map(|_| ())
 }
 
-fn run_test(project: &Project, test: &Test, side: &Side, extra: &[String]) -> Result<Run> {
+fn run_test(
+    project: &Project,
+    record: &Recorder,
+    test: &Test,
+    side: &Side,
+    extra: &[String],
+) -> Result<Run> {
     let vm = side.vm()?;
-    let record = Recorder::default();
-    let _lane = Lane::wait(project, &record)?;
+    let _lane = Lane::wait(project, record, test.about.vms)?;
     let mut script = test::script(project, test, vm, extra)?;
     script.task += &format!(" {}", side.name);
-    let ok = script.run(project, &record)?;
+    let ok = script.run(project, record)?;
     if stop::requested() {
         bail!("stopped");
     }
@@ -251,7 +259,7 @@ mod tests {
         };
         let broken = AtomicBool::new(true);
         let step = Step::MakeVm(&side);
-        let done = do_step(&project, &[], &[], &[], &broken, step);
+        let done = do_step(&project, &Recorder::default(), &[], &[], &[], &broken, step);
         assert!(done.unwrap().is_none());
         assert!(side.vm.get().is_some_and(Result::is_err));
     }

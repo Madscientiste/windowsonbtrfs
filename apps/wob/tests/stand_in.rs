@@ -517,10 +517,17 @@ fn a_fail_line_of_a_job_fails_the_test() {
 fn nothing_starts_on_a_full_computer() {
     let repository = Repository::new();
     repository.write(".lab/big", &"x".repeat(3 << 20));
-    repository.write(".lab/disk-limit", "1000 /no/such/folder\n");
+    let limit = |text: &str| repository.write(".lab/disk-limit", text);
+    limit("1000 /tmp\n");
     let (code, text) = repository.wob(&["test", "other"]);
     assert_eq!(code, Some(0), "{text}");
 
+    limit("1000 /no/such/folder\n");
+    let (code, text) = repository.wob(&["test", "other"]);
+    assert_eq!(code, Some(2), "{text}");
+    assert!(text.contains("the folder /no/such/folder"), "{text}");
+
+    limit("1000 /tmp\n");
     let (code, text) = repository.start(&["test", "other"], &[("WOB_FREE_GB", "9999999")]);
     assert_eq!(code, Some(2), "{text}");
     assert!(text.contains("a run needs 9999999 GB"), "{text}");
