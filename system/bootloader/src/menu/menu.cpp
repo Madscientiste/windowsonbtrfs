@@ -1015,6 +1015,7 @@ EFI_STATUS show_menu(EFI_SYSTEM_TABLE* systable, boot_option** ret) {
         if (trouble.size() > (cols * 2) - 1)
             trouble.remove_suffix(trouble.size() - (cols * 2) + 1);
         print_string(trouble.empty() ? VERSION "\n" URL : trouble);
+        print_string("\n");
     }
 
     // FIXME - BCD support
