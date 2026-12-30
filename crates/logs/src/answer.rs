@@ -5,6 +5,7 @@ use jiff::{civil::DateTime, tz::TimeZone};
 use crate::{
     boot_log::LoaderEnd,
     privacy::Private,
+    report::began,
     starts::{Crash, End, Start},
 };
 
@@ -27,7 +28,7 @@ pub fn about(start: &Start, name: &str, zone: &TimeZone, private: &Private) -> A
     let windows = start.windows.as_ref();
     let when = windows
         .map(|w| moment(zone.to_datetime(w.last)))
-        .or_else(|| start.loader.as_ref()?.time.map(moment));
+        .or_else(|| began(start, zone).map(moment));
     let when = when.unwrap_or_else(|| "at an unknown time".into());
     let sure = |text: String| Answer {
         text,

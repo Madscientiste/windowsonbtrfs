@@ -205,9 +205,10 @@ fn timed(mut facts: Vec<Fact>, zone: &TimeZone) -> Vec<Fact> {
     facts
 }
 
-fn began(start: &Start, zone: &TimeZone) -> Option<DateTime> {
-    let windows = start.windows.as_ref().map(|w| zone.to_datetime(w.began));
-    windows.or_else(|| start.loader.as_ref()?.time)
+/// Without a time zone, this is what the clock of the computer showed.
+pub(crate) fn began(start: &Start, zone: &TimeZone) -> Option<DateTime> {
+    let known = start.began.map(|at| zone.to_datetime(at));
+    known.or_else(|| start.loader.as_ref()?.time)
 }
 
 fn outcome(end: &End) -> Outcome {
