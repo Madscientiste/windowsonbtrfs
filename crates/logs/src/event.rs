@@ -1,4 +1,5 @@
 use std::{
+    collections::BTreeSet,
     fs,
     io::{Read, Seek},
     path::Path,
@@ -38,6 +39,8 @@ impl Event {
 #[derive(Debug, Default)]
 pub struct EventLog {
     pub events: Vec<Event>,
+    /// The names of the computer in these events. A report has to leave them out.
+    pub computers: BTreeSet<String>,
     /// How many parts of the file could not be read.
     pub damaged: usize,
 }
@@ -77,10 +80,14 @@ fn collect<T: Read + Seek>(parser: EvtxParser<T>) -> EventLog {
     let mut parser = parser.with_configuration(ParserSettings::new().num_threads(1));
     let mut log = EventLog::default();
     for record in parser.records_json_value() {
-        match record
-            .ok()
-            .and_then(|r| event(r.event_record_id, r.timestamp, &r.data))
-        {
+        let record = record.ok();
+        let computer = record
+            .as_ref()
+            .and_then(|r| r.data.pointer("/Event/System/Computer")?.as_str());
+        if let Some(computer) = computer.filter(|name| !log.computers.contains(*name)) {
+            log.computers.insert(computer.to_owned());
+        }
+        match record.and_then(|r| event(r.event_record_id, r.timestamp, &r.data)) {
             Some(event) => log.events.push(event),
             None => log.damaged += 1,
         }
