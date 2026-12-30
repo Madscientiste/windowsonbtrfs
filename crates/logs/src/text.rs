@@ -117,6 +117,9 @@ impl Screen {
             let text = format!("{:7.2} s  {}", step.seconds, step.text);
             lines.push(format!("{}{text}", " ".repeat(LABEL + 4)));
         }
+        for error in &loader.errors {
+            lines.extend(self.row("", &format!("a step failed: {error}")));
+        }
         if loader.last_line_cut {
             lines.push(format!(
                 "{}The next line is only half written.",
