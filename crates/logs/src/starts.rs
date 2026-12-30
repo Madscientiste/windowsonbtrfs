@@ -110,16 +110,6 @@ pub fn can_be_later(starts: &[Start], i: usize) -> bool {
         || starts[i + 1..next].iter().any(|s| s.end == End::NoTrace)
 }
 
-/// Adds the events of another log, such as the one of the updates, each to the start in which it happened.
-pub fn add_events(starts: &mut [Start], events: Vec<Event>) {
-    for event in events {
-        let mut windows = starts.iter_mut().rev().filter_map(|s| s.windows.as_mut());
-        if let Some(start) = windows.find(|w| w.began <= event.time) {
-            start.events.push(event);
-        }
-    }
-}
-
 impl Start {
     fn reached_windows(&self) -> bool {
         self.windows.is_some() || matches!(self.end, End::NoTrace | End::Unknown)
@@ -207,7 +197,14 @@ fn merge(loader: Vec<LoaderStart>, windows: Vec<WindowsStart>) -> Vec<Start> {
     for (l, loader) in loader.into_iter().enumerate() {
         let is_before = |w: usize, start: &WindowsStart| match partner[l] {
             Some(partner) => w <= partner,
-            None => start.clock.is_none() || start.clock < loader.time,
+            // The clock can go back one or two hours after Linux ran, so the pairs count more than the time.
+            None => {
+                !partner[l + 1..].contains(&Some(w))
+                    && match loader.time {
+                        Some(_) => start.clock.is_none() || start.clock < loader.time,
+                        None => loader.end() != LoaderEnd::HandedOver,
+                    }
+            }
         };
         let mut own = None;
         while let Some((w, start)) = windows.next_if(|(w, start)| is_before(*w, start)) {
