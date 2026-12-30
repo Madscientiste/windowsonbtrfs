@@ -1,55 +1,68 @@
 use console::measure_text_width;
 
-use super::theme::{Badge, Theme, duration};
+use super::theme::{Badge, Theme, duration, sanitize};
 use crate::event::Event;
 
 #[test]
 fn durations_are_short() {
-    assert_eq!(duration(9), "9s");
-    assert_eq!(duration(60), "1m 00s");
-    assert_eq!(duration(754), "12m 34s");
+    assert_eq!(
+        (duration(9), duration(60), duration(754)),
+        ("9s".into(), "1m 00s".into(), "12m 34s".into())
+    );
 }
 
 #[test]
 fn theme_badges_and_leaders_fit_60_and_120_columns() {
     for width in [60, 120] {
-        let theme = Theme::new(width, false);
-        assert_eq!(theme.badge(Badge::Pass), "[PASS]");
-        assert_eq!(theme.badge(Badge::Fail), "[FAIL]");
-        let line = format!("  {}", theme.leader_line("[PASS]  test boot", "14s"));
-        assert!(measure_text_width(&line) <= width, "{line:?}");
-        assert!(!line.contains('\x1b'));
+        let t = Theme::new(width, false);
+        assert_eq!(
+            (t.badge(Badge::Pass), t.badge(Badge::Fail)),
+            ("[PASS]".into(), "[FAIL]".into())
+        );
+        let line = format!("  {}", t.leader_line("[PASS]  test boot", "14s"));
+        assert!(
+            measure_text_width(&line) <= width && !line.contains('\x1b'),
+            "{line:?}"
+        );
     }
     assert_eq!(
-        super::theme::sanitize("\x1b[2J\x1b[31mok\x07\tnow\r"),
-        "ok now"
+        sanitize("\x1b[2J\x1b[31mok\x07\tnow\nnext\r"),
+        "ok now next"
     );
 }
 
 #[test]
 fn json_keeps_event_names_and_adds_task_log_and_rerun() {
-    let started = serde_json::to_value(Event::Started {
-        task: "test boot",
-        log: ".lab/logs/boot.log",
+    let s = serde_json::to_value(Event::Started {
+        task: "t",
+        log: "a.log",
+        rerun: Some("r"),
     })
     .unwrap();
-    assert_eq!(started["event"], "started");
-    assert_eq!(started["log"], ".lab/logs/boot.log");
-    let out = serde_json::to_value(Event::Output {
-        task: "test boot",
+    let o = serde_json::to_value(Event::Output {
+        task: "t",
+        log: "a.log",
         line: "ok",
     })
     .unwrap();
-    assert_eq!(out["event"], "output");
-    assert_eq!(out["task"], "test boot");
-    let fin = serde_json::to_value(Event::Finished {
-        task: "test boot",
+    let f = serde_json::to_value(Event::Finished {
+        task: "t",
         ok: false,
         seconds: 12,
-        log: ".lab/logs/boot.log",
-        rerun: Some("cargo wob test boot --mine"),
+        log: "a.log",
+        rerun: Some("r"),
     })
     .unwrap();
-    assert_eq!(fin["event"], "finished");
-    assert_eq!(fin["rerun"], "cargo wob test boot --mine");
+    assert_eq!(
+        (s["event"].as_str(), s["log"].as_str(), s["rerun"].as_str()),
+        (Some("started"), Some("a.log"), Some("r"))
+    );
+    assert_eq!(
+        (o["event"].as_str(), o["task"].as_str(), o["log"].as_str()),
+        (Some("output"), Some("t"), Some("a.log"))
+    );
+    assert_eq!(
+        (f["event"].as_str(), f["rerun"].as_str()),
+        (Some("finished"), Some("r"))
+    );
 }

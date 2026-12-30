@@ -101,7 +101,7 @@ impl Ui for Rich {
                 );
                 if !*ok {
                     for line in tail.unwrap_or_default() {
-                        println!("  {}  {line}", theme.rail(None));
+                        println!("  {}  {line}", theme.dim("│"));
                     }
                     println!("  {}  {}", theme.dim("log"), theme.dim(log));
                     if let Some(cmd) = rerun {
@@ -135,9 +135,12 @@ impl Ui for Rich {
                 );
             }
             Event::Group { name, summary } => {
-                for line in theme.heading(name, summary) {
-                    println!("{line}");
-                }
+                println!(
+                    "\n  {}  {}\n  {}",
+                    theme.accent_bold(name),
+                    theme.dim(summary),
+                    theme.rule(0)
+                );
             }
             Event::Skipped { task, reason } => {
                 let left = format!("{}  {}", theme.badge(Badge::Skip), theme.bold(task));
