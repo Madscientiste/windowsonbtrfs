@@ -30,22 +30,24 @@ impl Screen {
                 "  See all of them with --list, and one of them with --start and its number.",
             ));
         }
+        lines.push(self.time_zone(report));
         lines.extend(self.missing(report));
         finish(lines)
     }
 
     pub fn list(&self, report: &Report) -> String {
         let mut lines = self.table(&report.starts);
+        lines.push(self.time_zone(report));
         lines.extend(self.missing(report));
         finish(lines)
     }
 
+    fn time_zone(&self, report: &Report) -> String {
+        self.dim(&format!("  All times are in {}.", report.time_zone))
+    }
+
     fn answer(&self, report: &Report) -> Vec<String> {
-        let outcome = report
-            .about
-            .and_then(|ago| report.starts.get(ago))
-            .map_or(Outcome::Unknown, |e| e.outcome);
-        let pill = self.pill(outcome);
+        let pill = self.pill(report.outcome);
         let indent = measure_text_width(&pill) + 4;
         let mut lines = vec![String::new()];
         for (i, part) in self.wrap(&report.answer, indent).into_iter().enumerate() {

@@ -59,13 +59,21 @@ impl Private {
     pub fn clean(&self, text: &str) -> String {
         let mut rest: String = text
             .chars()
-            .map(|c| if c.is_control() { ' ' } else { c })
+            .map(|c| if changes_the_screen(c) { ' ' } else { c })
             .collect();
         if let Some(at) = personal_path(&rest) {
             rest.truncate(at);
             rest.push_str("(a path)");
         }
-        let words: Vec<_> = rest.split_whitespace().map(clean_word).collect();
+        let mut words: Vec<String> = Vec::new();
+        for word in rest.split_whitespace() {
+            let before = words.last().map(String::as_str).unwrap_or_default();
+            words.push(if is_version(before, word) {
+                word.to_owned()
+            } else {
+                clean_word(word)
+            });
+        }
         self.without_names(&words.join(" "))
     }
 
@@ -88,6 +96,21 @@ impl Private {
         }
         text
     }
+}
+
+/// Control codes can colour or erase text in a terminal, and the others can make a text run backwards.
+fn changes_the_screen(c: char) -> bool {
+    c.is_control() || matches!(c, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
+}
+
+/// Windows Update names a driver as "Intel - Display - 31.0.101.21", which looks like an address.
+fn is_version(before: &str, word: &str) -> bool {
+    let before = before.trim_start_matches('(').to_lowercase();
+    let number = word.trim_matches(['(', ')']);
+    let home = ["192.168.", "169.254.", "127."];
+    ["-", "version", "update"].contains(&before.as_str())
+        && number.parse::<std::net::Ipv4Addr>().is_ok()
+        && !home.iter().any(|home| number.starts_with(home))
 }
 
 /// Finds a lowercase name in a text, whatever its case there.
@@ -125,6 +148,12 @@ fn personal_path(text: &str) -> Option<usize> {
 fn clean_word(word: &str) -> String {
     let parts = word.split_inclusive(|c| "=,;()[]{}<>\"'|".contains(c));
     let clean = parts.map(|part| {
+        // Windows adds the account to the names of some services, such as "CDPUserSvc_S-1-5-21-1-2-3-1001".
+        if let Some(at) = part.to_ascii_lowercase().find("_s-1-") {
+            let (name, account) = part.split_at(at + 1);
+            let end = account.trim_start_matches(|c: char| c.is_ascii_alphanumeric() || c == '-');
+            return format!("{}(account){end}", clean_word(name));
+        }
         let bare = part.trim_matches(|c: char| c.is_ascii_punctuation() && c != ':');
         what_it_is(bare).map_or_else(|| part.to_owned(), |what| part.replace(bare, what))
     });

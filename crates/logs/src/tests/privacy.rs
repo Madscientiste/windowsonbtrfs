@@ -99,3 +99,36 @@ fn normal_texts_stay_as_they_are() {
         assert_eq!(private().clean(text), text);
     }
 }
+
+#[test]
+fn an_account_in_the_name_of_a_service_goes() {
+    let private = private();
+    let text = "CDPUserSvc_S-1-5-21-1-2-3-1001, twice";
+    assert_eq!(private.clean(text), "CDPUserSvc_(account), twice");
+    assert_eq!(
+        private.clean("(al_S-1-5-21-1-2-3-1001)"),
+        "((name)_(account))"
+    );
+}
+
+#[test]
+fn a_version_of_a_driver_is_no_address() {
+    for text in [
+        "Intel - Display - 31.0.101.21",
+        "Intel Driver Update (10.1.1.42)",
+        "Definitions (Version 1.42.7.0)",
+    ] {
+        assert_eq!(private().clean(text), text);
+    }
+    assert_eq!(
+        private().clean("Printer - 192.168.1.20"),
+        "Printer - (address)"
+    );
+    assert_eq!(private().clean("from 31.0.101.21"), "from (address)");
+}
+
+#[test]
+fn codes_that_change_the_screen_go() {
+    let text = "a\u{1b}[31mb \u{9b}2Jc\u{7}\r\nd \u{202e}gnp.exe \u{2066}e";
+    assert_eq!(private().clean(text), "a [31mb 2Jc d gnp.exe e");
+}

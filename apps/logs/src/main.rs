@@ -49,6 +49,9 @@ struct Args {
 }
 
 const HELP: &str = "\
+In Windows, its own tool wevtutil first copies the logs to a temporary folder. These copies are deleted at the end,
+also after an error.
+
 When Windows does not start, read its logs from Linux. Mount its drive without a single write first:
   sudo mount -o ro,rescue=nologreplay /dev/nvme0n1p3 /mnt
   sudo wob-logs --windows /mnt
