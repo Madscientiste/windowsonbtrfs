@@ -1,0 +1,226 @@
+// Runs our boot loader's own start of Windows on Linux, up to the point where it needs the real processor.
+// main FOLDER GARBAGE: FOLDER holds Windows/System32 with the registry file and the drivers. GARBAGE is a byte.
+// Each block the loader asks for is separate and full of garbage, so the sanitizers see every wrong access.
+#include <setjmp.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <strings.h>
+#include <dirent.h>
+#include <sys/stat.h>
+#include <fstream>
+#include <iterator>
+#include <sstream>
+#include <string>
+#include <vector>
+#include "misc.h"
+#include "quibble.h"
+#include "start/peload.h"
+#include "start/reg.h"
+
+void test_boot(EFI_SYSTEM_TABLE* st, EFI_FILE_HANDLE root, void* screen, unsigned int width, unsigned int height,
+               unsigned int width_cm, EFI_REGISTRY_PROTOCOL** reg, EFI_PE_LOADER_PROTOCOL** pe);
+
+static jmp_buf finished;
+static int garbage;
+static bool complete;
+static EFI_REGISTRY_PROTOCOL* reg;
+static EFI_PE_LOADER_PROTOCOL* pe;
+
+static EFI_STATUS EFIAPI allocate_pages(EFI_ALLOCATE_TYPE, EFI_MEMORY_TYPE, UINTN pages, EFI_PHYSICAL_ADDRESS* out) {
+    void* p = aligned_alloc(4096, pages * 4096);
+    memset(p, garbage, pages * 4096);
+    *out = (EFI_PHYSICAL_ADDRESS)p;
+    return EFI_SUCCESS;
+}
+static EFI_STATUS EFIAPI free_pages(EFI_PHYSICAL_ADDRESS p, UINTN) { free((void*)p); return EFI_SUCCESS; }
+static EFI_STATUS EFIAPI allocate_pool(EFI_MEMORY_TYPE, UINTN size, VOID** out) {
+    *out = malloc(size);
+    memset(*out, garbage, size);
+    return EFI_SUCCESS;
+}
+static EFI_STATUS EFIAPI free_pool(VOID* p) { free(p); return EFI_SUCCESS; }
+static EFI_STATUS EFIAPI install(EFI_HANDLE*, EFI_GUID* guid, EFI_INTERFACE_TYPE, VOID* interface) {
+    EFI_GUID registry = WINDOWS_REGISTRY_PROTOCOL;
+    if (!memcmp(guid, &registry, sizeof(registry)))
+        reg = (EFI_REGISTRY_PROTOCOL*)interface;
+    else
+        pe = (EFI_PE_LOADER_PROTOCOL*)interface;
+    return EFI_SUCCESS;
+}
+static EFI_STATUS EFIAPI handle_protocol(EFI_HANDLE, EFI_GUID*, VOID**) { return EFI_NOT_FOUND; }
+static EFI_STATUS EFIAPI locate_handles(EFI_LOCATE_SEARCH_TYPE, EFI_GUID*, VOID*, UINTN* count, EFI_HANDLE** out) {
+    *count = 0;
+    *out = (EFI_HANDLE*)malloc(1);
+    return EFI_SUCCESS;
+}
+static EFI_STATUS EFIAPI locate_protocol(EFI_GUID*, VOID*, VOID**) { return EFI_NOT_FOUND; }
+static EFI_STATUS EFIAPI get_time(EFI_TIME* now, EFI_TIME_CAPABILITIES*) {
+    memset(now, 0, sizeof(*now));
+    now->Year = 2026;
+    now->Month = now->Day = 1;
+    return EFI_SUCCESS;
+}
+static EFI_STATUS EFIAPI stall(UINTN) { return EFI_SUCCESS; }
+
+// The laptop's memory, as its Linux shows it.
+static EFI_STATUS EFIAPI memory_map(UINTN* size, EFI_MEMORY_DESCRIPTOR* map, UINTN* key, UINTN* step, UINT32* version) {
+    static const UINT64 parts[][2] = {{0x100000, 0x59f9b000}, {0x5a89b000, 0x5c6bf000}, {0x100000000, 0x880000000}};
+    UINTN had = *size;
+    *size = sizeof(parts) / sizeof(*parts) * sizeof(*map);
+    *step = sizeof(*map);
+    *key = 1;
+    *version = 1;
+    if (had < *size)
+        return EFI_BUFFER_TOO_SMALL;
+    memset(map, 0, *size);
+    for (auto& part : parts)
+        *map++ = {EfiConventionalMemory, 0, part[0], 0, (part[1] - part[0]) / 4096, EFI_MEMORY_WB};
+    return EFI_SUCCESS;
+}
+
+struct host_file {
+    EFI_FILE pub;
+    std::string path;
+    std::vector<char> data;
+    size_t pos;
+};
+
+static std::string narrow(const CHAR16* s) {
+    std::string out;
+    for (; *s; s++)
+        out += *s == '\\' ? '/' : (char)*s;
+    return out;
+}
+
+// Windows ignores the case of names, and so does the btrfs reader for this test.
+static bool find(std::string& at, const std::string& name) {
+    std::istringstream parts(name);
+    for (std::string part; std::getline(parts, part, '/');) {
+        DIR* dir = opendir(at.c_str());
+        dirent* entry = nullptr;
+        while (dir && (entry = readdir(dir)) && strcasecmp(entry->d_name, part.c_str())) {
+        }
+        if (entry)
+            at += std::string("/") + entry->d_name;
+        if (dir)
+            closedir(dir);
+        if (!entry)
+            return false;
+    }
+    return true;
+}
+
+static EFI_STATUS EFIAPI file_open(EFI_FILE_HANDLE dir, EFI_FILE_HANDLE* out, CHAR16* name, UINT64, UINT64);
+static EFI_STATUS EFIAPI file_close(EFI_FILE_HANDLE f) { delete (host_file*)f; return EFI_SUCCESS; }
+static EFI_STATUS EFIAPI file_seek(EFI_FILE_HANDLE f, UINT64 pos) { ((host_file*)f)->pos = pos; return EFI_SUCCESS; }
+static EFI_STATUS EFIAPI file_read(EFI_FILE_HANDLE h, UINTN* size, VOID* out) {
+    auto f = (host_file*)h;
+    *size = std::min<size_t>(*size, f->data.size() - f->pos);
+    if (*size)
+        memcpy(out, f->data.data() + f->pos, *size);
+    f->pos += *size;
+    return EFI_SUCCESS;
+}
+static EFI_STATUS EFIAPI file_info(EFI_FILE_HANDLE h, EFI_GUID*, UINTN* size, VOID* out) {
+    auto f = (host_file*)h;
+    std::string name = f->path.substr(f->path.rfind('/') + 1);
+    UINTN needed = sizeof(EFI_FILE_INFO) + name.size() * 2 + 2;
+    if (*size < needed) {
+        *size = needed;
+        return EFI_BUFFER_TOO_SMALL;
+    }
+    auto info = (EFI_FILE_INFO*)out;
+    memset(info, 0, needed);
+    info->Size = needed;
+    info->FileSize = f->data.size();
+    return EFI_SUCCESS;
+}
+
+static EFI_FILE_HANDLE new_file(std::string path, std::vector<char> data) {
+    auto f = new host_file{{}, path, std::move(data), 0};
+    f->pub.Open = file_open;
+    f->pub.Close = file_close;
+    f->pub.Read = file_read;
+    f->pub.SetPosition = file_seek;
+    f->pub.GetInfo = file_info;
+    return &f->pub;
+}
+
+static EFI_STATUS EFIAPI file_open(EFI_FILE_HANDLE dir, EFI_FILE_HANDLE* out, CHAR16* name, UINT64, UINT64) {
+    std::string path = ((host_file*)dir)->path, wanted = narrow(name);
+    std::string type = wanted.size() < 4 ? "" : wanted.substr(wanted.size() - 4);
+    struct stat about;
+
+    if (!find(path, wanted)) {
+        // The loader only copies these, so what they hold does not matter.
+        if (strcasecmp(type.c_str(), ".nls") && strcasecmp(type.c_str(), ".ttf") && strcasecmp(type.c_str(), ".inf"))
+            return EFI_NOT_FOUND;
+        *out = new_file(wanted, std::vector<char>(100000, 'x'));
+        return EFI_SUCCESS;
+    }
+    if (!stat(path.c_str(), &about) && S_ISDIR(about.st_mode)) {
+        *out = new_file(path, {});
+        return EFI_SUCCESS;
+    }
+    std::ifstream f(path, std::ios::binary);
+    *out = new_file(path, std::vector<char>(std::istreambuf_iterator<char>(f), {}));
+    return EFI_SUCCESS;
+}
+
+void sig_serial(const char*) {}
+bool sig_secure_boot() { return false; }
+EFI_STATUS show_menu(EFI_SYSTEM_TABLE*, boot_option**) { return EFI_ABORTED; }
+void sig_filter_options(char*) {}
+void sig_start(EFI_FILE_HANDLE, bool) {}
+void sig_name(const wchar_t*) {}
+EFI_STATUS sig_check_file(const uint8_t*, size_t) { return EFI_SUCCESS; }
+// boot() calls this once everything is loaded and laid out. After it come the page tables.
+void sig_report() {
+    complete = true;
+    longjmp(finished, 1);
+}
+
+extern "C" int no_setjmp(void*, void*) { return 0; }
+extern "C" void no_longjmp(void*, int) {
+    puts("FAIL: FreeType gave up on a letter, and the loader would hang here");
+    exit(1);
+}
+
+extern "C" void loaderabort() {
+    puts("FAIL: a library gave up");
+    exit(1);
+}
+
+// build.sh adds a call to this in the loader's print_string.
+void test_log(const char* s, size_t size) { fwrite(s, 1, size, stdout); }
+
+int main(int argc, char** argv) {
+    static EFI_BOOT_SERVICES bs;
+    static EFI_RUNTIME_SERVICES rt;
+    static EFI_SYSTEM_TABLE st;
+    const unsigned int width = 2880, height = 1800; // on 34 cm: large letters, as on a laptop
+
+    if (argc != 3)
+        return 2;
+    garbage = atoi(argv[2]);
+    setvbuf(stdout, nullptr, _IOLBF, 0);
+    bs.AllocatePages = allocate_pages;
+    bs.FreePages = free_pages;
+    bs.AllocatePool = allocate_pool;
+    bs.FreePool = free_pool;
+    bs.InstallProtocolInterface = install;
+    bs.HandleProtocol = handle_protocol;
+    bs.LocateHandleBuffer = locate_handles;
+    bs.LocateProtocol = locate_protocol;
+    bs.GetMemoryMap = memory_map;
+    bs.Stall = stall;
+    rt.GetTime = get_time;
+    st.BootServices = &bs;
+    st.RuntimeServices = &rt;
+    if (!setjmp(finished))
+        test_boot(&st, new_file(argv[1], {}), malloc((size_t)width * height * 4), width, height,
+                  34, &reg, &pe);
+    puts(complete ? "COMPLETE" : "FAIL: the loader stopped early");
+    return !complete;
+}
