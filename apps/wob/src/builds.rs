@@ -215,7 +215,7 @@ fn lock(project: &Project, dir: &Path, shared: bool) -> Result<File> {
         if stop::requested() {
             bail!("stopped");
         }
-        sleep(Duration::from_millis(500));
+        sleep(Duration::from_millis(100));
     }
 }
 

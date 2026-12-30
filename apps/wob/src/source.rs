@@ -15,6 +15,23 @@ pub struct Source {
 }
 
 impl Source {
+    /// The last commit of `main` that this branch has. Newer commits of `main` are not part of the comparison.
+    pub fn before(root: &Path) -> Result<Self> {
+        let commit = git(root, &["merge-base", "HEAD", "origin/main"])
+            .context("can't find where this branch left origin/main")?;
+        Self::commit(root, &commit)
+    }
+
+    pub fn commit(root: &Path, commit: &str) -> Result<Self> {
+        Ok(Self {
+            name: git(
+                root,
+                &["rev-parse", "--short", &format!("{commit}^{{commit}}")],
+            )?,
+            tree: git(root, &["rev-parse", &format!("{commit}^{{tree}}")])?,
+        })
+    }
+
     /// The files of the checkout, those without a commit included. Git's own index stays as it is.
     pub fn now(root: &Path) -> Result<Self> {
         let dir = tempfile::tempdir()?;

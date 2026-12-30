@@ -165,3 +165,38 @@ fn only_the_last_four_vms_stay() {
     // Two are the lab's own. The last round made one after the cleaning.
     assert_eq!(vms, 2 + 5);
 }
+
+#[test]
+fn a_fix_is_proven_and_what_exists_is_used_again() {
+    let repository = Repository::new();
+    let (code, text) = repository.wob(&["prove", "fix"]);
+    assert_eq!(code, Some(2), "{text}");
+    assert!(text.contains("nothing to prove"), "{text}");
+
+    repository.write("system/driver/driver.c", "good\n");
+    let (code, text) = repository.wob(&["prove", "fix", "--ntfs", "--times", "2"]);
+    assert_eq!(code, Some(0), "{text}");
+    assert!(text.contains(r#"fix: proven. before: failed 2 of 2: "FAIL: the bug is there", now: passed 2 of 2, on NTFS: passed 2 of 2"#), "{text}");
+    assert_eq!(repository.made(), "driver driver loader vm vm");
+
+    let (code, text) = repository.wob(&["prove", "fix", "other"]);
+    assert_eq!(code, Some(1), "{text}");
+    assert!(text.contains("other: PROVES NOTHING"), "{text}");
+    assert!(text.contains("1 of 2 proven"), "{text}");
+    assert_eq!(repository.made(), "");
+}
+
+#[test]
+fn a_fix_that_does_not_work_is_told_to_programs() {
+    let repository = Repository::new();
+    repository.write("system/driver/driver.c", "still bad\n");
+    let (code, text) = repository.wob(&["prove", "fix", "--json"]);
+    assert_eq!(code, Some(1), "{text}");
+    let verdict = text
+        .lines()
+        .find(|line| line.contains(r#""event":"verdict""#));
+    let verdict: serde_json::Value = serde_json::from_str(verdict.unwrap()).unwrap();
+    assert_eq!(verdict["verdict"], "still_fails");
+    assert_eq!(verdict["now"]["reason"], "FAIL: the bug is there");
+    assert!(Path::new(verdict["now"]["log"].as_str().unwrap()).is_file());
+}

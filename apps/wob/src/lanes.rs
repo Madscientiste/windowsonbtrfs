@@ -1,10 +1,11 @@
 //! Shares the computer's few places for VMs between everyone who tests on it.
 
 use std::{
-    collections::HashMap,
+    collections::{HashMap, VecDeque},
     fs::{self, File},
     path::Path,
-    thread::sleep,
+    sync::{Mutex, mpsc},
+    thread::{self, sleep},
     time::Duration,
 };
 
@@ -14,7 +15,7 @@ use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, System, UpdateKind};
 use crate::{event::Event, project::Project, stop, ui::Ui};
 
 /// More VMs at once make tests fail for no real reason.
-const LIMIT: usize = 4;
+pub const LIMIT: usize = 4;
 
 /// A place for one VM, free again when this is dropped.
 pub struct Lane {
@@ -38,16 +39,16 @@ impl Lane {
                     return Ok(lane);
                 }
                 queue.unlock()?;
+                if !told {
+                    told = true;
+                    ui.emit(&Event::Item {
+                        kind: "queue",
+                        name: "waiting",
+                        summary: &format!("{LIMIT} VMs are the most this computer runs at once"),
+                    });
+                }
             }
-            if !told {
-                told = true;
-                ui.emit(&Event::Item {
-                    kind: "queue",
-                    name: "waiting",
-                    summary: &format!("{LIMIT} VMs are the most this computer runs at once"),
-                });
-            }
-            sleep(Duration::from_secs(1));
+            sleep(Duration::from_millis(200));
         }
     }
 
@@ -139,6 +140,32 @@ fn is_lab_vm(command: &[impl AsRef<str>]) -> bool {
             .any(|pair| pair[0].as_ref() == "-name" && pair[1].as_ref().starts_with("lab-"))
 }
 
+/// Does `work` for each item, at most `width` at once, and gives each result to `done` in this thread.
+pub fn each<T: Send, R: Send>(
+    width: usize,
+    items: Vec<T>,
+    work: impl Fn(T) -> R + Sync,
+    mut done: impl FnMut(R),
+) {
+    let items = Mutex::new(VecDeque::from(items));
+    let (sender, results) = mpsc::channel();
+    thread::scope(|scope| {
+        for _ in 0..width.max(1) {
+            let (sender, items, work) = (sender.clone(), &items, &work);
+            scope.spawn(move || {
+                loop {
+                    // Apart from the work, so that the list is free again meanwhile.
+                    let item = items.lock().unwrap().pop_front();
+                    let Some(item) = item else { break };
+                    let _ = sender.send(work(item));
+                }
+            });
+        }
+        drop(sender);
+        results.into_iter().for_each(&mut done);
+    });
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -211,5 +238,24 @@ mod tests {
         vm.wait().unwrap();
         assert!(seen);
         assert!(!found());
+    }
+
+    #[test]
+    fn everything_is_done_and_never_too_much_at_once() {
+        let (now, most) = (Mutex::new(0), Mutex::new(0));
+        let mut sum = 0;
+        let work = |number: u32| {
+            *now.lock().unwrap() += 1;
+            let running = *now.lock().unwrap();
+            let mut most = most.lock().unwrap();
+            *most = running.max(*most);
+            drop(most);
+            sleep(Duration::from_millis(5));
+            *now.lock().unwrap() -= 1;
+            number
+        };
+        each(3, (1..=10).collect(), work, |number| sum += number);
+        assert_eq!(sum, 55);
+        assert!(*most.lock().unwrap() <= 3);
     }
 }

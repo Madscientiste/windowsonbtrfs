@@ -2,7 +2,10 @@ use std::path::PathBuf;
 
 use clap::{Args, Parser, Subcommand, ValueEnum};
 
-use crate::project::{DEFAULT_VM, Layer};
+use crate::{
+    lanes::LIMIT,
+    project::{DEFAULT_VM, Layer},
+};
 
 /// Set up, build and test Windows on btrfs.
 #[derive(Parser)]
@@ -29,6 +32,8 @@ pub enum Command {
     Build { part: Part },
     /// Run a test, or list them all when no name is given
     Test(TestArgs),
+    /// Show that a test fails on the old driver and passes on yours
+    Prove(ProveArgs),
     /// Run a PowerShell script in a throwaway Windows, and show what it prints
     Try(TryArgs),
     /// Work with the test VMs
@@ -64,6 +69,31 @@ pub struct TestArgs {
     #[arg(long)]
     pub mine: bool,
     /// More arguments for the test itself
+    #[arg(last = true)]
+    pub extra: Vec<String>,
+}
+
+#[derive(Args)]
+pub struct ProveArgs {
+    /// Names of the tests
+    #[arg(required = true)]
+    pub names: Vec<String>,
+    /// Run them on Windows on NTFS too, where they must pass
+    #[arg(long)]
+    pub ntfs: bool,
+    /// Commit with the old driver [default: where your branch left origin/main]
+    #[arg(long, value_name = "COMMIT")]
+    pub before: Option<String>,
+    /// Run each test this many times on each side, for a bug that comes at random
+    #[arg(long, default_value_t = 1, value_parser = clap::builder::RangedU64ValueParser::<usize>::new().range(1..=20))]
+    pub times: usize,
+    /// How many VMs may run at once. It always waits when the whole computer runs 4
+    #[arg(long, default_value_t = LIMIT)]
+    pub jobs: usize,
+    /// VM on btrfs that gets both drivers
+    #[arg(long, default_value = DEFAULT_VM)]
+    pub vm: String,
+    /// More arguments for the tests
     #[arg(last = true)]
     pub extra: Vec<String>,
 }
