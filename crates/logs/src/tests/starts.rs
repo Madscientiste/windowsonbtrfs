@@ -233,3 +233,21 @@ fn the_clock_of_the_loader_gets_the_time_zone_of_its_neighbour() {
     assert_eq!(starts[1].began, Some(at("13:20:00")));
     assert_eq!(put_together(froze(), vec![], false)[0].began, None);
 }
+
+#[test]
+fn a_long_press_on_the_power_button_is_seen() {
+    let mut second = begin("13:20:10");
+    let data = [
+        ("PowerButtonTimestamp", "0"),
+        ("LongPowerButtonPressDetected", "true"),
+    ];
+    second.push(event("13:20:12", POWER, 41, &data));
+    let ends = ends(vec![], [begin("13:03:30"), second].concat(), true);
+    assert!(matches!(
+        ends[0],
+        End::Cut {
+            power_button: true,
+            ..
+        }
+    ));
+}
