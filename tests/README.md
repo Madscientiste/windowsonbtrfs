@@ -141,6 +141,15 @@ A test that starts Windows more than once, or that checks the disk from Linux, k
   memory. With one bad copy of the index, every file must still be right. With no good copy left, the reader must
   give an error, never wrong data. It then reads disks with made-up contents, to catch crashes. It takes about
   20 seconds, and needs the boot loader's sources from one build.
+- **`loader-memory/test.sh DISK`:** runs the boot loader's own start on Linux, with the boot files of a VM's disk. The
+  compiler watches each memory access, and the loader must never read or write outside its own memory. It must also
+  print the same when the memory first holds other garbage. It stops before the page tables, which need the real
+  processor. `FILES=FOLDER` takes the files of another Windows. It takes about 20 seconds, and needs the boot
+  loader's sources from one build.
+- **`loader-fault/test.sh VM`:** builds a boot loader with `DEFINE=TEST_FAULT=20`. It reads an address that does not
+  exist while it links file 20. The serial port must say where that happened, and in which step. The screen shows the
+  same, but only a person can check that picture. With a Windows folder that does not exist, a key at the error must
+  bring back the firmware's menu. About 1 minute.
 - **`failing-disk/test.sh VM`:** an NVMe disk refuses every write. When it comes back after 15 seconds, no save may
   have failed. When it stays away, or when one sector stays bad, the program must get an error. The same holds when the
   disk only once refuses to confirm what it kept. After such an error, Windows must not call any file safe. Linux must

@@ -1,0 +1,69 @@
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               
+=== start 1 ===
+time: 2026-12-30 21:38:17
+loader: 883226e 2026-12-30
+secure boot: on
+   0.00 s  preparing the screen
+   0.46 s  loading the btrfs reader
+   0.63 s  looking for disks
+   0.63 s  reading the menu
+   0.64 s  waiting for a choice
+choice: Windows
+options: TESTSIGNING MSLOADER
+   3.71 s  opening the disk of Windows
+   3.76 s  looking for a hibernated session
+started by: microsoft
+log: 7 writes, 69 ms
+   4.31 s  handed over to Windows
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               
+=== start 2 ===
+time: 2026-12-30 21:40:39
+loader: 883226e 2026-12-30
+secure boot: on
+   0.00 s  preparing the screen
+   0.09 s  loading the btrfs reader
+   0.35 s  looking for disks
+   0.35 s  reading the menu
+   0.36 s  waiting for a choice
+choice: Windows
+options: TESTSIGNING MSLOADER
+   3.65 s  opening the disk of Windows
+   3.67 s  looking for a hibernated session
+started by: microsoft
+log: 7 writes, 22 ms
+   3.87 s  handed over to Windows
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               
+=== start 3 ===
+time: 2026-12-30 21:41:03
+loader: 883226e 2026-12-30
+secure boot: on
+   0.00 s  preparing the screen
+   0.02 s  loading the btrfs reader
+   0.16 s  looking for disks
+   0.20 s  reading the menu
+   0.20 s  waiting for a choice
+choice: Windows
+options: TESTSIGNING MSLOADER
+   3.23 s  opening the disk of Windows
+   3.24 s  looking for a hibernated session
+started by: microsoft
+log: 7 writes, 41 ms
+   3.29 s  handed over to Windows
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               
+=== start 4 ===
+time: 2026-12-30 21:42:27
+loader: 883226e 2026-12-30
+secure boot: on
+   0.00 s  preparing the screen
+   0.02 s  loading the btrfs reader
+   0.14 s  looking for disks
+   0.15 s  reading the menu
+   0.15 s  waiting for a choice
+choice: Windows
+options: TESTSIGNING MSLOADER
+   3.21 s  opening the disk of Windows
+   3.23 s  looking for a hibernated session
+started by: microsoft
+log: 7 writes, 16 ms
+   3.29 s  handed over to Windows
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               
