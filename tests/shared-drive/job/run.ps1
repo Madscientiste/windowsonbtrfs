@@ -32,7 +32,7 @@ if (-not (Test-Path $phase)) {
     New-Item -ItemType Directory -Force C:\lab\results | Out-Null
     icacls C:\lab\results /grant '*S-1-5-32-545:(OI)(CI)M' | Out-Null
     Copy-Item "$job\as-user.ps1" C:\lab\
-    $key = "HKLM:\SYSTEM\CurrentControlSet\Services\btrfs\$((Get-Content "$job\uuids.txt")[0])"
+    $key = "HKLM:\SYSTEM\CurrentControlSet\Services\btrfs\$(@(Get-Content "$job\uuids.txt")[0])"
     New-Item -Force $key | Out-Null
     Set-ItemProperty $key Readonly 0 -Type DWord
     # Fast Startup would turn a normal shutdown into a hibernation too.
