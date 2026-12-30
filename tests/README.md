@@ -10,6 +10,8 @@ A test has three parts:
 - **`test.sh`:** starts and stops the VM, then checks the result. A test without one only runs its job,
   and fails when the job throws an error or writes a line that starts with `FAIL` in `results.txt`.
 
+A newer shape is [one file](#one-file-for-a-test).
+
 For a quick try, no test is needed. This runs one line in a throwaway Windows and prints the answer:
 
 ```sh
@@ -36,6 +38,26 @@ Two computers never give the same speed, so a benchmark always compares NTFS and
 
 **Disk space:** when a test ends, `wob` removes its virtual disks and keeps the logs in `.lab/runs`. Start it
 with `KEEP=1` to look at the disks. A test makes small disks on top of a base VM, never full copies.
+
+## One file for a test
+
+A test that only needs a running Windows is one file, `tests/NAME/test.ps1`. This is all of `same-name`:
+
+```powershell
+Add-Type -Path "$PSScriptRoot\SameName.cs"
+function Change { Pass "$([SameName]::Run($Dir, $Seconds)) created once" }
+```
+
+It has up to three functions, and each one runs in a new PowerShell. `Change` changes files. `Check` looks at the
+result, also when `Change` failed or died. `Clean` always runs, and takes back what lies outside the test's own folder.
+
+They get `$Dir` (that folder) and `$Seconds` (from `test.toml`, or the number after `--`).
+They answer with `Pass TEXT`, `Fail TEXT` and `Note TEXT`. `Must TEXT { ... }` passes when its block throws no error.
+
+The lines go over the serial port with a number, so a lost line is no pass. A test without one `Pass` has failed, and so
+has one that stops before its end. `timeline.jsonl` in the folder of the run keeps every line with its time.
+
+A test that starts Windows more than once, or that checks the disk from Linux, keeps its `test.sh`.
 
 ## What each test does
 
@@ -248,7 +270,7 @@ with `KEEP=1` to look at the disks. A test makes small disks on top of a base VM
   at random.
 - **`link-list/job`:** makes 600 links, then compares the volume's hidden list of links with a walk
   through all folders. The setup of a new Windows reads that list.
-- **`same-name/test.sh VM [SECONDS]`:** four programs create the same file at once. Exactly one may
+- **`same-name`:** four programs create the same file at once. Exactly one may
   succeed each time.
 - **`benchmark/test.sh ROUNDS VM VM...`:** compares the speed of the same Windows in several
   VMs. Run nothing else on the machine during it.

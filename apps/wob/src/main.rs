@@ -7,8 +7,10 @@ mod host;
 mod lanes;
 mod project;
 mod runner;
+mod shared;
 mod source;
 mod stop;
+mod timeline;
 mod ui;
 mod verdict;
 

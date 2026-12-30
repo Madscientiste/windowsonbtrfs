@@ -17,9 +17,19 @@ const SCRIPTS: &[(&str, &str)] = &[
     ("tools/lab/update-bootloader.sh", ""),
     (
         "tools/lab/vm.sh",
-        r#"mkdir -p "$RUN_DIR/out"; cp "$3/results.txt" "$RUN_DIR/out/""#,
+        // For a test with a `test.ps1`, `says.txt` has what it sends. The word STOP ends Windows.
+        r#"mkdir -p "$RUN_DIR/out"; touch "$RUN_DIR/disk.qcow2"
+[ -f "$3/plan.txt" ] || { cp "$3/results.txt" "$RUN_DIR/out/"; exit; }
+n=0
+while read -r name _; do
+    while read -r line; do
+        [ "$line" != STOP ] || { echo "error: Windows crashed"; exit 1; }
+        n=$((n + 1)); echo "WOB $n $name $line" >>"$RUN_DIR/serial.log"
+    done <"$3/$name/says.txt"
+done <"$3/plan.txt""#,
     ),
     ("tools/lab/linux-vm.sh", ""),
+    ("tools/lab/guest/run-tests.ps1", ""),
     ("tools/lab/loaded-driver.cs", ""),
     ("tools/lab/answer/lab-runner.ps1", ""),
     (
@@ -487,6 +497,39 @@ fn a_fail_line_of_a_job_fails_the_test() {
     assert_eq!(code, Some(1), "{text}");
     assert!(text.contains("FAIL  two  it broke"), "{text}");
     assert!(text.contains("FAILED"), "{text}");
+}
+
+#[test]
+fn a_test_in_one_file_must_reach_its_end() {
+    let repository = Repository::new();
+    let about = "summary = \"A test\"\nlayer = \"features\"\n";
+    repository.write("tests/a/test.toml", about);
+    repository.write("tests/a/test.ps1", "");
+    for (says, code, told) in [
+        (
+            "START Change\nPASS one\nEND Change 1 0\nDONE\n",
+            0,
+            "PASS one",
+        ),
+        (
+            "START Change\nFAIL two\nEND Change 0 1\nDONE\n",
+            1,
+            "FAIL two",
+        ),
+        ("START Change\nPASS one\nSTOP\n", 1, "Windows crashed"),
+    ] {
+        repository.write("tests/a/says.txt", says);
+        let _ = fs::remove_dir_all(repository.path().join(".lab/runs"));
+        let (given, text) = repository.wob(&["test", "a", "--once"]);
+        assert_eq!(given, Some(code), "{text}");
+        assert!(text.contains(told), "{text}");
+        let runs = fs::read_dir(repository.path().join(".lab/runs")).unwrap();
+        let run = runs.last().unwrap().unwrap().path();
+        let timeline = fs::read_to_string(run.join("timeline.jsonl")).unwrap();
+        assert!(timeline.contains("tests: a"), "{timeline}");
+        assert!(timeline.contains(told), "{timeline}");
+        assert!(!run.join("vm/disk.qcow2").exists());
+    }
 }
 
 #[test]

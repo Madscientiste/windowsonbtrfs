@@ -55,6 +55,7 @@ output is plain text.
 - **`source.rs`, `builds.rs`:** the files of a build, and the VM made from it.
 - **`lanes.rs`:** the 4 places for VMs, shared by every `wob` on the computer.
 - **`runner.rs`:** starts a script of the lab, and keeps its output in `.lab/logs/`.
+- **`shared.rs`, `timeline.rs`:** a test in one file, and everything it said, with one clock.
 - **`host/`:** what a computer needs, with one file per operating system.
 - **`project.rs`:** finds the repository, its tests and its VMs.
 

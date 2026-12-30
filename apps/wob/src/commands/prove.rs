@@ -187,15 +187,12 @@ fn run_test(project: &Project, test: &Test, side: &Side, extra: &[String]) -> Re
     let vm = side.vm()?;
     let record = Recorder::default();
     let _lane = Lane::wait(project, &record)?;
-    let mut script = test::script(project, test, vm, extra);
-    script.task += &format!(" {}", side.name);
-    let ok = script.run(project, &record)?;
+    let task = format!("test {} {}", test.name, side.name);
+    let (ok, run) = test::start(project, &record, test, &task, vm, extra)?;
     if stop::requested() {
         bail!("stopped");
     }
     let log = record.log();
-    let run = Path::new(&log).file_stem().unwrap_or_default();
-    let run = project.lab.join("runs").join(run);
     // Most tests send the output of `tools/lab/vm.sh` there.
     let vm_log = read_text(&run.join("vm.log")).unwrap_or_default();
     let mut files = Vec::new();

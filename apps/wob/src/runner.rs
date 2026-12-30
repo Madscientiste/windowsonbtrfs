@@ -37,6 +37,11 @@ impl Script {
     /// Runs the script, sends its output as events, and keeps it in a log.
     /// Returns whether the script succeeded.
     pub fn run(&self, project: &Project, ui: &dyn Ui) -> Result<bool> {
+        Ok(self.run_in(project, ui)?.0)
+    }
+
+    /// Returns the folder of the run too.
+    pub fn run_in(&self, project: &Project, ui: &dyn Ui) -> Result<(bool, PathBuf)> {
         if cfg!(windows) {
             bail!("the lab does not run directly on Windows yet: use a Linux terminal in WSL 2");
         }
@@ -101,7 +106,7 @@ impl Script {
             seconds: start.elapsed().as_secs(),
             log: &log_path.to_string_lossy(),
         });
-        Ok(ok)
+        Ok((ok, run_dir))
     }
 }
 
@@ -113,7 +118,7 @@ fn failures(results: &Path) -> Vec<String> {
 }
 
 /// Removes the virtual disks in a run's folder, and in the folders inside it.
-fn remove_disks(dir: &Path) -> io::Result<()> {
+pub fn remove_disks(dir: &Path) -> io::Result<()> {
     if !dir.is_dir() {
         return Ok(());
     }

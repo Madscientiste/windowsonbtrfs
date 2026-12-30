@@ -1,9 +1,10 @@
 use std::{
     fs::File,
+    path::PathBuf,
     sync::atomic::{AtomicBool, Ordering},
 };
 
-use anyhow::{Result, bail};
+use anyhow::{Context, Result, bail};
 use clap::ValueEnum;
 
 use crate::{
@@ -13,7 +14,9 @@ use crate::{
     lanes::{self, Lane},
     project::{Layer, Project, Test},
     runner::Script,
+    shared::Shared,
     stop,
+    timeline::Answer,
     ui::{Recorder, Ui},
 };
 
@@ -210,37 +213,63 @@ fn run_one(
     vm: &str,
     args: &TestArgs,
 ) -> Result<Shown> {
-    let mut script = script(project, test, vm, &args.extra);
     if test.uses_vm() {
         project.check_vm(vm)?;
     }
-    let try_it = |script: &Script| {
+    let try_it = |task: &str| {
         // The quick tests start no VM.
         let _lane = match test.about.layer {
             Layer::Quick => None,
             _ => Some(Lane::wait(project, ui)?),
         };
-        let ok = script.run(project, ui)?;
+        let (ok, _) = start(project, ui, test, task, vm, &args.extra)?;
         if stop::requested() {
             bail!("stopped");
         }
         Ok(ok)
     };
-    if try_it(&script)? {
+    let task = format!("test {}", test.name);
+    if try_it(&task)? {
         return Ok(Shown::Passed);
     }
     if args.once {
         return Ok(Shown::Failed);
     }
-    script.task += " again";
-    Ok(if try_it(&script)? {
+    Ok(if try_it(&format!("{task} again"))? {
         Shown::SecondTry
     } else {
         Shown::Failed
     })
 }
 
-pub fn script(project: &Project, test: &Test, vm: &str, extra: &[String]) -> Script {
+/// Runs one test alone, whatever its shape. Returns whether it passed, and the folder of the run.
+pub fn start(
+    project: &Project,
+    ui: &dyn Ui,
+    test: &Test,
+    task: &str,
+    vm: &str,
+    extra: &[String],
+) -> Result<(bool, PathBuf)> {
+    if test.can_share() {
+        let seconds = extra.first().map(|word| word.parse());
+        let alone = Shared {
+            task: task.into(),
+            tests: vec![test],
+            vm: vm.into(),
+            seconds: seconds
+                .transpose()
+                .context("after -- goes a number of seconds")?,
+        };
+        let found = alone.run(project, ui)?;
+        return Ok((found.answers == [Answer::Passed], found.run));
+    }
+    let mut script = script(project, test, vm, extra);
+    script.task = task.into();
+    script.run_in(project, ui)
+}
+
+fn script(project: &Project, test: &Test, vm: &str, extra: &[String]) -> Script {
     let (script, mut args) = match test.own_script() {
         Some(script) => (script, fill_in(&test.about.args, vm)),
         None => {
