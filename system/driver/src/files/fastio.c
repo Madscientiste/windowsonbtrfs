@@ -409,6 +409,7 @@ static BOOLEAN __stdcall fast_io_write(PFILE_OBJECT FileObject, PLARGE_INTEGER F
     ret = FsRtlCopyWrite(FileObject, FileOffset, Length, false, LockKey, Buffer, IoStatus, DeviceObject);
 
     if (ret && fcb->inode_item.size != (uint64_t)fcb->Header.FileSize.QuadPart) {
+        slow_size();
         ExAcquireResourceSharedLite(fcb->Header.Resource, true);
         take_cache_size(fcb);
         ExReleaseResourceLite(fcb->Header.Resource);

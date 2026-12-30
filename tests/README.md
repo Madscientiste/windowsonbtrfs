@@ -176,8 +176,9 @@ with `KEEP=1` to look at the disks. A test makes small disks on top of a base VM
 - **`random-writes/test.sh VM [SECONDS]`:** four programs change files at random, and compare
   each file with a copy in memory. Then again after a reboot.
 - **`growing-file/test.sh VM [SECONDS]`:** two threads make the same file longer at the same moment, over and
-  over. The file must keep the longer size, else the end of it is lost. The bad moment is so short that only a
-  driver from `DEFINE=SLOW_SIZE=20 system/driver/build.sh` shows it: that one waits 20 microseconds there.
+  over, while a third one saves it. The file must keep the longer size, and each block must reach the disk. The bad
+  moments are so short that only a driver from `DEFINE=SLOW_SIZE=20 system/driver/build.sh` shows them: that one
+  waits 20 microseconds there.
 - **`shrink-while-reading/test.sh VM [SECONDS]`:** 16 programs open, read, shorten and close the same
   files, over and over. No program may get stuck, and what was cut off must come back as zeros.
 - **`changing-memory/job`:** writes files while another thread changes the same memory. Windows must

@@ -7,7 +7,8 @@ using Microsoft.Win32.SafeHandles;
 
 public static class GrowingFile
 {
-    const int Writers = 2, Block = 64, Room = 64 << 20;
+    const int Writers = 2, Block = 4096, Room = 4 << 20;
+    const uint NoBuffering = 0x20000000;
 
     [DllImport("kernel32", SetLastError = true, CharSet = CharSet.Unicode)]
     static extern SafeFileHandle CreateFile(string name, uint access, uint share, IntPtr sa, uint disposition, uint flags, IntPtr template);
@@ -18,20 +19,43 @@ public static class GrowingFile
     [DllImport("kernel32", SetLastError = true)]
     static extern bool WriteFile(SafeFileHandle h, byte[] buffer, int length, out int written, IntPtr overlapped);
     [DllImport("kernel32", SetLastError = true)]
+    static extern bool ReadFile(SafeFileHandle h, IntPtr buffer, int length, out int read, IntPtr overlapped);
+    [DllImport("kernel32", SetLastError = true)]
+    static extern IntPtr VirtualAlloc(IntPtr address, IntPtr size, uint type, uint protect);
+    [DllImport("kernel32")]
+    static extern bool VirtualFree(IntPtr address, IntPtr size, uint type);
+    [DllImport("kernel32", SetLastError = true)]
+    static extern bool FlushFileBuffers(SafeFileHandle h);
+    [DllImport("kernel32", SetLastError = true)]
     static extern bool SetFilePointerEx(SafeFileHandle h, long distance, IntPtr position, uint method);
 
     static void Need(bool ok, string what) { if (!ok) throw new Exception(what + ": " + new Win32Exception().Message); }
 
-    static SafeFileHandle Open(string path)
+    static SafeFileHandle Open(string path, uint flags = 0)
     {
-        var h = CreateFile(path, 0xC0000000, 7, IntPtr.Zero, 4, 0, IntPtr.Zero);
+        var h = CreateFile(path, 0xC0000000, 7, IntPtr.Zero, 4, flags, IntPtr.Zero);
         Need(!h.IsInvalid, "open");
         return h;
     }
 
+    // Reads what the disk has, past the cache. A block that was dropped comes back as zeros, or not at all.
+    static int Lost(string path, long size)
+    {
+        int lost = 0, got;
+        var memory = VirtualAlloc(IntPtr.Zero, (IntPtr)Room, 0x3000, 4);
+        Need(memory != IntPtr.Zero, "memory");
+        try
+        {
+            using (var h = Open(path, NoBuffering)) Need(ReadFile(h, memory, (int)size, out got, IntPtr.Zero), "read");
+            for (int at = 0; at < size; at += Block) if (at >= got || Marshal.ReadByte(memory, at) != 1) lost++;
+        }
+        finally { VirtualFree(memory, IntPtr.Zero, 0x8000); }
+        return lost;
+    }
+
     public static string Run(string path, int seconds)
     {
-        long step = -1, tries = 0, wrong = 0;
+        long step = -1, tries = 0, wrong = 0, lost = 0, blocks = 0;
         string first = "", broken = null;
         int arrived = 0;
         bool stop = false;
@@ -52,6 +76,8 @@ public static class GrowingFile
             if (size != want && wrong++ == 0) first = "the size is " + size + ", not " + want;
             if (want + Writers * Block > Room)
             {
+                lost += Lost(path, want);
+                blocks += want / Block;
                 long none = 0;
                 Need(SetFileInformationByHandle(files[0], 6, ref none, 8), "empty the file");
                 Need(SetFileInformationByHandle(files[0], 5, ref room, 8), "make room");
@@ -64,6 +90,7 @@ public static class GrowingFile
         {
             int me = (int)o, done;
             var data = new byte[Block];
+            data[0] = 1;
             try
             {
                 for (long mine = 0; ; mine++)
@@ -84,9 +111,18 @@ public static class GrowingFile
             catch (Exception e) { Volatile.Write(ref broken, e.Message); }
         };
         for (int i = 0; i < Writers; i++) (threads[i] = new Thread(work)).Start(i);
+        // Saves the file all the time, so that some pages go to the disk between a write and its new size.
+        var saver = new Thread(() =>
+        {
+            using (var h = Open(path)) while (!Volatile.Read(ref stop) && Volatile.Read(ref broken) == null) FlushFileBuffers(h);
+        });
+        saver.Start();
         foreach (var t in threads) t.Join();
+        saver.Join();
         foreach (var f in files) f.Dispose();
         if (broken != null) return "FAIL " + broken;
-        return (wrong == 0 ? "PASS" : "FAIL") + " " + wrong + " wrong sizes in " + tries + " tries" + (wrong == 0 ? "" : ", the first: " + first);
+        if (blocks == 0) return "FAIL the file never became full, so its content was not checked";
+        return (wrong + lost == 0 ? "PASS " : "FAIL ") + wrong + " wrong sizes in " + tries + " tries" + (wrong == 0 ? "" : " (" + first + ")")
+            + ", " + lost + " of " + blocks + " blocks lost";
     }
 }

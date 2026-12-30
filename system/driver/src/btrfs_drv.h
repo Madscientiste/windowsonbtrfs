@@ -1089,14 +1089,19 @@ static __inline void release_fcb_lock(device_extension* Vcb) {
     ExReleaseResourceLite(&Vcb->fcb_lock);
 }
 
+// Makes two short moments longer, for tests/growing-file.
+static __inline void slow_size() {
+#ifdef SLOW_SIZE
+    KeStallExecutionProcessor(SLOW_SIZE);
+#endif
+}
+
 // A cached write that makes a file longer changes the cache's size first. Needs Header.Resource, shared is enough.
 static __inline void take_cache_size(fcb* fcb) {
     uint64_t size = fcb->Header.FileSize.QuadPart;
 
     if (size > fcb->inode_item.size) {
-#ifdef SLOW_SIZE
-        KeStallExecutionProcessor(SLOW_SIZE); // for tests/growing-file
-#endif
+        slow_size();
         fcb->inode_item.size = size;
     }
 }
