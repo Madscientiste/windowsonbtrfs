@@ -1,0 +1,236 @@
+use jiff::{civil::DateTime, tz::TimeZone};
+use serde::Serialize;
+
+use crate::{
+    answer::{self, Answer, moment},
+    facts::{self, Fact},
+    privacy::Private,
+    starts::{End, Start},
+};
+
+/// How the report writes a moment.
+const CLOCK: &str = "%Y-%m-%d %H:%M:%S";
+
+/// All that the screens and `--json` may show. Every text in it is clean of personal details.
+#[derive(Clone, Debug, Serialize)]
+pub struct Report {
+    pub answer: String,
+    pub note: Option<String>,
+    pub sure: bool,
+    /// The start that the answer is about: how many starts ago it was.
+    pub about: Option<usize>,
+    /// What we could not read.
+    pub missing: Vec<String>,
+    /// The newest first.
+    pub starts: Vec<Entry>,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct Entry {
+    /// How many starts ago. 0 is the last one.
+    pub ago: usize,
+    pub began: Option<String>,
+    pub outcome: Outcome,
+    pub answer: String,
+    pub note: Option<String>,
+    pub sure: bool,
+    pub loader: Option<Loader>,
+    /// The four numbers that Windows gives with a crash.
+    pub crash_parameters: Vec<String>,
+    pub problems: Vec<Fact>,
+    pub changes: Vec<Fact>,
+    /// The start that `changes` counts from.
+    pub changes_since: Option<String>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Outcome {
+    Good,
+    Crashed,
+    Stopped,
+    Menu,
+    Unknown,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct Loader {
+    pub number: u32,
+    pub version: Option<String>,
+    pub secure_boot: Option<String>,
+    pub choice: Option<String>,
+    pub options: Option<String>,
+    pub started_by: Option<String>,
+    pub steps: Vec<LoaderStep>,
+    pub last_line_cut: bool,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct LoaderStep {
+    pub seconds: f64,
+    pub text: String,
+}
+
+/// `chosen` is how many starts ago, or nothing for the answer about the last one.
+pub fn report(
+    starts: &[Start],
+    missing: Vec<String>,
+    chosen: Option<usize>,
+    zone: &TimeZone,
+    private: &Private,
+) -> Report {
+    let entries: Vec<Entry> = (0..starts.len())
+        .rev()
+        .map(|i| entry(starts, i, zone, private))
+        .collect();
+    let (answer, about) = match (chosen, entries.as_slice()) {
+        (_, []) => {
+            let text = "We found no start of this computer in the logs.".into();
+            (
+                Answer {
+                    text,
+                    note: None,
+                    sure: false,
+                },
+                None,
+            )
+        }
+        (Some(ago), _) => (entries[ago.min(entries.len() - 1)].answer(), Some(ago)),
+        (None, _) => last(&entries),
+    };
+    let missing = missing.iter().map(|m| private.clean(m)).collect();
+    Report {
+        answer: answer.text,
+        note: answer.note,
+        sure: answer.sure,
+        about,
+        missing,
+        starts: entries,
+    }
+}
+
+/// After a crash, Windows often runs again when somebody asks. The answer is then about the start before.
+fn last(entries: &[Entry]) -> (Answer, Option<usize>) {
+    let newest = &entries[0];
+    let mut answer = newest.answer();
+    if newest.outcome != Outcome::Good {
+        return (answer, Some(0));
+    }
+    if let Some(before) = entries
+        .get(1)
+        .filter(|e| matches!(e.outcome, Outcome::Crashed | Outcome::Stopped))
+    {
+        let mut bad = before.answer();
+        bad.text = format!(
+            "The last start went well, but the one before did not. {}",
+            bad.text
+        );
+        return (bad, Some(1));
+    }
+    let new = newest.problems.iter().filter(|p| !p.usual).count();
+    answer.text = match new {
+        0 => "Nothing went wrong in the last start.".into(),
+        1 => "The last start went well, but Windows reported 1 problem.".into(),
+        _ => format!("The last start went well, but Windows reported {new} problems."),
+    };
+    (answer, Some(0))
+}
+
+impl Entry {
+    fn answer(&self) -> Answer {
+        Answer {
+            text: self.answer.clone(),
+            note: self.note.clone(),
+            sure: self.sure,
+        }
+    }
+}
+
+fn entry(starts: &[Start], i: usize, zone: &TimeZone, private: &Private) -> Entry {
+    let (start, ago) = (&starts[i], starts.len() - 1 - i);
+    let name = match ago {
+        0 => "The last start".to_owned(),
+        _ => began(start, zone).map_or_else(
+            || "This start".into(),
+            |at| format!("The start {}", moment(at)),
+        ),
+    };
+    let answer = answer::about(start, &name, zone, private);
+    let good = (0..i)
+        .rev()
+        .find(|&g| starts[g].went_well() && starts[g].windows.is_some());
+    let events = |i: usize| starts[i].windows.iter().flat_map(|w| &w.events);
+    let mut problems = start
+        .windows
+        .as_ref()
+        .map(|w| facts::problems(&w.events, private))
+        .unwrap_or_default();
+    if let Some(good) = good.and_then(|g| starts[g].windows.as_ref()) {
+        let usual = facts::problems(&good.events, private);
+        problems
+            .iter_mut()
+            .for_each(|p| p.usual = usual.iter().any(|u| u.text == p.text));
+    }
+    Entry {
+        ago,
+        began: began(start, zone).map(|at| at.strftime(CLOCK).to_string()),
+        outcome: outcome(&start.end),
+        answer: answer.text,
+        note: answer.note,
+        sure: answer.sure,
+        loader: start.loader.as_ref().map(|l| loader(l, private)),
+        crash_parameters: match &start.end {
+            End::Crashed(crash) => crash.parameters.iter().map(|p| private.clean(p)).collect(),
+            _ => vec![],
+        },
+        problems: timed(problems, zone),
+        // An update of the good start itself only counts at the next start.
+        changes: timed(
+            facts::changes((good.unwrap_or(i)..=i).flat_map(events), private),
+            zone,
+        ),
+        changes_since: good.and_then(|g| began(&starts[g], zone)).map(moment),
+    }
+}
+
+fn timed(mut facts: Vec<Fact>, zone: &TimeZone) -> Vec<Fact> {
+    for fact in &mut facts {
+        fact.time = Some(zone.to_datetime(fact.at).strftime(CLOCK).to_string());
+    }
+    facts
+}
+
+fn began(start: &Start, zone: &TimeZone) -> Option<DateTime> {
+    let windows = start.windows.as_ref().map(|w| zone.to_datetime(w.began));
+    windows.or_else(|| start.loader.as_ref()?.time)
+}
+
+fn outcome(end: &End) -> Outcome {
+    use crate::boot_log::LoaderEnd;
+    match end {
+        End::Running | End::Clean | End::Hibernated => Outcome::Good,
+        End::Crashed(_) => Outcome::Crashed,
+        End::InLoader(LoaderEnd::Menu) => Outcome::Menu,
+        End::Cut { .. } | End::Open | End::NoTrace | End::InLoader(_) => Outcome::Stopped,
+        End::InSnapshot | End::Unknown => Outcome::Unknown,
+    }
+}
+
+fn loader(start: &crate::boot_log::LoaderStart, private: &Private) -> Loader {
+    let clean = |text: &Option<String>| text.as_ref().map(|t| private.clean(t));
+    Loader {
+        number: start.number,
+        version: clean(&start.loader),
+        secure_boot: clean(&start.secure_boot),
+        choice: clean(&start.choice),
+        options: clean(&start.options),
+        started_by: clean(&start.started_by),
+        steps: (start.steps.iter())
+            .map(|s| LoaderStep {
+                seconds: f64::from(s.at) / 100.0,
+                text: private.clean(&s.text),
+            })
+            .collect(),
+        last_line_cut: start.cut,
+    }
+}
