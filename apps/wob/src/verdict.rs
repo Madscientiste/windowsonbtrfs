@@ -32,6 +32,7 @@ const TROUBLE: &[&str] = &[
     "Cannot allocate memory",
     "Address already in use",
     "QEMU exit ",
+    " Killed ",
     "QEMU did not show ",
     "Failed to get \"",
     "no finished base VM",
