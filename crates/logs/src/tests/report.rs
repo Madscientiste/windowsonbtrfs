@@ -253,6 +253,19 @@ fn a_crash_that_two_starts_can_have_is_not_sure() {
 }
 
 #[test]
+fn a_half_written_line_is_named() {
+    let mut froze = loader(2, "19:40:02", "linking files");
+    froze.cut = true;
+    let report = made(
+        vec![loader(1, "14:03:21", DONE), froze],
+        good_start(),
+        false,
+    );
+    assert_eq!(report.answer, "We don't know how the last start ended.");
+    assert!(report.note.unwrap().contains("half written"));
+}
+
+#[test]
 fn the_time_zone_is_told() {
     let zone = |seconds| {
         let zone = TimeZone::fixed(jiff::tz::Offset::from_seconds(seconds).unwrap());
