@@ -107,18 +107,7 @@ pub fn run(project: &Project, ui: &dyn Ui, args: &ProveArgs) -> Result<bool> {
     let mut proven = 0;
     let mut error = None;
     let broken = AtomicBool::new(false);
-    let work = |step| {
-        if broken.load(Ordering::SeqCst) {
-            return Ok(None);
-        }
-        let done = match step {
-            Step::MakeVm(side) => make_vm(&copy, side).map(|()| None),
-            Step::Run { test, side } => run_test(&copy, &tests[test], all[side], &args.extra)
-                .map(|run| Some((test, side, run))),
-        };
-        broken.fetch_or(done.is_err(), Ordering::SeqCst);
-        done
-    };
+    let work = |step| do_step(&copy, &tests, &all, &args.extra, &broken, step);
     lanes::each(args.jobs, steps, work, |done| match done {
         Ok(None) => {}
         Ok(Some((test, side, run))) => {
@@ -157,6 +146,32 @@ fn choose(project: &Project, args: &ProveArgs) -> Result<Vec<Test>> {
         test.check_extra(&args.extra)?;
     }
     Ok(tests)
+}
+
+/// Does nothing more once `broken` is set, and sets it when the step fails.
+fn do_step(
+    project: &Project,
+    tests: &[Test],
+    sides: &[&Side],
+    extra: &[String],
+    broken: &AtomicBool,
+    step: Step,
+) -> Result<Option<(usize, usize, Run)>> {
+    if broken.load(Ordering::SeqCst) {
+        if let Step::MakeVm(side) = step {
+            // A run may wait for this VM already.
+            let _ = side.vm.set(Err("another step failed first".into()));
+        }
+        return Ok(None);
+    }
+    let done = match step {
+        Step::MakeVm(side) => make_vm(project, side).map(|()| None),
+        Step::Run { test, side } => {
+            run_test(project, &tests[test], sides[side], extra).map(|run| Some((test, side, run)))
+        }
+    };
+    broken.fetch_or(done.is_err(), Ordering::SeqCst);
+    done
 }
 
 fn make_vm(project: &Project, side: &Side) -> Result<()> {
@@ -208,4 +223,25 @@ fn read_files(dir: &Path, files: &mut Vec<String>) -> Result<()> {
 /// Some files of Windows have two bytes for each letter.
 fn read_text(path: &Path) -> Result<String> {
     Ok(String::from_utf8_lossy(&fs::read(path)?).replace('\0', ""))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn nobody_waits_for_a_vm_that_is_skipped() {
+        let (root, lab) = Default::default();
+        let project = Project { root, lab };
+        let side = Side {
+            name: "new",
+            build: None,
+            vm: OnceLock::new(),
+        };
+        let broken = AtomicBool::new(true);
+        let step = Step::MakeVm(&side);
+        let done = do_step(&project, &[], &[], &[], &broken, step);
+        assert!(done.unwrap().is_none());
+        assert!(side.vm.get().is_some_and(Result::is_err));
+    }
 }

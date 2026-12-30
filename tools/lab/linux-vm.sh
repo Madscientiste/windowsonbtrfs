@@ -7,6 +7,7 @@
 # BTRFS=FILE puts a static btrfs program into that Linux, such as the one of use_btrfs_progs.
 set -euo pipefail
 . "$(dirname "$0")/env.sh"
+tell_trouble
 DISK="${1:?usage: linux-vm.sh DISK.qcow2 SCRIPT [OUT]}"
 [ "$DISK" = prepare ] || SCRIPT="${2:?usage: linux-vm.sh DISK.qcow2 SCRIPT [OUT]}"
 CACHE="$LAB/cache/linux-vm-2"

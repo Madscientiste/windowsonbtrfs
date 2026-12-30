@@ -61,6 +61,9 @@ def ppm_to_png(ppm, png):
 def main():
     path, action = sys.argv[1], sys.argv[2]
     f = connect(path)
+    # QEMU pauses a VM for a full disk only. Windows gets every other error, those of fail-writes included.
+    if action in ("quit", "screenshot") and cmd(f, "query-status")["status"] == "io-error":
+        print("No space left on device: QEMU paused the VM", flush=True)
     if action == "screenshot":
         with tempfile.TemporaryDirectory() as d:
             ppm = os.path.join(d, "screen.ppm")

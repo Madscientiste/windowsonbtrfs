@@ -6,6 +6,7 @@
 #           disk.qcow2 stays, so one recording can be cut in many places.
 set -euo pipefail
 . "$(dirname "$0")/env.sh"
+tell_trouble
 RUN="${1:?usage: lose-writes.sh RUNDIR [SEED [ENTRY]]}"
 SEED="${2:-1}"
 NEW="$RUN/cut-${3:-end}.qcow2"

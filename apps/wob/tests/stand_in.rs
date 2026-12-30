@@ -309,6 +309,8 @@ fn trouble_in_any_log_of_a_run_is_no_proof() {
         ("cut-1/check.txt", "error: QEMU did not show the partition"),
         ("cut-1/linux.txt", "error: QEMU exit 137"),
         ("cut-1/linux.txt", "error: QEMU exit 124"),
+        ("vm.log", "qemu-system-x86_64: terminating on signal 15"),
+        ("vm.log", "error: the lab itself failed at: qemu-img"),
         ("check.txt", "check-disk.sh: line 47: 4242 Killed btrfs"),
         ("result-cut-1.txt", "the cut itself failed, see lost.txt"),
     ] {
@@ -324,6 +326,18 @@ fn trouble_in_any_log_of_a_run_is_no_proof() {
             "{text}"
         );
     }
+}
+
+#[test]
+fn the_old_driver_comes_from_this_branch() {
+    let repository = Repository::new();
+    repository.git(&["switch", "-qc", "other"]);
+    repository.git(COMMIT);
+    repository.git(&["switch", "-q", "-"]);
+    repository.write("system/driver/driver.c", "good\n");
+    let (code, text) = repository.wob(&["prove", "fix", "--before", "other"]);
+    assert_eq!(code, Some(2), "{text}");
+    assert!(text.contains("is not in your branch"), "{text}");
 }
 
 #[test]

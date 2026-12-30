@@ -18,8 +18,9 @@ cargo wob vm list
 **A driver fix:** `wob prove TEST...` runs tests on the old driver and on yours, side by side. The old one is from the
 commit where your branch left `origin/main`. A test is proven when it fails on the old driver and passes on yours, and
 on NTFS too with `--ntfs`. When it passes on both, it "proves nothing". A run that ends without a clear answer, such as
-at the time limit of the VM, is "unclear". A full disk can pause the VM. A test that then stops the VM itself still says
-FAIL. For a bug that comes at random, `--times 5` runs each test 5 times on each side.
+on a full disk or at the time limit of the VM, is "unclear". One exception: QEMU never pauses a VM for an error of an
+NVMe disk. On a full disk, `failing-disk` can therefore still say `FAIL`, and that counts as a failure of the driver. For
+a bug that comes at random, `--times 5` runs each test 5 times on each side.
 
 **When 4 VMs run already:** a test waits for its turn, because more VMs at once make tests fail for no real reason. VMs
 that were started without `wob` count too. The first in line gets the next free place.

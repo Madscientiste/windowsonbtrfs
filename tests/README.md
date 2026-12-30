@@ -192,6 +192,8 @@ with `KEEP=1` to look at the disks. A test makes small disks on top of a base VM
   the functions that use it, and compare them with an inventory. A new file must never get "NTFS".
 - **`lab-builds/test.sh`:** checks that `tools/lab/update-driver.sh` gives each named build its own VM, and only
   replaces a VM that the same name made. A small stand-in takes the place of Windows.
+- **`lab-trouble/test.sh`:** kills the programs that the lab scripts use, such as QEMU and `btrfs check`. Each script must
+  say so in words that `wob prove` knows. Small stand-ins take their place.
 - **`sysmain/job`:** lists volumes the way SysMain does, and C: must be in the list. Windows must show C:
   once, as a started device. SysMain must run after two boots and after 5 restarts. It fails without
   former patch 41, which makes the boot volume a device that Windows knows.

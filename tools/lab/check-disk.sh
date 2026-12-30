@@ -6,6 +6,7 @@
 # QEMU shows the partition as a plain file through FUSE, so this needs no root and no space.
 set -euo pipefail
 . "$(dirname "$0")/env.sh"
+tell_trouble
 use_btrfs_progs
 DISK="${1:?usage: check-disk.sh DISK.qcow2 [COMMAND [ARG]...]}"
 shift
@@ -32,4 +33,7 @@ done
 CHECK="$LAB/tools/btrfs-progs-lab/btrfs" # from tools/lab/btrfs-progs/build.sh
 [ -x "$CHECK" ] || CHECK=btrfs
 [ $# -gt 0 ] || set -- "$CHECK" check --readonly --check-data-csum {}
-"${@//\{\}/$TMP/windows}" 2>&1
+code=0
+"${@//\{\}/$TMP/windows}" 2>&1 || code=$?
+kill -0 "$DAEMON" 2>/dev/null || die "QEMU did not show the partition until the end"
+exit "$code"

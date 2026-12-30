@@ -25,6 +25,7 @@
 set -euo pipefail
 
 . "$(dirname "$0")/env.sh"
+tell_trouble
 VNC="${VNC:-1}"
 JOB_MB=256
 
@@ -209,7 +210,8 @@ boot_run() {
 }
 
 cmd_shot() {
-    python3 -I "$ROOT/tools/lab/qmp.py" "${1:?dir}/qmp.sock" screenshot "${2:?out.png}"
+    python3 -I "$ROOT/tools/lab/qmp.py" "${1:?dir}/qmp.sock" screenshot "${2:?out.png}" ||
+        die "no screenshot of $1"
 }
 
 case "${1:-}" in
