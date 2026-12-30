@@ -60,6 +60,18 @@ impl Theme {
         self.paint(text, Style::new().cyan().bold())
     }
 
+    pub fn fg(&self, text: &str, color: Color) -> String {
+        self.paint(text, Style::new().fg(color))
+    }
+
+    pub fn fg_bold(&self, text: &str, color: Color) -> String {
+        self.paint(text, Style::new().fg(color).bold())
+    }
+
+    pub fn rail(&self, color: Option<Color>) -> String {
+        color.map_or_else(|| self.dim("│"), |c| self.fg("│", c))
+    }
+
     /// Status word on a coloured pill, or bracketed in `NO_COLOR` mode with the same width.
     pub fn badge(&self, badge: Badge) -> String {
         let (word, fg, bg) = match badge {
@@ -84,11 +96,21 @@ impl Theme {
     }
 
     pub fn leader_line(&self, left: &str, right: &str) -> String {
+        self.spread_line(left, right, Some('.'))
+    }
+
+    pub fn spread(&self, left: &str, right: &str) -> String {
+        self.spread_line(left, right, None)
+    }
+
+    fn spread_line(&self, left: &str, right: &str, fill: Option<char>) -> String {
         let lw = measure_text_width(left);
         let rw = measure_text_width(right);
         let budget = self.line_width();
-        if lw + rw + 4 <= budget {
-            let dots = ".".repeat(budget - lw - rw - 2);
+        if let Some(ch) = fill
+            && lw + rw + 4 <= budget
+        {
+            let dots = ch.to_string().repeat(budget - lw - rw - 2);
             return format!("{left} {} {right}", self.dim(&dots));
         }
         if lw + rw + 2 <= budget {

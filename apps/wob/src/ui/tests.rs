@@ -114,3 +114,141 @@ fn json_keeps_event_names_and_adds_task_and_rerun() {
     assert_eq!(fin["log"], ".lab/logs/boot.log");
     assert_eq!(fin["rerun"], "wob test boot --mine");
 }
+
+fn render_running(theme: Theme) -> String {
+    let ui = Rich::captured(theme);
+    for (task, seconds) in [("test boot", 14), ("test data-drive", 31)] {
+        ui.emit(&Event::Started { task });
+        ui.emit(&Event::Finished {
+            task,
+            ok: true,
+            seconds,
+            log: ".lab/logs/ok.log",
+            rerun: None,
+        });
+    }
+    for (task, secs, lines) in [
+        (
+            "test defender",
+            19,
+            &[
+                "copying eicar-test.com to C:\\scan-test",
+                "waiting for Windows Defender scan result",
+            ][..],
+        ),
+        (
+            "test power-cut",
+            41,
+            &[
+                "cut 6 of 10: restarting VM after power loss",
+                "checking btrfs tree and 12 saved file hashes",
+            ],
+        ),
+        (
+            "build driver",
+            8,
+            &["[14/42] Building C object src/btrfs.c.obj"],
+        ),
+    ] {
+        ui.emit(&Event::Started { task });
+        for line in lines {
+            ui.emit(&Event::Output { task, line });
+        }
+        ui.set_elapsed(task, secs);
+    }
+    ui.snapshot()
+}
+
+fn render_failure_and_summary(theme: Theme) -> String {
+    let ui = Rich::captured(theme);
+    ui.emit(&Event::Started { task: "test boot" });
+    ui.emit(&Event::Finished {
+        task: "test boot",
+        ok: true,
+        seconds: 14,
+        log: ".lab/logs/boot.log",
+        rerun: Some("wob test boot --mine"),
+    });
+    ui.emit(&Event::Started {
+        task: "test power-cut",
+    });
+    for line in [
+        "starting VM win11-btrfs-wob-e5f60718 on VNC :3",
+        "cut 4 of 10: power cut during write",
+        "checking 12 saved files on C:\\test",
+        "error: FAIL: file hash mismatch after cut 4",
+        "expected sha256 9f84a2c1, got 00000000",
+        "leaving logs in .lab/runs/1735581024-3-test-power-cut",
+    ] {
+        ui.emit(&Event::Output {
+            task: "test power-cut",
+            line,
+        });
+    }
+    ui.emit(&Event::Finished {
+        task: "test power-cut",
+        ok: false,
+        seconds: 48,
+        log: ".lab/logs/1735581024-3-test-power-cut.log",
+        rerun: Some("wob test power-cut --mine -- 10"),
+    });
+    ui.emit(&Event::Started {
+        task: "test data-drive",
+    });
+    ui.emit(&Event::Finished {
+        task: "test data-drive",
+        ok: true,
+        seconds: 31,
+        log: ".lab/logs/data.log",
+        rerun: Some("wob test data-drive --mine"),
+    });
+    ui.emit(&Event::Skipped {
+        task: "test hive-log",
+        reason: "needs DISK.qcow2",
+    });
+    ui.emit(&Event::Summary {
+        ok: false,
+        message: "2 passed, 1 failed: power-cut",
+    });
+    ui.snapshot()
+}
+
+#[test]
+fn running_failure_and_summary_fit_60_and_120_columns() {
+    for width in [60, 120] {
+        let run = render_running(Theme::new(width, false));
+        assert_fits(&run, width);
+        assert!(run.contains("[PASS]  test boot") && run.contains("test defender"));
+        let fail = render_failure_and_summary(Theme::new(width, false));
+        assert_fits(&fail, width);
+        assert!(
+            !fail.contains(".lab/logs/boot.log"),
+            "success stays one line"
+        );
+        assert!(fail.contains("[FAIL]  test power-cut"));
+        assert!(fail.contains("FAIL: file hash mismatch after cut 4"));
+        assert!(fail.contains("wob test power-cut --mine -- 10"));
+        assert!(fail.contains("2 passed, 1 failed, 1 skipped"));
+    }
+}
+
+#[test]
+#[ignore]
+fn dump_screens() {
+    let dir = std::env::var("WOB_DUMP_DIR").expect("set WOB_DUMP_DIR");
+    std::fs::create_dir_all(&dir).unwrap();
+    type Screen = (&'static str, fn(Theme) -> String);
+    let screens: [Screen; 3] = [
+        ("03-test-list", render_test_list),
+        ("04-running-parallel", render_running),
+        ("05-failure-and-summary", render_failure_and_summary),
+    ];
+    for (name, render) in screens {
+        for (tag, width) in [("wide", 100), ("narrow", 60)] {
+            let ansi = render(Theme::new(width, true));
+            std::fs::write(format!("{dir}/{name}-{tag}.ansi"), ansi).unwrap();
+        }
+        let nocolor = render(Theme::new(100, false));
+        std::fs::write(format!("{dir}/{name}-nocolor.ansi"), nocolor).unwrap();
+    }
+}
