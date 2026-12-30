@@ -42,7 +42,8 @@ The exit code is 0 when there is a report, also about a crash. It is 2 when no l
 ## What it can't tell
 
 - **The driver behind a crash:** Windows writes the code of a blue screen in its log, but not the name of the driver.
-- **A freeze or a power loss:** both leave the same trace, so the answer says that it is not sure.
+- **A blue screen on btrfs:** Windows can't save its code there. It leaves the same trace as a freeze or a power loss, so
+  the answer says that it is not sure.
 - **A snapshot:** its events are in the snapshot, not in the normal Windows.
 
 ## Your private data
