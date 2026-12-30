@@ -48,6 +48,8 @@ The exit code is 0 when there is a report, also about a crash. It is 2 when no l
   the answer says that it is not sure.
 - **A snapshot:** its events are in the snapshot, not in the normal Windows. Inside a snapshot, it is the other way round.
 - **The exact time of a crash:** the logs only have the last event before it. So the answer says "some time after 18:12".
+- **A shutdown that hangs at the very end:** Windows writes its last word before it closes the drive. When Windows is off,
+  only its next start can tell if the shutdown finished.
 - **A start without the boot loader's log:** only that log knows a start that never reached Windows. Without it, the
   answer is `UNCLEAR`, even when all the rest is good.
 

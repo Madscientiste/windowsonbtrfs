@@ -65,23 +65,6 @@ fn a_loader_that_did_not_finish() {
 }
 
 #[test]
-fn ends_that_are_no_failure_or_not_known() {
-    let report = loader_answer("log pauses here: the block is full");
-    assert_eq!(
-        report.answer,
-        "The last start stopped in the boot loader, but its log does not say where."
-    );
-    assert!(!report.sure);
-    let report = loader_answer(DONE);
-    assert!(
-        report.answer.starts_with(
-            "Our boot loader started Windows on 30 December at 19:40, but Windows wrote"
-        )
-    );
-    assert!(!report.sure);
-}
-
-#[test]
 fn a_crash_is_told_after_windows_runs_again() {
     let report = made(vec![], after("126", "0"), true);
     assert_eq!(
@@ -136,14 +119,16 @@ fn without_the_loaders_log_nothing_is_called_good() {
     let no_other = vec![loader(7, "14:20:02", DONE)];
     let menu = vec![
         loader(1, "14:03:21", DONE),
-        loader(3, "15:02:00", "left the menu"),
+        loader(3, "14:10:00", "left the menu"),
     ];
+    let menu_then_windows = [menu.clone(), vec![loader(4, "14:20:02", DONE)]].concat();
     for (log, events, running) in [
         (vec![], two(), true),
         (vec![], good_start(), false),
         (gap, two(), true),
         (no_other, two(), true),
         (menu, good_start(), false),
+        (menu_then_windows, two(), true),
     ] {
         let help = log.is_empty();
         let starts = put_together(log, events, running);
@@ -162,6 +147,23 @@ fn without_the_loaders_log_nothing_is_called_good() {
             assert_eq!(note.contains("--boot-log FILE"), help);
         }
     }
+}
+
+/// Windows writes its last word before the drive is closed, so it can still hang after that.
+#[test]
+fn the_last_shutdown_of_a_windows_that_is_off_is_only_what_it_wrote() {
+    let one = || vec![loader(1, "14:03:21", DONE)];
+    let report = made(one(), good_start(), false);
+    let text = "Windows wrote on 30 December at 14:10 that it shuts down. Only its next start can tell if that finished.";
+    assert_eq!(report.answer, text);
+    assert!(report.sure && report.outcome == Outcome::Good);
+    assert_eq!(
+        report.starts[0].short,
+        "Windows wrote at 14:10 that it shuts down"
+    );
+    let sleep = event("13:10:00", POWER, 42, &[("TargetState", "5")]);
+    let report = made(one(), [begin("13:03:30"), vec![sleep]].concat(), false);
+    assert_eq!(report.answer, text.replace("shuts down", "hibernates"));
 }
 
 #[test]
@@ -213,6 +215,32 @@ fn inside_a_snapshot_the_start_before_was_in_the_normal_windows() {
 }
 
 #[test]
+fn after_a_visit_to_a_snapshot_its_end_is_not_known() {
+    let mut log = vec![loader(1, "14:03:21", DONE), loader(2, "14:15:00", DONE)];
+    log[1].choice = Some("snapshot 257".into());
+    log.push(loader(3, "14:20:02", DONE));
+    let report = made(log, [good_start(), begin("13:20:10")].concat(), true);
+    assert!(!report.sure && report.outcome == Outcome::Unknown);
+    assert!(
+        report.answer.contains("14:15 opened a snapshot"),
+        "{report:?}"
+    );
+}
+
+#[test]
+fn a_freeze_is_told_when_the_computer_has_no_clock() {
+    let mut log = vec![
+        loader(1, "14:03:21", DONE),
+        loader(2, "14:15:00", "linking files"),
+        loader(3, "14:20:02", DONE),
+    ];
+    log.iter_mut().for_each(|start| start.time = None);
+    let report = made(log, [good_start(), begin("13:20:10")].concat(), true);
+    let text = "This start stopped in the boot loader, at the step: linking files.";
+    assert_eq!(report.answer, format!("{text} {RUNS}"));
+}
+
+#[test]
 fn a_time_in_summer_has_its_own_zone() {
     let mut summer = begin("13:03:30");
     for event in &mut summer {
@@ -258,7 +286,7 @@ fn a_visit_to_the_menu_does_not_hide_the_start_before() {
     let report = made(vec![one.clone(), menu(2)], good_start(), false);
     assert_eq!(
         report.answer,
-        "The start on 30 December at 14:03 went well, and Windows shut down on 30 December at 14:10. \
+        "Windows wrote on 30 December at 14:10 that it shuts down. Only its next start can tell if that finished. \
          The last start ended in the boot menu. That is no failure."
     );
     assert!(report.sure && report.outcome == Outcome::Good);
@@ -372,21 +400,6 @@ fn what_changed_since_the_last_good_start() {
 }
 
 #[test]
-fn one_chosen_start_and_no_start_at_all() {
-    let starts = put_together(vec![], [good_start(), begin("13:20:10")].concat(), true);
-    let report = |starts, ago| report(starts, vec![], ago, &TimeZone::UTC, &Private::default());
-    let first = report(&starts, Some(1));
-    assert_eq!(
-        first.answer,
-        "The start on 30 December at 13:03 went well, and Windows shut down on 30 December at 13:10."
-    );
-    assert_eq!(
-        report(&[], None).answer,
-        "We found no start of this computer in the logs."
-    );
-}
-
-#[test]
 fn nothing_personal_is_in_the_report() {
     let secrets = [
         "marie",
@@ -456,4 +469,36 @@ fn nothing_personal_is_in_the_report() {
     for secret in secrets {
         assert!(!json.contains(secret), "{secret} is in {json}");
     }
+}
+
+#[test]
+fn ends_that_are_no_failure_or_not_known() {
+    let report = loader_answer("log pauses here: the block is full");
+    assert_eq!(
+        report.answer,
+        "The last start stopped in the boot loader, but its log does not say where."
+    );
+    assert!(!report.sure);
+    let report = loader_answer(DONE);
+    assert!(
+        report.answer.starts_with(
+            "Our boot loader started Windows on 30 December at 19:40, but Windows wrote"
+        )
+    );
+    assert!(!report.sure);
+}
+
+#[test]
+fn one_chosen_start_and_no_start_at_all() {
+    let starts = put_together(vec![], [good_start(), begin("13:20:10")].concat(), true);
+    let report = |starts, ago| report(starts, vec![], ago, &TimeZone::UTC, &Private::default());
+    let first = report(&starts, Some(1));
+    assert_eq!(
+        first.answer,
+        "The start on 30 December at 13:03 went well, and Windows shut down on 30 December at 13:10."
+    );
+    assert_eq!(
+        report(&[], None).answer,
+        "We found no start of this computer in the logs."
+    );
 }

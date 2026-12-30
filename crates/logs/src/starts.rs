@@ -3,7 +3,7 @@
 use jiff::{Timestamp, ToSpan, civil::DateTime, tz::TimeZone};
 
 use crate::{
-    boot_log::{LoaderEnd, LoaderStart},
+    boot_log::{BootLog, LoaderEnd, LoaderStart},
     event::Event,
 };
 
@@ -75,8 +75,10 @@ pub struct Crash {
 
 /// `running` says that the events come from the Windows that runs now.
 /// The oldest start comes first.
-pub fn put_together(loader: Vec<LoaderStart>, events: Vec<Event>, running: bool) -> Vec<Start> {
-    let mut starts = merge(loader, windows_starts(events), running);
+pub fn put_together(log: BootLog, events: Vec<Event>, running: bool) -> Vec<Start> {
+    // When the newest start of the loader is not readable, the one before it is not from the Windows that runs now.
+    let same_newest = running && !log.newest_damaged;
+    let mut starts = merge(log.starts, windows_starts(events), same_newest);
     set_times(&mut starts);
     let oldest_clock = starts.iter().find_map(|s| s.windows.as_ref()?.clock);
     let last = starts.iter().rposition(|s| s.windows.is_some());
@@ -243,10 +245,10 @@ fn clock(event: &Event) -> Option<DateTime> {
     event.get("EfiTime")?.trim_end_matches('Z').parse().ok()
 }
 
-fn merge(loader: Vec<LoaderStart>, windows: Vec<WindowsStart>, running: bool) -> Vec<Start> {
+fn merge(loader: Vec<LoaderStart>, windows: Vec<WindowsStart>, same_newest: bool) -> Vec<Start> {
     let mut partner = vec![None; loader.len()];
     for (w, start) in windows.iter().enumerate() {
-        let newest = |l: usize| running && w + 1 == windows.len() && l + 1 == loader.len();
+        let newest = |l: usize| same_newest && w + 1 == windows.len() && l + 1 == loader.len();
         let mut fits = (0..loader.len())
             .filter(|&l| partner[l].is_none() && same_start(&loader[l], start, newest(l)));
         if let Some(l) = fits.next_back() {
@@ -258,7 +260,14 @@ fn merge(loader: Vec<LoaderStart>, windows: Vec<WindowsStart>, running: bool) ->
     for (l, loader) in loader.into_iter().enumerate() {
         let is_before = |w: usize, start: &WindowsStart| match partner[l] {
             Some(partner) => w <= partner,
-            None => start.clock.is_none() || start.clock < loader.time,
+            // The clock can go back one or two hours after Linux ran, so the pairs count more than the time.
+            None => {
+                !partner[l + 1..].contains(&Some(w))
+                    && match loader.time {
+                        Some(_) => start.clock.is_none() || start.clock < loader.time,
+                        None => loader.end() != LoaderEnd::HandedOver,
+                    }
+            }
         };
         let mut own = None;
         while let Some((w, start)) = windows.next_if(|(w, start)| is_before(*w, start)) {
