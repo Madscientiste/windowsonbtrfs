@@ -89,6 +89,7 @@ Each step is written before it begins. So the last step of a block tells how the
 | `waiting for a choice` | The computer went off in the menu. That is no failure. |
 | `left the menu` | Somebody left the menu without starting Windows. That is no failure. |
 | `starting the older boot loader` | Somebody chose the older loader in the menu. That one writes its own block, if it has a log. |
+| `the older boot loader did not start Windows` | The firmware refused the older loader, or that loader came back. An `error` line may say why. |
 | `log pauses here: ...` | Writing was too slow, or the block was full. The loader then only writes its last step. That one did not come, so the start ended later, and we don't know where. |
 | `still busy with: ...` | The loader froze. The text names the file. |
 | `stopped: ...` | The loader gave up, and the text says why. |
