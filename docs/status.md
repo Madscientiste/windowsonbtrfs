@@ -39,7 +39,8 @@ All of this was tested on Windows 11, in [virtual machines](#test-machines). Sin
 - **Windows' own parts:** Notepad, Calculator, the Store, and optional features such as Telnet.
 - **Low memory:** Windows works through a long shortage, with its page file on btrfs.
 - **Resizing `C:`:** [`wob-resize`](../apps/resize/README.md) shrinks and grows it.
-- **After a crash or a freeze:** [`wob-logs`](../apps/logs/README.md) says how the last start went, in Windows or from Linux.
+- **After a crash or a freeze:** [`wob-logs`](../apps/logs/README.md) says how the last start went. It
+  works in Windows, and from Linux when Windows does not start.
 
 **Share with Linux**
 
