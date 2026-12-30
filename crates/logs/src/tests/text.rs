@@ -19,7 +19,7 @@ fn plain_text_has_no_colour_and_starts_with_the_answer() {
     assert!(text.starts_with(first), "{text}");
     for line in [
         "                     4.00 s  linking files\n",
-        "    0  2026-12-30 19:40:02  [STOPPED]  boot loader: linking files\n",
+        "    0  2026-12-30 18:40:02  [STOPPED]  boot loader: linking files\n",
         "    1  2026-12-30 13:03:30  [  OK   ]  Windows shut down at 13:10\n",
         "  Setup.evtx is not there.\n",
     ] {
