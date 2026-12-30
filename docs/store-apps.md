@@ -42,4 +42,6 @@ It checks each flagged package against the hashes in its `AppxBlockMap.xml`, and
 Then it asks the Store for updates and waits for them. In a test with 46 flagged packages and one file changed on
 purpose, it took 40 minutes. It cleared 45, and kept the flag of the changed one. The Store installed 44 updates, which
 also replaced that one, and no package stayed flagged. Notepad, Calculator and the Store started.
-Windows Terminal still doesn't, for another reason: a filter of Windows refuses btrfs. Without internet, the flags are cleared, but an app may still refuse to start.
+Windows Terminal still doesn't, for another reason: a filter of Windows refuses btrfs.
+
+Without internet, the flags are cleared, but an app may still refuse to start.
