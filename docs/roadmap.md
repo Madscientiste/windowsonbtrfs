@@ -24,9 +24,10 @@ causes it, stopping is safe enough for now, and this comes later:
 
 ## Snapshots on another disk or in the cloud
 
-For now, `C:` keeps its [last 7 daily snapshots](requirements.md). They undo a bad update, but they are on the same
+The first version will keep the [last 7 daily snapshots](requirements.md). They undo a bad update, but they are on the same
 disk, so they are lost with it. Later, the user chooses in a setting how many stay. The setting also sends them to
-another disk or to cloud storage, and gives an easy way to restore from there.
+another disk or to cloud storage, and gives an easy way to restore from there. [The new
+driver](architecture.md#what-we-decided) leaves out sending a snapshot, so these copies need their own design first.
 
 ## Sharing files between Linux and Windows
 

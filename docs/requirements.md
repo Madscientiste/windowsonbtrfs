@@ -1,6 +1,6 @@
 # Requirements
 
-**Proposed on 30 December 2026.** Shaade approved the [architecture](architecture.md), but not this page yet. [Three
+**Proposed on 30 December 2026.** Shaade approved the [architecture](architecture.md), but not this page yet. [Two
 decisions](#open-decisions-for-shaade) at the end are still open.
 
 This page says what a person must see before we call "Windows on btrfs" ready, and which test proves it. What works
@@ -58,7 +58,7 @@ Microsoft. The [roadmap](roadmap.md) says which of them may come later.
 
 | You see | Proof |
 | --- | --- |
-| **12. A snapshot exists before anything risky happens.** You install a bad update, pick yesterday in the boot menu, and work again. One snapshot a day, and one before each new driver. The last 7 daily ones stay | `snapshot` for going back. Missing: the automatic snapshot |
+| **12. A snapshot exists before anything risky happens.** You install a bad update, pick yesterday in the boot menu, and work again. One snapshot a day, and one before each new driver. The last 7 daily ones stay. Not decided yet: how many of those before a driver stay, and what happens when the disk is almost full | `snapshot` for going back. Missing: the automatic snapshot |
 | **13. You can repair Windows and keep today's work** | Missing |
 | **14. The USB stick can rescue a Windows that no longer starts** | Missing: break the boot files, start the stick, reach the desktop |
 
@@ -82,7 +82,7 @@ Microsoft. The [roadmap](roadmap.md) says which of them may come later.
 Each milestone ends with something that a command or a filled list can show. Several can run at the same time.
 
 1. **One driver passes everything.** *End:* the layers `quick`, `features` and `damage` pass on the same commit.
-2. **Tests need less space and time.** *End:* those of the [first four tools](test-tools.md) that Shaade allows work,
+2. **Tests need less space and time.** *End:* the [first three tools](test-tools.md) work,
    and the lab stays under 90 GB.
 3. **The laptop works every day:** 2, 4, 5 and 15. *End:* a list in the repository, with a date for each line. Only
    Shaade can fill it.
@@ -118,11 +118,3 @@ also at night. The risk is a bad merge that nobody sees for a while.
 **May an agent merge there, after a fresh review and the right tests?** *Recommendation:* yes for the milestones 1, 2
 and 4, which change nothing on a real computer. It stays no for the installer's disk code, the format on the disk, and
 everything for the laptop. A yes needs its own change to `CONTRIBUTING.md`.
-
-### May we replace the shared base VMs with compressed copies?
-
-All agents share the base VMs of the lab, and nobody may change one that another agent made. Compressing them saves
-about 16 GB of our 120 GB. It replaces each one once, while nobody uses it.
-
-**May we do that once?** *Recommendation:* yes, when [the experiment](test-tools.md#three-experiments-first) works.
-The old file goes only after the new one starts Windows.
