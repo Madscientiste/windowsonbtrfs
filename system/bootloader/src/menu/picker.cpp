@@ -8,6 +8,7 @@
 #include "misc.h"
 #include "x86.h"
 #include "print.h"
+#include "start/bootlog.h"
 
 extern void* framebuffer;
 extern EFI_GRAPHICS_OUTPUT_MODE_INFORMATION gop_info;
@@ -399,6 +400,9 @@ static void draw(const page& p, const boot_option* options, float enter, float r
     fade = enter;
 
     text(p.snapshots ? "Snapshots" : "Choose an operating system", left, (title + 20) * unit, 40, WHITE, true);
+
+    if (!p.snapshots)
+        text(bootlog_trouble(), left, (title - 34) * unit, 18, SOFT, false, column / unit);
 
     clip_top = px(p.top - 1);
     clip_bottom = px(p.top + p.room + 1);

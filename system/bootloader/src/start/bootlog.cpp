@@ -27,6 +27,7 @@ static EFI_FILE_HANDLE file;
 static EFI_EVENT watch;
 static uint64_t began, ticks_per_ms, spent;
 static unsigned int writes, errors;
+static char trouble[255];        // print_string takes no more
 
 static bool put_at(uint64_t pos, const void* data, size_t size) {
     UINTN done = size;
@@ -127,6 +128,68 @@ static uint64_t block_number(const char* s, size_t place) {
         n = (n * 10) + *s - '0';
     }
     return !memcmp(s, end, sizeof(end) - 1) && n % BLOCKS == place ? n : 0;
+}
+
+// The text of the last step in a block, or an empty one.
+static std::string_view last_step(const char* s) {
+    std::string_view last;
+
+    for (const char *end, *stop = s + BLOCK; s < stop; s = end + 1) {
+        for (end = s; end < stop && *end != '\n'; end++) {
+        }
+
+        std::string_view line(s, end - s);
+        size_t at = line.find(" s  ");
+
+        if (line.starts_with(" ") && at != line.npos && line[at - 1] >= '0' && line[at - 1] <= '9')
+            last = {line.data() + at + 4, line.size() - at - 4};
+    }
+    return last;
+}
+
+static bool failed(std::string_view last) {
+    // In the menu, a person can turn the computer off. After a pause of the log, nobody knows what came.
+    for (std::string_view fine : {"handed over to Windows", "waiting for a choice", "left the menu", "log pauses here",
+                                  "starting the older boot loader"}) {
+        if (last.starts_with(fine))
+            return false;
+    }
+    return !last.empty();
+}
+
+static void look_back(const char* all, uint64_t newest) {
+    std::string_view last = last_step(&all[(newest % BLOCKS) * BLOCK]);
+    unsigned int count = 0;
+    char* p;
+
+    for (uint64_t n = newest; n > 0 && count < BLOCKS; n--, count++) {
+        const char* s = &all[(n % BLOCKS) * BLOCK];
+
+        if (block_number(s, n % BLOCKS) != n || !failed(last_step(s)))
+            break;
+    }
+    if (count == 0)
+        return;
+    p = stpcpy(trouble, "The last ");
+    if (count > 1)
+        p = stpcpy(dec_to_str(p, count), " starts stopped before Windows, the last one ");
+    else
+        p = stpcpy(p, "start stopped before Windows ");
+    if (last.starts_with("stopped: ")) {
+        p = stpcpy(p, "with this message: ");
+        last.remove_prefix(9);
+    } else
+        p = stpcpy(p, "at this step: ");
+    if (last.starts_with("still busy with: "))
+        last.remove_prefix(17);
+    while (last.size() > 140 || last.ends_with(".") || last.ends_with(" "))
+        last.remove_suffix(1);
+    memcpy(p, last.data(), last.size());
+    stpcpy(p + last.size(), ".");
+}
+
+const char* bootlog_trouble() {
+    return trouble;
 }
 
 static void add(std::string_view s) {
@@ -257,6 +320,8 @@ void bootlog_open() {
         if (n > newest)
             newest = n;
     }
+    if (good)
+        look_back(all, newest);
     bs->FreePool(all);
     if (!good || newest >= MOST_NUMBER) {
         close_file();

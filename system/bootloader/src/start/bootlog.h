@@ -7,6 +7,8 @@
 
 // Finds the log, or makes it. It writes nothing about this start yet.
 void bootlog_open();
+// One sentence for the menu when the last start never got to its hand-over, or an empty text.
+const char* bootlog_trouble();
 // Writes what the loader does next, with all facts since the last step.
 void bootlog_step(std::string_view what);
 // The same for a long step without disk access. If it takes over 3 seconds, the log also gets boot_step's last text.

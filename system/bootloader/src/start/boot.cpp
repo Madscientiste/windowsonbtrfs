@@ -28,6 +28,7 @@
 #include "reg.h"
 #include "fault.h"
 #include "bootlog.h"
+#include "spare.h"
 #include "peload.h"
 #include "misc.h"
 #include "win.h"
@@ -4862,8 +4863,8 @@ static EFI_STATUS change_stack(EFI_BOOT_SERVICES* bs, EFI_HANDLE image_handle, c
     return EFI_SUCCESS;
 }
 
-static EFI_STATUS create_file_device_path(EFI_BOOT_SERVICES* bs, EFI_DEVICE_PATH* fs, const wchar_t* path,
-                                          EFI_DEVICE_PATH_PROTOCOL** pdp) {
+EFI_STATUS create_file_device_path(EFI_BOOT_SERVICES* bs, EFI_DEVICE_PATH* fs, const wchar_t* path,
+                                   EFI_DEVICE_PATH_PROTOCOL** pdp) {
     EFI_STATUS Status;
     size_t path_len, fslen, fplen;
     FILEPATH_DEVICE_PATH* fp;
@@ -6167,6 +6168,7 @@ end:
 end2:
     reg_unregister();
     bootlog_end("stopped: the boot loader gave up");
+    start_chosen_spare();
 
     return Status;
 }
