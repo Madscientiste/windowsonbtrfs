@@ -83,7 +83,8 @@ places:
 The step `prepare` is above `ntfs-compat`, so it calls it directly before a change. A function that is called with locks
 held never takes the disk's lock.
 
-The undo note is always there before the change. For a name that is made or moved, both go in the same hold of the lock.
+For a change through a handle, such as a write, the old state and its undo note are there before the change. For a name
+that is made or moved, the note is prepared before and written right after, in the same hold of the lock.
 
 **[Why `ntfs-compat` is a folder of its own](decisions/2026-12-30-ntfs-compat.md),** and what may go in it.
 
