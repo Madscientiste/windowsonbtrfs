@@ -7479,6 +7479,7 @@ NTSTATUS flush_disk_caches(device_extension* Vcb) {
                         IoFreeIrp(context.stripes[i].Irp);
                 }
 
+                ExFreePool(context.stripes);
                 return STATUS_INSUFFICIENT_RESOURCES;
             }
 
@@ -7508,6 +7509,10 @@ NTSTATUS flush_disk_caches(device_extension* Vcb) {
     }
 
     ExFreePool(context.stripes);
+
+    // The disk may have dropped what it held, and then say yes to the next flush. So its first no is final.
+    if (!NT_SUCCESS(Status))
+        write_failed(Vcb, Status);
 
     return Status;
 }
@@ -8458,7 +8463,11 @@ end:
 void write_failed(device_extension* Vcb, NTSTATUS Status) {
     ERR("write failed with %08lx, dropping into readonly mode\n", Status);
     Vcb->readonly = true;
-    FsRtlNotifyVolumeEvent(Vcb->root_file, FSRTL_VOLUME_FORCED_CLOSED);
+
+    if (!Vcb->failed) {
+        Vcb->failed = true;
+        FsRtlNotifyVolumeEvent(Vcb->root_file, FSRTL_VOLUME_FORCED_CLOSED);
+    }
 }
 
 NTSTATUS do_write(device_extension* Vcb, PIRP Irp) {
@@ -8503,8 +8512,8 @@ NTSTATUS do_flush(device_extension* Vcb) {
     if (!nested)
         InterlockedIncrement(&Vcb->commits);
 
-    if (Vcb->need_write && Vcb->readonly) {
-        // An earlier write failed, so these changes never reach the disk.
+    if (Vcb->failed || (Vcb->need_write && Vcb->readonly)) {
+        // An earlier write failed, so some changes never reach the disk.
         Status = STATUS_MEDIA_WRITE_PROTECTED;
     } else if (Vcb->need_write) {
         Status = do_write2(Vcb, &commit, NULL);

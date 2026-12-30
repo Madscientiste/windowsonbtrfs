@@ -866,6 +866,7 @@ typedef struct _device_extension {
     volatile LONG commits;
     NTSTATUS commit_status;
     bool commit_alone;
+    volatile bool failed; // changes were lost, so nothing that is asked now counts as saved
     volatile bool saving; // the disk does not use the trees in memory yet
     volatile LONGLONG writes_fail_since; // 0 while the disk takes our writes
     LIST_ENTRY committing_chunks;
