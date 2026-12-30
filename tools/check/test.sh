@@ -76,7 +76,8 @@ printf 'int old( int a );\n' | tee tests/good/bad.c >"tests/good/n${accent}.c"
 function_named "copy" | tee tests/good/copy-one.c tests/good/copy-two.cpp >tests/good/copy-three.h
 printf 'fn  shout() -> i32 {\n    println!("x");\n    return 1;\n}\n' >>apps/wob/src/main.rs
 printf 'void f(void* t) {\n    auto entry = (IMAGE_IMPORT_DESCRIPTOR*)t;\n}\n' >system/bootloader/src/start/second.cpp
-printf 'void f(void) {\n    write_data_phys(dev, address, data, length);\n}\n' >system/driver/src/windows/writes.c
+mkdir system/driver/src/new-folder
+printf 'void f(void) {\n    write_data_phys(dev, address, data, length);\n}\n' >system/driver/src/new-folder/writes.c
 stage
 check "bad code" 1
 for file in 501.py 501.js 501.hpp long-script; do says "a new long file, $file" "^tests/good/$file: lines is 501, at most 500"; done
@@ -96,7 +97,7 @@ says "rustfmt" '^apps/wob/src/main.rs: rustfmt is'
 says "clippy" 'unneeded `return`'
 says "wob prints outside its screens" '^apps/wob/src/main.rs: rules is'
 says "a second reader of the import table" '^system/bootloader/src/start/second.cpp: rules is'
-says "a new place that writes to the disk" '^system/driver/src/windows/writes.c: rules is'
+says "a new place that writes to the disk" '^system/driver/src/new-folder/writes.c: rules is'
 git reset -q --hard
 
 printf '#!/usr/bin/env bash\necho $1\n' >tests/good/half.sh

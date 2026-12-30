@@ -6,6 +6,8 @@ valid:
   - fn f() { assert!(stdout().is_terminal()); }
   - fn f() { assert!(output.stdout.is_empty()); }
 invalid:
+  - fn f() { ::std::println!("hello"); }
+  - fn f() { let out = ::std::io::stdout(); }
   - fn f() { println!("hello"); }
   - fn f() { eprintln!("hello"); }
   - fn f() { writeln!(std::io::stdout(), "hello"); }

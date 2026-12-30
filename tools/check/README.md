@@ -35,6 +35,8 @@ To run the first one at each commit, turn on the hook once: `git config core.hoo
 
 Each file in `rules/` is one rule and says why it exists. The file with the same name in `rule-tests/` has good and bad code.
 
+The rules catch mistakes. They don't stop a person who wants to get around them.
+
 - **`import-table`:** in the boot loader, only `peload.cpp` reads the import table of a driver.
 - **`disk-write`:** in the driver, only the files that write to the disk today may do it.
 - **`wob-output`:** in `apps/wob`, only `src/ui/` prints.

@@ -9,11 +9,11 @@ rule:
     - kind: macro_invocation
       has:
         field: macro
-        regex: ^(std::)?(print|println|eprint|eprintln|dbg)$
+        regex: ^((::)?std::)?(print|println|eprint|eprintln|dbg)$
     - kind: call_expression
       has:
         field: function
-        regex: ^(\w+::)*(stdout|stderr)$
+        regex: ^(::)?(\w+::)*(stdout|stderr)$
       # Asking whether a person reads along prints nothing.
       not:
         inside: { kind: field_expression, has: { field: field, regex: ^is_terminal$ } }

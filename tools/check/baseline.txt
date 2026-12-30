@@ -68,7 +68,7 @@ system/driver/src/shellext/send.cpp	copied-lines=114 lines=728
 system/driver/src/shellext/volpropsheet.cpp	copied-lines=265 lines=1593
 system/driver/src/shellext/volpropsheet.h	copied-lines=30
 system/driver/src/start/boot.c	lines=550
-system/driver/src/start/btrfs.c	copied-lines=68 lines=6581 rules=1
+system/driver/src/start/btrfs.c	copied-lines=68 lines=6581 rules=4
 system/driver/src/start/registry.c	copied-lines=193 lines=1049
 system/driver/src/start/sleep.c	lines=637
 system/driver/src/tests/create.cpp	copied-lines=208 lines=1623

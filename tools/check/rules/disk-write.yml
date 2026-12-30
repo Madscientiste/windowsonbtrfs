@@ -3,8 +3,14 @@ language: cpp
 severity: error
 message: This file does not write to the disk today. Let one of the files listed in this rule do it.
 note: A write has to wait for sleep, for the disk that comes back, and for read-only mode. Each new place can forget one.
-files: ["system/driver/src/{disk,files,start,windows}/**"]
+files: ["system/driver/src/**"]
 ignores:
+  # Programs of their own, not the driver.
+  - system/driver/src/mkbtrfs/**
+  - system/driver/src/shellext/**
+  - system/driver/src/tests/**
+  - system/driver/src/ubtrfs/**
+  # The files that write today.
   - system/driver/src/disk/balance.c
   - system/driver/src/disk/compress.c
   - system/driver/src/disk/flushthread.c
@@ -21,15 +27,15 @@ rule:
     - kind: call_expression
       has:
         field: function
-        regex: ^(write_data|write_data_complete|write_data_phys|retry_write|do_tree_writes)$
+        regex: ^(write_data|write_data_complete|write_data_phys|retry_write|do_tree_writes|(Zw|Nt)WriteFile)$
     - kind: assignment_expression
       all:
         - has: { field: left, regex: "MajorFunction$" }
-        - has: { field: right, regex: ^IRP_MJ_WRITE$ }
+        - has: { field: right, regex: '^(\(\w+\)\s*)?IRP_MJ_WRITE$' }
     - kind: call_expression
       all:
         - has: { field: function, regex: ^IoBuild(Asynchronous|Synchronous)FsdRequest$ }
-        - has: { field: arguments, has: { kind: identifier, regex: ^IRP_MJ_WRITE$ } }
+        - has: { field: arguments, has: { kind: identifier, regex: ^IRP_MJ_WRITE$, stopBy: end } }
     # This request can erase blocks (TRIM).
     - kind: identifier
       regex: ^IOCTL_STORAGE_MANAGE_DATA_SET_ATTRIBUTES$
