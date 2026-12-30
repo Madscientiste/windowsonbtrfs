@@ -108,5 +108,9 @@ fn run(args: &Args) -> Result<()> {
 }
 
 fn gather(args: &Args) -> Result<Gathered> {
+    #[cfg(windows)]
+    if args.windows.is_none() {
+        return wob_logs::live::read(args.boot_log.as_deref());
+    }
     gather::from_folder(args.windows.as_deref(), args.boot_log.as_deref())
 }

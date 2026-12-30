@@ -141,7 +141,7 @@ impl Gathered {
     }
 
     /// The folders of the users have their names.
-    fn learn_people(&mut self, windows: &Path) {
+    pub(crate) fn learn_people(&mut self, windows: &Path) {
         let users = [
             inside(windows, &["Users"]),
             windows.parent().and_then(|drive| inside(drive, &["Users"])),
@@ -236,5 +236,5 @@ fn vfat_folder(line: &str) -> Option<PathBuf> {
 
 #[cfg(windows)]
 fn boot_partitions() -> Vec<PathBuf> {
-    vec![]
+    crate::live::boot_partition().into_iter().collect()
 }

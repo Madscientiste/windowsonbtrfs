@@ -14,5 +14,9 @@ jiff = "0.2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 
+[target.'cfg(windows)'.dependencies]
+tempfile = "3"
+windows-sys = { version = "0.61", features = ["Win32_System_Registry"] }
+
 [dev-dependencies]
 tempfile = "3"
