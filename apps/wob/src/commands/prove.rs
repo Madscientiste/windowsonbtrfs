@@ -70,6 +70,7 @@ pub fn run(project: &Project, ui: &dyn Ui, args: &ProveArgs) -> Result<bool> {
         lab: project.lab.clone(),
     };
     let tests = choose(&copy, args)?;
+    project.check_vm(&args.vm)?;
     let _base = builds::keep(project, &args.vm)?;
     builds::forget_old(project)?;
     let mut sides = Vec::new();
@@ -87,6 +88,7 @@ pub fn run(project: &Project, ui: &dyn Ui, args: &ProveArgs) -> Result<bool> {
     let ntfs;
     let mut all: Vec<_> = sides.iter().collect();
     if args.ntfs {
+        project.check_vm(NTFS_VM)?;
         let lock = builds::keep(project, NTFS_VM)?;
         ntfs = Side {
             name: "ntfs",

@@ -307,6 +307,9 @@ fn trouble_in_any_log_of_a_run_is_no_proof() {
             "error: QEMU exit 137 (124 means the run timed out)",
         ),
         ("cut-1/check.txt", "error: QEMU did not show the partition"),
+        ("cut-1/linux.txt", "error: QEMU exit 137"),
+        ("cut-1/linux.txt", "error: QEMU exit 124"),
+        ("check.txt", "check-disk.sh: line 47: 4242 Killed btrfs"),
         ("result-cut-1.txt", "the cut itself failed, see lost.txt"),
     ] {
         let repository = Repository::new();

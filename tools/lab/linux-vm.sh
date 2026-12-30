@@ -57,6 +57,6 @@ OUT="${3:-$TMP/out}"
 truncate -s 1G "$OUT"
 timeout "${RUN_TIMEOUT:-3m}" qemu-system-x86_64 -name lab-linux -machine q35,accel=kvm -cpu host -smp 2 -m 1G -display none -no-reboot \
     -kernel "$CACHE/vmlinuz" -initrd "$TMP/initrd" -append "console=ttyS0 loglevel=6 panic=-1" -serial stdio -monitor none -nic none \
-    -drive "file=$DISK,if=virtio,format=qcow2,discard=unmap" -drive "file=$OUT,if=virtio,format=raw" </dev/null | tr -d '\r' | tee "$TMP/text"
+    -drive "file=$DISK,if=virtio,format=qcow2,discard=unmap" -drive "file=$OUT,if=virtio,format=raw" </dev/null | tr -d '\r' | tee "$TMP/text" || die "QEMU exit $?"
 code="$(sed -n 's/^EXIT-CODE //p' "$TMP/text")"
 exit "${code:-99}"
