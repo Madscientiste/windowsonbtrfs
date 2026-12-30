@@ -36,7 +36,7 @@ All of this was tested on Windows 11, in [virtual machines](#test-machines). Sin
 - **Windows Update:** the December 2026 update (KB5143899) installs.
 - **Programs:** Chrome, VS Code, VLC and FL Studio.
 - **WSL 2 and Docker Desktop:** Ubuntu and Docker run, and their files are whole after two restarts.
-- **Windows' own parts:** optional features such as Telnet.
+- **Windows' own parts:** Notepad, Calculator, the Store, and optional features such as Telnet.
 - **Low memory:** Windows works through a long shortage, with its page file on btrfs.
 - **Resizing `C:`:** [`wob-resize`](../apps/resize/README.md) shrinks and grows it.
 
@@ -68,10 +68,11 @@ All of this was tested on Windows 11, in [virtual machines](#test-machines). Sin
 
 **Programs**
 
-- **Built-in apps:** Windows marks many of them as damaged when it installs, such as Notepad, Photos and the Store. They
-  may not start.
+- **Built-in apps installed with an older driver:** Windows marked them as damaged, such as Notepad and the Store.
+  [A script](store-apps.md#packages-installed-with-an-older-driver) repairs them once. A new installation has no such mark.
 - **Search in the taskbar:** it opens and closes at once.
-- **The Claude desktop app:** it doesn't start. It needs a part of Windows that refuses btrfs.
+- **Windows Terminal, Claude and most desktop apps from the Store:** they don't start. Windows keeps their settings apart
+  with a filter, `bindflt`, which accepts only file systems that it knows. Store apps such as Notepad don't need it.
 - **The Recycle Bin of a new account:** Windows says that it is corrupted. The files in it are fine.
 - **Docker Desktop, right after its installation:** when the network doesn't answer, its service can be too late at the
   second start. Later starts work.
@@ -89,7 +90,7 @@ All of this was tested on Windows 11, in [virtual machines](#test-machines). Sin
 ## Not tested yet
 
 - A yearly Windows version upgrade.
-- Installing an app from the Microsoft Store.
+- Installing a new app from the Microsoft Store. Its updates of the built-in apps work.
 - A power cut on a real disk.
 - The light sleep of recent laptops (Modern Standby).
 - A Linux btrfs on a single partition of a USB disk.
@@ -121,7 +122,8 @@ of `tests/benchmark/test.sh`. The server was also doing other work, so they are 
 
 This is the first measurement on a real disk, from 29 December 2026. Windows had been
 installed about an hour earlier, on a Crucial P3 Plus NVMe SSD of 1 TB. Chrome and Discord were open, and Windows
-Defender was on. Each number is the median of three rounds.
+Defender was on. Each number is the median of three rounds of
+[`real-computer.ps1`](../tests/benchmark/real-computer.ps1), and PowerShell started ten times.
 
 | Test | btrfs |
 | --- | --- |
