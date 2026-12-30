@@ -1,0 +1,42 @@
+# Code checks
+
+Well-known tools read the code and refuse common mistakes. All of them run in one Docker image, so nothing is installed
+on your computer. After the first run, they need no internet until `Cargo.lock` or the `Dockerfile` changes.
+
+```sh
+tools/check/check.sh            # what is staged for the next commit
+tools/check/check.sh --all      # every file, as it is now
+tools/check/check.sh update     # keeps the counts that went down
+tools/check/test.sh             # proves that each check can fail
+```
+
+To run the first one at each commit, turn on the hook once: `git config core.hooksPath .githooks`.
+
+## What is checked
+
+| Name | Tool | Settings |
+| --- | --- | --- |
+| `lines` | none: a code file has at most 500 lines | `run.py` |
+| `copied-lines` | jscpd: the same code of 100 words or more, in two places | `jscpd.json` |
+| `rustfmt`, `clippy` | Rust's own tools. Clippy runs for Linux and for Windows | `rustfmt.toml` |
+| `shfmt`, `shellcheck` | shell scripts | `.editorconfig`, `.shellcheckrc` |
+| `powershell` | PSScriptAnalyzer. A script must also run in PowerShell 5.1, which Windows 11 has | `powershell.psd1` |
+| `clang-format` | C and C++, only the lines that changed since `main` or the last commit | `.clang-format` |
+
+- **Copied code:** `lines` and `copied-lines` leave out whole files from other projects. `COPIED` in `run.py` lists them.
+- **Our driver and boot loader:** they started as copies too, but we change them, so they count.
+
+## Old code
+
+`baseline.txt` has one line for each file with old findings, such as `apps/resize/src/main.rs copied-lines=21 rustfmt=1`.
+A count may go down, never up.
+
+- **You made one smaller:** run `tools/check/check.sh update`, and commit `baseline.txt` too.
+- **A count is too high:** repair your change. The check shows all findings of that file, because it can't tell the old
+  ones from yours.
+- **It has to go up, or an old file got a new name:** change `baseline.txt` by hand, and say why in the pull request.
+  `update` never does this, so a reviewer always sees it.
+
+## A new version of a tool
+
+Change its address and its hash in the `Dockerfile`. Then run `check.sh --all`: a new version can find new things.

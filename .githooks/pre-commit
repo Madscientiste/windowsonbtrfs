@@ -1,0 +1,3 @@
+#!/usr/bin/env bash
+# Checks what is staged. To turn it on, once per clone: git config core.hooksPath .githooks
+exec "$(git rev-parse --show-toplevel)/tools/check/check.sh"
