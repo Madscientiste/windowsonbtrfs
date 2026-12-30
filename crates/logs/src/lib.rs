@@ -7,6 +7,7 @@ pub mod facts;
 pub mod privacy;
 pub mod report;
 pub mod starts;
+pub mod text;
 
 #[cfg(test)]
 mod tests;
