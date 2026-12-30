@@ -498,6 +498,25 @@ fn nothing_starts_on_a_full_computer() {
     }
 }
 
+/// `prove` runs from a copy without Git, and must find them too.
+#[test]
+fn a_large_worktree_counts_in_every_command() {
+    let repository = Repository::new();
+    let beside = tempfile::tempdir().unwrap();
+    let tree = beside.path().join("tree");
+    repository.git(&["worktree", "add", "-q", tree.to_str().unwrap()]);
+    let mut big = Command::new("fallocate");
+    big.args(["-l", "1100M"]).arg(tree.join("big"));
+    assert!(big.status().unwrap().success());
+    repository.write(".lab/disk-limit", "1");
+    repository.write("system/driver/driver.c", "good\n");
+    for args in [["test", "other"], ["prove", "fix"]] {
+        let (code, text) = repository.wob(&args);
+        assert_eq!(code, Some(2), "{text}");
+        assert!(text.contains("over the limit of 1 GB"), "{text}");
+    }
+}
+
 #[test]
 fn piped_output_keeps_logs_benchmarks_errors_and_quoted_rerun() {
     let repo = Repository::new();
