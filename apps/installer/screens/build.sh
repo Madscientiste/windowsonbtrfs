@@ -30,6 +30,10 @@ fetch https://github.com/microsoft/Selawik/releases/download/1.01/Selawik_Releas
     3f62c51e05e3b5a1e6241cf92a371f0be2ea1183aa87b30718bbd40832a8d423 "$CACHE/selawik-1.01.zip"
 python3 -I -m zipfile -e "$CACHE/selawik-1.01.zip" "$CACHE/selawik"
 cp "$CACHE"/selawik/{selawk,selawksb}.ttf "$OUT/"
+mkdir -p "$OUT/licences"
+cp "$CACHE/blood-$BLOOD/LICENSE" "$OUT/licences/blood.txt"
+cp "$CACHE/blood-$BLOOD/UNICODE-LICENSE.txt" "$OUT/licences/blood-unicode.txt"
+cp "$ROOT/LICENSES/OFL-selawik.txt" "$ROOT/LICENSES/MIT-fluent-icons.txt" "$OUT/licences/"
 cp "$HERE"/src/*.blood "$HERE/crt.c" "$OUT/code/"
 
 docker build -q -t windows-on-btrfs-stick - < "$HERE/Dockerfile" > /dev/null

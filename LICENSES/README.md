@@ -37,9 +37,9 @@ Copyright (c) 2026 Shaade Souza and contributors.
 
 - **Windows:** the build scripts download it from Microsoft, and its own licence applies. The USB stick holds
   Microsoft's files, so don't share it.
-- **The Windows logo:** it belongs to Microsoft, and the LGPL gives no right to use it. Its shapes are drawn in
-  `system/bootloader/src/menu/picker.cpp` and `apps/installer/screens/src/draw.blood`. The pictures in `docs/images/` show
-  it too. Replace it before this project becomes public.
+- **The Windows logo:** it is a trademark of Microsoft, and the LGPL gives no right to use it. We show it only to say
+  which line starts Windows. Its shapes are drawn in `system/bootloader/src/menu/picker.cpp` and
+  `apps/installer/screens/src/draw.blood`, and the pictures in `docs/images/` show it too.
 - **The driver policy:** `system/driver/policy/policy.xml` starts from a file that comes with Windows,
   `DefaultWindows_Enforced.xml`. `template.bin` is made from it. Only our changes are under the LGPL.
 - **Two public certificates of Microsoft:** `system/bootloader/src/signatures/keys/microsoft-root-2010.pem` and
@@ -55,7 +55,7 @@ The build scripts also download code and fonts. These parts end up inside the bo
 | [HarfBuzz](https://github.com/harfbuzz/harfbuzz) 6.0.0 | Old MIT |
 | [Mbed TLS](https://github.com/Mbed-TLS/mbedtls) 3.6.8 | Apache 2.0, or GPL 2 or later. We use Apache 2.0 |
 | [gnu-efi](https://github.com/ncroxon/gnu-efi) 4.0.4, only its header files | BSD 3-clause |
-| [Selawik](https://github.com/microsoft/Selawik) 1.01, a font by Microsoft | SIL Open Font License 1.1 |
+| [Selawik](https://github.com/microsoft/Selawik) 1.01, a font by Microsoft | [SIL Open Font License 1.1](OFL-selawik.txt) |
 
 The installer's screens, `stick.exe`, hold the standard library of [Blood](https://github.com/anomalyco/blood)
 0.0.25, under the MIT licence. Two Selawik font files lie beside them. The Rust programs hold the libraries listed
@@ -66,5 +66,6 @@ The USB stick also holds three ready-made files of WinBtrfs 1.10: `mkbtrfs.exe`,
 `shellbtrfs.dll`.
 
 Whoever shares a built program must add the licence texts of its parts, also of the parts in the first table.
-For FreeType, the documentation must name the FreeType project too. **The build scripts don't add these texts
-yet**, so a USB stick has none of them.
+`apps/installer/licences.sh` collects them, and the USB stick has them in its folder `wob/licences`.
+
+Portions of the boot loader are copyright (c) 2023 The FreeType Project (https://freetype.org). All rights reserved.
