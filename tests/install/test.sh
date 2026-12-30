@@ -18,6 +18,8 @@ STICK="$LAB/installer/stick.img"
 KEYS="$LAB/cache/secure-boot"
 RUN="${RUN_DIR:-$LAB/runs/$(date +%Y%m%d-%H%M%S)-install}"
 VM="${1:-}"
+POLICY="$LAB/cache/policy/template.bin"
+[ -z "${SECURE_BOOT:-}" ] || [ -f "$POLICY" ] || die "no $POLICY: run tools/lab/policy-template.sh VM first"
 [ -z "$VM" ] || [ ! -e "$LAB/vms/$VM" ] || die "$VM already exists"
 mkdir -p "$RUN/vm"
 TMP="$(mktemp -d -p "$RUN")"
@@ -102,7 +104,7 @@ if [ -n "${SECURE_BOOT:-}" ]; then
     fi
     "$ROOT/tools/lab/sign-efi.sh" "$TMP/unsigned" "$TMP/signed"
     cp "$TMP"/signed/*.efi "$wob/loader/"
-    "$ROOT/system/driver/policy/make.sh" "$LAB/cache/test-signing/cert.pem" "$KEYS/PK.key" "$KEYS/PK.crt" "$wob/policy"
+    "$ROOT/system/driver/policy/make.sh" "$POLICY" "$LAB/cache/test-signing/cert.pem" "$KEYS/PK.key" "$KEYS/PK.crt" "$wob/policy"
 fi
 if [ -n "${VENTOY:-}" ]; then
     "$HERE/ventoy.sh" make "$STICK" "$wob" "$stick"
