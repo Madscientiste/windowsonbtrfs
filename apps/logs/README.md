@@ -46,6 +46,7 @@ The exit code is 0 when there is a report, also about a crash. It is 2 when no l
 - **The driver behind a crash:** Windows writes the code of a blue screen in its log, but not the name of the driver.
 - **A blue screen on btrfs:** Windows can't save its code there. It leaves the same trace as a freeze or a power loss, so
   the answer says that it is not sure.
+- **A wake-up from hibernation** is a start of its own in the list, because our boot loader runs then too.
 - **A snapshot:** its events are in the snapshot, not in the normal Windows. Inside a snapshot, it is the other way round.
 - **The exact time of a crash:** the logs only have the last event before it. So the answer says "some time after 18:12".
 - **A shutdown that hangs at the very end:** Windows writes its last word before it closes the drive. When Windows is off,

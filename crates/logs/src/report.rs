@@ -40,6 +40,8 @@ pub struct Entry {
     pub note: Option<String>,
     pub sure: bool,
     pub loader: Option<Loader>,
+    /// Windows went on from hibernation.
+    pub woke: bool,
     /// The four numbers that Windows gives with a crash.
     pub crash_parameters: Vec<String>,
     pub problems: Vec<Fact>,
@@ -196,7 +198,9 @@ fn entry(
         .as_ref()
         .map(|w| facts::problems(&w.events, private))
         .unwrap_or_default();
-    if let Some(good) = good.and_then(|g| starts[g].windows.as_ref()) {
+    // A Windows that wakes up does not load its drivers again, so it can't show what is usual.
+    let mut before = starts[..i].iter().rev().filter(|s| s.went_well());
+    if let Some(good) = before.find_map(|s| s.windows.as_ref().filter(|w| !w.woke)) {
         let usual = facts::problems(&good.events, private);
         problems
             .iter_mut()
@@ -242,6 +246,7 @@ fn entry(
         note: answer.note,
         sure: answer.sure,
         loader,
+        woke: start.windows.as_ref().is_some_and(|w| w.woke),
         crash_parameters: match &start.end {
             End::Crashed(crash) => crash.parameters.iter().map(|p| private.clean(p)).collect(),
             _ => vec![],

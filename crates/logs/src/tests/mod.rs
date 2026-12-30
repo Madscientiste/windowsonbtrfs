@@ -4,6 +4,7 @@ mod privacy;
 mod report;
 mod starts;
 mod text;
+mod woke;
 
 use jiff::Timestamp;
 
