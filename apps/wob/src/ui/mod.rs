@@ -18,11 +18,18 @@ pub trait Ui {
     fn emit(&self, event: &Event);
 }
 
+pub(crate) fn use_rich(stdout_tty: bool, term: Option<&str>) -> bool {
+    stdout_tty && term != Some("dumb")
+}
+
 /// Animations and layout only make sense for a person at a real terminal.
 pub fn choose(json: bool) -> Box<dyn Ui> {
     if json {
         Box::new(json::Json)
-    } else if stdout().is_terminal() && std::env::var("TERM").ok().as_deref() != Some("dumb") {
+    } else if use_rich(
+        stdout().is_terminal(),
+        std::env::var("TERM").ok().as_deref(),
+    ) {
         Box::new(rich::Rich::default())
     } else {
         Box::new(plain::Plain::default())

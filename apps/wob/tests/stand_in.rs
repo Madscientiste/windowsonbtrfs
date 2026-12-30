@@ -434,6 +434,38 @@ echo 'FAIL: real reason'; exit 1"#;
 }
 
 #[test]
+fn tty_shows_output_without_stderr_and_falls_back_on_dumb_term() {
+    let repo = Repository::new();
+    repo.write(
+        "tests/col/test.toml",
+        "summary=\"x\"\nlayer=\"quick\"\nargs=[]\n",
+    );
+    let sh = "#!/usr/bin/env bash\nprintf '\\033[2JFAIL: bad\\007\\n'\nsleep 0.3\nexit 1\n";
+    repo.write("tests/col/test.sh", sh);
+    let mode = fs::Permissions::from_mode(0o755);
+    fs::set_permissions(repo.path().join("tests/col/test.sh"), mode).unwrap();
+    let run = |term, args| {
+        let cmd = format!("'{}' {args}", env!("CARGO_BIN_EXE_wob"));
+        let mut c = Command::new("script");
+        c.args(["-qec", &cmd, "/dev/null"]).current_dir(repo.path());
+        let out = c.env("TERM", term).env("NO_COLOR", "1").output().unwrap();
+        String::from_utf8_lossy(&out.stdout).into_owned()
+    };
+    let no_err = run("xterm-256color", "test other 2>/dev/null");
+    assert!(no_err.contains("[PASS]") && no_err.contains("test other"));
+    let args = "test col -- 10 'two  words' 'a much longer argument here'";
+    let live = run("xterm-256color", args);
+    assert!(
+        live.contains("test col") && live.contains("                    0s"),
+        "{live:?}"
+    );
+    assert!(live.contains(&format!("cargo wob {args}")), "{live:?}");
+    let dumb = run("dumb", "test col");
+    assert!(dumb.contains("test col: started (log:") && dumb.contains("FAIL: bad"));
+    assert!(!dumb.contains('\x1b') && !dumb.contains('\x07'), "{dumb:?}");
+}
+
+#[test]
 fn dumb_term_prove_strips_control_codes() {
     let repo = Repository::new();
     let test = fs::read_to_string(repo.path().join("tests/fix/test.sh")).unwrap();

@@ -60,6 +60,18 @@ impl Theme {
         self.paint(text, Style::new().cyan().bold())
     }
 
+    pub fn fg(&self, text: &str, color: Color) -> String {
+        self.paint(text, Style::new().fg(color))
+    }
+
+    pub fn fg_bold(&self, text: &str, color: Color) -> String {
+        self.paint(text, Style::new().fg(color).bold())
+    }
+
+    pub fn rail(&self, color: Option<Color>) -> String {
+        color.map_or_else(|| self.dim("│"), |c| self.fg("│", c))
+    }
+
     /// Status word on a coloured pill, or bracketed in `NO_COLOR` mode with the same width.
     pub fn badge(&self, badge: Badge) -> String {
         let (word, fg, bg) = match badge {
@@ -103,6 +115,26 @@ impl Theme {
             truncate_str(left, budget.saturating_sub(rw + 2), "...")
         )
     }
+
+    /// Prints a label and value on one logical line so commands and paths stay copyable.
+    pub fn kv_line(
+        &self,
+        prefix: &str,
+        label: &str,
+        label_w: usize,
+        value: &str,
+        accent: bool,
+    ) -> String {
+        let rendered = if accent {
+            self.accent_bold(value)
+        } else {
+            self.dim(value)
+        };
+        format!(
+            "{prefix}{}  {rendered}",
+            self.dim(&format!("{label:<label_w$}"))
+        )
+    }
 }
 
 pub fn duration(seconds: u64) -> String {
@@ -122,4 +154,34 @@ pub fn sanitize(text: &str) -> String {
             c => Some(c),
         })
         .collect()
+}
+
+/// Wraps plain text on word boundaries to fit `width` columns.
+pub fn wrap(text: &str, width: usize) -> Vec<String> {
+    let (width, mut lines, mut cur) = (width.max(12), Vec::new(), String::new());
+    for word in text.split_whitespace() {
+        if !cur.is_empty() && measure_text_width(&cur) + 1 + measure_text_width(word) <= width {
+            cur.push(' ');
+            cur.push_str(word);
+            continue;
+        }
+        if !cur.is_empty() {
+            lines.push(std::mem::take(&mut cur));
+        }
+        let mut rest = word;
+        while measure_text_width(rest) > width {
+            let cut = rest
+                .char_indices()
+                .take_while(|&(i, c)| measure_text_width(&rest[..i + c.len_utf8()]) <= width)
+                .last()
+                .map_or(rest.len(), |(i, c)| i + c.len_utf8());
+            lines.push(rest[..cut.max(1)].to_owned());
+            rest = &rest[cut.max(1)..];
+        }
+        cur.push_str(rest);
+    }
+    if !cur.is_empty() || lines.is_empty() {
+        lines.push(cur);
+    }
+    lines
 }

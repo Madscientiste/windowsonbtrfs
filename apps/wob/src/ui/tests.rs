@@ -1,6 +1,11 @@
 use console::measure_text_width;
 
-use super::theme::{Badge, Theme, duration, sanitize};
+use super::{
+    Ui,
+    rich::Rich,
+    theme::{Badge, Theme, duration, sanitize},
+    use_rich,
+};
 use crate::event::Event;
 
 #[test]
@@ -28,6 +33,11 @@ fn theme_badges_and_leaders_fit_60_and_120_columns() {
     assert_eq!(
         sanitize("\x1b[2J\x1b[31mok\x07\tnow\nnext\r"),
         "ok now next"
+    );
+    assert!(
+        !use_rich(true, Some("dumb"))
+            && use_rich(true, Some("xterm"))
+            && !use_rich(false, Some("xterm"))
     );
 }
 
@@ -65,4 +75,55 @@ fn json_keeps_event_names_and_adds_task_log_and_rerun() {
         (f["event"].as_str(), f["rerun"].as_str()),
         (Some("finished"), Some("r"))
     );
+}
+
+#[test]
+fn live_and_failure_screens_fit_60_and_120_columns() {
+    let cmd = "cargo wob test power-cut --vm win11-btrfs-old -- 10 'two  words' 'a much longer argument here'";
+    for w in [60, 80, 120] {
+        let ui = Rich::captured(Theme::new(w, false));
+        let start = |task, log, rerun| ui.emit(&Event::Started { task, log, rerun });
+        let out = |task, log, line| ui.emit(&Event::Output { task, log, line });
+        let fin = |task, ok, seconds, log, rerun| {
+            ui.emit(&Event::Finished {
+                task,
+                ok,
+                seconds,
+                log,
+                rerun,
+            })
+        };
+        start("test boot", "ok.log", None);
+        fin("test boot", true, 14, "ok.log", None);
+        start("test def", "def.log", None);
+        out("test def", "def.log", "waiting");
+        ui.set_elapsed("test def", 19);
+        start("test pc", "pc.log", Some(cmd));
+        let sample = "l1\nl2\nT PASS  0 FAIL so far\nl4\nl5\nl6\nerror: FAIL: mismatch\n\x1b[2Jsha256 bad\nl9";
+        sample.lines().for_each(|l| out("test pc", "pc.log", l));
+        fin("test pc", false, 48, "pc.log", Some(cmd));
+        let t = ui.snapshot();
+        for l in t
+            .lines()
+            .filter(|l| !l.contains("  log   ") && !l.contains("  again  "))
+        {
+            assert!(measure_text_width(l) <= w, "line > {w}: {l:?}");
+        }
+        assert!(
+            !t.contains('\x1b')
+                && !t.contains("ok.log")
+                && !t.contains("0 FAIL")
+                && !t.contains("FAIL: mismatch")
+        );
+        assert!(t.contains("[PASS]  test boot") && t.contains("test def") && t.contains("19s"));
+        assert!(
+            t.contains("mismatch")
+                && t.contains("... 3 earlier lines in log")
+                && t.contains("sha256 bad")
+        );
+        assert!(
+            t.lines().any(|l| l.contains(cmd)),
+            "command broken at {w}:\n{t}"
+        );
+    }
 }
