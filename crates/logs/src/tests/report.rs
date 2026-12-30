@@ -105,7 +105,7 @@ fn a_power_loss_gets_no_made_up_cause() {
             .answer
             .ends_with("Windows stopped without a shutdown on 30 December at 14:12.")
     );
-    assert!(!report.sure);
+    assert!(!report.sure && report.note.unwrap().contains("a blue screen"));
     let report = made(vec![], after("0", "134111111111111111"), true);
     assert!(report.answer.ends_with("somebody held the power button.") && report.sure);
 }
