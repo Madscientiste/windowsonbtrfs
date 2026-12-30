@@ -1,0 +1,303 @@
+//! Puts the diary of the boot loader and the events of Windows together, one entry per start.
+
+use jiff::{Timestamp, ToSpan, civil::DateTime};
+
+use crate::{
+    boot_log::{LoaderEnd, LoaderStart},
+    event::Event,
+};
+
+pub const GENERAL: &str = "Microsoft-Windows-Kernel-General";
+pub const BOOT: &str = "Microsoft-Windows-Kernel-Boot";
+pub const POWER: &str = "Microsoft-Windows-Kernel-Power";
+pub const CRASH_REPORT: &str = "Microsoft-Windows-WER-SystemErrorReporting";
+pub const EVENT_LOG: &str = "EventLog";
+
+/// Between the last line of the loader and the moment Windows reads the same clock.
+const HAND_OVER_SECONDS: i64 = 120;
+/// In the power events, sleep state 5 is hibernation.
+const HIBERNATE: &str = "5";
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Start {
+    pub loader: Option<LoaderStart>,
+    pub windows: Option<WindowsStart>,
+    pub end: End,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct WindowsStart {
+    pub began: Timestamp,
+    /// The clock of the computer at that moment. The loader reads the same one.
+    pub clock: Option<DateTime>,
+    /// False when the log begins in the middle of this start.
+    pub whole: bool,
+    pub events: Vec<Event>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub enum End {
+    /// Windows runs right now.
+    Running,
+    Clean,
+    Crashed(Crash),
+    /// Windows stopped without a shutdown.
+    Cut {
+        power_button: bool,
+        during_shutdown: bool,
+    },
+    Hibernated,
+    /// The newest start of a Windows that is off, without a shutdown at its end.
+    Open,
+    /// It never got to Windows.
+    InLoader(LoaderEnd),
+    /// The loader handed over, and Windows wrote nothing.
+    NoTrace,
+    /// Its events are in the snapshot that was started.
+    InSnapshot,
+    #[default]
+    Unknown,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Crash {
+    pub code: u32,
+    pub parameters: Vec<String>,
+}
+
+/// `running` says that the events come from the Windows that runs now.
+/// The oldest start comes first.
+pub fn put_together(loader: Vec<LoaderStart>, events: Vec<Event>, running: bool) -> Vec<Start> {
+    let mut starts = merge(loader, windows_starts(events));
+    let oldest_clock = starts.iter().find_map(|s| s.windows.as_ref()?.clock);
+    let last = starts.len().saturating_sub(1);
+    for (i, start) in starts.iter_mut().enumerate() {
+        start.end = own_end(start, i == last, running, oldest_clock);
+    }
+    for i in 1..starts.len() {
+        let report = starts[i].windows.as_ref().and_then(|w| bad_end(&w.events));
+        let before = starts[..i].iter_mut().rev().find(|s| s.reached_windows());
+        if let (Some(mut report), Some(before)) = (report, before) {
+            if let End::Cut {
+                during_shutdown, ..
+            } = &mut report
+            {
+                *during_shutdown = before.end == End::Clean;
+            }
+            before.end = report;
+        }
+    }
+    starts
+}
+
+impl Start {
+    fn reached_windows(&self) -> bool {
+        self.windows.is_some() || matches!(self.end, End::NoTrace | End::Unknown)
+    }
+
+    pub fn went_well(&self) -> bool {
+        matches!(self.end, End::Running | End::Clean | End::Hibernated)
+    }
+}
+
+fn is_first(event: &Event) -> bool {
+    event.is(GENERAL, 12)
+}
+
+/// Windows writes the last events of a shutdown, and the first ones of its log service, on the wrong side of the
+/// event that begins the next start. The log service starts once per start, and that is where the mix begins.
+fn windows_starts(events: Vec<Event>) -> Vec<WindowsStart> {
+    let firsts: Vec<usize> = (0..events.len())
+        .filter(|&i| is_first(&events[i]))
+        .collect();
+    let mut starts: Vec<WindowsStart> = Vec::new();
+    let mut owner = vec![0; events.len()];
+    for (i, owner) in owner.iter_mut().enumerate() {
+        *owner = firsts.partition_point(|&first| first <= i);
+    }
+    let mut from = 0;
+    for (number, &first) in firsts.iter().enumerate() {
+        let mut services = (from..first).filter(|&i| events[i].is(EVENT_LOG, 6005));
+        if let Some(mut mixed) = services.next_back() {
+            while mixed > from
+                && events[mixed - 1].source == EVENT_LOG
+                && events[mixed - 1].id != 6006
+            {
+                mixed -= 1;
+            }
+            for i in mixed..first {
+                if events[i].time >= events[first].time {
+                    owner[i] = number + 1;
+                }
+            }
+        }
+        from = first + 1;
+    }
+    let mut groups = vec![Vec::new(); firsts.len() + 1];
+    for (event, owner) in events.into_iter().zip(owner) {
+        groups[owner].push(event);
+    }
+    for (number, mut events) in groups.into_iter().enumerate() {
+        events.sort_by_key(|e| e.time);
+        let whole = number > 0;
+        let first = events.iter().find(|e| is_first(e)).or(events.first());
+        if let Some(began) = first.map(|e| e.time) {
+            let clock = events.iter().find(|e| e.is(BOOT, 238)).and_then(clock);
+            starts.push(WindowsStart {
+                began,
+                clock,
+                whole,
+                events,
+            });
+        }
+    }
+    starts
+}
+
+/// The time zone of this value means nothing: it is what the clock of the computer shows.
+fn clock(event: &Event) -> Option<DateTime> {
+    event.get("EfiTime")?.trim_end_matches('Z').parse().ok()
+}
+
+fn merge(loader: Vec<LoaderStart>, windows: Vec<WindowsStart>) -> Vec<Start> {
+    let mut partner = vec![None; loader.len()];
+    for (w, start) in windows.iter().enumerate() {
+        let mut fits =
+            (0..loader.len()).filter(|&l| partner[l].is_none() && same_start(&loader[l], start));
+        if let Some(l) = fits.next_back() {
+            partner[l] = Some(w);
+        }
+    }
+    let mut windows = windows.into_iter().enumerate().peekable();
+    let mut starts = Vec::new();
+    for (l, loader) in loader.into_iter().enumerate() {
+        let is_before = |w: usize, start: &WindowsStart| match partner[l] {
+            Some(partner) => w <= partner,
+            None => start.clock.is_none() || start.clock < loader.time,
+        };
+        let mut own = None;
+        while let Some((w, start)) = windows.next_if(|(w, start)| is_before(*w, start)) {
+            if partner[l] == Some(w) {
+                own = Some(start);
+            } else {
+                starts.push(Start {
+                    windows: Some(start),
+                    ..Start::default()
+                });
+            }
+        }
+        starts.push(Start {
+            loader: Some(loader),
+            windows: own,
+            end: End::Unknown,
+        });
+    }
+    starts.extend(windows.map(|(_, start)| Start {
+        windows: Some(start),
+        ..Start::default()
+    }));
+    starts
+}
+
+fn same_start(loader: &LoaderStart, windows: &WindowsStart) -> bool {
+    let (Some(from), Some(clock)) = (loader.time, windows.clock) else {
+        return false;
+    };
+    let steps = loader.steps.last().map_or(0, |s| i64::from(s.at) / 100);
+    let latest = from.checked_add((steps + HAND_OVER_SECONDS).seconds());
+    from <= clock && latest.is_ok_and(|latest| clock <= latest)
+}
+
+fn own_end(start: &Start, last: bool, running: bool, oldest_clock: Option<DateTime>) -> End {
+    if let Some(windows) = &start.windows {
+        return match last_word(&windows.events) {
+            _ if last && running => End::Running,
+            Some(end) => end,
+            None if last => End::Open,
+            None => End::Unknown,
+        };
+    }
+    let Some(loader) = &start.loader else {
+        return End::Unknown;
+    };
+    match loader.end() {
+        LoaderEnd::HandedOver if loader.is_snapshot() => End::InSnapshot,
+        LoaderEnd::HandedOver
+            if loader.time.is_some() && oldest_clock.is_some_and(|c| Some(c) < loader.time) =>
+        {
+            End::NoTrace
+        }
+        LoaderEnd::HandedOver | LoaderEnd::LogStopped | LoaderEnd::Unknown => End::Unknown,
+        end => End::InLoader(end),
+    }
+}
+
+/// How the start ended in its own words: a shutdown, or a sleep from which it never woke up.
+fn last_word(events: &[Event]) -> Option<End> {
+    events
+        .iter()
+        .rev()
+        .find_map(|e| match (e.source.as_str(), e.id) {
+            (GENERAL, 13) | (EVENT_LOG, 6006) => Some(Some(End::Clean)),
+            (POWER, 42) => {
+                Some((e.get("TargetState") == Some(HIBERNATE)).then_some(End::Hibernated))
+            }
+            (POWER, 107) | (GENERAL, 12) => Some(None),
+            _ => None,
+        })?
+}
+
+/// What a start says about the end of the one before it.
+fn bad_end(events: &[Event]) -> Option<End> {
+    let crash = events.iter().find_map(|e| match (e.source.as_str(), e.id) {
+        (POWER, 41) => crash_of_power_event(e),
+        (CRASH_REPORT, 1001) => crash_of_report(e.get("param1")?),
+        _ => None,
+    });
+    if let Some(crash) = crash {
+        return Some(End::Crashed(crash));
+    }
+    let power = events.iter().find(|e| e.is(POWER, 41));
+    if power.is_none() && !events.iter().any(|e| e.is(EVENT_LOG, 6008)) {
+        return None;
+    }
+    let button = power
+        .and_then(|e| e.get("PowerButtonTimestamp"))
+        .and_then(number);
+    Some(End::Cut {
+        power_button: button.is_some_and(|b| b != 0),
+        during_shutdown: false,
+    })
+}
+
+fn crash_of_power_event(event: &Event) -> Option<Crash> {
+    let code = u32::try_from(number(event.get("BugcheckCode")?)?)
+        .ok()
+        .filter(|code| *code != 0)?;
+    let parameters = (1..=4).filter_map(|i| event.get(&format!("BugcheckParameter{i}")));
+    Some(Crash {
+        code,
+        parameters: parameters.map(str::to_owned).collect(),
+    })
+}
+
+/// The text looks like "0x0000007e (0xffffffffc0000005, 0x..., 0x..., 0x...)".
+fn crash_of_report(text: &str) -> Option<Crash> {
+    let (code, rest) = text.split_once(' ').unwrap_or((text, ""));
+    let parameters = rest
+        .trim_matches(['(', ')'])
+        .split(", ")
+        .filter(|p| !p.is_empty());
+    let code = u32::try_from(number(code)?).ok()?;
+    Some(Crash {
+        code,
+        parameters: parameters.map(str::to_owned).collect(),
+    })
+}
+
+fn number(text: &str) -> Option<u64> {
+    match text.strip_prefix("0x") {
+        Some(hex) => u64::from_str_radix(hex, 16).ok(),
+        None => text.parse().ok(),
+    }
+}

@@ -1,0 +1,206 @@
+use super::*;
+use crate::boot_log::LoaderEnd;
+
+const DONE: &str = "handed over to Windows";
+
+fn ends(loader: Vec<LoaderStart>, events: Vec<Event>, running: bool) -> Vec<End> {
+    put_together(loader, events, running)
+        .into_iter()
+        .map(|s| s.end)
+        .collect()
+}
+
+fn power_loss(time: &str, code: &str) -> Event {
+    event(
+        time,
+        POWER,
+        41,
+        &[
+            ("BugcheckCode", code),
+            ("BugcheckParameter1", "0x5"),
+            ("PowerButtonTimestamp", "0"),
+        ],
+    )
+}
+
+#[test]
+fn a_loader_start_and_its_windows_become_one_start() {
+    let events = [
+        begin("13:03:30"),
+        vec![shutdown("13:10:00")],
+        begin("13:20:10"),
+    ]
+    .concat();
+    let loader = vec![loader(57, "14:03:21", DONE), loader(58, "14:20:00", DONE)];
+    let starts = put_together(loader, events, true);
+    assert_eq!(starts.len(), 2);
+    assert!(
+        starts
+            .iter()
+            .all(|s| s.loader.is_some() && s.windows.is_some())
+    );
+    assert_eq!(
+        (&starts[0].end, &starts[1].end),
+        (&End::Clean, &End::Running)
+    );
+}
+
+#[test]
+fn a_loader_that_froze_stands_alone_between_two_windows() {
+    let events = [
+        begin("13:03:30"),
+        vec![shutdown("13:10:00")],
+        begin("13:22:10"),
+    ]
+    .concat();
+    let loader = vec![
+        loader(57, "14:03:21", DONE),
+        loader(58, "14:21:50", "linking files"),
+        loader(59, "14:22:01", DONE),
+    ];
+    let during = End::InLoader(LoaderEnd::During("linking files".into()));
+    assert_eq!(
+        ends(loader, events, true),
+        [End::Clean, during, End::Running]
+    );
+}
+
+#[test]
+fn a_blue_screen_belongs_to_the_start_before() {
+    let mut second = begin("13:20:10");
+    second.push(power_loss("13:20:12", "126"));
+    let starts = put_together(vec![], [begin("13:03:30"), second].concat(), true);
+    let crash = Crash {
+        code: 0x7e,
+        parameters: vec!["0x5".into()],
+    };
+    assert_eq!(starts[0].end, End::Crashed(crash));
+}
+
+#[test]
+fn the_crash_report_alone_is_enough() {
+    let mut second = begin("13:20:10");
+    let text = "0x0000007e (0xffffffffc0000005, 0x01, 0x02, 0x03)";
+    second.push(event("13:20:40", CRASH_REPORT, 1001, &[("param1", text)]));
+    let starts = put_together(vec![], [begin("13:03:30"), second].concat(), true);
+    let End::Crashed(crash) = &starts[0].end else {
+        panic!("{:?}", starts[0].end)
+    };
+    assert_eq!((crash.code, crash.parameters.len()), (0x7e, 4));
+}
+
+#[test]
+fn a_power_loss_during_the_shutdown_is_not_a_clean_end() {
+    let mut second = begin("13:20:10");
+    second.push(power_loss("13:20:12", "0"));
+    let events = [begin("13:03:30"), vec![shutdown("13:10:00")], second].concat();
+    assert_eq!(
+        ends(vec![], events, true)[0],
+        End::Cut {
+            power_button: false,
+            during_shutdown: true
+        }
+    );
+}
+
+#[test]
+fn a_crash_before_the_first_event_belongs_to_the_loader_start_without_windows() {
+    let mut third = begin("13:22:10");
+    third.push(power_loss("13:22:12", "126"));
+    let events = [begin("13:03:30"), vec![shutdown("13:10:00")], third].concat();
+    let loader = vec![
+        loader(57, "14:03:21", DONE),
+        loader(58, "14:15:00", DONE),
+        loader(59, "14:22:01", DONE),
+    ];
+    let ends = ends(loader, events, true);
+    assert_eq!(ends[0], End::Clean);
+    assert!(matches!(ends[1], End::Crashed(_)));
+}
+
+#[test]
+fn windows_that_wrote_nothing_is_not_called_a_crash() {
+    let events = [begin("13:03:30"), vec![shutdown("13:10:00")]].concat();
+    let loader = vec![
+        loader(56, "09:00:00", DONE),
+        loader(57, "14:03:21", DONE),
+        loader(58, "14:15:00", DONE),
+    ];
+    // The first one is older than the event log, so nothing is known about it.
+    assert_eq!(
+        ends(loader, events, false),
+        [End::Unknown, End::Clean, End::NoTrace]
+    );
+}
+
+#[test]
+fn a_snapshot_keeps_its_own_events() {
+    let events = [begin("13:03:30"), vec![shutdown("13:10:00")]].concat();
+    let mut snapshot = loader(58, "14:15:00", DONE);
+    snapshot.choice = Some("snapshot 257".into());
+    assert_eq!(
+        ends(vec![snapshot], events, false),
+        [End::Clean, End::InSnapshot]
+    );
+}
+
+#[test]
+fn a_windows_that_is_off_without_a_shutdown_stays_open() {
+    assert_eq!(ends(vec![], begin("13:03:30"), false), [End::Open]);
+    let sleep = |state| {
+        [
+            begin("13:03:30"),
+            vec![event("13:05:00", POWER, 42, &[("TargetState", state)])],
+        ]
+        .concat()
+    };
+    assert_eq!(ends(vec![], sleep("5"), false), [End::Hibernated]);
+    assert_eq!(ends(vec![], sleep("4"), false), [End::Open]);
+}
+
+#[test]
+fn events_on_the_wrong_side_of_a_start_go_back_to_their_own() {
+    // The order in which a real Windows 11 wrote them.
+    let mut events = begin("13:03:30");
+    events.push(event("13:04:00", EVENT_LOG, 6005, &[]));
+    events.push(event("13:09:58", EVENT_LOG, 6006, &[]));
+    events.push(event("13:20:20", EVENT_LOG, 6008, &[]));
+    events.push(event("13:20:20", EVENT_LOG, 6005, &[]));
+    events.push(shutdown("13:10:00"));
+    events.extend(begin("13:20:10"));
+    let starts = put_together(vec![], events, true);
+    let ids = |start: &Start| {
+        start
+            .windows
+            .as_ref()
+            .unwrap()
+            .events
+            .iter()
+            .map(|e| e.id)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(ids(&starts[0]), [12, 238, 6005, 6006, 13]);
+    assert_eq!(ids(&starts[1]), [12, 238, 6008, 6005]);
+}
+
+#[test]
+fn a_clock_that_was_set_back_does_not_mix_two_starts() {
+    let mut events = begin("22:12:01");
+    events.push(event("22:14:11", EVENT_LOG, 6005, &[]));
+    events.push(event("13:18:46", EVENT_LOG, 6006, &[]));
+    events.push(event("13:19:28", EVENT_LOG, 6005, &[]));
+    events.push(shutdown("13:18:53"));
+    events.extend(begin("13:19:00"));
+    let starts = put_together(vec![], events, true);
+    assert_eq!(starts[0].windows.as_ref().unwrap().events.len(), 5);
+    assert_eq!(starts[1].windows.as_ref().unwrap().events.len(), 3);
+}
+
+#[test]
+fn a_log_that_begins_in_the_middle_says_so() {
+    let events = [vec![shutdown("12:00:00")], begin("13:03:30")].concat();
+    let starts = put_together(vec![], events, true);
+    assert_eq!(starts.len(), 2);
+    assert!(!starts[0].windows.as_ref().unwrap().whole);
+    assert!(put_together(vec![], vec![], true).is_empty());
+}

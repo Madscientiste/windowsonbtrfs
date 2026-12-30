@@ -2,3 +2,7 @@
 
 pub mod boot_log;
 pub mod event;
+pub mod starts;
+
+#[cfg(test)]
+mod tests;
