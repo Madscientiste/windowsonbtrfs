@@ -251,3 +251,59 @@ fn a_long_press_on_the_power_button_is_seen() {
         }
     ));
 }
+
+/// What Windows 11 wrote in the lab: it wakes with the old time, then reads the clock of the computer.
+fn wake(old: &str, new: &str, clock: &str) -> Vec<Event> {
+    let clock = format!("2026-12-30T{clock}.5000000Z");
+    vec![
+        event(
+            old,
+            POWER,
+            107,
+            &[("TargetState", "5"), ("WakeFromState", "5")],
+        ),
+        event(new, GENERAL, 1, &[("CmosTime", &clock)]),
+        event(new, BOOT, 27, &[("BootType", "2")]),
+    ]
+}
+
+#[test]
+fn a_wake_from_hibernation_is_a_start_too() {
+    let mut events = begin("20:12:16");
+    events.push(event("20:13:58", POWER, 42, &[("TargetState", "5")]));
+    events.extend(wake("20:13:59", "20:14:33", "21:14:33"));
+    let log = || {
+        vec![
+            loader(7, "21:12:10", "handed over to Windows"),
+            loader(8, "21:14:20", "handed over to Windows"),
+        ]
+    };
+    let starts = put_together(log(), events.clone(), true);
+    assert_eq!(starts.len(), 2);
+    assert_eq!(starts[0].end, End::Hibernated);
+    let woken = starts[1].windows.as_ref().unwrap();
+    assert!(woken.woke && starts[1].loader.is_some());
+    assert_eq!(
+        (woken.began, &starts[1].end),
+        (at("20:14:33"), &End::Running)
+    );
+
+    // A crash after the wake-up belongs to the woken Windows.
+    events.push(power_loss("20:20:05", "239"));
+    let split = events.len() - 1;
+    events.splice(split..split, begin("20:20:00"));
+    let ends = ends(log(), events, true);
+    assert!(
+        matches!(ends[..], [End::Hibernated, End::Crashed(_), End::Running]),
+        "{ends:?}"
+    );
+}
+
+#[test]
+fn a_wake_from_normal_sleep_is_no_start() {
+    let mut events = begin("20:12:16");
+    events.push(event("20:13:58", POWER, 42, &[("TargetState", "4")]));
+    let states = [("TargetState", "4"), ("WakeFromState", "4")];
+    events.push(event("20:13:59", POWER, 107, &states));
+    assert_eq!(ends(vec![], events, false), [End::Open]);
+}

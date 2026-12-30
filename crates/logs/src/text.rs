@@ -74,6 +74,9 @@ impl Screen {
             Some(loader) => lines.extend(self.loader(loader)),
             None => lines.extend(self.row("Boot loader", "its log has nothing about this start")),
         }
+        if entry.woke {
+            lines.extend(self.row("Windows", "went on from hibernation"));
+        }
         if !entry.crash_parameters.is_empty() {
             lines.extend(self.row("Crash details", &entry.crash_parameters.join(", ")));
         }

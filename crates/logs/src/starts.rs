@@ -32,6 +32,8 @@ pub struct WindowsStart {
     pub began: Timestamp,
     /// The clock of the computer at that moment. The loader reads the same one.
     pub clock: Option<DateTime>,
+    /// It went on from hibernation. Our loader runs then too, but Windows writes no normal start.
+    pub woke: bool,
     /// False when the log begins in the middle of this start.
     pub whole: bool,
     /// When Windows wrote its last event of this start.
@@ -117,7 +119,12 @@ impl Start {
 }
 
 fn is_first(event: &Event) -> bool {
-    event.is(GENERAL, 12)
+    event.is(GENERAL, 12) || is_wake(event)
+}
+
+fn is_wake(event: &Event) -> bool {
+    let from = event.get("WakeFromState").or(event.get("TargetState"));
+    event.is(POWER, 107) && from == Some(HIBERNATE)
 }
 
 /// Windows writes the last events of a shutdown, and the first ones of its log service, on the wrong side of the
@@ -158,9 +165,14 @@ fn windows_starts(events: Vec<Event>) -> Vec<WindowsStart> {
         let (Some(first), Some(last)) = (first, events.last()) else {
             continue;
         };
+        let woke = is_wake(first);
+        // Windows wakes with the time at which it fell asleep, then corrects it from the clock of the computer.
+        let corrected = events.iter().find(|e| woke && e.is(GENERAL, 1));
+        let normal = events.iter().find(|e| !woke && e.is(BOOT, 238));
         starts.push(WindowsStart {
-            began: first.time,
-            clock: events.iter().find(|e| e.is(BOOT, 238)).and_then(clock),
+            began: corrected.unwrap_or(first).time,
+            clock: clock(normal, "EfiTime").or_else(|| clock(corrected, "CmosTime")),
+            woke,
             whole: number > 0,
             last: last.time,
             events,
@@ -170,8 +182,8 @@ fn windows_starts(events: Vec<Event>) -> Vec<WindowsStart> {
 }
 
 /// The time zone of this value means nothing: it is what the clock of the computer shows.
-fn clock(event: &Event) -> Option<DateTime> {
-    event.get("EfiTime")?.trim_end_matches('Z').parse().ok()
+fn clock(event: Option<&Event>, field: &str) -> Option<DateTime> {
+    event?.get(field)?.trim_end_matches('Z').parse().ok()
 }
 
 fn merge(loader: Vec<LoaderStart>, windows: Vec<WindowsStart>) -> Vec<Start> {
