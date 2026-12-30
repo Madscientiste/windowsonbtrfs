@@ -1,0 +1,17 @@
+[package]
+name = "btrfs-format"
+version = "0.1.0"
+edition = "2024"
+description = "How btrfs looks on a disk. No operating system, no memory requests"
+license = "LGPL-3.0-or-later"
+publish = false
+
+[lints.rust]
+unsafe_code = "forbid"
+
+[lints.clippy]
+arithmetic_side_effects = "deny"
+expect_used = "deny"
+indexing_slicing = "deny"
+panic = "deny"
+unwrap_used = "deny"
