@@ -73,6 +73,7 @@ impl Ui for Plain {
                 let word = if *ok { "PASS" } else { "FAIL" };
                 println!("{word}  {message}");
             }
+            Event::Hint { text } => println!("next: {text}"),
             Event::Error { message } => eprintln!("error: {message}"),
         }
     }

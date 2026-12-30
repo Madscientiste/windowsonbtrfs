@@ -47,9 +47,17 @@ with both on top of `--vm`. The same files are never built twice. The first time
 two minutes. After that, a small Linux only swaps the driver's file, in seconds. The last 5 of these VMs stay, and older
 ones go at the next run.
 
-**For scripts and agents:** add `--json` to get one JSON object per line. The exit code is 0 when it
-worked, 1 when a check or a test failed, and 2 when the command could not run. Without a terminal, the
-output is plain text.
+## For scripts and agents
+
+- **JSON (`--json`):** prints one JSON object per line, with stable `event` names from `event.rs`.
+  `output` includes `task` so parallel runs stay separate. `finished` includes `ok`, `seconds`,
+  `log`, and `rerun` (the exact command to run that task alone). `verdict` includes `before`,
+  `now`, and `ntfs` with each side's run counts, reason, and log path.
+- **Plain output (no terminal):** stays compact for logs and pipes. Passing tasks print one line
+  with their duration (plus any `known:` lines). Failing tasks print their output in full, with
+  `log:` and `again:`. The run ends with one summary line.
+- **Exit codes:** `0` means it worked, `1` means a check or test failed, and `2` means the command
+  could not run.
 
 ## How it is built
 

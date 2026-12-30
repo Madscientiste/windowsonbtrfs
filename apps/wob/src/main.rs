@@ -12,7 +12,10 @@ mod stop;
 mod ui;
 mod verdict;
 
-use std::process::ExitCode;
+use std::{
+    io::{IsTerminal, stdout},
+    process::ExitCode,
+};
 
 use clap::Parser;
 
@@ -21,6 +24,17 @@ use event::Event;
 use project::Project;
 
 fn main() -> ExitCode {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    if args.is_empty()
+        || matches!(
+            args.as_slice(),
+            [flag] if matches!(flag.as_str(), "-h" | "--help" | "help")
+        )
+    {
+        ui::welcome::print(stdout().is_terminal());
+        return ExitCode::SUCCESS;
+    }
+
     let cli = Cli::parse();
     let ui = ui::choose(cli.json);
     stop::on_request();

@@ -4,9 +4,10 @@ use super::{
     Ui,
     rich::Rich,
     theme::{Theme, duration},
+    welcome,
 };
 use crate::{
-    event::Event,
+    event::{Check, Event},
     verdict::{Outcome, Report},
 };
 
@@ -342,17 +343,88 @@ fn prove_table_fits_60_and_120_columns() {
     }
 }
 
+fn render_welcome(theme: Theme) -> String {
+    welcome::render(&theme).join("\n")
+}
+
+fn render_setup_vm_errors(theme: Theme) -> String {
+    let ui = Rich::captured(theme);
+    let checks = [
+        Check::ok("Virtualization", "KVM works"),
+        Check::ok("Lab tools", "all 17 are here"),
+        Check::warning(
+            "Memory",
+            "5 GB free",
+            "a VM uses 6 GB: close some programs first",
+        ),
+        Check::failed(
+            "Docker",
+            "installed, but it does not answer",
+            "sudo systemctl start docker, and add yourself to the docker group",
+        ),
+    ];
+    for check in &checks {
+        ui.emit(&Event::Check(check));
+    }
+    ui.emit(&Event::Summary {
+        ok: false,
+        message: "One thing to fix, then run setup again",
+    });
+    ui.emit(&Event::Hint { text: "wob setup" });
+    ui.emit(&Event::Group {
+        name: "VMs",
+        summary: "2 ready in .lab/vms",
+    });
+    ui.emit(&Event::Item {
+        kind: "vm",
+        name: "win11",
+        summary: "Microsoft Windows 11 Pro, build 26300",
+    });
+    ui.emit(&Event::Item {
+        kind: "vm",
+        name: "win11-btrfs",
+        summary: "Microsoft Windows 11 Pro, build 26300",
+    });
+    ui.emit(&Event::Hint {
+        text: "wob test boot --vm win11-btrfs",
+    });
+    ui.emit(&Event::Error {
+        message: "there is no VM named win11-custom. `wob vm list` lists them".into(),
+    });
+    ui.snapshot()
+}
+
+#[test]
+fn welcome_setup_vm_and_errors_fit_60_and_120_columns() {
+    for width in [60, 120] {
+        let w = render_welcome(Theme::new(width, false));
+        assert_fits(&w, width);
+        for heading in ["Build", "Test", "Prove", "Look"] {
+            assert!(w.contains(heading), "{w}");
+        }
+        let s = render_setup_vm_errors(Theme::new(width, false));
+        assert_fits(&s, width);
+        assert!(s.contains("[ OK ]") && s.contains("[WARN]") && s.contains("[FAIL]"));
+        assert!(
+            s.contains("next  wob setup") && s.contains("next  wob test boot --vm win11-btrfs")
+        );
+        assert!(s.contains("next  wob vm list"));
+    }
+}
+
 #[test]
 #[ignore]
 fn dump_screens() {
     let dir = std::env::var("WOB_DUMP_DIR").expect("set WOB_DUMP_DIR");
     std::fs::create_dir_all(&dir).unwrap();
     type Screen = (&'static str, fn(Theme) -> String);
-    let screens: [Screen; 4] = [
+    let screens: [Screen; 6] = [
+        ("01-welcome", render_welcome),
         ("03-test-list", render_test_list),
         ("04-running-parallel", render_running),
         ("05-failure-and-summary", render_failure_and_summary),
         ("06-prove", render_prove),
+        ("07-setup-vm-errors", render_setup_vm_errors),
     ];
     for (name, render) in screens {
         for (tag, width) in [("wide", 100), ("narrow", 60)] {

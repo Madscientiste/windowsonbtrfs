@@ -271,15 +271,27 @@ impl Ui for Rich {
                     Status::Warning => Badge::Warn,
                     Status::Failed => Badge::Fail,
                 };
-                let gap = " ".repeat(16usize.saturating_sub(measure_text_width(check.name)));
+                let name_w: usize = if theme.width < 72 { 14 } else { 16 };
+                let gap = " ".repeat(name_w.saturating_sub(measure_text_width(check.name)));
+                let detail_w = theme.line_width().saturating_sub(8 + name_w + 2);
+                let wrapped = wrap(&check.detail, detail_w);
                 let mut lines = vec![format!(
                     "  {}  {}{gap}  {}",
                     theme.badge(badge),
                     theme.bold(check.name),
-                    theme.dim(&check.detail)
+                    theme.dim(&wrapped[0])
                 )];
+                let cont = " ".repeat(10 + name_w + 2);
+                for part in &wrapped[1..] {
+                    lines.push(format!("{cont}{}", theme.dim(part)));
+                }
                 if let Some(fix) = &check.fix {
-                    lines.push(format!("          {}  {fix}", theme.accent("fix")));
+                    let fix_w = theme.line_width().saturating_sub(13);
+                    let wrapped = wrap(fix, fix_w);
+                    lines.push(format!("          {}  {}", theme.accent("fix"), wrapped[0]));
+                    for part in &wrapped[1..] {
+                        lines.push(format!("               {part}"));
+                    }
                 }
                 self.emit_lines(&mut state, &lines);
                 if self.multi.is_some() {
@@ -325,14 +337,15 @@ impl Ui for Rich {
                 state.seconds = 0;
                 state.started_at = None;
             }
+            Event::Hint { text } => {
+                let lines = vec![
+                    String::new(),
+                    format!("  {}  {}", theme.dim("next"), theme.accent_bold(text)),
+                ];
+                self.emit_lines(&mut state, &lines);
+            }
             Event::Error { message } => {
-                let wrapped = wrap(message, theme.line_width().saturating_sub(8));
-                let mut lines = vec![format!(
-                    "  {}  {}",
-                    theme.badge(Badge::Fail),
-                    theme.bold(&wrapped[0])
-                )];
-                lines.extend(wrapped[1..].iter().map(|part| format!("          {part}")));
+                let lines = error_block(theme, message);
                 if self.multi.is_some() {
                     lines.iter().for_each(|line| eprintln!("{line}"));
                 } else {
@@ -378,7 +391,7 @@ fn format_item(theme: &Theme, kind: &str, name: &str, summary: &str) -> Vec<Stri
     }
     let (indent, name_col) = if theme.width < 72 {
         (2, 18)
-    } else if kind == "test" {
+    } else if matches!(kind, "test" | "vm") {
         (4, 22)
     } else {
         (2, 22)
@@ -580,4 +593,55 @@ pub(crate) fn strip_fail_prefix(text: &str) -> &str {
         .unwrap_or(text)
         .trim_start();
     if rest.is_empty() { text } else { rest }
+}
+
+fn error_block(theme: &Theme, message: &str) -> Vec<String> {
+    let rail = theme.rail(Some(Color::Red));
+    let head_w = theme.line_width().saturating_sub(8);
+    let wrapped = wrap(message, head_w);
+    let mut lines = vec![
+        String::new(),
+        format!(
+            "  {}  {}",
+            theme.badge(Badge::Fail),
+            theme.bold(&wrapped[0])
+        ),
+    ];
+    for part in &wrapped[1..] {
+        lines.push(format!("  {rail}       {}", theme.bold(part)));
+    }
+    let hint = error_hint(message);
+    lines.push(format!("  {rail}"));
+    let inner_w = theme.line_width().saturating_sub(9);
+    let hint_lines = wrap(hint, inner_w);
+    lines.push(format!(
+        "  {rail}  {}  {}",
+        theme.dim("next"),
+        theme.accent_bold(&hint_lines[0])
+    ));
+    for part in &hint_lines[1..] {
+        lines.push(format!("  {rail}        {}", theme.accent_bold(part)));
+    }
+    lines.push(format!("  {}", theme.fg("╰─", Color::Red)));
+    lines
+}
+
+fn error_hint(message: &str) -> &'static str {
+    if message.contains("no test named") {
+        "wob test"
+    } else if message.contains("no VM named") {
+        "wob vm list"
+    } else if message.contains("over the limit") || message.contains("of the disk is free") {
+        "wob status"
+    } else if message.contains("nothing to prove") {
+        "change system/driver or system/bootloader, then run wob prove again"
+    } else if message.contains("not in the Windows on btrfs repository") {
+        "cd into a checkout of windows-on-btrfs"
+    } else if message.contains("not in your branch") {
+        "git log --oneline -n 10"
+    } else if message.contains("Windows did not run the driver") {
+        "wob test NAME --mine"
+    } else {
+        "wob --help"
+    }
 }
