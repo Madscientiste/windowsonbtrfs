@@ -13,9 +13,13 @@ cargo wob try -c 'Get-Volume'   # run a line of PowerShell in a throwaway Window
 cargo wob vm list
 ```
 
-**When 4 VMs run already:** a test waits for its turn, because more VMs at once make tests fail for no real reason. VMs that
-were started without `wob` count too. The first in line gets the next free place. A test has one place, also when it starts
-several of the small Linux VMs of `tools/lab/linux-vm.sh` at once, as `hard-cut` does: those extra ones do not count. `VNC=20` in front of a command gives its VM a screen number of 20 or higher.
+**When 4 VMs run already:** a test waits for its turn, because more VMs at once make tests fail for no real reason. VMs
+that were started without `wob` count too. The first in line gets the next free place.
+
+`hard-cut` does not wait for places for its extra Linux VMs, so the computer can go over 4. While they run, they count
+for everyone who waits.
+
+`VNC=20` in front of a command gives its VM a screen number of 20 or higher.
 
 **For scripts and agents:** add `--json` to get one JSON object per line. The exit code is 0 when it
 worked, 1 when a check or a test failed, and 2 when the command could not run. Without a terminal, the
