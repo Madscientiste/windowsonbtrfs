@@ -32,7 +32,6 @@ diary of the boot loader is on the boot partition, which Linux often mounts by i
 
 | Option | What it does |
 | --- | --- |
-| `--last` | Answers about the last start. This is the default. |
 | `--start N` | Shows one start. `0` is the last one, `1` the one before. |
 | `--list` | Lists all the starts, the newest first. |
 | `--json` | Prints one line of JSON, for programs. |
@@ -69,4 +68,5 @@ Read the report before you share it all the same.
 - **`starts.rs`:** puts both together, and finds out how each start ended.
 - **`facts.rs`:** the list of events that are shown, in plain words.
 - **`privacy.rs`:** cleans each value.
-- **`answer.rs` and `report.rs`:** the sentence, and all that `--json` shows.
+- **`answer.rs`:** the sentence about one start, and the only place that decides if it is sure.
+- **`report.rs`:** picks the starts that the answer needs, and holds all that `--json` shows.
