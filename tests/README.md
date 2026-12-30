@@ -116,7 +116,9 @@ with `KEEP=1` to look at the disks. A test makes small disks on top of a base VM
   processor. `FILES=FOLDER` takes the files of another Windows. It takes about 20 seconds, and needs the boot
   loader's sources from one build.
 - **`loader-fault/test.sh VM`:** builds a boot loader with `DEFINE=TEST_FAULT=20`. It reads an address that does not
-  exist while it links file 20. The screen must say where that happened, and in which step. About 1 minute.
+  exist while it links file 20. The serial port must say where that happened, and in which step. The screen shows the
+  same, but only a person can check that picture. With a Windows folder that does not exist, a key at the error must
+  bring back the firmware's menu. About 1 minute.
 - **`boot-log/test.sh VM`:** starts Windows with Microsoft's loader, then with ours and Secure Boot off. A build with
   `DEFINE=TEST_FREEZE=20` then hangs while it links file 20. The log must have all three, with the right last step.
 - **`failing-disk/test.sh VM`:** an NVMe disk refuses every write. When it comes back after 15 seconds, no save may

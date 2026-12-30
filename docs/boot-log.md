@@ -9,15 +9,13 @@ our installer may not have that folder. The file is then in the folder of the lo
 
 ## Read it
 
-**In Windows**, open a terminal as administrator, and give the boot partition a letter:
+In Windows, open a terminal as administrator and give the boot partition a letter. In Linux, the file is under the place
+where the boot partition is mounted, such as `/boot/efi`.
 
 ```bat
 mountvol S: /S
 type S:\EFI\WindowsOnBtrfs\boot.log
 ```
-
-**In Linux**, the file is under the place where the boot partition is mounted, for example
-`/boot/efi/EFI/WindowsOnBtrfs/boot.log`.
 
 This is one start that went well:
 
@@ -40,24 +38,9 @@ log: 8 writes, 11 ms
    8.35 s  handed over to Windows
 ```
 
-This one froze. The loader was busy with one file for three seconds, and it wrote the name of that file:
+Another one froze. The loader was busy with one file for three seconds, so it wrote the name of that file:
 
 ```text
-=== start 58 ===
-time: 2026-12-30 19:40:02
-loader: 27482d8 2026-12-30
-secure boot: off
-   0.00 s  preparing the screen
-   0.01 s  loading the btrfs reader
-   0.24 s  looking for disks
-   0.25 s  reading the menu
-   0.26 s  waiting for a choice
-choice: Windows
-options: none
-   5.01 s  opening the disk of Windows
-   5.02 s  looking for a hibernated session
-started by: own
-   5.04 s  loading files
    6.10 s  linking files
    9.10 s  still busy with: linking file 47, btrfs.sys, to ntoskrnl.exe
 ```
@@ -82,12 +65,12 @@ The blocks are not in the order of time. Sort them by `N`: the highest one is th
 add some.
 
 - **A fact** is `name: value`, and begins with a letter.
-- **A step** begins with a space: the seconds since the loader began, ` s  `, then the text. This finds it: `^
-  +([0-9]+\.[0-9][0-9]) s  (.+)$`.
+- **A step** begins with a space: the seconds since the loader began, ` s  `, then the text.
+  The regular expression is `^ +([0-9]+[.][0-9][0-9]) s  (.+)$`.
 
 | Fact | Value |
 | --- | --- |
-| `time` | `YYYY-MM-DD HH:MM:SS` from the computer's clock, or `unknown`. Windows keeps that clock in local time by default, and Linux in UTC. |
+| `time` | `YYYY-MM-DD HH:MM:SS` from the computer's clock. The line is missing when there is no such clock. Windows keeps that clock in local time by default, and Linux in UTC. |
 | `loader` | The commit of the loader and its date. `+` after the commit means that its files had other changes. |
 | `secure boot` | `on` or `off` |
 | `choice` | `Windows`, or `snapshot 257` with the number of the snapshot's subvolume. Never the name in the menu, because a person can type anything there. |
@@ -125,8 +108,6 @@ there, as event 12 of `Kernel-General`. A start in the boot log without such an 
 Get-WinEvent -FilterHashtable @{LogName='System'; ProviderName='Microsoft-Windows-Kernel-General'; Id=12}
 ```
 
-This needs no change to the driver or the installer, and nothing writes to the boot partition for it.
-
 ## Why the log can't harm the boot partition
 
 **Later starts only write over the log's own bytes.** The file gets its full size when it is made. After that, no space
@@ -148,10 +129,5 @@ and the loader says nothing. When all writes together take over 0.2 seconds, the
 which takes less than a second. Only when it takes over 3 seconds, the timer writes the current file. This catches an
 endless loop. A processor fault also writes its place and file. When the whole processor hangs, only the step is there.
 
-## Where the ideas come from
-
-- **[systemd-boot](https://systemd.io/AUTOMATIC_BOOT_ASSESSMENT/):** it counts a try before the start, and only a good
-  start takes that back. Our loader also writes before it acts. It keeps no counter in a file name, because a new name
-  changes the folder at each start.
-- **[pstore](https://docs.kernel.org/admin-guide/ramoops.html):** Linux keeps its last messages in a fixed place that
-  it uses again and again. Our file works the same way, on the disk.
+**The ideas:** [systemd-boot](https://systemd.io/AUTOMATIC_BOOT_ASSESSMENT/) counts a try before it starts. Linux's
+[pstore](https://docs.kernel.org/admin-guide/ramoops.html) keeps the last messages in one fixed place.

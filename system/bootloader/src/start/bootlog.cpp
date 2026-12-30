@@ -11,18 +11,15 @@
 #include "x86.h"
 #include "signatures/sigload.h"
 
-static constexpr size_t BLOCK = 2048, BLOCKS = 64, SECTOR = 512;
-static constexpr size_t ROOM_FOR_END = 400;
+static constexpr size_t BLOCK = 2048, BLOCKS = 64, SECTOR = 512, ROOM_FOR_END = 400;
 static constexpr uint64_t MOST_MS = 200;          // after this, only the last step is written
-static constexpr uint64_t MOST_NUMBER = 999999999;
 static constexpr uint64_t FREE_SPACE = 2 << 20;   // what a new log leaves on the partition, at least
 static constexpr uint64_t WATCH = 3 * 10000000;   // 3 seconds, in units of 100 ns
 
 static char block[BLOCK];
 static size_t used;
 static uint64_t number;          // of this start. 0: there is no log
-static bool begun, busy;
-static bool paused;              // no more steps, except the last one
+static bool begun, busy, paused; // paused: no more steps, except the last one
 static EFI_FILE_HANDLE file;
 static EFI_EVENT watch;
 static uint64_t began, ticks_per_ms, spent;
@@ -33,16 +30,6 @@ static bool put_at(uint64_t pos, const void* data, size_t size) {
     UINTN done = size;
 
     return !EFI_ERROR(file->SetPosition(file, pos)) && !EFI_ERROR(file->Write(file, &done, (void*)data)) && done == size;
-}
-
-static bool flush() {
-    return !EFI_ERROR(file->Flush(file));
-}
-
-static void close_file() {
-    if (file)
-        file->Close(file);
-    file = nullptr;
 }
 
 // The folder of our installer, or the one of this loader on a computer without it.
@@ -106,7 +93,7 @@ static bool make_file(EFI_FILE_HANDLE dir, char* all) {
         // after a power cut, space may be lost, but never used twice.
         if (!EFI_ERROR(dir->Open(dir, &other, (CHAR16*)L"\\", EFI_FILE_MODE_READ, 0)))
             other->Close(other);
-        if (flush())
+        if (!EFI_ERROR(file->Flush(file)))
             return true;
     }
     file->Delete(file); // this closes it too
@@ -224,10 +211,8 @@ static void add_step(std::string_view what, std::string_view more) {
 static void add_time() {
     EFI_TIME now;
 
-    if (EFI_ERROR(systable->RuntimeServices->GetTime(&now, nullptr))) {
-        add("time: unknown\n");
+    if (EFI_ERROR(systable->RuntimeServices->GetTime(&now, nullptr)))
         return;
-    }
     add("time: ");
     add_number(now.Year, 4);
     for (auto [mark, n] : {std::pair{"-", now.Month}, {"-", now.Day}, {" ", now.Hour}, {":", now.Minute}, {":", now.Second}}) {
@@ -235,16 +220,6 @@ static void add_time() {
         add_number(n, 2);
     }
     add("\n");
-}
-
-static bool open_again() {
-    EFI_FILE_HANDLE dir = open_dir();
-
-    if (!dir)
-        return false;
-    open_log(dir, 0);
-    dir->Close(dir);
-    return file;
 }
 
 // Writes the whole block over itself. What was there stays the same, so a power cut can only harm the new lines.
@@ -256,15 +231,16 @@ static void save() {
     memset(&block[used], ' ', BLOCK - used);
     block[BLOCK - 1] = '\n';
     // The first line comes last: until then, this is still the block of the oldest start.
-    good = begun || (put_at(pos + SECTOR, &block[SECTOR], BLOCK - SECTOR) && flush());
-    good = good && put_at(pos, block, BLOCK) && flush();
+    good = begun || (put_at(pos + SECTOR, &block[SECTOR], BLOCK - SECTOR) && !EFI_ERROR(file->Flush(file)));
+    good = good && put_at(pos, block, BLOCK) && !EFI_ERROR(file->Flush(file));
     begun = true;
     busy = false;
     writes++;
     spent += __rdtsc() - before;
     if (!good) {
+        file->Close(file);
+        file = nullptr;
         number = 0;
-        close_file();
     }
 }
 
@@ -275,7 +251,7 @@ static void stop_watch() {
 }
 
 static void EFIAPI watch_ended(EFI_EVENT, void*) {
-    if (!file || busy)
+    if (!file || !number || busy)
         return;
     add_step("still busy with: ", current_step());
     save();
@@ -296,10 +272,8 @@ void bootlog_open() {
     dir = open_dir();
     if (!dir)
         return;
-    if (EFI_ERROR(bs->AllocatePool(EfiLoaderData, size, (void**)&all))) {
-        dir->Close(dir);
+    if (EFI_ERROR(bs->AllocatePool(EfiLoaderData, size, (void**)&all)))
         return;
-    }
 
     EFI_STATUS Status = open_log(dir, 0);
 
@@ -323,10 +297,8 @@ void bootlog_open() {
     if (good)
         look_back(all, newest);
     bs->FreePool(all);
-    if (!good || newest >= MOST_NUMBER) {
-        close_file();
+    if (!good)
         return;
-    }
 
     number = newest + 1;
     spent = __rdtsc() - before;
@@ -340,15 +312,20 @@ void bootlog_open() {
 
 void bootlog_step(std::string_view what) {
     stop_watch();
-    if (!number || paused || (!file && !open_again()))
+    if (!number || paused)
         return;
-    if (spent / ticks_per_ms > MOST_MS) {
-        what = "log pauses here: writing is too slow";
-        paused = true;
-    } else if (used + what.size() + ROOM_FOR_END > BLOCK) {
-        what = "log pauses here: no room for more";
-        paused = true;
+    if (!file) { // Microsoft's loader came back
+        EFI_FILE_HANDLE dir = open_dir();
+
+        if (!dir || EFI_ERROR(open_log(dir, 0)))
+            return;
     }
+
+    bool slow = spent / ticks_per_ms > MOST_MS;
+
+    paused = slow || used + what.size() + ROOM_FOR_END > BLOCK;
+    if (paused)
+        what = slow ? "log pauses here: writing is too slow" : "log pauses here: no room for more";
     add_step(what, "");
     save();
 }
@@ -357,11 +334,7 @@ void bootlog_long_step(std::string_view what) {
     EFI_BOOT_SERVICES* bs = systable->BootServices;
 
     bootlog_step(what);
-    if (!file)
-        return;
-    if (EFI_ERROR(bs->CreateEvent(EVT_TIMER | EVT_NOTIFY_SIGNAL, TPL_CALLBACK, watch_ended, nullptr, &watch)))
-        watch = nullptr;
-    else
+    if (number && file && !EFI_ERROR(bs->CreateEvent(EVT_TIMER | EVT_NOTIFY_SIGNAL, TPL_CALLBACK, watch_ended, nullptr, &watch)))
         bs->SetTimer(watch, TimerRelative, WATCH);
 }
 
@@ -408,7 +381,7 @@ void bootlog_choice(const char* options) {
 void bootlog_error(const char* what, EFI_STATUS Status) {
     char s[200], *p;
 
-    if (!file || busy || paused || strlen(what) > 100 || ++errors > 5)
+    if (!file || !number || busy || paused || strlen(what) > 100 || ++errors > 5)
         return;
     p = stpcpy(s, what);
     p = stpcpy(p, " returned ");
@@ -420,7 +393,7 @@ void bootlog_error(const char* what, EFI_STATUS Status) {
 
 void bootlog_end(std::string_view what, std::string_view more) {
     stop_watch();
-    if (!file || busy)
+    if (!file || !number || busy)
         return;
     add("log: ");
     add_number(writes, 1);
@@ -429,5 +402,7 @@ void bootlog_end(std::string_view what, std::string_view more) {
     add(" ms\n");
     add_step(what, more);
     save();
-    close_file();
+    if (file)
+        file->Close(file);
+    file = nullptr;
 }

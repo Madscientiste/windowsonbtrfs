@@ -723,16 +723,28 @@ void FT_Done_Memory(FT_Memory memory) {
 
 #ifdef __x86_64__
 
-extern "C"
-[[noreturn]] void abort(); // in start/fault.cpp
+// FreeType needs a real setjmp: when a large letter does not fit in its memory, it jumps back and draws it in smaller
+// parts. These save what the Windows calling convention lets a function keep: 8 registers, the way back, xmm6 to 15.
+asm(".text\n.global _setjmp\n"
+    "_setjmp:\n"
+    "mov %rbx, (%rcx)\nmov %rbp, 8(%rcx)\nmov %rsi, 16(%rcx)\nmov %rdi, 24(%rcx)\n"
+    "mov %r12, 32(%rcx)\nmov %r13, 40(%rcx)\nmov %r14, 48(%rcx)\nmov %r15, 56(%rcx)\n"
+    "lea 8(%rsp), %rax\nmov %rax, 64(%rcx)\nmov (%rsp), %rax\nmov %rax, 72(%rcx)\n"
+    "movups %xmm6, 80(%rcx)\nmovups %xmm7, 96(%rcx)\nmovups %xmm8, 112(%rcx)\nmovups %xmm9, 128(%rcx)\n"
+    "movups %xmm10, 144(%rcx)\nmovups %xmm11, 160(%rcx)\nmovups %xmm12, 176(%rcx)\nmovups %xmm13, 192(%rcx)\n"
+    "movups %xmm14, 208(%rcx)\nmovups %xmm15, 224(%rcx)\n"
+    "xor %eax, %eax\nret\n"
+    "loader_longjmp:\n"
+    "mov (%rcx), %rbx\nmov 8(%rcx), %rbp\nmov 16(%rcx), %rsi\nmov 24(%rcx), %rdi\n"
+    "mov 32(%rcx), %r12\nmov 40(%rcx), %r13\nmov 48(%rcx), %r14\nmov 56(%rcx), %r15\n"
+    "movups 80(%rcx), %xmm6\nmovups 96(%rcx), %xmm7\nmovups 112(%rcx), %xmm8\nmovups 128(%rcx), %xmm9\n"
+    "movups 144(%rcx), %xmm10\nmovups 160(%rcx), %xmm11\nmovups 176(%rcx), %xmm12\nmovups 192(%rcx), %xmm13\n"
+    "movups 208(%rcx), %xmm14\nmovups 224(%rcx), %xmm15\n"
+    "mov %edx, %eax\nmov 64(%rcx), %rsp\njmp *72(%rcx)\n");
 
-static void no_longjmp(jmp_buf, int) {
-    abort();
-}
-
-// Code that calls longjmp reads its address from here.
 extern "C" {
-void (*__imp_longjmp)(jmp_buf, int) = no_longjmp;
+void loader_longjmp(jmp_buf, int);
+void (*__imp_longjmp)(jmp_buf, int) = loader_longjmp; // callers read the address from here
 }
 
 #elif defined(_X86_)
@@ -742,12 +754,12 @@ void _imp__longjmp(jmp_buf, int) {
     abort();
 }
 
-#endif
-
 extern "C"
 int _setjmp(jmp_buf, void*) {
     return 0;
 }
+
+#endif
 
 extern "C"
 int _setjmp3(jmp_buf, void*) {

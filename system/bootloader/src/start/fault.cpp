@@ -58,9 +58,10 @@ static void serial(const char* s) {
 
 [[noreturn]] static void stop(const char* what, uintptr_t where, const uint64_t* address) {
     static bool stopping;
-    char s[400], *p, *reason;
+    static char s[400];
+    char *p, *reason;
 
-    // Drawing the message can fail too.
+    // Drawing the message can fail too. Then this runs again, and only the serial port gets it.
     if (!stopping) {
         stopping = true;
         p = reason = stpcpy(s, "\nThe boot loader stopped: ");
@@ -75,10 +76,10 @@ static void serial(const char* s) {
         p = stpcpy(p, ".\nIt was busy with: ");
         p = stpcpy(p, step);
         p = stpcpy(p, ".\n");
-        serial(s);
         print_string(s);
         bootlog_end("stopped: ", reason);
     }
+    serial(s); // last: a port that never gets ready makes each letter wait
     while (true) {
         halt();
     }

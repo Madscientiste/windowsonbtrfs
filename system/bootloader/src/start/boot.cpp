@@ -3547,7 +3547,6 @@ static EFI_STATUS boot(EFI_HANDLE image_handle, EFI_BOOT_SERVICES* bs, EFI_FILE_
 
     static const wchar_t drivers_dir_path[] = L"system32\\drivers";
 
-    catch_faults();
     boot_step("loading files");
     bootlog_fact("started by", "own");
     bootlog_step("loading files");
@@ -4687,8 +4686,6 @@ static EFI_STATUS boot(EFI_HANDLE image_handle, EFI_BOOT_SERVICES* bs, EFI_FILE_
 #endif
 
 end:
-    release_faults();
-
     if (windir) {
         EFI_STATUS Status2 = windir->Close(windir);
         if (EFI_ERROR(Status2))
@@ -6003,9 +6000,11 @@ static void EFIAPI stack_changed(EFI_BOOT_SERVICES* bs, EFI_HANDLE image_handle)
         }
     }
 
+    catch_faults();
     Status = boot(image_handle, bs, root, opt->options, path, arc_name, pe, reg, &cmdline, fs_driver);
 
     // shouldn't return
+    release_faults(); // the firmware frees our memory, and the table in it
 
     print_error("boot", Status);
     bootlog_end("stopped: our own start of Windows failed");

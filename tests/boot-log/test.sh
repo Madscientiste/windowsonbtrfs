@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # The boot log of three starts, one after the other on the same disk (docs/boot-log.md):
-#   1. a normal start, with Microsoft's loader
-#   2. the same Windows with our own loader, and Secure Boot the other way round when the VM allows it
-#   3. a build of our loader that hangs while it links file 20: the log must name that file
+#   1. Microsoft's loader starts Windows, with Secure Boot on when the VM has it.
+#   2. Our own loader does, with Secure Boot off.
+#   3. A build of our loader hangs while it links file 20, and the power goes. The log must name that file.
 # Usage: tests/boot-log/test.sh VM      (a VM with Windows on btrfs)
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -10,9 +10,8 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 VM="${1:?usage: test.sh VM}"
 BASE="$LAB/vms/$VM"
 on_btrfs "$VM" || die "$VM does not start from btrfs"
-LOADER="${LOADER:-$LAB/bootloader${BUILD:+-$BUILD}}"
+LOADER="$LAB/bootloader${BUILD:+-$BUILD}"
 RUN="${RUN_DIR:-$LAB/runs/$(date +%Y%m%d-%H%M%S)-$VM-boot-log}"
-mkdir -p "$RUN"
 name="bootlog-hang-$$"
 pid=
 cleanup() {
@@ -21,6 +20,7 @@ cleanup() {
         "$LAB/bootloader-$name" "$LAB/cache/bootloader-build-$name"
 }
 trap cleanup EXIT
+mkdir -p "$RUN/vm" "$RUN/signed"
 
 get_esp() {
     qemu-img convert -U -O raw --image-opts \
@@ -39,12 +39,9 @@ check() {
     python3 "$HERE/bootlog.py" "$RUN/esp.raw" "$@" || die "FAIL: the log of start $1 is wrong"
 }
 
-# "again" wants the files of an earlier run. This one never starts.
-mkdir -p "$RUN/vm" "$RUN/signed"
 qemu-img create -q -f qcow2 -b "$BASE/disk.qcow2" -F qcow2 "$RUN/vm/disk.qcow2"
-cp "$BASE/vars.fd" "$RUN/vm/vars.fd"
+cp -r "$BASE/vars.fd" "$BASE/tpm" "$RUN/vm/"
 chmod u+w "$RUN/vm/vars.fd"
-cp -r "$BASE/tpm" "$RUN/vm/"
 [ ! -e "$BASE/secure-boot" ] || cp "$BASE/secure-boot" "$RUN/vm/"
 find_windows "$RUN/vm/disk.qcow2"
 

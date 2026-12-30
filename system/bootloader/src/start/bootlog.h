@@ -2,8 +2,7 @@
 #include <string_view>
 #include "quibble.h"
 
-// The diary of each start, on the boot partition. docs/boot-log.md has its format. Every function does nothing when
-// there is no log, or when it was closed: a start never waits for its log, and never fails because of it.
+// The diary of each start (docs/boot-log.md). Without a log, or once it is closed, every function does nothing.
 
 // Finds the log, or makes it. It writes nothing about this start yet.
 void bootlog_open();
@@ -17,7 +16,7 @@ void bootlog_long_step(std::string_view what);
 void bootlog_fact(const char* name, std::string_view value);
 // The choice in the menu and its options, without anything a person typed.
 void bootlog_choice(const char* options);
-// Writes an error at once, because the loader may wait for a key after it.
+// Written at once, because the loader may wait for a key after it.
 void bootlog_error(const char* what, EFI_STATUS Status);
 // The last step. It closes the log. Only a new step opens it again.
 void bootlog_end(std::string_view what, std::string_view more = "");
