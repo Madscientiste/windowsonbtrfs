@@ -1,7 +1,7 @@
 # Architecture
 
-Where the code is going. Shaade approved this plan on 30 December 2026. Most of it isn't built yet: the [status
-page](status.md) says what works today.
+Where the code is going. Shaade approved this plan on 30 December 2026. Most of it isn't built yet: the
+[roadmap](roadmap.md) says what works today.
 
 Whoever builds a part also needs [the details](architecture-details.md) and [the home of each job](homes.md).
 

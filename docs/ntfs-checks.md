@@ -330,7 +330,7 @@ NTFS metadata" with a control code on the volume.
 ### File encryption (EFS)
 
 **What asks:** `cipher.exe`, `rekeywiz.exe`. Evidence: code. EFS needs NTFS, and our
-driver refuses its control codes. Already listed in [status.md](status.md).
+driver refuses its control codes. Already listed in the [roadmap](roadmap.md#what-i-skip-for-now).
 
 ### Small changes in behaviour
 

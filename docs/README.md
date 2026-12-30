@@ -6,7 +6,7 @@ Start with the [README](../README.md) of the project. These pages go further.
 
 - **[Usage guide](guide.md):** install, update, go back to a snapshot, resize `C:`, use Secure Boot, and
   what to do when Windows doesn't start.
-- **[Status](status.md):** what works, what doesn't, the speed, and the test machines.
+- **[Roadmap](roadmap.md):** what works, what doesn't, what I plan, and what I skip.
 - **[NTFS tools we replace](alternatives.md):** what to use instead of tools such as `chkdsk`.
 - **[A drive for Linux and Windows](features/shared-drive.md):** share one btrfs drive that both write.
 
@@ -15,7 +15,7 @@ Start with the [README](../README.md) of the project. These pages go further.
 - **[Contributing](../CONTRIBUTING.md):** how to send a change, and the rules for using AI.
 - **[Test lab](../tools/lab/README.md):** make and run the Windows virtual machines.
 - **[Tests](../tests/README.md):** how a test is made, and how to run one.
-- **[Roadmap](roadmap.md):** what comes later, and why it waits.
+- **[Speed](../tests/benchmark/README.md):** the numbers against NTFS, and the computers they come from.
 - **[Tools for the tests](../tests/planned-tools.md):** a proposal for the next `wob` commands, for less space and time.
 
 ## Where it goes

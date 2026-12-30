@@ -4,7 +4,7 @@
 decisions](#open-decisions-for-shaade) at the end are still open.
 
 This page says what a person must see before we call "Windows on btrfs" ready, and which test proves it. What works
-today is in the [status](status.md). Wishes without a place here are in the [roadmap](roadmap.md).
+today, and wishes without a place here, are in the [roadmap](roadmap.md).
 
 **The goal:** Windows 11 lives on btrfs, beside a Linux on the same laptop, and feels native. One disk format serves
 both systems, and a snapshot can undo a bad day.
@@ -16,7 +16,7 @@ sometimes.
 
 1. **Never damage a Windows or a Linux,** and always leave an easy way back.
 2. **Stay a btrfs.** We add an NTFS feature only when [Windows or a program needs
-   it](roadmap.md#how-much-of-ntfs-we-copy).
+   it](roadmap.md#what-i-skip-for-now).
 3. **Some bugs don't wait for our own driver.** Until the new core is in, today's driver gets fixes for bugs that can
    lose files or turn `C:` read-only. Other bugs in it wait.
 4. **Nothing goes on Shaade's laptop without their go,** also when all tests pass.
@@ -104,7 +104,7 @@ Nothing here is decided. Until Shaade answers, the rules of today stay.
 
 ### Which speed is good enough?
 
-A program that saves after each small write waits much longer than on NTFS, as [the table](status.md#speed) shows.
+A program that saves after each small write waits much longer than on NTFS, as [the table](../tests/benchmark/README.md) shows.
 Without a target, this work never ends.
 
 **Which target do we take?** *Recommendation:* safe small writes at a third of the speed of NTFS or better, and 10,000

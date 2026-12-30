@@ -16,7 +16,7 @@ Then read only what your task needs:
 - **Docs only:** [where a page goes](docs/README.md#where-a-new-page-goes). A docs change needs no virtual machine (VM) and
   no new test.
 
-[The status page](docs/status.md) says what works today.
+[The roadmap](docs/roadmap.md) says what works today.
 
 ## Tests
 
