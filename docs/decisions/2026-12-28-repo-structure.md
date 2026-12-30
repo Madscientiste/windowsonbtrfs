@@ -15,7 +15,8 @@ apps/            what a person runs
 system/          what runs under Windows
   driver/          btrfs driver, real source code
   bootloader/      boot loader and boot menu, real source code
-crates/          Rust code that the apps share
+crates/          Rust code that several parts share
+  btrfs-format/    how btrfs looks on a disk, also for the driver
   disk/            read disks and partitions
 tools/           helpers used only while building
   lab/             test VMs
@@ -24,7 +25,7 @@ tests/           one folder per test
 docs/            only what covers several parts
 ```
 
-- **One way only:** `apps` may use `crates`, never the other way around. Nothing we ship depends on `tools`
+- **One way only:** `apps` and `system` may use `crates`, never the other way around. Nothing we ship depends on `tools`
   or `tests`.
 - **Docs near the code:** how the driver works goes in `system/driver/README.md`.
 - **Big choices are written down** in `docs/decisions/`, one short page each.
