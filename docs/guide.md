@@ -4,7 +4,7 @@ How to install Windows on btrfs, update it, go back to a snapshot, change the si
 Boot. The last part says what to do [when Windows doesn't start](#when-windows-doesnt-start).
 
 > [!WARNING]
-> **Virtual machines only.** Nothing was tried on a real computer yet. This guide uses the project's test
+> **Virtual machines only.** One real laptop runs it, but don't try it on a computer you need. This guide uses the project's test
 > lab, which runs Windows in a virtual machine (VM) on your Linux computer.
 
 ## Install
