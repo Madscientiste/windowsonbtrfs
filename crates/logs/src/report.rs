@@ -2,7 +2,7 @@ use jiff::{civil::DateTime, tz::TimeZone};
 use serde::Serialize;
 
 use crate::{
-    answer::{self, Answer, moment},
+    answer::{self, moment},
     facts::{self, Fact},
     privacy::Private,
     starts::{End, Start},
@@ -17,6 +17,7 @@ pub struct Report {
     pub answer: String,
     pub note: Option<String>,
     pub sure: bool,
+    pub outcome: Outcome,
     /// The start that the answer is about: how many starts ago it was.
     pub about: Option<usize>,
     /// What we could not read.
@@ -87,79 +88,64 @@ pub fn report(
         .rev()
         .map(|i| entry(starts, i, zone, private))
         .collect();
-    let (answer, about) = match (chosen, entries.as_slice()) {
-        (_, []) => {
-            let text = "We found no start of this computer in the logs.".into();
-            (
-                Answer {
-                    text,
-                    note: None,
-                    sure: false,
-                },
-                None,
-            )
+    let told = chosen.map_or_else(|| last(starts, &entries), |ago| vec![ago]);
+    // The sentences are in the order in which it happened, so the start that matters most is the first.
+    let told: Vec<&Entry> = told
+        .iter()
+        .rev()
+        .filter_map(|&ago| entries.get(ago))
+        .collect();
+    let texts: Vec<_> = told.iter().map(|e| e.answer.as_str()).collect();
+    let mut notes: Vec<&str> = Vec::new();
+    for note in told.iter().filter_map(|e| e.note.as_deref()) {
+        // Two starts can have the same doubt.
+        if !notes.iter().any(|n| n.contains(note)) {
+            notes.push(note);
         }
-        (Some(ago), _) => (entries[ago.min(entries.len() - 1)].answer(), Some(ago)),
-        (None, _) => last(&entries),
-    };
+    }
     let missing = missing.iter().map(|m| private.clean(m)).collect();
     Report {
-        answer: answer.text,
-        note: answer.note,
-        sure: answer.sure,
-        about,
+        answer: if texts.is_empty() {
+            "We found no start of this computer in the logs.".into()
+        } else {
+            texts.join(" ")
+        },
+        note: (!notes.is_empty()).then(|| notes.join(" ")),
+        sure: !told.is_empty() && told.iter().all(|e| e.sure),
+        outcome: told.first().map_or(Outcome::Unknown, |e| e.outcome),
+        about: told.first().map(|e| e.ago),
         missing,
         starts: entries,
     }
 }
 
-/// After a crash, Windows often runs again when somebody asks. The answer is then about the start before.
-fn last(entries: &[Entry]) -> (Answer, Option<usize>) {
-    let newest = &entries[0];
-    let mut answer = newest.answer();
-    if newest.outcome != Outcome::Good {
-        return (answer, Some(0));
-    }
-    if let Some(before) = entries
-        .get(1)
-        .filter(|e| matches!(e.outcome, Outcome::Crashed | Outcome::Stopped))
-    {
-        let mut bad = before.answer();
-        bad.text = format!(
-            "The last start went well, but the one before did not. {}",
-            bad.text
-        );
-        return (bad, Some(1));
-    }
-    let new = newest.problems.iter().filter(|p| !p.usual).count();
-    answer.text = match new {
-        0 => "Nothing went wrong in the last start.".into(),
-        1 => "The last start went well, but Windows reported 1 problem.".into(),
-        _ => format!("The last start went well, but Windows reported {new} problems."),
+/// The starts that the answer needs. It is about the last one that tried Windows, and the menu is no such try. After a
+/// crash, Windows often runs again when somebody asks, so a good start also needs the one before it.
+fn last(starts: &[Start], entries: &[Entry]) -> Vec<usize> {
+    let end = |ago: usize| &starts[starts.len() - 1 - ago].end;
+    let mut tried = (0..starts.len()).filter(|&ago| entries[ago].outcome != Outcome::Menu);
+    let Some(newest) = tried.next() else {
+        return (0..starts.len().min(1)).collect();
     };
-    (answer, Some(0))
-}
-
-impl Entry {
-    fn answer(&self) -> Answer {
-        Answer {
-            text: self.answer.clone(),
-            note: self.note.clone(),
-            sure: self.sure,
+    let mut told: Vec<usize> = (0..newest.min(1)).chain([newest]).collect();
+    if starts[starts.len() - 1 - newest].went_well() {
+        let mut before = tried.next();
+        // The start in between wrote nothing, and the crash can be from both. That one says so.
+        if let (Some(silent), Some(older)) = (before, tried.next())
+            && *end(silent) == End::NoTrace
+            && matches!(end(older), End::Crashed(_))
+        {
+            before = Some(older);
         }
+        told.extend(before.filter(|&ago| entries[ago].outcome != Outcome::Good));
     }
+    told
 }
 
 fn entry(starts: &[Start], i: usize, zone: &TimeZone, private: &Private) -> Entry {
-    let (start, ago) = (&starts[i], starts.len() - 1 - i);
-    let name = match ago {
-        0 => "The last start".to_owned(),
-        _ => began(start, zone).map_or_else(
-            || "This start".into(),
-            |at| format!("The start {}", moment(at)),
-        ),
-    };
-    let answer = answer::about(start, &name, zone, private);
+    let start = &starts[i];
+    let loader = start.loader.as_ref().map(|l| loader_of(l, private));
+    let mut answer = answer::about(starts, i, zone, private);
     let good = (0..i)
         .rev()
         .find(|&g| starts[g].went_well() && starts[g].windows.is_some());
@@ -175,15 +161,30 @@ fn entry(starts: &[Start], i: usize, zone: &TimeZone, private: &Private) -> Entr
             .iter_mut()
             .for_each(|p| p.usual = usual.iter().any(|u| u.text == p.text));
     }
+    let (mut outcome, mut short) = (outcome(&start.end), answer::in_short(start, zone, private));
+    if start.went_well() {
+        let new = match problems.iter().filter(|p| !p.usual).count() {
+            0 => None,
+            1 => Some("Windows reported 1 problem".to_owned()),
+            new => Some(format!("Windows reported {new} problems")),
+        };
+        if let Some(new) = new {
+            answer.text += &format!(" But {new}.");
+        }
+        if !answer.sure {
+            outcome = Outcome::Unknown;
+            short += ", but another start can be missing";
+        }
+    }
     Entry {
-        ago,
+        ago: starts.len() - 1 - i,
         began: began(start, zone).map(|at| at.strftime(CLOCK).to_string()),
-        outcome: outcome(&start.end),
+        outcome,
         answer: answer.text,
-        short: answer::in_short(start, zone, private),
+        short,
         note: answer.note,
         sure: answer.sure,
-        loader: start.loader.as_ref().map(|l| loader(l, private)),
+        loader,
         crash_parameters: match &start.end {
             End::Crashed(crash) => crash.parameters.iter().map(|p| private.clean(p)).collect(),
             _ => vec![],
@@ -222,7 +223,7 @@ fn outcome(end: &End) -> Outcome {
     }
 }
 
-fn loader(start: &crate::boot_log::LoaderStart, private: &Private) -> Loader {
+fn loader_of(start: &crate::boot_log::LoaderStart, private: &Private) -> Loader {
     let clean = |text: &Option<String>| text.as_ref().map(|t| private.clean(t));
     Loader {
         number: start.number,
