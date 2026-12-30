@@ -54,7 +54,7 @@ The build scripts also download code and fonts. These parts end up inside the bo
 | [FreeType](https://freetype.org) 2.13.0 | FreeType License, or GPL 2 or later. I use the FreeType License. Its BDF and PCF readers are under the MIT licence |
 | [HarfBuzz](https://github.com/harfbuzz/harfbuzz) 6.0.0 | Old MIT |
 | [Mbed TLS](https://github.com/Mbed-TLS/mbedtls) 3.6.8 | Apache 2.0, or GPL 2 or later. I use Apache 2.0 |
-| [gnu-efi](https://github.com/ncroxon/gnu-efi) 4.0.4, only its header files | BSD 3-clause. A few files add a patent clause |
+| [gnu-efi](https://github.com/ncroxon/gnu-efi) 4.0.4, only its header files | BSD 3-clause. A few files are BSD 2-clause with a patent clause |
 | [Selawik](https://github.com/microsoft/Selawik) 1.01, a font by Microsoft | [SIL Open Font License 1.1](OFL-selawik.txt) |
 
 The installer's screens, `stick.exe`, hold the standard library of [Blood](https://github.com/anomalyco/blood)

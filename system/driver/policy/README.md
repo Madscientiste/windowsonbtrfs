@@ -17,8 +17,8 @@ inside your Windows. So you make your own, in a few minutes.
 
 - **Find your BitLocker recovery key first.** BitLocker is the disk encryption of Windows, and many computers have it on
   without asking. After a change of the Secure Boot keys, or when Secure Boot goes on or off, another Windows on this
-  computer can ask for that key. Without it, the files of that Windows are lost. Check it for each Windows: `manage-bde
-  -protectors -get C:` shows the key, as administrator. Write it down on paper, or keep it on another device.
+  computer can ask for that key. Without it, the files of that Windows are lost. Check it for each Windows: this
+  shows the key, as administrator: `manage-bde -protectors -get C:`. Write it down on paper, or keep it on another device.
 - **Your Linux must be signed too.** With Secure Boot on, a Linux whose boot loader is not signed no longer starts.
 - **I tried this in virtual machines,** also with memory integrity on. On my laptop, Secure Boot is on too, but Windows
   starts there through my own loader, without this policy.
@@ -26,7 +26,8 @@ inside your Windows. So you make your own, in a few minutes.
   another Windows also refuses drivers that neither Microsoft nor you signed.
 - **Don't delete the policy file while Secure Boot is on.** In my tests, another Windows on the same computer no longer
   started then. The way out was to turn Secure Boot off and start that Windows once.
-- **You need** Linux with `openssl`, `osslsigncode`, `xxd`, `python3` and `mtools`, and any Windows 11 for step 3.
+- **You need** Linux with `openssl`, `osslsigncode`, `xxd`, `python3` and `mtools`, and any Windows 11 for step 3. The
+  builds also need [the tools of the usage guide](../../../docs/guide.md#install).
 
 ## 1. Make your keys
 
@@ -37,12 +38,12 @@ and `PK/PK.pem`. I have not tried keys that `sbctl` made.
 ```sh
 mkdir -p keys
 for name in PK KEK db; do
-    openssl req -x509 -newkey rsa:2048 -sha256 -nodes -days 3650 -subj "/CN=My computer $name" \
+    [ -f "keys/$name.key" ] || openssl req -x509 -newkey rsa:2048 -sha256 -nodes -days 3650 -subj "/CN=My computer $name" \
         -keyout "keys/$name.key" -out "keys/$name.crt"
 done
 ```
 
-**Keep the `.key` files secret, and make a copy.** Whoever has them can start any program on your computer.
+**Keep the `.key` files secret, and make a copy.** Git ignores the folder `keys`, so they are never in a commit. Whoever has them can start any program on your computer.
 
 The firmware must trust the three `.crt` files. How to add them differs for each computer. Keep Microsoft's own
 certificates in the list too, because Microsoft's loader and many graphics cards need them.
