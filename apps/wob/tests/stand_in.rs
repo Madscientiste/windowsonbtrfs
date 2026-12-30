@@ -50,7 +50,8 @@ echo "$BUILD" >"$vm/build"; echo "OsName: Windows" >"$vm/os.txt"; echo ready >>"
     ),
     (
         "tools/lab/swap-driver.sh",
-        r#"[ -f "$LAB/vms/$1/os.txt" ]; vm="$LAB/vms/$2"; mkdir "$vm"; cp "$DRIVER_DIR/btrfs.sys" "$vm/"
+        r#"if flock -n "$LAB/locks/$1" true; then echo "error: FAIL: anybody could remove $1 now"; exit 1; fi
+[ -f "$LAB/vms/$1/os.txt" ]; vm="$LAB/vms/$2"; mkdir "$vm"; cp "$DRIVER_DIR/btrfs.sys" "$vm/"
 echo "$BUILD" >"$vm/build"; echo "OsName: Windows" >"$vm/os.txt"; echo vm >>"$LAB/made""#,
     ),
     (
@@ -508,6 +509,20 @@ fn a_fail_line_of_a_job_fails_the_test() {
     assert_eq!(code, Some(1), "{text}");
     assert!(text.contains("FAIL  two  it broke"), "{text}");
     assert!(text.contains("FAILED"), "{text}");
+
+    // The same failure, on purpose. That is only true on btrfs, and only with a page that says why.
+    let known = format!("{about}known = [\"two: left out, see docs/why.md\"]\n");
+    repository.write("tests/job-bad/test.toml", &known);
+    repository.write(".lab/vms/win11-btrfs/freeldr.ini", "");
+    let (code, text) = repository.wob(&["test", "job-bad", "--once"]);
+    assert_eq!(code, Some(2), "{text}");
+    assert!(text.contains("no page in docs"), "{text}");
+    repository.write("docs/why.md", "");
+    let (code, text) = repository.wob(&["test", "job-bad", "--once"]);
+    assert_eq!(code, Some(0), "{text}");
+    assert!(text.contains("known: two: left out"), "{text}");
+    let ntfs = ["test", "job-bad", "--once", "--vm", "win11"];
+    assert_eq!(repository.wob(&ntfs).0, Some(1));
 }
 
 fn sharing(repository: &Repository, name: &str, says: &str) {
