@@ -1113,10 +1113,8 @@ static NTSTATUS create_snapshot(device_extension* Vcb, PFILE_OBJECT FileObject, 
             free_fileref(fr);
         }
     } else if (changed) {
-        ERR("do_create_snapshot returned %08lx, dropping into readonly mode\n",
-            Status);
-        Vcb->readonly = true;
-        FsRtlNotifyVolumeEvent(Vcb->root_file, FSRTL_VOLUME_FORCED_CLOSED);
+        ERR("do_create_snapshot returned %08lx\n", Status);
+        write_failed(Vcb, Status);
     }
 
 end:
@@ -1543,10 +1541,8 @@ static NTSTATUS create_subvol(device_extension* Vcb, PFILE_OBJECT FileObject, vo
 
 end:
     if (!NT_SUCCESS(Status)) {
-        ERR("create_subvo returned %08lx, dropping into readonly mode\n",
-            Status);
-        Vcb->readonly = true;
-        FsRtlNotifyVolumeEvent(Vcb->root_file, FSRTL_VOLUME_FORCED_CLOSED);
+        ERR("create_subvol returned %08lx\n", Status);
+        write_failed(Vcb, Status);
     }
 
     ExReleaseResourceLite(&Vcb->tree_lock);

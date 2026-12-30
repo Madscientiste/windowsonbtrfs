@@ -1530,12 +1530,8 @@ end:
     SeReleaseSubjectContext(&subjcont);
 
     if (!NT_SUCCESS(Status)) {
-        ERR("move_across_subvols returned %08lx, dropping into readonly mode\n",
-            Status);
-
-        fileref->fcb->Vcb->readonly = true;
-        FsRtlNotifyVolumeEvent(fileref->fcb->Vcb->root_file,
-                               FSRTL_VOLUME_FORCED_CLOSED);
+        ERR("move_across_subvols returned %08lx\n", Status);
+        write_failed(fileref->fcb->Vcb, Status);
     }
 
     return Status;
