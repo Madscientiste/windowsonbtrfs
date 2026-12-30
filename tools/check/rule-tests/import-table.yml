@@ -1,0 +1,16 @@
+id: import-table
+valid:
+  - size = header->DataDirectory[IMAGE_DIRECTORY_ENTRY_EXPORT].Size;
+  - size = header->DataDirectory[0].Size;
+  - auto exports = header->DataDirectory + 0;
+  - auto last = header->DataDirectory + 15;
+  - size = sizeof(IMAGE_EXPORT_DIRECTORY);
+  - size = header->DataDirectory[0x0].Size;
+invalid:
+  - size = header->DataDirectory[0x1].Size;
+  - auto imports = header->DataDirectory + 1;
+  - auto imports = (IMAGE_DATA_DIRECTORY*)&header->DataDirectory + 1;
+  - table += sizeof(IMAGE_IMPORT_DESCRIPTOR);
+  - size = header->DataDirectory[IMAGE_DIRECTORY_ENTRY_IMPORT].Size;
+  - size = header->DataDirectory[1].Size;
+  - auto entry = (IMAGE_IMPORT_DESCRIPTOR*)table;
