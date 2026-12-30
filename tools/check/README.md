@@ -13,7 +13,7 @@ tools/check/test.sh             # proves that each check can fail
 To run the first one at each commit, turn on the hook once: `git config core.hooksPath .githooks`.
 
 - **A merge without a conflict:** Git runs no `pre-commit` for it. Use `--all` after a merge.
-- **Your own hooks for all repositories:** the project's run your `pre-commit` and your `commit-msg` first. Git skips your other ones.
+- **Your own hooks for all repositories:** the project's hooks run your `pre-commit` and your `commit-msg` first. Git skips your other ones.
 
 ## What is checked
 

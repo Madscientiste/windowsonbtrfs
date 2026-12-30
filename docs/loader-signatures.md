@@ -118,7 +118,7 @@ An attacker here can write to the disk while Windows is off, but has none of the
 | Gives a boot driver a 250-letter name in the registry | The loader cuts the name in its messages |
 | Puts another program that Microsoft signed in a driver's place, such as an older version | **Accepted** |
 | Changes the registry | **Accepted** |
-| Puts back an older loader that my key signed | **Accepted by the firmware** |
+| Puts back an older loader that your key signed | **Accepted by the firmware** |
 | Changes a file that is not a program | **Accepted** |
 | Changes the saved memory of a hibernated Windows | **Not checked by my loader** |
 

@@ -50,9 +50,10 @@ can do. Who knows, we might end up with more control over our devices.
 
 | State | What |
 | --- | --- |
-| **Works on my laptop** | Installing from a USB stick beside Linux and another Windows, starting from btrfs, Secure Boot with my own keys, everyday programs, reading my Linux disks |
+| **Works on my laptop** | Installing from a USB stick beside Linux and another Windows, starting from btrfs, Secure Boot with my own keys, programs such as Chrome and Discord, reading my Linux disks |
 | **Works in virtual machines** | Snapshots in the boot menu, Windows Update, WSL 2 and Docker Desktop, hibernation, resizing `C:`, one drive that Windows and Linux both write |
-| **Doesn't work yet** | Crash dumps, installing over an old Windows, Windows' own recovery screen |
+| **Known bugs** | A few rare cases can lose new files, crash Windows, or make `C:` read-only until a restart. [Here they are](docs/roadmap.md#what-doesnt-work-yet) |
+| **Doesn't work yet** | Crash dumps, installing over an old Windows, Windows' own recovery screen, some packaged apps such as Windows Terminal after an older driver |
 | **Not tested yet** | Games, a yearly Windows upgrade, a power cut on a real disk |
 
 Small safe writes are about ten times slower than on NTFS. The [roadmap](docs/roadmap.md) has the full list, with the

@@ -84,10 +84,10 @@ the boot loader and the converter of that name, and makes `win11-btrfs-converted
 stop when another VM is made from it. A run that you kept in `.lab/runs` is broken after that, because it needs the old
 disk. Without a name, the scripts stop when the VM exists.
 
-## Secure Boot with my own keys
+## Secure Boot with the lab's own keys
 
 `tools/lab/secure-boot.sh win11-btrfs-patched` makes the base VM `win11-btrfs-patched-secureboot`.
-Its firmware has Secure Boot on, and only starts what my own key or Microsoft's signed. The script signs
+Its firmware has Secure Boot on, and only starts what the lab's own key or Microsoft's signed. The script signs
 the boot loader and its btrfs reader, and turns test mode off. It needs `uv`.
 With `BUILD=NAME`, give it `win11-btrfs-NAME`, and put the same `BUILD=NAME` in front. It then makes
 `win11-btrfs-NAME-secureboot`.
