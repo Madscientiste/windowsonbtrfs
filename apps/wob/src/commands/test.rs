@@ -10,15 +10,15 @@ use clap::ValueEnum;
 
 use crate::{
     builds,
-    cli::TestArgs,
+    cli::{self, TestArgs},
     event::Event,
     lanes::{self, Lane},
-    project::{Layer, Project, Test},
+    project::{DEFAULT_VM, Layer, Project, Test},
     runner::Script,
     shared::Shared,
     stop,
     timeline::Answer,
-    ui::{Recorder, Ui, Waiting},
+    ui::Ui,
 };
 
 /// What a test showed, with a second try after a failure.
@@ -159,7 +159,6 @@ fn list(ui: &dyn Ui, tests: &[Test]) {
     }
 }
 
-/// Shows each group when it has ended.
 fn side_by_side(
     project: &Project,
     ui: &dyn Ui,
@@ -170,21 +169,19 @@ fn side_by_side(
     let mut shown = vec![Vec::new(); groups.len()];
     let mut error = None;
     let broken = AtomicBool::new(false);
-    let work = |(index, group): (usize, &&[&Test]), waiting: &Waiting| {
+    let work = |(index, group): (usize, &&[&Test])| {
         if broken.load(Ordering::SeqCst) {
             return None;
         }
-        let record = Recorder::new(waiting);
-        let done = run_group(project, &record, group, vm, args);
+        let done = run_group(project, ui, group, vm, args);
         broken.fetch_or(done.is_err(), Ordering::SeqCst);
-        Some((index, record.kept(), done))
+        Some((index, done))
     };
     let items = groups.iter().enumerate().collect();
-    lanes::each(ui, args.jobs, items, work, |done| {
-        let Some((index, record, done)) = done else {
+    lanes::each(args.jobs, items, work, |done| {
+        let Some((index, done)) = done else {
             return;
         };
-        record.show(ui);
         match done {
             Ok(result) => shown[index] = result,
             Err(problem) => error = error.take().or(Some(problem)),
@@ -237,6 +234,7 @@ fn run_group(
         vm: vm.into(),
         number: None,
         seed: seed(args.seed),
+        rerun: Some(rerun_command(group, args)),
     };
     let found = {
         let _lane = Lane::wait(project, ui, 1)?;
@@ -254,7 +252,14 @@ fn run_group(
             Answer::Failed(_) => {
                 let task = format!("test {} alone", test.name);
                 let _lane = Lane::wait(project, ui, 1)?;
-                match start(project, ui, test, &task, vm, &args.extra, together.seed)?.0 {
+                let run = Alone {
+                    task,
+                    vm,
+                    extra: &args.extra,
+                    seed: together.seed,
+                    rerun: Some(rerun_command(&[test], args)),
+                };
+                match start(project, ui, test, run)?.0 {
                     true => Ok(Shown::SecondTry),
                     false => Ok(Shown::Failed),
                 }
@@ -272,7 +277,7 @@ fn run_group(
     if failed.iter().zip(&shown).any(only_together) {
         let run = found.run.file_name().unwrap_or_default().to_string_lossy();
         let line = format!("Failed only beside other tests. Find out which: wob replay {run}");
-        ui.emit(&Event::Output { line: &line });
+        ui.emit(&Event::Result { text: &line });
     }
     Ok(shown)
 }
@@ -288,26 +293,33 @@ fn run_one(
         project.check_vm(vm)?;
     }
     let seed = seed(args.seed);
-    let try_it = |task: &str| {
+    let try_it = |task: String| {
         // The quick tests start no VM.
         let _lane = match test.about.layer {
             Layer::Quick => None,
             _ => Some(Lane::wait(project, ui, test.about.vms)?),
         };
-        let (ok, _) = start(project, ui, test, task, vm, &args.extra, seed)?;
+        let run = Alone {
+            task,
+            vm,
+            extra: &args.extra,
+            seed,
+            rerun: Some(rerun_command(&[test], args)),
+        };
+        let (ok, _) = start(project, ui, test, run)?;
         if stop::requested() {
             bail!("stopped");
         }
         Ok(ok)
     };
     let task = format!("test {}", test.name);
-    if try_it(&task)? {
+    if try_it(task.clone())? {
         return Ok(Shown::Passed);
     }
     if args.once {
         return Ok(Shown::Failed);
     }
-    Ok(if try_it(&format!("{task} again"))? {
+    Ok(if try_it(format!("{task} again"))? {
         Shown::SecondTry
     } else {
         Shown::Failed
@@ -322,33 +334,57 @@ pub fn seed(given: Option<u32>) -> u32 {
     })
 }
 
+/// One run of one test.
+pub struct Alone<'a> {
+    pub task: String,
+    pub vm: &'a str,
+    pub extra: &'a [String],
+    pub seed: u32,
+    /// What the user types to run it again.
+    pub rerun: Option<String>,
+}
+
 /// Runs one test alone, whatever its shape. Returns whether it passed, and the folder of the run.
-pub fn start(
-    project: &Project,
-    ui: &dyn Ui,
-    test: &Test,
-    task: &str,
-    vm: &str,
-    extra: &[String],
-    seed: u32,
-) -> Result<(bool, PathBuf)> {
+pub fn start(project: &Project, ui: &dyn Ui, test: &Test, run: Alone) -> Result<(bool, PathBuf)> {
     if test.can_share() {
-        let number = extra.first().map(|word| word.parse());
+        let number = run.extra.first().map(|word| word.parse());
         let alone = Shared {
-            task: task.into(),
+            task: run.task,
             tests: vec![test],
-            vm: vm.into(),
+            vm: run.vm.into(),
             number: number
                 .transpose()
                 .context("after -- goes a number of seconds, or of power cuts")?,
-            seed,
+            seed: run.seed,
+            rerun: run.rerun,
         };
         let found = alone.run(project, ui)?;
         return Ok((found.answers == [Answer::Passed], found.run));
     }
-    let mut script = script(project, test, vm, extra)?;
-    script.task = task.into();
+    let mut script = script(project, test, run.vm, run.extra)?;
+    script.task = run.task;
+    script.rerun = run.rerun;
+    script.show_output = test.about.layer == Layer::Speed;
     script.run_in(project, ui)
+}
+
+fn rerun_command(tests: &[&Test], args: &TestArgs) -> String {
+    let mut sub = vec!["test"];
+    sub.extend(tests.iter().map(|test| test.name.as_str()));
+    if tests.len() > 1 {
+        sub.push("--together");
+    }
+    let seed = args.seed.map(|seed| seed.to_string());
+    if let Some(seed) = &seed {
+        sub.extend(["--seed", seed]);
+    }
+    if args.vm != DEFAULT_VM {
+        sub.extend(["--vm", args.vm.as_str()]);
+    }
+    if args.mine {
+        sub.push("--mine");
+    }
+    cli::rerun(&sub, &args.extra, false)
 }
 
 fn script(project: &Project, test: &Test, vm: &str, extra: &[String]) -> Result<Script> {

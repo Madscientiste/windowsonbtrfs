@@ -12,8 +12,8 @@ use anyhow::{Context, Result, bail};
 
 use crate::{
     builds::{self, Build},
-    cli::ProveArgs,
-    commands::test,
+    cli::{self, ProveArgs},
+    commands::test::{self, Alone},
     event::Event,
     lanes::{self, Lane},
     project::{Layer, Project, Test},
@@ -21,7 +21,7 @@ use crate::{
     source::Source,
     stop,
     timeline::Answer,
-    ui::{Recorder, Ui, Waiting},
+    ui::{Recorder, Ui},
     verdict::{Outcome, Report, Run, Verdict},
 };
 
@@ -138,16 +138,17 @@ pub fn run(project: &Project, ui: &dyn Ui, args: &ProveArgs) -> Result<bool> {
         extra: &args.extra,
         seed: test::seed(None),
     };
-    let work = |step, waiting: &Waiting| {
-        let record = Recorder::new(waiting);
+    let work = |step| {
+        let record = Recorder::beside(ui);
         do_step(&copy, &record, &tests, &all, &same, &broken, step)
     };
-    lanes::each(ui, args.jobs, steps, work, |done| match done {
+    lanes::each(args.jobs, steps, work, |done| match done {
         Ok(done) => {
             for (test, side, run) in done {
                 runs[test][side].push(run);
                 if runs[test].iter().all(|side| side.len() == args.times) {
-                    let report = Report::new(&tests[test].name, &runs[test]);
+                    let mut report = Report::new(&tests[test].name, &runs[test]);
+                    report.rerun = Some(cli::rerun_prove(&tests[test].name, args));
                     ui.emit(&Event::Verdict(&report));
                     proven += usize::from(report.verdict == Verdict::Proven);
                 }
@@ -246,6 +247,7 @@ fn run_group(
         vm: vm.into(),
         number: None,
         seed: same.seed,
+        rerun: None,
     };
     let found = {
         let _lane = Lane::wait(project, record, 1)?;
@@ -281,8 +283,14 @@ fn run_test(
 ) -> Result<Run> {
     let vm = side.vm()?;
     let _lane = Lane::wait(project, record, test.about.vms)?;
-    let task = format!("test {} {}", test.name, side.name);
-    let (ok, run) = test::start(project, record, test, &task, vm, same.extra, same.seed)?;
+    let alone = Alone {
+        task: format!("test {} {}", test.name, side.name),
+        vm,
+        extra: same.extra,
+        seed: same.seed,
+        rerun: None,
+    };
+    let (ok, run) = test::start(project, record, test, alone)?;
     if stop::requested() {
         bail!("stopped");
     }
