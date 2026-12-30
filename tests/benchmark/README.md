@@ -5,8 +5,8 @@ scripts in this folder.
 
 ## In a virtual machine
 
-The same Windows 11 on NTFS and on btrfs, on the [server](#the-test-computers). Each number is the median of three rounds
-of `test.sh`. The server was also doing other work, so they are only a rough guide.
+The same Windows 11 on NTFS and on btrfs, on the [server](#the-test-computers). Each number is the median of three
+rounds of `test.sh`. The server was also doing other work, so they are only a rough guide.
 
 | Test | NTFS | btrfs |
 | --- | --- | --- |
@@ -29,8 +29,8 @@ of `test.sh`. The server was also doing other work, so they are only a rough gui
 ## On a real laptop
 
 One measurement from 29 December 2026, on an NVMe SSD of 1 TB. Windows was about an hour old. Chrome and Discord were
-open, and Windows Defender was on. Each number is the median of three rounds of [`real-computer.ps1`](real-computer.ps1),
-and PowerShell started ten times.
+open, and Windows Defender was on. Each number is the median of three rounds of
+[`real-computer.ps1`](real-computer.ps1), and PowerShell started ten times.
 
 | Test | btrfs |
 | --- | --- |
@@ -42,8 +42,8 @@ and PowerShell started ten times.
 | Start PowerShell | 1.2 s |
 
 - **Both reads may come from memory,** not from the disk.
-- **There is no NTFS number from this laptop yet,** so nobody can say how much of this comes from btrfs. The driver is newer
-  now, too.
+- **There is no NTFS number from this laptop yet,** so nobody can say how much of this comes from btrfs. The driver is
+  newer now, too.
 
 ## The test computers
 

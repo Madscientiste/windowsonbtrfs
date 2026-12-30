@@ -11,8 +11,8 @@ runs it on one real laptop, and everything else was tested in virtual machines.
 
 ## What works
 
-"VM" means that a test shows it in a virtual machine. "Laptop" means that I saw it on my own laptop, which starts Windows 11
-from btrfs since 29 December 2026.
+"VM" means that a test shows it in a virtual machine. "Laptop" means that I saw it on my own laptop, which starts
+Windows 11 from btrfs since 29 December 2026.
 
 ### Install and start
 
@@ -66,18 +66,18 @@ from btrfs since 29 December 2026.
 
 - **Many names with the same hash:** they make `C:` read-only until a restart. This is
   [issue 31](../../../issues/31).
-- **Many hard links:** a hard link is a second name for one file. With more than about 430 of them in one folder, other new
-  files can get lost. A fix is in progress.
-- **A rename to a place inside a file,** such as `plain.txt\x`: Windows crashes. Normal programs almost never do that. A fix
-  is in progress.
+- **Many hard links:** a hard link is a second name for one file. With more than about 430 of them in one folder,
+  other new files can get lost. A fix is in progress.
+- **A rename to a place inside a file,** such as `plain.txt\x`: Windows crashes. Normal programs almost never do that.
+  A fix is in progress.
 - **No warning when `C:` becomes read-only:** programs get an error, but Windows shows no message.
 
 **Install and start**
 
 - **The installer only uses free space.** It can't delete an old Windows or load a driver.
 - **Windows' own recovery screen:** the installer doesn't set it up.
-- **Programs that ask if Secure Boot is on:** when my own loader starts Windows, they hear "no". Some anti-cheat programs of
-  games ask this.
+- **Programs that ask if Secure Boot is on:** when my own loader starts Windows, they hear "no". Some anti-cheat
+  programs of games ask this.
 
 **Windows features**
 
@@ -86,18 +86,18 @@ from btrfs since 29 December 2026.
 - **Old scheduled tasks:** the part that reads the format from before Windows Vista doesn't start. Normal tasks work.
 - **Long names:** a name can have 255 bytes. That is about 85 Japanese characters, against 255 on NTFS.
 - **The Recycle Bin of a new account:** Windows says that it is corrupted. The files in it are fine.
-- **Docker Desktop, right after its installation:** without an answer from the network, its service can be too late at the
-  second start. Later starts work.
+- **Docker Desktop, right after its installation:** without an answer from the network, its service can be too late at
+  the second start. Later starts work.
 - **Windows Defender:** it used three times more processor time than on NTFS in one measured start. I don't know why.
 
 **Linux disks in Windows**
 
 - **USB and hot-plug disks:** Windows shows no drive for a btrfs on two partitions there.
 - **After a crash of Linux:** Windows doesn't show the last files that Linux saved, until Linux has started once.
-- **Names that Windows refuses:** a file named `a:b` or `what?` shows in its folder, but doesn't open. When a folder holds
-  both `README` and `Readme`, Windows opens only the first.
-- **Files that were open during hibernation:** if Linux changed one, open it again. A program that maps such a file into its
-  memory after waking up can still see old parts of it.
+- **Names that Windows refuses:** a file named `a:b` or `what?` shows in its folder, but doesn't open. When a folder
+  holds both `README` and `Readme`, Windows opens only the first.
+- **Files that were open during hibernation:** if Linux changed one, open it again. A program that maps such a file
+  into its memory after waking up can still see old parts of it.
 
 **Speed:** small safe writes are about ten times slower than on NTFS. [The numbers](../tests/benchmark/README.md).
 
@@ -105,13 +105,14 @@ from btrfs since 29 December 2026.
 
 The [requirements](requirements.md) say what must work before I call this ready, and in which order.
 
-- **My own btrfs core in Rust:** one piece of code for the driver, the boot loader and the tools. Today btrfs is written four
-  times. The [architecture](architecture.md) has the plan.
-- **A small background program:** it warns you when `C:` becomes read-only or when a drive gets worse. The driver already
-  counts the errors of each drive, but [a driver can't show a message](architecture.md#what-i-chose-and-why).
+- **My own btrfs core in Rust:** one piece of code for the driver, the boot loader and the tools. Today btrfs is
+  written four times. The [architecture](architecture.md) has the plan.
+- **A small background program:** it warns you when `C:` becomes read-only or when a drive gets worse. The driver
+  already counts the errors of each drive, but [a driver can't show a message](architecture.md#what-i-chose-and-why).
 - **Automatic snapshots:** one each day, and one before a new driver. The last 7 daily ones stay.
 - **Faster small writes:** after the core, because every speed trick in the old code would be written twice.
-- **Snapshots on another disk or in the cloud:** snapshots on the same disk are lost with it. This needs its own design first.
+- **Snapshots on another disk or in the cloud:** snapshots on the same disk are lost with it. This needs its own
+  design first.
 - **Notice a hibernated Linux:** Windows should then keep a shared drive read-only. Until then,
   [Linux protects itself](features/shared-drive.md#when-linux-hibernates).
 - **More real computers:** one laptop is not enough to know what breaks.
