@@ -8,7 +8,7 @@ trap 'rm -rf "$TMP"' EXIT
 fail() { echo "FAIL: $*" >&2; exit 1; }
 
 mkdir -p "$TMP/root/tools/lab" "$TMP/lab/vms/base/tpm"
-cp "$HERE"/../../tools/lab/{env,update-driver}.sh "$HERE/../../tools/lab/loaded-driver.cs" "$TMP/root/tools/lab/"
+cp "$HERE"/../../tools/lab/{env,update-driver,swap-driver}.sh "$HERE/../../tools/lab/loaded-driver.cs" "$TMP/root/tools/lab/"
 cp -r "$HERE/../../tools/lab/answer" "$TMP/root/tools/lab/"
 cat >"$TMP/root/tools/lab/vm.sh" <<'SH'
 #!/usr/bin/env bash
@@ -22,7 +22,12 @@ cp "$3/btrfs.sys" "$RUN_DIR/vars.fd" # shows which driver the VM got
 SH
 cat >"$TMP/root/tools/lab/update-bootloader.sh" <<'SH'
 #!/usr/bin/env bash
+echo written >>"$LAB/loaders"
 [ ! -e "$LAB/break-loader" ]
+SH
+cat >"$TMP/root/tools/lab/linux-vm.sh" <<'SH'
+#!/usr/bin/env bash
+echo "WRITTEN $({ cat "$FILE"; echo -n "${DAMAGE:-}"; } | sha256sum)"
 SH
 chmod +x "$TMP"/root/tools/lab/*.sh
 export LAB="$TMP/lab"
@@ -32,7 +37,7 @@ echo 'OsName: Windows' >"$LAB/vms/base/os.txt"
 build() { # build SUFFIX TEXT
     mkdir -p "$LAB/winbtrfs$1" "$LAB/bootloader$1"
     echo "$2" >"$LAB/winbtrfs$1/btrfs.sys"
-    echo loader >"$LAB/bootloader$1/quibble.efi"
+    echo loader | tee "$LAB/bootloader$1/quibble.efi" >"$LAB/bootloader$1/btrfs.efi"
 }
 update() { "$TMP/root/tools/lab/update-driver.sh" base >"$TMP/log" 2>&1; }
 holds() { [ "$(cat "$LAB/vms/$1/vars.fd")" = "$2" ] || fail "$1 does not hold the driver '$2'"; }
@@ -79,6 +84,23 @@ rm "$LAB/bootloader-two/quibble.efi"
 ! BUILD=two update || fail "it worked without a boot loader"
 holds base-two second
 build -three third
+swap() {
+    BUILD="$1" DRIVER_DIR="$LAB/winbtrfs-$1" LOADER_DIR="$LAB/bootloader-$1" \
+        "$TMP/root/tools/lab/swap-driver.sh" base-ready "base-$1" >"$TMP/log" 2>&1
+}
+loaders() { [ "$(wc -l <"$LAB/loaders")" = "$1" ] || fail "$2"; }
+build -ready first
+build -five fifth
+BUILD=ready DRIVER_NAME=btrfs-swap.sys update || fail "no prepared VM: $(cat "$TMP/log")"
+: >"$LAB/loaders"
+swap five || fail "no VM with a swapped driver: $(cat "$TMP/log")"
+loaders 0 "it wrote the same boot loader again"
+echo new >"$LAB/bootloader-five/btrfs.efi"
+swap five || fail "a second swap did not replace its own VM: $(cat "$TMP/log")"
+loaders 1 "it kept the old boot loader"
+build -six sixth
+! DAMAGE=x swap six || fail "it took a disk with another driver on it"
+[ ! -e "$LAB/vms/base-six" ] || fail "it left a VM with another driver"
 touch "$LAB/break-loader"
 ! BUILD=three update || fail "it worked although the boot loader was not installed"
 [ ! -e "$LAB/vms/base-three" ] || fail "it left an unfinished VM"

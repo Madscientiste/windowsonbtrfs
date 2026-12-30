@@ -40,7 +40,10 @@ FILE="$DRIVER_DIR/btrfs.sys" "$ROOT/tools/lab/linux-vm.sh" "$NEW/disk.qcow2" "$T
 grep -q "^WRITTEN $(sha256sum <"$DRIVER_DIR/btrfs.sys")" "$TMP/log" || die "the driver on the disk is not the one of the build"
 
 # The new VM is not in .lab/vms yet, so nobody sees it half made.
-"$ROOT/tools/lab/update-bootloader.sh" "../$(basename "$TMP")/new"
+# To write the boot partition takes 300 MB, so it only happens for another boot loader.
+cat "$LOADER_DIR"/{quibble,btrfs}.efi | sha256sum | cmp -s - "$READY/loader" ||
+    "$ROOT/tools/lab/update-bootloader.sh" "../$(basename "$TMP")/new"
+chmod a-w "$NEW/disk.qcow2" "$NEW/vars.fd"
 make_room "$VM"
 mv -T "$NEW" "$LAB/vms/$VM"
 echo "Base VM ready: $LAB/vms/$VM"

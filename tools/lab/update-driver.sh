@@ -67,6 +67,7 @@ else
     sed '/^Options=\/TESTSIGNING/d; /^\[Backup\]/,$ s|^SystemPath=.*|&\nOptions=/TESTSIGNING|; t; /^SystemPath=/a Options=/TESTSIGNING /MSLOADER' "$BASE/freeldr.ini" >"$TMP/new/freeldr.ini"
 fi
 chmod a-w "$TMP/new/disk.qcow2" "$TMP/new/vars.fd"
+[ -z "${DRIVER_NAME:-}" ] || cat "${LOADER%/*}"/{quibble,btrfs}.efi | sha256sum >"$TMP/new/loader" # so that a swap can keep it
 # The new VM is not in .lab/vms yet, so the old one stays if this fails.
 "$ROOT/tools/lab/update-bootloader.sh" "../$(basename "$TMP")/new"
 cp "$BASE/os.txt" "$TMP/new/"
