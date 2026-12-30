@@ -270,7 +270,9 @@ The driver's lock order stays: `tree_lock`, then `size_lock`, then the file's `H
 - **A subvolume that has a `\$Txf`** can't be removed like a folder from Windows any more. Delete it
   as a subvolume.
 - **A file that another program holds in a memory map** can show the cancelled content to that
-  program until it closes the file. The file on the disk is right.
+  program until it closes the file. The file on the disk is right. A small write into that part of the file can put
+  the cancelled content back there. A virus scan also maps the file, so the rollback waits up to 5 seconds for it. If
+  the scan takes longer, the driver drops the old pages when it ends.
 - **Folder times.** A rollback puts the names back, but the "last changed" time of the folders moves.
 - **A volume whose disk is pulled** does not wait for an end that runs. The writes of that end
   fail, and the next mount finishes or undoes the transaction from the notes.

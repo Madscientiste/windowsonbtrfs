@@ -1995,6 +1995,10 @@ static void check_csums(fcb* fcb) {
 #define TXF_CHECK_CSUMS(fcb)
 #endif
 
+#ifndef SCAN_TRIES
+#define SCAN_TRIES 300 // about 5 seconds
+#endif
+
 // Puts a changed file back as its copy in the undo folder has it. Takes its own locks.
 // `xa` is the note: it goes in the same tree_lock hold as the change.
 static NTSTATUS undo_saved(device_extension* Vcb, file_ref* dir, note_data* note, xattr* xa) {
@@ -2040,9 +2044,26 @@ static NTSTATUS undo_saved(device_extension* Vcb, file_ref* dir, note_data* note
     if (file && fcb->nonpaged->segment_object.DataSectionObject)
         CcFlushCache(&fcb->nonpaged->segment_object, NULL, 0, &iosb);
 
-    ExAcquireResourceSharedLite(&Vcb->tree_lock, true);
-    ExAcquireResourceExclusiveLite(&fcb->nonpaged->size_lock, true);
-    ExAcquireResourceExclusiveLite(fcb->Header.Resource, true);
+    for (ULONG tries = 0; ; tries++) {
+        LARGE_INTEGER wait;
+
+        ExAcquireResourceSharedLite(&Vcb->tree_lock, true);
+        ExAcquireResourceExclusiveLite(&fcb->nonpaged->size_lock, true);
+        ExAcquireResourceExclusiveLite(fcb->Header.Resource, true);
+
+        // A virus scan would keep the cancelled content in memory, and only a refused request ends one. So wait.
+        if (!file || tries == SCAN_TRIES ||
+            scan_lets_go(fcb, 0, max(fcb->Header.FileSize.QuadPart, fcb->Header.AllocationSize.QuadPart)))
+            break;
+
+        ExReleaseResourceLite(fcb->Header.Resource);
+        ExReleaseResourceLite(&fcb->nonpaged->size_lock);
+        ExReleaseResourceLite(&Vcb->tree_lock);
+
+        wait.QuadPart = -100000; // 10 ms
+        KeDelayExecutionThread(KernelMode, false, &wait);
+    }
+
     ExAcquireResourceExclusiveLite(saved->Header.Resource, true);
 
     Status = copy_properties(saved, &props);
@@ -2111,7 +2132,8 @@ static NTSTATUS undo_saved(device_extension* Vcb, file_ref* dir, note_data* note
     if (file && fcb->nonpaged->segment_object.DataSectionObject) {
         // Never with a length of 0: that waits for ever if the file is still mapped.
         for (offset.QuadPart = 0; offset.QuadPart < old_size; offset.QuadPart += 0x40000000) {
-            CcPurgeCacheSection(&fcb->nonpaged->segment_object, &offset, (ULONG)min(old_size - offset.QuadPart, 0x40000000), false);
+            if (!CcPurgeCacheSection(&fcb->nonpaged->segment_object, &offset, (ULONG)min(old_size - offset.QuadPart, 0x40000000), false) && fcb->scans)
+                fcb->purge_after_scan = true;
         }
     }
 
