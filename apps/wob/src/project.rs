@@ -36,6 +36,9 @@ pub struct TestFile {
     pub seconds: Option<u64>,
     /// Why it goes after the others in a shared Windows.
     pub last: Option<String>,
+    /// Checks that fail on btrfs on purpose: "NAME: why, and the page in docs that says so".
+    #[serde(default)]
+    pub known: Vec<String>,
     /// What the user has to add after `--`, for a test that can't run without it.
     pub needs: Option<String>,
 }
@@ -61,6 +64,27 @@ fn only_the_vm() -> Vec<String> {
 }
 
 impl Test {
+    /// The name and the reason of each check that fails on purpose. A page in `docs` must say so.
+    pub fn known(&self, root: &Path) -> Result<Vec<(String, String)>> {
+        let read = |line: &String| {
+            let (name, why) = line.split_once(": ")?;
+            let mut words = why.split_whitespace();
+            let page = words.find(|word| word.starts_with("docs/"))?;
+            root.join(page)
+                .is_file()
+                .then(|| (name.to_owned(), why.to_owned()))
+        };
+        let known = self.about.known.iter();
+        known
+            .map(|line| {
+                let name = &self.name;
+                read(line).with_context(|| {
+                    format!("{name}: no page in docs for the known failure {line:?}")
+                })
+            })
+            .collect()
+    }
+
     /// Its own script, when it has one. The others only run their job in a VM.
     pub fn own_script(&self) -> Option<PathBuf> {
         Some(self.dir.join("test.sh")).filter(|script| script.is_file())
