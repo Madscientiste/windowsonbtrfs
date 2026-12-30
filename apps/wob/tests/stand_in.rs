@@ -57,6 +57,7 @@ impl Repository {
             new.write(&format!("tests/{test}/test.toml"), about);
         }
         new.write("system/driver/driver.c", "bad\n");
+        new.write("crates/btrfs-format/lib.rs", "one\n");
         new.write(".gitignore", ".lab/\n");
         for vm in ["win11", "win11-btrfs"] {
             new.write(&format!(".lab/vms/{vm}/os.txt"), "OsName: Windows\n");
@@ -153,6 +154,10 @@ fn a_test_runs_on_my_own_driver_and_what_exists_is_used_again() {
     repository.write("system/driver/driver.c", "bad\n");
     assert_eq!(repository.wob(&mine).0, Some(1));
     assert_eq!(repository.made(), "", "the first build is still there");
+
+    repository.write("crates/btrfs-format/lib.rs", "two\n");
+    assert_eq!(repository.wob(&mine).0, Some(1));
+    assert_eq!(repository.made(), "driver vm", "the driver holds this crate");
 }
 
 #[test]

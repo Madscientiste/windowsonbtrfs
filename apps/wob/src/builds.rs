@@ -36,7 +36,9 @@ impl Build {
     pub fn of(project: &Project, source: &Source, tools: &Source, base: &str) -> Result<Self> {
         let id = |path| source.id(&project.root, path);
         let define = std::env::var("DEFINE").unwrap_or_default();
-        let driver = short_hash(&format!("{} {define}", id("system/driver")?))?;
+        // The driver holds this crate too.
+        let core = id("crates/btrfs-format")?;
+        let driver = short_hash(&format!("{} {core} {define}", id("system/driver")?))?;
         let loader = short_hash(&(id("system/bootloader")? + &id("tools/lab/env.sh")?))?;
 
         let disk = project.lab.join("vms").join(base).join("disk.qcow2");
