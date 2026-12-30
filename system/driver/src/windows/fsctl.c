@@ -2747,7 +2747,7 @@ static NTSTATUS get_object_id(PFILE_OBJECT FileObject, FILE_OBJECTID_BUFFER* buf
     return STATUS_SUCCESS;
 }
 
-static void flush_fcb_caches(device_extension* Vcb) {
+void flush_fcb_caches(device_extension* Vcb) {
     LIST_ENTRY* le;
 
     le = Vcb->all_fcbs.Flink;
@@ -3598,7 +3598,7 @@ static NTSTATUS add_device(device_extension* Vcb, PIRP Irp, KPROCESSOR_MODE proc
 
     RtlZeroMemory(mb, 0x100000);
 
-    Status = write_data_phys(DeviceObject, fileobj, 0, mb, 0x100000);
+    Status = write_data_phys(dev, 0, mb, 0x100000);
     if (!NT_SUCCESS(Status)) {
         ERR("write_data_phys returned %08lx\n", Status);
         ExFreePool(mb);

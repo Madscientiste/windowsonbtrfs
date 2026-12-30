@@ -2720,7 +2720,7 @@ static NTSTATUS remove_superblocks(device* dev) {
     RtlZeroMemory(sb, sizeof(struct btrfs_super_block));
 
     while (superblock_addrs[i] > 0 && dev->devitem.total_bytes >= superblock_addrs[i] + sizeof(struct btrfs_super_block)) {
-        Status = write_data_phys(dev->devobj, dev->fileobj, superblock_addrs[i], sb, sizeof(struct btrfs_super_block));
+        Status = write_data_phys(dev, superblock_addrs[i], sb, sizeof(struct btrfs_super_block));
 
         if (!NT_SUCCESS(Status)) {
             ExFreePool(sb);

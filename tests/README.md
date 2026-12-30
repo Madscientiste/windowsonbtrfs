@@ -59,6 +59,8 @@ with `KEEP=1` to look at the disks. A test makes small disks on top of a base VM
   path, and a log left by a crash. Windows must show it as one drive, and no drive letter for its partitions. It must read
   the files, refuse 12 kinds of writes, and keep private files private. The disk must be the same byte for byte afterwards, and
   Linux must still replay its log.
+- **`shared-drive/test.sh VM`:** Linux and Windows take turns on one btrfs drive, also while Windows hibernates.
+  Each Linux turn runs `btrfs check`, a scrub, and compares every file's hash and owner.
 - **`linux-disk-asleep/test.sh VM`:** Windows hibernates, then a real Linux changes files on its own disk, and Windows
   wakes up. The session must go on, because Windows only reads that disk, and the changes must show. A file that was
   open during sleep must give an error, not old data. The test also writes to the bare disk as an administrator, and
