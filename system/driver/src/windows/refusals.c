@@ -25,6 +25,7 @@ void log_refusal(PIRP Irp) {
         case STATUS_EAS_NOT_SUPPORTED:
         case STATUS_UNSUCCESSFUL:
         case STATUS_INTERNAL_ERROR:
+        case STATUS_PURGE_FAILED:
             break;
         default:
             return;

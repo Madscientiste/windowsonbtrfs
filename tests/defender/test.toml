@@ -1,0 +1,2 @@
+summary = "Windows Defender finds a test virus on C:, and programs can change a file during a scan"
+layer = "features"

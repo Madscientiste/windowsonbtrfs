@@ -360,6 +360,7 @@ typedef struct _fcb {
     bool prop_compression_changed;
     bool xattrs_changed;
     bool created;
+    ULONG scans; // virus scans that have the file in memory now, see set_purge_failure_mode
 
     bool ads;
     uint32_t adshash;

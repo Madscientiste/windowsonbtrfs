@@ -4940,7 +4940,10 @@ NTSTATUS write_file2(device_extension* Vcb, PIRP Irp, LARGE_INTEGER offset, void
 
         paging_lock = true;
 
-        CcPurgeCacheSection(FileObject->SectionObjectPointer, &offset, *length, false);
+        if (!CcPurgeCacheSection(FileObject->SectionObjectPointer, &offset, *length, false) && fcb->scans) {
+            ExReleaseResourceLite(fcb->Header.PagingIoResource);
+            return STATUS_PURGE_FAILED;
+        }
     }
 
     if (paging_io) {
