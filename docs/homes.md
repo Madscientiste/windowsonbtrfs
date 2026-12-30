@@ -95,10 +95,10 @@ go in it.
 
 Every way into the driver goes through `request/request.c`. It has four small steps, always in this order:
 
-1. **`check`:** the disk is mounted and healthy, and the program may do this. We hold no lock yet.
-2. **`prepare`:** what must wait before our locks. A transaction keeps the old state. For a write, Windows' cache must
-   have room: with our lock held, the save that makes room could never start.
-3. **`take`:** our locks, in [the one order](architecture-details.md#who-owns-what-in-the-driver). It takes only what
+1. **`check`:** the disk is mounted and healthy, and the program may do this. The driver holds no lock yet.
+2. **`prepare`:** what must wait before the locks of the driver. A transaction keeps the old state. For a write, Windows' cache must
+   have room: with the driver's lock held, the save that makes room could never start.
+3. **`take`:** the driver's locks, in [the one order](architecture-details.md#who-owns-what-in-the-driver). It takes only what
    this thread doesn't hold yet.
 4. **`finish`:** gives the locks back, sends the messages to other programs, then ends the request.
 
@@ -114,7 +114,7 @@ A request can end in three ways. Mixing them up completes a request twice, and t
 
 ```c
 static const struct operation operations[] = {
-    // Windows' number               our function    locks                    the handle needs       the disk
+    // Windows' number               the function    locks                    the handle needs       the disk
     { FSCTL_BTRFS_CREATE_SUBVOL,     create_subvol,  DISK,                    FILE_ADD_SUBDIRECTORY, WRITABLE },
     { FSCTL_GET_RETRIEVAL_POINTERS,  get_pointers,   DISK | FILE_SHARED,      0,                     ANY },
     { IRP_MN_NOTIFY_CHANGE_DIRECTORY, watch_folder,  DISK | FILE_ALONE,       FILE_LIST_DIRECTORY,   ANY },
@@ -136,7 +136,7 @@ There is a table for requests with a number, one for the kinds of file informati
 | What comes in | Its function | What differs |
 | --- | --- | --- |
 | A program reads or writes | `run_data` | It can end with `LATER`. When the disk is full, it saves once and tries again. A write that must be safe asks [`is_safe`](architecture-details.md#is-it-safe) after the locks are back, and the save may keep the request |
-| Windows' cache reads or writes a page | `run_page` | No rights and no transaction. The cache mostly took both locks before, through `base/cache.c`. It never ends with `LATER`. When the disk is full, it only wakes the save, and Windows tries again. The page file goes to `files/pagefile.c` first, without our locks |
+| Windows' cache reads or writes a page | `run_page` | No rights and no transaction. The cache mostly took both locks before, through `base/cache.c`. It never ends with `LATER`. When the disk is full, it only wakes the save, and Windows tries again. The page file goes to `files/pagefile.c` first, without its locks |
 | A fast call, which has no request | `run_fast` | It never waits and completes nothing. It answers "no", and Windows sends a normal request. A write that makes the file longer takes the file's lock alone, until the core has the new size |
 | A program opens or closes a file | `run_open`, `run_close` | An open has no handle yet, and also takes the list of open names. A close can't fail |
 
@@ -173,7 +173,7 @@ A named stream, such as `movie.mp4:Zone.Identifier`, is stored as an attribute o
 - **`disk-io`** has two functions, read some places and write some places.
 - **`TRY(call)`** logs a failed call with its file and line, then goes to `end`. In Rust, the `?` sign does this.
 
-**What we don't use:** classes in C, events between modules, or a layer for "any file system". They would add code
+**What I don't use:** classes in C, events between modules, or a layer for "any file system". They would add code
 here.
 
 ## Where the other jobs go
@@ -225,7 +225,7 @@ done. The old engine, all of `disk`, has its own count until it goes.
 
 No check sees the same idea written with other words. So each review asks: "Does a home for this exist already?"
 
-## What we don't clean
+## What I don't clean
 
 About 44,000 lines of C go when the core comes, and about 38,000 stay. The first group gets no new names and no split,
 only [the fixes that can't wait](architecture.md#what-we-decided). It is all of `disk`, except `retry.c` and
@@ -243,7 +243,7 @@ only [the fixes that can't wait](architecture.md#what-we-decided). It is all of 
   with `unsafe`.
 - **Numbers of the driver's requests:** `contract`. Today the driver, the tools and the tests each repeat them.
 - **Talking to the driver from Rust:** `crates/disk`, for resize and the helper.
-- **Reading the logs of Windows and of our loader:** `crates/logs`, for `apps/logs`.
+- **Reading the logs of Windows and of the loader:** `crates/logs`, for `apps/logs`.
 - **Events and progress:** each program has its own `event.rs` for now. They become one crate when the helper needs it
   too.
 - **Test jobs in Windows:** `tests/lib.ps1` gets `Say`, `Check`, `Step` and `Need`, which many jobs repeat today. Old

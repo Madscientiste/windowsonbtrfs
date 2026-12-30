@@ -7,7 +7,7 @@ Start with the [README](../README.md) of the project. These pages go further.
 - **[Usage guide](guide.md):** install, update, go back to a snapshot, resize `C:`, use Secure Boot, and
   what to do when Windows doesn't start.
 - **[Roadmap](roadmap.md):** what works, what doesn't, what I plan, and what I skip.
-- **[NTFS tools we replace](alternatives.md):** what to use instead of tools such as `chkdsk`.
+- **[Instead of NTFS' tools](alternatives.md):** what to use when a tool such as `chkdsk` doesn't work on btrfs.
 - **[A drive for Linux and Windows](features/shared-drive.md):** share one btrfs drive that both write.
 
 ## Work on it
@@ -20,7 +20,7 @@ Start with the [README](../README.md) of the project. These pages go further.
 
 ## Where it goes
 
-- **[Requirements](requirements.md):** a proposal of what must work before I call it ready, and in which order.
+- **[Requirements](requirements.md):** what must work before I call it ready, and in which order.
 - **[Architecture](architecture.md):** the plan for my own driver and boot loader, its order, and the way back.
 - **[The details](architecture-details.md):** who owns what, and how the parts talk, for whoever builds them.
 - **[One home for each job](homes.md):** where each job of the driver belongs.
