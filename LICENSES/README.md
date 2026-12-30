@@ -37,7 +37,7 @@ Copyright (c) 2026 Shaade Souza and contributors.
 
 - **Windows:** the build scripts download it from Microsoft, and its own licence applies. The USB stick holds
   Microsoft's files, so don't share it.
-- **The Windows logo:** it is a trademark of Microsoft, and the LGPL gives no right to use it. We show it only to say
+- **The Windows logo:** it is a trademark of Microsoft, and the LGPL gives no right to use it. I show it only to say
   which line starts Windows. Its shapes are drawn in `system/bootloader/src/menu/picker.cpp` and
   `apps/installer/screens/src/draw.blood`, and the pictures in `docs/images/` show it too.
 - **The driver policy:** `system/driver/policy/policy.xml` starts from a file that comes with Windows,
