@@ -5,6 +5,7 @@ $ErrorActionPreference = 'Stop'
     "secure boot: $(try { Confirm-SecureBootUEFI } catch { 'none' })"
     "start options: $((Get-ItemProperty HKLM:\SYSTEM\CurrentControlSet\Control).SystemStartOptions)"
     "fast startup: $(Get-Content C:\lab\fast-startup.txt)"
+    "driver object: $((Get-CimInstance Win32_SystemDriver -Filter "Name='btrfs'").StartName)"
     $links = Get-Item HKLM:\SYSTEM\CurrentControlSet\Services\btrfs\Mappings
     foreach ($sid in $links.Property) { "linux user $($links.GetValue($sid)): $((Get-LocalUser -SID $sid).Name)" }
 } | Out-File -Encoding ascii "$Out\start.txt"

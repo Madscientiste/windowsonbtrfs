@@ -34,6 +34,7 @@ Set-ItemProperty HKLM:\SYSTEM\CurrentControlSet\Control\Pnp PollBootPartitionTim
 # As the installer does: Microsoft's loader has to load the driver.
 Set-ItemProperty HKLM:\SYSTEM\CurrentControlSet\Services\btrfs Start 0
 Set-ItemProperty HKLM:\SYSTEM\CurrentControlSet\Services\btrfs Group 'Boot File System'
+Set-ItemProperty HKLM:\SYSTEM\CurrentControlSet\Services\btrfs ObjectName '\FileSystem\CsvFs'
 $settings = 'recoveryenabled no', 'bootstatuspolicy IgnoreAllFailures'
 if (-not (Test-Path "$job\secure-boot")) { $settings += 'testsigning on' }
 foreach ($setting in $settings) {
