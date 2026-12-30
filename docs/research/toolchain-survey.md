@@ -2,6 +2,8 @@
 
 Research date: 2026-12-26. This survey looks for the tools for a [rewrite in Rust](../roadmap.md#bigger-projects). It covers a UEFI boot loader, a Windows kernel filesystem driver, and a proven btrfs disk checker.
 
+**What we chose since then:** [Rust for btrfs and C for Windows](../decisions/2026-12-30-driver-languages.md), built on Linux, with [a btrfs core of our own](../decisions/2026-12-30-one-btrfs-core.md).
+
 All claims below come from primary repositories, release feeds, or crate manifests checked on 2026-12-26. Any claim that could not be verified directly is marked as unverified.
 
 ## 1. UEFI in Rust
@@ -96,6 +98,8 @@ UEFI (Unified Extensible Firmware Interface) is the modern PC firmware that repl
 
 `windows-drivers-rs` only supports building on Windows with an installed WDK or Enterprise WDK (eWDK). `wdk-build` searches Windows `WDKContentRoot` paths, runs `libclang` over MSVC headers, and links WDK import libraries. `cargo-wdk` invokes Windows tools such as `inf2cat`, `infverif`, and `signtool`. `ext4-win` runs portable unit tests on Linux, but builds its `.sys` driver strictly on Windows runners ([DEVELOPMENT.md](https://github.com/jungamer-64/ext4-win/blob/main/DEVELOPMENT.md)). Whether a custom Linux cross-compile setup using extracted WDK files can build a `wdk-sys` WDM driver is unverified and unsupported.
 
+**Without `wdk-sys`, Linux works.** Our C driver is already built on Linux. On 2026-12-30, a Rust library for the target `x86_64-pc-windows-gnu`, with `panic=abort`, linked into that `btrfs.sys`. Windows has not loaded the result yet.
+
 ## 4. Zig as an alternative
 
 **Answer:** Zig (`0.17.1`, 2026-11-02) builds UEFI loaders cleanly from Linux, but it is weak for Windows kernel drivers because it lacks WDK tooling and header translation.
@@ -182,13 +186,13 @@ For reading btrfs inside the loader, **start by evaluating `lambutter` (`0.6.0`,
 
 ### 2. Windows kernel filesystem driver
 
-**Use Rust with `microsoft/windows-drivers-rs` (`DriverConfig::Wdm`) plus a thin C shim layer, built in a Windows VM with the WDK/eWDK.** Follow the architecture proven by `jungamer-64/ext4-win`:
+**Use Rust with `microsoft/windows-drivers-rs` (`DriverConfig::Wdm`) plus a thin C shim layer.** `wdk-sys` needs a Windows VM with the WDK/eWDK. A Rust core behind our C code doesn't, as [section 3](#building-on-linux-vs-windows) says, so we chose that. Both follow the architecture proven by `jungamer-64/ext4-win`:
 
 - Keep all btrfs parsing, tree logic, compression, and transaction code in a portable `no_std` Rust core crate tested on Linux against `btrfs-progs`. Share the read-only core with the UEFI boot loader.
 - Use `wdk-sys`, `wdk-alloc`, and `wdk-build` for the WDM driver skeleton.
 - Put SEH-guarded Cache Manager calls (`Cc*`), user-buffer probes, and `ntifs.h` macros in small C files compiled with `cc`.
 
-Do not switch the driver to Zig, and do not spend time trying to cross-compile `.sys` drivers on Linux.
+Do not switch the driver to Zig.
 
 ### 3. Proven btrfs image checker
 
