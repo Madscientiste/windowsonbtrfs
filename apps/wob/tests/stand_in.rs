@@ -26,14 +26,19 @@ echo "$BUILD" >"$vm/build"; echo "OsName: Windows" >"$vm/os.txt"; echo vm >>"$LA
     ),
     (
         "system/bootloader/build.sh",
-        r#"mkdir -p "$LAB/bootloader-$BUILD"; echo loader >>"$LAB/made""#,
+        r#"work="$LAB/cache/bootloader-build-$BUILD"; mkdir -p "$LAB/cache"; mkdir "$work"
+[ ! -e "$LAB/stop" ]; mkdir -p "$LAB/bootloader-$BUILD"; echo loader >>"$LAB/made""#,
     ),
     (
         "tests/fix/test.sh",
         r#"mkdir -p "$RUN_DIR/vm"; touch "$RUN_DIR/vm/disk.qcow2" "$RUN_DIR/vm/serial.log"
 grep -q good "$LAB/vms/$1/btrfs.sys" || { echo "error: FAIL: the bug is there"; exit 1; }"#,
     ),
-    ("tests/other/test.sh", "echo PASS"),
+    (
+        "tests/other/test.sh",
+        r#"[ -z "$INSIDE" ] || "$WOB" test fix --mine >/dev/null || true
+[ -d "$LAB/vms/$1" ] || { echo "error: FAIL: the VM went away during the test"; exit 1; }"#,
+    ),
 ];
 
 struct Repository(tempfile::TempDir);
@@ -85,6 +90,15 @@ impl Repository {
     }
 
     fn wob(&self, args: &[&str]) -> (Option<i32>, String) {
+        self.start(args, "")
+    }
+
+    /// The test starts another `wob` while it runs.
+    fn wob_inside(&self, args: &[&str]) -> (Option<i32>, String) {
+        self.start(args, "1")
+    }
+
+    fn start(&self, args: &[&str], inside: &str) -> (Option<i32>, String) {
         let Output {
             status,
             stdout,
@@ -93,6 +107,8 @@ impl Repository {
             .current_dir(self.path())
             .env("LAB", self.path().join(".lab"))
             .env("WOB_COUNT_VMS", "0")
+            .env("INSIDE", inside)
+            .env("WOB", env!("CARGO_BIN_EXE_wob"))
             .env_remove("DEFINE")
             .args(args)
             .output()
@@ -139,17 +155,64 @@ fn a_test_runs_on_my_own_driver_and_what_exists_is_used_again() {
 }
 
 #[test]
-fn a_build_that_stopped_halfway_is_not_used() {
+fn a_build_that_stopped_halfway_is_made_again() {
     let repository = Repository::new();
-    let script = repository.path().join("system/bootloader/build.sh");
-    let whole = fs::read_to_string(&script).unwrap();
-    fs::write(&script, format!("{whole}[ ! -e \"$LAB/stop\" ]\n")).unwrap();
+    let mine = ["test", "other", "--mine"];
     repository.write(".lab/stop", "");
-    assert_eq!(repository.wob(&["test", "fix", "--mine"]).0, Some(2));
+    assert_eq!(repository.wob(&mine).0, Some(2));
     fs::remove_file(repository.path().join(".lab/stop")).unwrap();
     repository.made();
-    repository.wob(&["test", "fix", "--mine"]);
+    let (code, text) = repository.wob(&mine);
+    assert_eq!(code, Some(0), "{text}");
     assert_eq!(repository.made(), "loader vm");
+}
+
+/// VMs that nobody used for a long time, older than all others.
+fn old_vms(repository: &Repository, builds: &[&str]) {
+    for build in builds {
+        let vm = format!(".lab/vms/win11-btrfs-{build}");
+        repository.write(&format!("{vm}/build"), &format!("{build}\n"));
+        repository.write(&format!("{vm}/os.txt"), "OsName: Windows\n");
+        repository.write(&format!("{vm}/disk.qcow2"), "");
+    }
+}
+
+#[test]
+fn a_vm_of_a_person_stays() {
+    let repository = Repository::new();
+    let theirs = ["wob-fix", "wob-mybranch", "wob-12345", "wob-123456789"];
+    old_vms(&repository, &theirs);
+    old_vms(
+        &repository,
+        &["wob-0000000a", "wob-0000000b", "wob-0000000c"],
+    );
+    old_vms(&repository, &["wob-0000000d", "wob-0000000e"]);
+    repository.wob(&["test", "fix", "--mine"]);
+    let removed = fs::read_to_string(repository.path().join(".lab/removed")).unwrap();
+    assert_eq!(removed, "win11-btrfs-wob-0000000a\n");
+}
+
+#[test]
+fn a_vm_in_use_stays() {
+    let old = [
+        "wob-0000000a",
+        "wob-0000000b",
+        "wob-0000000c",
+        "wob-0000000d",
+        "wob-0000000e",
+    ];
+    let oldest = "win11-btrfs-wob-0000000a";
+    let repository = Repository::new();
+    old_vms(&repository, &old);
+    // Another `wob` cleans up in the middle of this test.
+    let (code, text) = repository.wob_inside(&["test", "other", "--vm", oldest]);
+    assert_eq!(code, Some(0), "{text}");
+
+    let repository = Repository::new();
+    old_vms(&repository, &old);
+    // Here the oldest one is the base of the new one.
+    let (code, text) = repository.wob(&["test", "other", "--mine", "--vm", oldest]);
+    assert_eq!(code, Some(0), "{text}");
 }
 
 #[test]
