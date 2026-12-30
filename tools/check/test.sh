@@ -15,7 +15,8 @@ mkdir -p "$REPO/target"
 [ ! -d "$ROOT/target/check" ] || cp -a --reflink=auto "$ROOT/target/check" "$REPO/target/"
 cd "$REPO"
 stage() { git add apps crates system tests tools .githooks .clang-format .editorconfig .shellcheckrc rustfmt.toml CONTRIBUTING.md README.md; }
-commit() { stage && git -c user.name=test -c user.email=test@localhost commit -q --allow-empty -m "$1"; }
+export GIT_AUTHOR_NAME=test GIT_AUTHOR_EMAIL=test@localhost GIT_COMMITTER_NAME=test GIT_COMMITTER_EMAIL=test@localhost
+commit() { stage && git commit -q --allow-empty -m "$1"; }
 commit start
 # A person's settings can change what Git prints.
 git config diff.noprefix true
@@ -41,11 +42,7 @@ says() {
 function_named() { echo "int $1(int a) {" && for i in $(seq 30); do echo "    a = $1_$i(a, $i);"; done && echo '    return a;' && echo '}'; }
 
 mkdir -p tests/good apps/wob/src/ui
-cat >tests/good/good.sh <<'GOOD'
-#!/usr/bin/env bash
-set -euo pipefail
-echo "$1"
-GOOD
+printf '#!/usr/bin/env bash\necho "$1"\n' >tests/good/good.sh
 echo 'Get-ChildItem C:\ | ForEach-Object { $_.Name }' >tests/good/good.ps1
 printf 'void f(void) {\n    try {\n        g();\n    } except (EXCEPTION_EXECUTE_HANDLER) {\n        h();\n    }\n}\n' >tests/good/seh.c
 printf 'void f() {\n    try {\n        g();\n    } catch (int e) {\n        h(e);\n    }\n}\n' >tests/good/good.cpp
@@ -114,13 +111,11 @@ git reset -q --hard
 printf '\n[dependencies.not-in-the-lock]\nversion = "1"\n' >>apps/resize/Cargo.toml
 echo 'not_an_option = 3' >>rustfmt.toml
 echo '@@' >>.shellcheckrc
-echo '# good' >>tests/good/good.sh
+echo '# good' | tee -a tests/good/good.sh >>tests/good/good.ps1
 echo 'IndentWidth: x' >>.clang-format
-echo 'void good(void);' >>tests/good/good.cpp
+echo '// good' | tee -a tests/good/good.cpp >>apps/wob/src/ui/mod.rs
 echo '@{ Severity = 1' >tools/check/powershell.psd1
-echo '# good' >>tests/good/good.ps1
 echo '{' >tools/check/jscpd.json
-echo '// good' >>apps/wob/src/ui/mod.rs
 stage
 check "broken settings" 2
 for tool in clippy rustfmt shellcheck clang-format powershell copied-lines; do says "broken settings of $tool" "^error: $tool"; done
@@ -130,7 +125,7 @@ check "a commit that only deletes a Rust file" 1
 says "a commit that only deletes a Rust file, the reason" 'file not found for module `gpt`'
 git reset -q --hard
 
-mkdir "$TMP/bin"
+mkdir "$TMP/bin" "$TMP/hooks"
 printf '#!/bin/sh\necho 2\n' >"$TMP/bin/nproc"
 printf '#!/bin/sh\necho "$@" >>"%s/docker"\nPATH="%s" exec docker "$@"\n' "$TMP" "$PATH" >"$TMP/bin/docker"
 chmod +x "$TMP/bin/"*
@@ -155,7 +150,7 @@ main="$(git rev-parse HEAD)"
 git switch -q -c side HEAD~2
 echo 'int side;' >tests/good/side.c
 commit side
-git -c user.name=test -c user.email=test@localhost merge -q --no-commit --no-ff "$main"
+git merge -q --no-commit --no-ff "$main"
 check "a merge that brings in the C of others" 0
 printf 'int mine( int a );\n' >>tests/good/side.c
 stage
@@ -165,11 +160,8 @@ git reset -q --hard
 
 # The hooks that a person has for all repositories.
 export GIT_CONFIG_GLOBAL="$TMP/gitconfig"
-git config --global user.name test
-git config --global user.email test@localhost
 git config --global core.hooksPath "$TMP/hooks"
 git config core.hooksPath .githooks
-mkdir "$TMP/hooks"
 printf '#!/bin/sh\necho "global $(basename "$0")"\n! grep -q refuse "${1:-/dev/null}"\n' | tee "$TMP/hooks/pre-commit" >"$TMP/hooks/commit-msg"
 chmod +x "$TMP/hooks/"*
 hook() {
