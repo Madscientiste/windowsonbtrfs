@@ -176,6 +176,8 @@ with `KEEP=1` to look at the disks. A test makes small disks on top of a base VM
   After the restart, the files must be whole, and the same shrink must work.
 - **`random-writes/test.sh VM [SECONDS]`:** four programs change files at random, and compare
   each file with a copy in memory. Then again after a reboot.
+- **`new-nodes/test.sh VM [SECONDS]`:** three threads create pipes for Linux, while a fourth one takes
+  snapshots. No snapshot may hold a file without its name.
 - **`shrink-while-reading/test.sh VM [SECONDS]`:** 16 programs open, read, shorten and close the same
   files, over and over. No program may get stuck, and what was cut off must come back as zeros.
 - **`changing-memory/job`:** writes files while another thread changes the same memory. Windows must

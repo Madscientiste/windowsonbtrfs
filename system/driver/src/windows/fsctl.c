@@ -4581,6 +4581,10 @@ static NTSTATUS mknod(device_extension* Vcb, PFILE_OBJECT FileObject, void* data
     name.Length = name.MaximumLength = bmn->namelen;
     name.Buffer = bmn->name;
 
+    // A save that runs now would store the file without its name.
+    ExAcquireResourceSharedLite(&Vcb->tree_lock, true);
+    ExAcquireResourceExclusiveLite(&Vcb->fileref_lock, true);
+
     Status = find_file_in_dir(&name, parfcb, &subvol, &inode, &dc, true);
     if (!NT_SUCCESS(Status) && Status != STATUS_OBJECT_NAME_NOT_FOUND) {
         ERR("find_file_in_dir returned %08lx\n", Status);
@@ -4716,7 +4720,6 @@ static NTSTATUS mknod(device_extension* Vcb, PFILE_OBJECT FileObject, void* data
 
     SeReleaseSubjectContext(&subjcont);
 
-    ExAcquireResourceExclusiveLite(&Vcb->fileref_lock, true);
     acquire_fcb_lock_exclusive(Vcb);
 
     if (bmn->inode == 0) {
@@ -4732,7 +4735,6 @@ static NTSTATUS mknod(device_extension* Vcb, PFILE_OBJECT FileObject, void* data
             Status = check_inode_used(Vcb, parfcb->subvol, bmn->inode, hash, Irp);
             if (NT_SUCCESS(Status)) { // STATUS_SUCCESS means inode found
                 release_fcb_lock(Vcb);
-                ExReleaseResourceLite(&Vcb->fileref_lock);
 
                 WARN("inode collision\n");
                 reap_fcb(fcb);
@@ -4742,7 +4744,6 @@ static NTSTATUS mknod(device_extension* Vcb, PFILE_OBJECT FileObject, void* data
                 ERR("check_inode_used returned %08lx\n", Status);
 
                 release_fcb_lock(Vcb);
-                ExReleaseResourceLite(&Vcb->fileref_lock);
                 reap_fcb(fcb);
                 goto end;
             }
@@ -4756,7 +4757,6 @@ static NTSTATUS mknod(device_extension* Vcb, PFILE_OBJECT FileObject, void* data
         fcb->hash_ptrs = ExAllocatePoolWithTag(PagedPool, sizeof(LIST_ENTRY*) * 256, ALLOC_TAG);
         if (!fcb->hash_ptrs) {
             release_fcb_lock(Vcb);
-            ExReleaseResourceLite(&Vcb->fileref_lock);
 
             ERR("out of memory\n");
             reap_fcb(fcb);
@@ -4769,7 +4769,6 @@ static NTSTATUS mknod(device_extension* Vcb, PFILE_OBJECT FileObject, void* data
         fcb->hash_ptrs_uc = ExAllocatePoolWithTag(PagedPool, sizeof(LIST_ENTRY*) * 256, ALLOC_TAG);
         if (!fcb->hash_ptrs_uc) {
             release_fcb_lock(Vcb);
-            ExReleaseResourceLite(&Vcb->fileref_lock);
 
             ERR("out of memory\n");
             reap_fcb(fcb);
@@ -4783,7 +4782,6 @@ static NTSTATUS mknod(device_extension* Vcb, PFILE_OBJECT FileObject, void* data
     fileref = create_fileref(Vcb);
     if (!fileref) {
         release_fcb_lock(Vcb);
-        ExReleaseResourceLite(&Vcb->fileref_lock);
 
         ERR("out of memory\n");
         reap_fcb(fcb);
@@ -4806,7 +4804,6 @@ static NTSTATUS mknod(device_extension* Vcb, PFILE_OBJECT FileObject, void* data
         ERR("add_dir_child returned %08lx\n", Status);
         free_fileref(fileref);
         release_fcb_lock(Vcb);
-        ExReleaseResourceLite(&Vcb->fileref_lock);
         goto end;
     }
 
@@ -4845,7 +4842,6 @@ static NTSTATUS mknod(device_extension* Vcb, PFILE_OBJECT FileObject, void* data
 
     ExReleaseResourceLite(parfcb->Header.Resource);
     release_fcb_lock(Vcb);
-    ExReleaseResourceLite(&Vcb->fileref_lock);
 
     parfcb->inode_item_changed = true;
     mark_fcb_dirty(parfcb);
@@ -4858,6 +4854,8 @@ static NTSTATUS mknod(device_extension* Vcb, PFILE_OBJECT FileObject, void* data
     Status = STATUS_SUCCESS;
 
 end:
+    ExReleaseResourceLite(&Vcb->fileref_lock);
+    ExReleaseResourceLite(&Vcb->tree_lock);
     ExFreePool(utf8.Buffer);
 
     return Status;
