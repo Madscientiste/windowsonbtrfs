@@ -1,0 +1,2 @@
+summary = "A normal Windows user can't crash Windows, write to kernel memory or become root in Linux through the driver's requests"
+layer = "features"

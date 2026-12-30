@@ -14,9 +14,9 @@ path over 107 characters. The scripts create the folder with copy-on-write turne
 The scripts run on Arch and on Ubuntu 22.04. Both need KVM, QEMU, xorriso, mtools, jq,
 curl, git and Python. The other packages are:
 
-- **Arch:** `edk2-ovmf swtpm wimlib cabextract mingw-w64-gcc cmake ninja btrfs-progs`
+- **Arch:** `edk2-ovmf swtpm wimlib cabextract mingw-w64-gcc cmake ninja btrfs-progs gptfdisk cdrtools uv`
 - **Ubuntu:** `ovmf swtpm wimtools cabextract gcc-mingw-w64-x86-64 g++-mingw-w64-x86-64
-  cmake ninja-build`
+  cmake ninja-build gdisk genisoimage`, and [uv](https://docs.astral.sh/uv/)
 
 Ubuntu's `btrfs-progs` can't make a compressed disk from a folder. The scripts then
 download the project's own 7.3 build into `.lab/tools/` and check its hash.

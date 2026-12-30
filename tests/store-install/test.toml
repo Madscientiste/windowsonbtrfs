@@ -1,0 +1,2 @@
+summary = "A Store package installs offline, passes its check, and keeps it over a restart"
+layer = "features"
