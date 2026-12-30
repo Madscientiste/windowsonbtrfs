@@ -26,10 +26,6 @@ def steps(lines):
     return [m[2] for m in (re.match(r" +([0-9]+\.[0-9][0-9]) s  (.+)$", line) for line in lines) if m]
 
 
-def facts(lines):
-    return dict(line.split(": ", 1) for line in lines[1:] if line[0].isalpha())
-
-
 def read(esp):
     """The log on a partition for mtools, or None."""
     out = subprocess.run(["mcopy", "-n", "-i", esp, PLACE, "-"], capture_output=True)
