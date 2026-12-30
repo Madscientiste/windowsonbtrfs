@@ -1,0 +1,17 @@
+# The style that changes the fewest lines of the C and C++ we have. Only changed lines are checked.
+BasedOnStyle: LLVM
+IndentWidth: 4
+ColumnLimit: 0
+AccessModifierOffset: -4
+AlignTrailingComments: { Kind: Leave }
+AllowShortIfStatementsOnASingleLine: WithoutElse
+Cpp11BracedListStyle: false
+IndentCaseLabels: true
+PointerAlignment: Left
+ReflowComments: false
+SortIncludes: Never
+---
+Language: C
+# Windows' "try ... except" is no C. Without both lines, "except" goes on a line of its own.
+Macros: ["try=__try", "except(x)=__except(x)"]
+ForEachMacros: [except]
