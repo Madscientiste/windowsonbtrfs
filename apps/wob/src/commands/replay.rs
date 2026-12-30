@@ -40,6 +40,7 @@ pub fn run(project: &Project, ui: &dyn Ui, args: &ReplayArgs) -> Result<bool> {
                 vm: vm.clone(),
                 seconds: None,
                 seed: plan.seed,
+                rerun: None,
             };
             let _lane = Lane::wait(project, ui, 1)?;
             let answers = shared.run(project, ui)?.answers;
