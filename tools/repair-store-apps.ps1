@@ -12,8 +12,11 @@ $sha = [Security.Cryptography.SHA256]::Create()
 
 function Test-Package($dir) {
     if (-not $dir -or -not (Test-Path -LiteralPath "$dir\AppxBlockMap.xml")) { return 'no files to check' }
-    [xml]$map = Get-Content -Raw -LiteralPath "$dir\AppxBlockMap.xml"
-    foreach ($file in $map.BlockMap.File) {
+    $map = New-Object Xml.XmlDocument
+    $map.Load("$dir\AppxBlockMap.xml")
+    $files = @($map.BlockMap.File | Where-Object { $_ })
+    if (-not $files) { return 'its list of hashes is empty' }
+    foreach ($file in $files) {
         $path = Join-Path $dir $file.Name
         if (-not (Test-Path -LiteralPath $path)) { return "$($file.Name) is missing" }
         $data = [IO.File]::ReadAllBytes($path)
@@ -32,16 +35,16 @@ $flagged = @(Get-AppxPackage -AllUsers | Where-Object { "$($_.Status)" -match 'M
     Sort-Object { -not $_.IsFramework })
 $kept = 0
 foreach ($package in $flagged) {
-    try { $problem = Test-Package $package.InstallLocation } catch { $problem = $_.Exception.Message }
+    # Windows sets these for reasons that have nothing to do with the driver.
+    if ("$($package.Status)" -match 'Tampered|Disabled|LicenseIssue') { $problem = "it is $($package.Status)" }
+    else { try { $problem = Test-Package $package.InstallLocation } catch { $problem = $_.Exception.Message } }
     if ($problem) {
         Write-Host "kept   $($package.Name): $problem"
         $kept++
         continue
     }
     try {
-        foreach ($status in 'Modified', 'Tampered', 'Disabled', 'LicenseIssue') {
-            $manager.ClearPackageStatus($package.PackageFullName, [Windows.Management.Deployment.PackageStatus]$status)
-        }
+        $manager.ClearPackageStatus($package.PackageFullName, [Windows.Management.Deployment.PackageStatus]::Modified)
         Write-Host "repaired $($package.Name)"
     } catch {
         Write-Host "kept   $($package.Name): $($_.Exception.Message)"
@@ -56,8 +59,9 @@ Write-Host "$($flagged.Count - $kept) of $($flagged.Count) repaired. Not Ok now:
 $before = @{}
 Get-AppxPackage -AllUsers | ForEach-Object { $before[$_.PackageFullName] = $true }
 Write-Host 'Asking the Store for updates...'
-Get-CimInstance -Namespace root\cimv2\mdm\dmmap -ClassName MDM_EnterpriseModernAppManagement_AppManagement01 |
-    Invoke-CimMethod -MethodName UpdateScanMethod | Out-Null
+$scan = Get-CimInstance -Namespace root\cimv2\mdm\dmmap -ClassName MDM_EnterpriseModernAppManagement_AppManagement01 |
+    Invoke-CimMethod -MethodName UpdateScanMethod
+if ($scan.ReturnValue -ne 0) { throw "The Store refused to look for updates (code $($scan.ReturnValue)). Run this again later." }
 $last = ''; $quiet = 0
 for ($minute = 1; $minute -le 45 -and $quiet -lt 10; $minute++) {
     Start-Sleep 60
@@ -69,3 +73,6 @@ $new = @(Get-AppxPackage -AllUsers | Where-Object { -not $before[$_.PackageFullN
 $left = @(Get-AppxPackage -AllUsers | Where-Object { "$($_.Status)" -ne 'Ok' })
 Write-Host "Store updates installed: $($new.Count). Not Ok now: $($left.Count)"
 $left | ForEach-Object { Write-Host "  $($_.Name): $($_.Status). Reinstall it from the Store." }
+if (-not $new) {
+    Write-Host 'WARNING: the Store installed nothing, so some apps may still refuse to start. Check the internet, then run this again.'
+}
