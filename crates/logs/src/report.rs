@@ -202,7 +202,10 @@ fn entry(
             .iter_mut()
             .for_each(|p| p.usual = usual.iter().any(|u| u.text == p.text));
     }
-    let (mut outcome, mut short) = (outcome(&start.end), answer::in_short(start, zone, private));
+    let (mut outcome, mut short) = (
+        outcome(&start.end),
+        answer::in_short(starts, i, zone, private),
+    );
     if start.went_well() {
         let new = match problems.iter().filter(|p| !p.usual).count() {
             0 => None,
