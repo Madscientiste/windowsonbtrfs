@@ -1,7 +1,7 @@
 # The installer
 
 A USB stick that installs Windows on btrfs. Microsoft's own installer only accepts NTFS, so this one does
-the same work with our driver. The new Windows has never been on NTFS.
+the same work with my driver. The new Windows has never been on NTFS.
 
 ## What happens on the stick
 
@@ -11,8 +11,8 @@ does seven steps:
 1. **Partitions:** makes a boot partition of 300 MB and one for Windows, in the free space you chose.
 2. **Format:** the boot partition gets FAT32, and the Windows partition gets btrfs.
 3. **Windows files:** unpacks Windows from Microsoft's install file, with Microsoft's tool DISM.
-4. **Driver:** adds our btrfs driver to the new Windows.
-5. **Boot loader:** puts our boot loader on the new boot partition, in front of Microsoft's.
+4. **Driver:** adds my btrfs driver to the new Windows.
+5. **Boot loader:** puts my boot loader on the new boot partition, in front of Microsoft's.
 6. **Settings:** copies an answer file, if the stick has one.
 7. **Boot entry:** adds "Windows on btrfs" to the computer's own boot list, after the systems that are there. So the
    computer keeps starting what it started before. Only the next start goes to the new Windows by itself.
@@ -57,11 +57,11 @@ An ISO can't be changed, so the installer writes to the Ventoy partition instead
 into its `wob` folder, and `wob-install.log` goes to the top of the partition. The installer refuses to install on a
 Ventoy stick. Plug in only one Ventoy stick, so it knows where to write.
 
-It only works with UEFI, not with an old BIOS. We tested it with Ventoy 1.1.19.
+It only works with UEFI, not with an old BIOS. I tested it with Ventoy 1.1.19.
 
 ## Secure Boot and the first start
 
-The small Windows runs in test mode, because our driver has a test signature. Secure Boot must be off
+The small Windows runs in test mode, because my driver has a test signature. Secure Boot must be off
 while you install.
 
 To use Secure Boot, sign `quibble.efi` and `btrfs.efi` with your own key. The build leaves them in
@@ -71,7 +71,7 @@ its first start whether it accepts it, so turn Secure Boot on right after the in
 start.
 
 The boot menu gets two entries for the new Windows. The normal one uses Microsoft's loader. "Backup start" uses only
-ours, for when the normal one stops on an error screen.
+mine, for when the normal one stops on an error screen.
 
 The new Windows comes after the other systems in the computer's boot list, so the computer still starts what it started
 before. Only the first start goes to the new Windows by itself. Windows restarts during its setup: pick "Windows on

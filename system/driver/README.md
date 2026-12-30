@@ -1,12 +1,12 @@
 # The btrfs driver
 
 Windows uses it to read and write btrfs, including its own `C:` drive. It started as WinBtrfs 1.10, by Mark
-Harmstone, and our fixes from December 2026 are on top.
+Harmstone, and my fixes from December 2026 are on top.
 
-**Licence:** the whole driver, our changes included, is under the LGPL, version 3 or later. Its text is in
+**Licence:** the whole driver, my changes included, is under the LGPL, version 3 or later. Its text is in
 [LICENCE](LICENCE). It builds on the GPL, whose text is in [LICENCE.GPL](LICENCE.GPL).
 
-**Fix numbers:** some pages say "former patch 41". Our first 44 fixes were numbered patch files, and
+**Fix numbers:** some pages say "former patch 41". My first 44 fixes were numbered patch files, and
 `git log --grep 'Former patch: 41'` finds the commit that replaced it.
 
 ## Where things are
@@ -54,7 +54,7 @@ Harmstone, and our fixes from December 2026 are on top.
 - `search.c`, `volume.c` and `pnp.c`: notice disks that come and go, and show them to Windows.
 - `refusals.c`: only for test builds with `DEFINE=LOG_REFUSALS`. The driver then writes each request that it
   refuses to the serial port, with the name of the program that asked. It shows what Windows misses.
-- `setup/`: WinBtrfs' setup files, and the version text inside the driver. Our own driver needs no setup file.
+- `setup/`: WinBtrfs' setup files, and the version text inside the driver. My own driver needs no setup file.
 
 **In `src/` itself:** `btrfs_drv.h` is shared by every file. `btrfs.h` is the format on the disk, and
 `btrfsioctl.h` lists the requests that only btrfs has.
@@ -66,12 +66,12 @@ Harmstone, and our fixes from December 2026 are on top.
 - `src/tests/` is WinBtrfs' own test program.
 
 **`libs/`:** zstd and zlib, compression code from others, unchanged. Each has its own licence file. zstd can be
-used under two licences, and we use its BSD one. `zstd-shim.h` keeps zstd
+used under two licences, and I use its BSD one. `zstd-shim.h` keeps zstd
 away from the C library, which a driver does not have.
 
 **Beside them:**
 
-- **`ntfs-checks.toml`:** the Windows files that ask for that name, and what we answer. The driver's list
+- **`ntfs-checks.toml`:** the Windows files that ask for that name, and what the driver answers. The driver's list
   and some lab tests are made from it. [This page](../../docs/ntfs-checks.md) explains it.
 - **`ntfs-scan.py`:** scans a Windows image for the text "NTFS", and compares what it finds with `ntfs-checks.toml`.
 - **`build.sh`:** builds the driver in Docker.
@@ -83,4 +83,4 @@ copy of a VM.
 one also needs the boot loader, built with the same name.
 
 A fix from a newer WinBtrfs does not come in by itself. Compare its changes since commit a064819 of
-https://github.com/maharmstone/btrfs, and bring in what we want by hand, one commit per fix.
+https://github.com/maharmstone/btrfs, and bring in each useful fix by hand, one commit per fix.
