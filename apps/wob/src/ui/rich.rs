@@ -8,7 +8,7 @@ use console::{Color, measure_text_width, truncate_str};
 use indicatif::{MultiProgress, ProgressBar, ProgressStyle};
 
 use super::{
-    Ui, plain, prove,
+    Ui, prove, status,
     theme::{Badge, Theme, duration, wrap},
 };
 use crate::event::{Event, Status};
@@ -332,7 +332,7 @@ impl Ui for Rich {
                 self.emit_lines(&mut state, &prove::render(theme, report));
             }
             Event::Status(report) => {
-                self.emit_lines(&mut state, &plain::status_lines(report));
+                self.emit_lines(&mut state, &status::render(theme, report));
             }
             Event::Summary { ok, message } => {
                 if self.multi.is_some()
