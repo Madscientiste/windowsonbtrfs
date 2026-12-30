@@ -210,7 +210,7 @@ fn run_one(
     vm: &str,
     args: &TestArgs,
 ) -> Result<Shown> {
-    let mut script = script(project, test, vm, &args.extra);
+    let mut script = script(project, test, vm, &args.extra)?;
     if test.uses_vm() {
         project.check_vm(vm)?;
     }
@@ -240,7 +240,7 @@ fn run_one(
     })
 }
 
-pub fn script(project: &Project, test: &Test, vm: &str, extra: &[String]) -> Script {
+pub fn script(project: &Project, test: &Test, vm: &str, extra: &[String]) -> Result<Script> {
     let (script, mut args) = match test.own_script() {
         Some(script) => (script, fill_in(&test.about.args, vm)),
         None => {
@@ -253,8 +253,22 @@ pub fn script(project: &Project, test: &Test, vm: &str, extra: &[String]) -> Scr
     };
     args.extend_from_slice(extra);
     let mut script = Script::new(format!("test {}", test.name), script, args);
-    script.only_job = test.own_script().is_none();
-    script
+    if test.own_script().is_none() {
+        // Those checks are about btrfs.
+        let on_btrfs = project
+            .lab
+            .join("vms")
+            .join(vm)
+            .join("freeldr.ini")
+            .is_file();
+        let known = if on_btrfs {
+            test.known(&project.root)?
+        } else {
+            Vec::new()
+        };
+        script.only_job = Some(known);
+    }
+    Ok(script)
 }
 
 fn fill_in(args: &[String], vm: &str) -> Vec<String> {
