@@ -14,12 +14,12 @@ crates/disk/src/windows.rs	rustfmt=1
 system/bootloader/build.sh	shellcheck=1 shfmt=1
 system/bootloader/src/btrfs/btrfs.c	copied-lines=100 lines=3210
 system/bootloader/src/btrfs/crc32c.c	copied-lines=36
-system/bootloader/src/btrfs/misc.c	copied-lines=33 lines=571
+system/bootloader/src/btrfs/misc.c	copied-lines=466 lines=571
 system/bootloader/src/btrfs/quibbleproto.h	copied-lines=93
 system/bootloader/src/menu/menu.cpp	copied-lines=26 lines=1249
 system/bootloader/src/menu/picker.cpp	lines=628
 system/bootloader/src/menu/print.cpp	lines=793
-system/bootloader/src/misc.cpp	copied-lines=69 lines=976
+system/bootloader/src/misc.cpp	copied-lines=541 lines=976
 system/bootloader/src/quibbleproto.h	copied-lines=93
 system/bootloader/src/signatures/keys/check-driver-cert.sh	shellcheck=1 shfmt=1
 system/bootloader/src/signatures/sigcheck.cpp	lines=613
@@ -33,7 +33,7 @@ system/bootloader/src/start/reg.cpp	copied-lines=68 lines=986
 system/bootloader/src/win.h	copied-lines=909 lines=5407
 system/driver/ntfs-scan.py	lines=647
 system/driver/policy/make.sh	shellcheck=1 shfmt=2
-system/driver/src/btrfs_drv.h	copied-lines=50 lines=2177
+system/driver/src/btrfs_drv.h	copied-lines=58 lines=2177
 system/driver/src/disk/balance.c	copied-lines=231 lines=4151
 system/driver/src/disk/calcthread.c	copied-lines=48
 system/driver/src/disk/checksums/crc32c.c	copied-lines=37
@@ -46,7 +46,7 @@ system/driver/src/disk/send.c	copied-lines=280 lines=3880
 system/driver/src/disk/treefuncs.c	copied-lines=340 lines=2575
 system/driver/src/disk/treelog.c	lines=1489
 system/driver/src/files/create.c	copied-lines=310 lines=5449
-system/driver/src/files/dirctrl.c	lines=1451
+system/driver/src/files/dirctrl.c	copied-lines=35 lines=1451
 system/driver/src/files/fastio.c	copied-lines=14 lines=628
 system/driver/src/files/fileinfo.c	copied-lines=602 lines=6043
 system/driver/src/files/linux-rules.c	lines=537
@@ -68,7 +68,7 @@ system/driver/src/shellext/send.cpp	copied-lines=114 lines=728
 system/driver/src/shellext/volpropsheet.cpp	copied-lines=265 lines=1593
 system/driver/src/shellext/volpropsheet.h	copied-lines=30
 system/driver/src/start/boot.c	lines=550
-system/driver/src/start/btrfs.c	copied-lines=51 lines=6581
+system/driver/src/start/btrfs.c	copied-lines=68 lines=6581
 system/driver/src/start/registry.c	copied-lines=193 lines=1049
 system/driver/src/start/sleep.c	lines=637
 system/driver/src/tests/create.cpp	copied-lines=208 lines=1623
@@ -85,8 +85,8 @@ system/driver/src/tests/reparse.cpp	copied-lines=626 lines=1900
 system/driver/src/tests/security.cpp	copied-lines=238 lines=1173
 system/driver/src/tests/streams.cpp	copied-lines=392 lines=1074
 system/driver/src/tests/test.cpp	copied-lines=24 lines=754
-system/driver/src/tests/test.h	lines=4403
-system/driver/src/ubtrfs/ubtrfs.c	copied-lines=20 lines=1545
+system/driver/src/tests/test.h	copied-lines=35 lines=4403
+system/driver/src/ubtrfs/ubtrfs.c	copied-lines=28 lines=1545
 system/driver/src/windows/fsctl.c	copied-lines=212 lines=7208
 system/driver/src/windows/pnp.c	lines=669
 system/driver/src/windows/search.c	copied-lines=74 lines=1187

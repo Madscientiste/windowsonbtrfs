@@ -1,5 +1,6 @@
 {
-  "format": ["c", "c-header", "cpp", "cpp-header", "csharp", "rust", "bash", "powershell", "python"],
+  "format": ["cpp", "csharp", "rust", "bash", "powershell", "python", "javascript"],
+  "formatsExts": { "cpp": ["c", "h", "cpp", "hpp", "cc"] },
   "minTokens": 100,
   "maxSize": "5mb",
   "mode": "weak",

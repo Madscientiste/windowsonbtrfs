@@ -24,7 +24,7 @@ if [ "$MODE" = staged ]; then
     base=HEAD
     # A merge brings in lines that were checked before.
     ! git rev-parse -q --verify MERGE_HEAD >/dev/null || base=MERGE_HEAD
-    git diff --name-only -z --no-renames --diff-filter=d "$base" "$tree" >"$OUT/files"
+    git diff --name-only -z --no-renames "$base" "$tree" >"$OUT/files"
     [ -s "$OUT/files" ] || exit 0
 else
     cp "$(git rev-parse --git-path index)" "$OUT/index-all"
@@ -33,7 +33,9 @@ else
     base="$(git merge-base HEAD origin/main 2>/dev/null)" || base=HEAD
     git ls-tree -r -z --name-only "$tree" >"$OUT/files"
 fi
-git diff -U0 --no-color --no-ext-diff "$base" "$tree" -- '*.c' '*.h' '*.cpp' ':!system/*/libs/' >"$OUT/changed.diff"
+# A person's own settings of Git must not change how this looks.
+git -c core.quotePath=false diff -U0 --no-color --no-ext-diff --no-textconv --src-prefix=a/ --dst-prefix=b/ "$base" "$tree" \
+    -- '*.c' '*.h' '*.cpp' '*.hpp' '*.cc' ':!system/*/libs/' >"$OUT/changed.diff"
 # Files that stay the same keep their date, so Cargo only builds what changed.
 GIT_INDEX_FILE="$OUT/index" git --work-tree="$OUT/tree" read-tree --reset -u "$tree"
 
@@ -42,8 +44,11 @@ docker image inspect "$IMAGE" >/dev/null 2>&1 || {
     echo "Building the tools, once" >&2
     docker build -q -t "$IMAGE" - <"$OUT/tree/tools/check/Dockerfile" >/dev/null
 }
+# Docker refuses more processors than there are.
+cpus="$(nproc)"
+[ "$cpus" -le 8 ] || cpus=8
 in_docker() {
-    docker run --rm --cpus 8 --memory 6g --user "$(id -u):$(id -g)" -e HOME=/tmp -e CARGO_HOME=/cargo \
+    docker run --rm --cpus "$cpus" --memory 6g --user "$(id -u):$(id -g)" -e HOME=/tmp -e CARGO_HOME=/cargo \
         -v "$CARGO:/cargo" -v "$OUT/tree:/repo:ro" -v "$OUT:/out" -w /repo "$@"
 }
 fetched="$CARGO/fetched-$(sha256sum "$OUT/tree/Cargo.lock" | cut -c 1-12)"

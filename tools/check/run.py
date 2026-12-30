@@ -14,7 +14,13 @@ from pathlib import Path
 
 LONGEST_FILE = 500
 BASELINE = "tools/check/baseline.txt"
-CODE = (".rs", ".c", ".h", ".cpp", ".S", ".s", ".asm", ".cs", ".sh", ".ps1", ".py", ".cmake", ".blood")
+C = (".c", ".h", ".cpp", ".hpp", ".cc")
+CODE = (*C, ".rs", ".S", ".s", ".asm", ".cs", ".sh", ".ps1", ".psm1", ".py", ".js", ".cmake", ".blood")
+SHOWN = 20
+WAYS_OUT = {
+    "lines": f"A long file: split the file, or raise its number in {BASELINE} in the same commit. The review then sees it.",
+    "copied-lines": f"A copy: use the code from one place. If the copy has to stay, raise both files in {BASELINE} in the same commit.",
+}
 # Whole files from other projects, as LICENSES/README.md names them. We don't shape those.
 COPIED = (
     "system/driver/libs/",
@@ -28,19 +34,24 @@ COPIED = (
     "system/bootloader/src/btrfs/lzo.c",
 )
 
+
 class ToolError(Exception):
     pass
 
 
-def run(*command, ok=(0,), stdin=None):
-    """The output of a tool. A tool that breaks stops the check: silence must never look like clean code."""
+def run(*command, ok=(0,), stdin=None, noise=None):
+    """Runs a tool. Silence must never look like clean code, so a wrong exit code or a complaint is an error.
+
+    noise is a pattern for the lines on its error output that are fine.
+    """
     try:
         done = subprocess.run(command, input=stdin, capture_output=True, text=True, errors="replace", cwd="/repo", timeout=600)
     except subprocess.TimeoutExpired:
         raise ToolError(f"{command[0]} did not end in 10 minutes") from None
-    if done.returncode not in ok:
+    complaints = [line for line in done.stderr.splitlines() if line.strip() and not (noise and re.fullmatch(noise, line))]
+    if done.returncode not in ok or complaints:
         raise ToolError(f"{command[0]} ended with {done.returncode}\n{done.stdout[-3000:]}{done.stderr[-3000:]}")
-    return done.stdout
+    return done
 
 
 def in_parts(files, work, parts=8):
@@ -50,18 +61,19 @@ def in_parts(files, work, parts=8):
 
 
 # Each check gives lines of (file, text). One line is one finding.
-# rustfmt and shfmt say nothing here about a file they can't read. clippy and shellcheck do.
 
 
 def long_files(files):
     for file in files:
-        lines = Path("/repo", file).read_bytes().count(b"\n")
-        if file.endswith(CODE) and not file.startswith(COPIED) and lines > LONGEST_FILE:
+        lines = len(Path("/repo", file).read_bytes().removesuffix(b"\n").split(b"\n"))
+        if not file.startswith(COPIED) and lines > LONGEST_FILE:
             yield file, lines
 
 
 def copies(_):
-    run("jscpd", "--config", "tools/check/jscpd.json", "--ignore", ",".join(f"**/{c}**" for c in COPIED), "--output", "/out", ".")
+    ignore = ",".join(f"**/{path}**" for path in COPIED)
+    config = ("--config", "tools/check/jscpd.json", "--ignore", ignore, "--output", "/out")
+    run("jscpd", *config, ".", noise="Using config from .*")
     lines, texts = defaultdict(set), defaultdict(list)
     for copy in json.loads(Path("/out/jscpd-report.json").read_text())["duplicates"]:
         one, two = copy["firstFile"], copy["secondFile"]
@@ -73,7 +85,7 @@ def copies(_):
 
 
 def rust_format(files):
-    out = run("rustfmt", "--check", "--color", "never", *files, ok=(0, 1))
+    out = run("rustfmt", "--check", "--color", "never", *files, ok=(0, 1)).stdout
     # A file is read once more for each file that names it as a module.
     for file, line in sorted(set(re.findall(r"^Diff in /repo/(.+?):(\d+):?$", out, re.M))):
         yield file, f"line {line}: run rustfmt"
@@ -87,24 +99,28 @@ def clippy(_):
     def lint(job):
         folder, args = job
         target = ("--target-dir", f"/out/{folder}")
-        return run("cargo", "clippy", "--offline", "--quiet", "--message-format", "json", *target, *args, ok=(0, 101))
+        fixed = ("--offline", "--locked", "--quiet", "--message-format", "json")
+        done = run("cargo", "clippy", *fixed, *target, *args, ok=(0, 101), noise=".*")
+        messages = [json.loads(line) for line in done.stdout.splitlines()]
+        found = set()
+        for message in (m["message"] for m in messages if m["reason"] == "compiler-message"):
+            for span in message["spans"]:
+                if span["is_primary"]:
+                    file = span["file_name"].removeprefix("/repo/")
+                    found.add((file, f"line {span['line_start']}: {message['message']}"))
+        # Cargo can stop before it builds, and then it only says why on its error output.
+        ended = [m["success"] for m in messages if m["reason"] == "build-finished"]
+        if not ended or not (ended[-1] or found):
+            raise ToolError(f"cargo clippy checked nothing for {folder}\n{done.stderr[-3000:]}")
+        return found
 
     with ThreadPoolExecutor() as pool:
-        messages = [json.loads(line) for out in pool.map(lint, jobs) for line in out.splitlines()]
-    found = set()
-    for message in (m["message"] for m in messages if m["reason"] == "compiler-message"):
-        for span in message["spans"]:
-            if span["is_primary"]:
-                file = span["file_name"].removeprefix("/repo/")
-                found.add((file, f"line {span['line_start']}: {message['message']}"))
-    if not found and not all(m["success"] for m in messages if m["reason"] == "build-finished"):
-        raise ToolError("cargo clippy failed without naming a line")
-    yield from sorted(found)
+        yield from sorted(set().union(*pool.map(lint, jobs)))
 
 
 def shell_format(files):
     file = ""
-    for line in run("shfmt", "-d", *files, ok=(0, 1)).splitlines():
+    for line in run("shfmt", "-d", *files, ok=(0, 1)).stdout.splitlines():
         if line.startswith("+++ "):
             file = line[4:]
         elif line.startswith("@@ "):
@@ -112,23 +128,30 @@ def shell_format(files):
 
 
 def shellcheck(files):
-    for line in in_parts(files, lambda part: run("shellcheck", "-f", "gcc", *part, ok=(0, 1))).splitlines():
+    for line in in_parts(files, lambda part: run("shellcheck", "-f", "gcc", *part, ok=(0, 1)).stdout).splitlines():
         file, text = line.split(":", 1)
+        if file not in files:
+            raise ToolError(f"shellcheck can't read its settings\n{line}")
         yield file, f"line {text}"
 
 
 def powershell(files):
     command = ("pwsh", "-NoProfile", "-File", "tools/check/powershell.ps1")
-    for line in in_parts(files, lambda part: run(*command, stdin="\n".join(part)), parts=4).splitlines():
+    read = set()
+    for line in in_parts(files, lambda part: run(*command, stdin="\n".join(part)).stdout, parts=4).splitlines():
         file, text = line.split("\t", 1)
-        yield file, text
+        if text:
+            yield file, text
+        read.add(file)
+    if read != set(files):
+        raise ToolError(f"PSScriptAnalyzer did not read {sorted(set(files) - read)}")
 
 
 def c_format(_):
     script = "/opt/clang_format/clang_format_diff.py"
     file = ""
-    out = run("python3", "-I", script, "-p1", stdin=Path("/out/changed.diff").read_text(errors="replace"), ok=(0, 1))
-    for line in out.splitlines():
+    done = run("python3", "-I", script, "-p1", stdin=Path("/out/changed.diff").read_text(errors="replace"), ok=(0, 1))
+    for line in done.stdout.splitlines():
         if line.startswith("+++ "):
             file = line[4:].split("\t")[0]
         elif line.startswith("@@ "):
@@ -148,26 +171,32 @@ def ends(*suffixes):
 
 # The name in the baseline, what runs, and which files it is for.
 CHECKS = (
-    ("lines", long_files, ends(*CODE)),
+    ("lines", long_files, lambda file: file.endswith(CODE) or is_shell(file)),
     ("copied-lines", copies, ends(*CODE)),
     ("rustfmt", rust_format, ends(".rs")),
     ("clippy", clippy, ends(".rs", "Cargo.toml", "Cargo.lock")),
     ("shfmt", shell_format, is_shell),
     ("shellcheck", shellcheck, is_shell),
-    ("powershell", powershell, ends(".ps1")),
-    ("clang-format", c_format, ends(".c", ".h", ".cpp")),
+    ("powershell", powershell, ends(".ps1", ".psm1")),
+    ("clang-format", c_format, ends(*C)),
 )
 
 
-def measure(files):
-    """The counts as {(file, check): count}, and what to show for each."""
-    counts, texts = {}, {}
+def measure(files, gone):
+    """The counts as {(file, check): count}, what to show for each, and the tools that didn't work."""
+    counts, texts, errors = {}, {}, []
 
     def one(check):
         name, work, wants = check
         mine = [file for file in files if wants(file)]
         started = time.monotonic()
-        return name, list(work(mine)) if mine else [], time.monotonic() - started
+        try:
+            # Without a file that it names, Rust code no longer builds.
+            found = list(work(mine)) if mine or (work is clippy and any(map(wants, gone))) else []
+        except ToolError as error:
+            errors.append(f"{name}: {error}")
+            found = []
+        return name, found, time.monotonic() - started
 
     with ThreadPoolExecutor() as pool:
         for name, found, seconds in pool.map(one, CHECKS):
@@ -179,7 +208,7 @@ def measure(files):
                 else:
                     counts[key] = counts.get(key, 0) + 1
                     texts.setdefault(key, []).append(first)
-    return counts, texts
+    return counts, texts, errors
 
 
 def read_baseline():
@@ -204,9 +233,10 @@ def write_baseline(counts):
 
 def main():
     mode = sys.argv[1]
-    files = [f for f in Path("/out/files").read_text().split("\0") if f and Path("/repo", f).is_file()]
+    names = [name for name in Path("/out/files").read_text().split("\0") if name]
+    files = [name for name in names if Path("/repo", name).is_file() and not Path("/repo", name).is_symlink()]
     started = time.monotonic()
-    counts, texts = measure(files)
+    counts, texts, errors = measure(files, set(names) - set(files))
     old = read_baseline()
     # A commit answers for its own files only. A change in one Rust file can break another one, so those all count.
     mine = set(files)
@@ -216,11 +246,21 @@ def main():
     for (file, check), count in sorted(higher.items()):
         before = old.get((file, check), LONGEST_FILE if check == "lines" else 0)
         print(f"{file}: {check} is {count}, at most {before} is allowed")
-        for text in texts[file, check][:20]:
+        shown = texts[file, check]
+        for text in shown[:SHOWN]:
             print(f"    {text}")
+        if len(shown) > SHOWN:
+            print(f"    and {len(shown) - SHOWN} more")
+    for error in errors:
+        print(f"error: {error}")
     if higher:
-        print(f"FAIL: {len(higher)} counts are too high. tools/check/README.md says what to do.")
-        return 1
+        print(f"FAIL: {len(higher)} counts are too high. Old findings of a file are listed too. Repair the ones you added.")
+        for check in sorted({check for _, check in higher} & set(WAYS_OUT)):
+            print(f"  {WAYS_OUT[check]}")
+    if errors:
+        print("FAIL: a tool did not work, so nobody knows if this code is good.")
+    if errors or higher:
+        return 2 if errors else 1
     if mode == "update":
         write_baseline(counts)
     lower = 0 if mode == "staged" else sum(counts.get(key, 0) < count for key, count in old.items())
@@ -230,8 +270,4 @@ def main():
     return 0
 
 
-try:
-    sys.exit(main())
-except ToolError as error:
-    print(f"error: {error}", file=sys.stderr)
-    sys.exit(2)
+sys.exit(main())

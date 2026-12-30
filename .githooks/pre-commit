@@ -1,3 +1,6 @@
 #!/usr/bin/env bash
 # Checks what is staged. To turn it on, once per clone: git config core.hooksPath .githooks
-exec "$(git rev-parse --show-toplevel)/tools/check/check.sh"
+set -euo pipefail
+. "$(dirname "$0")/global.sh"
+global_hook pre-commit "$@"
+"$(git rev-parse --show-toplevel)/tools/check/check.sh"
