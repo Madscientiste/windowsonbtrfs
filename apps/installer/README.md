@@ -66,7 +66,7 @@ while you install.
 
 To use Secure Boot, sign `quibble.efi` and `btrfs.efi` with your own key. The build leaves them in
 `.lab/bootloader`, or in `.lab/bootloader-NAME` with `BUILD=NAME`. Put both in the stick's `wob/loader` folder, and
-a driver policy in its `wob/policy` folder. `system/driver/policy/make.sh` makes that policy. Windows decides at
+a driver policy in its `wob/policy` folder. [The recipe](../../system/driver/policy/README.md) makes that policy. Windows decides at
 its first start whether it accepts it, so turn Secure Boot on right after the installation, before that first
 start.
 

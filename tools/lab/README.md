@@ -97,6 +97,8 @@ With `BUILD=NAME`, give it `win11-btrfs-NAME`, and put the same `BUILD=NAME` in 
   and refuses to start Windows when one fails. It trusts Microsoft's root for Windows and the lab's test
   certificate for our driver. [../../docs/loader-signatures.md](../../docs/loader-signatures.md) says what this
   protects and what it does not.
+- **The driver policy:** `tools/lab/policy-template.sh win11` makes its first half, once, from an example inside that
+  Windows. `tests/install` needs it with `SECURE_BOOT=1`. [The recipe](../../system/driver/policy/README.md) explains it.
 - **Test mode:** with Secure Boot on, Quibble only passes a short list of harmless options from
   `freeldr.ini` to Windows. `TESTSIGNING` is not on it.
 - **`BUILD=NAME`:** `tools/lab/update-bootloader.sh` and `tools/lab/secure-boot.sh` then take the loader that
@@ -152,8 +154,8 @@ second page with the snapshots of each Windows, newest first. The arrow keys mov
 opens, and Esc goes back.
 
 The look follows Fluent, Microsoft's design style. The font is Selawik, which Microsoft gives away
-under the Open Font License. The Windows logos are Microsoft's trademarks: fine for personal use, but
-replace them before publishing this project.
+under the Open Font License. The Windows logos are Microsoft's trademarks. They only
+say which line starts Windows.
 
 `apps/recovery/build.sh snapshot.exe` builds a small Windows program that takes a snapshot of `C:`.
 The snapshot goes in `C:\Snapshots`, and it is read-only.

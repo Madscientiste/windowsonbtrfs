@@ -40,8 +40,8 @@ Copyright (c) 2026 Shaade Souza and contributors.
 - **The Windows logo:** it belongs to Microsoft, and the LGPL gives no right to use it. Its shapes are drawn in
   `system/bootloader/src/menu/picker.cpp` and `apps/installer/screens/src/draw.blood`. The pictures in `docs/images/` show
   it too. Replace it before this project becomes public.
-- **The driver policy:** `system/driver/policy/policy.xml` starts from a file that comes with Windows,
-  `DefaultWindows_Enforced.xml`. `template.bin` is made from it. Only our changes are under the LGPL.
+- **The driver policy:** it is not in this repository. [`template.ps1`](../system/driver/policy/template.ps1) makes it from
+  `DefaultWindows_Enforced.xml`, an example of Microsoft that is inside your own Windows. So don't share the result.
 - **Two public certificates of Microsoft:** `system/bootloader/src/signatures/keys/microsoft-root-2010.pem` and
   `tools/lab/certs/microsoft-root-2011.pem`.
 

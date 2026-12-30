@@ -35,6 +35,8 @@ Start with the [README](../README.md) of the project. These pages go further.
 - **[Shared permissions](permissions.md):** what Windows and Linux each allow on the same file.
 - **[Store apps](store-apps.md):** the marks that Windows keeps on checked files, the small change journal they need,
   and the driver's name.
+- **[Secure Boot with your own keys](../system/driver/policy/README.md):** how Windows accepts a driver without Microsoft's
+  signature.
 - **[Signature checks](loader-signatures.md):** what the boot loader checks with Secure Boot on.
 - **[Research](research/):** notes on tools and on how Windows starts.
 
