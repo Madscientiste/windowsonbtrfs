@@ -60,10 +60,7 @@ impl Script {
             .env("RUN_DIR", &run_dir)
             // Quibble can hang when Windows sees the Hyper-V features.
             .env("HYPERV", env::var("HYPERV").unwrap_or_else(|_| "0".into()))
-            .env(
-                "VNC",
-                env::var("VNC").unwrap_or_else(|_| screen.number.to_string()),
-            )
+            .env("VNC", screen.number.to_string())
             .envs(self.env.iter().map(|(name, value)| (name, value)))
             .stdout(writer.try_clone()?)
             .stderr(writer);
@@ -83,7 +80,7 @@ impl Script {
             ui.emit(&Event::Output { line: &line });
         }
         let ok = child.wait()?.success();
-        stop::unwatch();
+        stop::unwatch(child.id());
         // They are large, and the logs say what happened. KEEP=1 leaves them for a closer look.
         if env::var_os("KEEP").is_none() {
             remove_disks(&run_dir).with_context(|| format!("clean {}", run_dir.display()))?;
@@ -128,7 +125,12 @@ impl Screen {
     fn reserve(project: &Project) -> Result<Self> {
         let locks = project.lab.join("locks");
         fs::create_dir_all(&locks)?;
-        for number in 1..100 {
+        // VNC=20 leaves the numbers below it to others.
+        let first = match env::var("VNC") {
+            Ok(number) => number.parse().context("VNC must be a number")?,
+            Err(_) => 1,
+        };
+        for number in first..100 {
             let lock = File::create(locks.join(format!("screen-{number}")))?;
             // The port can also belong to a VM that was started without `wob`.
             if lock.try_lock().is_ok() && TcpListener::bind(("127.0.0.1", 5900 + number)).is_ok() {
@@ -138,7 +140,7 @@ impl Screen {
                 });
             }
         }
-        bail!("99 VMs are running already");
+        bail!("no screen number from {first} to 99 is free");
     }
 }
 

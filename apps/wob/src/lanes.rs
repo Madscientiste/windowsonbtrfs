@@ -1,0 +1,215 @@
+//! Shares the computer's few places for VMs between everyone who tests on it.
+
+use std::{
+    collections::HashMap,
+    fs::{self, File},
+    path::Path,
+    thread::sleep,
+    time::Duration,
+};
+
+use anyhow::{Result, bail};
+use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, System, UpdateKind};
+
+use crate::{event::Event, project::Project, stop, ui::Ui};
+
+/// More VMs at once make tests fail for no real reason.
+const LIMIT: usize = 4;
+
+/// A place for one VM, free again when this is dropped.
+pub struct Lane {
+    _lock: File,
+}
+
+impl Lane {
+    /// Waits until fewer than `LIMIT` places are taken, those of other programs included.
+    pub fn wait(project: &Project, ui: &dyn Ui) -> Result<Self> {
+        let locks = project.lab.join("locks");
+        fs::create_dir_all(&locks)?;
+        let queue = File::create(locks.join("queue"))?;
+        let mut told = false;
+        loop {
+            if stop::requested() {
+                bail!("stopped");
+            }
+            // Only one program at a time counts and takes a place.
+            if queue.try_lock().is_ok() {
+                if let Some(lane) = Self::take(&locks, &vm_owners()?)? {
+                    return Ok(lane);
+                }
+                queue.unlock()?;
+            }
+            if !told {
+                told = true;
+                ui.emit(&Event::Item {
+                    kind: "queue",
+                    name: "waiting",
+                    summary: &format!("{LIMIT} VMs are the most this computer runs at once"),
+                });
+            }
+            sleep(Duration::from_secs(1));
+        }
+    }
+
+    fn take(locks: &Path, vms: &[Vec<u32>]) -> Result<Option<Self>> {
+        let mut held = Vec::new();
+        let mut free = None;
+        for number in 1..=LIMIT {
+            let path = locks.join(format!("lane-{number}"));
+            let lock = File::options()
+                .create(true)
+                .truncate(false)
+                .write(true)
+                .open(&path)?;
+            if lock.try_lock().is_ok() {
+                free = free.or(Some((lock, path)));
+            } else {
+                held.push(fs::read_to_string(path)?.trim().parse().unwrap_or(0));
+            }
+        }
+        let Some((lock, path)) = free else {
+            return Ok(None);
+        };
+        if taken(&held, vms) >= LIMIT {
+            return Ok(None);
+        }
+        fs::write(path, std::process::id().to_string())?;
+        Ok(Some(Self { _lock: lock }))
+    }
+}
+
+/// `held` has the `wob` process of each lane. `vms` has the ancestors of each running VM.
+/// A test holds its lane between two starts of its VM too. A VM without a lane also counts.
+fn taken(held: &[u32], vms: &[Vec<u32>]) -> usize {
+    let mut lanes: HashMap<u32, usize> = HashMap::new();
+    for wob in held {
+        *lanes.entry(*wob).or_default() += 1;
+    }
+    let mut running: HashMap<u32, usize> = HashMap::new();
+    let mut others = 0;
+    for ancestors in vms {
+        match ancestors.iter().find(|pid| lanes.contains_key(pid)) {
+            Some(wob) => *running.entry(*wob).or_default() += 1,
+            None => others += 1,
+        }
+    }
+    let ours: usize = lanes
+        .iter()
+        .map(|(wob, lanes)| *lanes.max(running.get(wob).unwrap_or(&0)))
+        .sum();
+    ours + others
+}
+
+fn vm_owners() -> Result<Vec<Vec<u32>>> {
+    // For the tests of `wob` itself: they start no VM, and would wait for real ones.
+    if std::env::var_os("WOB_COUNT_VMS").is_some_and(|count| count == "0") {
+        return Ok(Vec::new());
+    }
+    let Ok(mut system) = System::new() else {
+        bail!("can't count the running VMs");
+    };
+    let commands = ProcessRefreshKind::nothing().with_cmd(UpdateKind::Always);
+    system.refresh_processes_specifics(ProcessesToUpdate::All, true, commands);
+    let parent = |pid: Pid| system.process(pid).and_then(|process| process.parent());
+    Ok(system
+        .processes()
+        .values()
+        .filter(|process| process.thread_kind().is_none())
+        .filter(|process| {
+            let words: Vec<_> = process
+                .cmd()
+                .iter()
+                .map(|word| word.to_string_lossy())
+                .collect();
+            is_lab_vm(&words)
+        })
+        .map(|process| {
+            std::iter::successors(process.parent(), |pid| parent(*pid))
+                .map(Pid::as_u32)
+                .collect()
+        })
+        .collect())
+}
+
+fn is_lab_vm(command: &[impl AsRef<str>]) -> bool {
+    let program = command.first().map_or("", |word| word.as_ref());
+    program.contains("qemu-system")
+        && command
+            .windows(2)
+            .any(|pair| pair[0].as_ref() == "-name" && pair[1].as_ref().starts_with("lab-"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_vm_in_its_lane_counts_once() {
+        assert_eq!(taken(&[10], &[vec![12, 11, 10, 1]]), 1);
+    }
+
+    #[test]
+    fn a_lane_counts_while_its_vm_is_off() {
+        assert_eq!(taken(&[10, 10], &[vec![11, 10, 1]]), 2);
+    }
+
+    #[test]
+    fn vms_of_others_and_extra_vms_count_too() {
+        assert_eq!(taken(&[10], &[vec![10], vec![10], vec![7, 1]]), 3);
+    }
+
+    #[test]
+    fn only_vms_of_the_lab_count() {
+        assert!(is_lab_vm(&["qemu-system-x86_64", "-name", "lab-vm"]));
+        assert!(!is_lab_vm(&[
+            "/usr/bin/qemu-system-x86_64",
+            "-name",
+            "guest=gh-runner"
+        ]));
+        assert!(!is_lab_vm(&[
+            "timeout",
+            "60m",
+            "qemu-system-x86_64",
+            "-name",
+            "lab-vm"
+        ]));
+    }
+
+    #[test]
+    fn a_place_is_free_again_when_its_test_ends() {
+        let locks = tempfile::tempdir().unwrap();
+        let other = vec![vec![1]];
+        let take = || Lane::take(locks.path(), &other).unwrap();
+        let mut lanes: Vec<_> = (1..LIMIT).map(|_| take().unwrap()).collect();
+        assert!(take().is_none());
+        lanes.pop();
+        assert!(take().is_some());
+    }
+
+    #[test]
+    fn a_running_vm_is_found_with_its_owner() {
+        let mut vm = std::process::Command::new("bash")
+            .args([
+                "-c",
+                "exec -a qemu-system-test bash -c 'read; :' -name lab-test",
+            ])
+            .stdin(std::process::Stdio::piped())
+            .spawn()
+            .unwrap();
+        let ours = std::process::id();
+        let found = || {
+            vm_owners()
+                .unwrap()
+                .iter()
+                .any(|owners| owners.contains(&ours))
+        };
+        let seen = (0..50).any(|_| {
+            sleep(Duration::from_millis(20));
+            found()
+        });
+        vm.kill().unwrap();
+        vm.wait().unwrap();
+        assert!(seen);
+        assert!(!found());
+    }
+}

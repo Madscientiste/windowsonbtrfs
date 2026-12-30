@@ -1,12 +1,15 @@
 //! Stops the script and everything it started. Ctrl+C alone is not enough: the VMs run in a process group
 //! of their own, so they never hear it. `wob` itself goes on, to remove its temporary files.
 
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::{
+    Mutex,
+    atomic::{AtomicBool, Ordering},
+};
 
 use sysinfo::{Pid, ProcessesToUpdate, Signal, System};
 
-/// The script that runs now, or 0.
-static SCRIPT: AtomicU32 = AtomicU32::new(0);
+/// The scripts that run now.
+static SCRIPTS: Mutex<Vec<u32>> = Mutex::new(Vec::new());
 
 static REQUESTED: AtomicBool = AtomicBool::new(false);
 
@@ -19,20 +22,27 @@ pub fn requested() -> bool {
 pub fn on_request() {
     ctrlc::set_handler(|| {
         REQUESTED.store(true, Ordering::SeqCst);
-        match SCRIPT.load(Ordering::SeqCst) {
-            0 => std::process::exit(130),
-            script => stop_tree(Pid::from_u32(script)),
+        let scripts = SCRIPTS.lock().unwrap().clone();
+        if scripts.is_empty() {
+            std::process::exit(130);
+        }
+        for script in scripts {
+            stop_tree(Pid::from_u32(script));
         }
     })
     .expect("nothing else handles Ctrl+C");
 }
 
 pub fn watch(script: u32) {
-    SCRIPT.store(script, Ordering::SeqCst);
+    SCRIPTS.lock().unwrap().push(script);
+    // The request can come between the start of a script and this line.
+    if requested() {
+        stop_tree(Pid::from_u32(script));
+    }
 }
 
-pub fn unwatch() {
-    SCRIPT.store(0, Ordering::SeqCst);
+pub fn unwatch(script: u32) {
+    SCRIPTS.lock().unwrap().retain(|other| *other != script);
 }
 
 fn stop_tree(script: Pid) {

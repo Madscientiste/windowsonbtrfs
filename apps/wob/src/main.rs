@@ -2,6 +2,7 @@ mod cli;
 mod commands;
 mod event;
 mod host;
+mod lanes;
 mod project;
 mod runner;
 mod stop;
