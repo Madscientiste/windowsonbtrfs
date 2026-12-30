@@ -29,6 +29,8 @@ and doesn't test it again. A test loads only what it needs, and a stand-in plays
 
 - **The lowest layer gets the most tests,** because a mistake there loses files, and a test there costs almost nothing.
 - **Cheap tests run first.** When one fails, the layers above don't start.
+- **Shared runs find what single tests miss.** A failure there is [replayed](#10-wob-replay-run-find-what-broke) in
+  smaller groups, until the cause is alone.
 - **One test for each seam.** A stand-in can be wrong about the real thing. So a few real power cuts, a real failing
   disk and a real Windows stay.
 - **No second test for the same promise.** A new test names what no other test shows. If it can't, it isn't added.
@@ -100,15 +102,33 @@ them again.
 
 ### 8. `wob test --together`: several tests in one Windows
 
-Starting Windows costs more than many tests. So the tests that only need a running Windows share one, one after the
-other. At the end, one disk check covers them all. Shaade asked for this on 30 December 2026.
+Starting Windows costs more than many tests, and a real computer never does one thing at a time. So tests share one
+Windows, one after the other or at the same moment. Shaade asked for this on 30 December 2026.
 
-- **Each test says if it can share,** in its `test.toml`. One that cuts the power, sleeps, breaks a disk or changes how
-  Windows starts keeps its own VM.
-- **A failure is never blamed on the wrong test.** Each test that failed, or that didn't run because Windows stopped,
-  runs again alone in a fresh Windows. Both results are shown. A failed disk check runs all of them again alone.
+- **Power cuts, sleep and disk errors can be shared too.** Several programs write, then one power cut hits all of them.
+  After the restart, each test checks its own files. One cut then says much more than today.
+- **Real programs run beside the tests:** Chrome, VS Code, VLC and FL Studio, from the prepared VM of tool 7. A game needs
+  a real graphics card, so that one stays on the laptop.
+- **Each test cleans up.** `wob` compares files, programs and settings before and after it. What a test leaves behind
+  is a failure of that test.
+- **Its own Windows** is only for a test that changes how Windows starts, such as `secure-boot`.
 - **One test alone stays easy:** `wob test NAME` runs only that one, as today.
-- **Risk:** a test can pass only because of what another one left. So the full run before a release gives each its own VM.
+
+### 9. One timeline for each run
+
+Everything goes into one log with the same clock: each step of each test, the driver's messages, and what the host did,
+such as "power cut". It also holds the driver, the tests, their order and their random numbers.
+
+### 10. `wob replay RUN`: find what broke
+
+It takes the timeline of a failed run and does the same again: the same tests, order, random numbers and moment of the
+cut. Then it makes the run smaller by itself:
+
+1. Each test runs alone. If one fails, the bug is there.
+2. If none fails, it tries half of them together, then half of that. The answer is the smallest group that still fails,
+   such as "`resize` with Chrome open".
+3. If nothing fails again, it says so, and keeps the timeline. Two runs never have exactly the same timing, so each try
+   runs a few times.
 
 ## Three experiments first
 
