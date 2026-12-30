@@ -6005,6 +6005,7 @@ static void EFIAPI stack_changed(EFI_BOOT_SERVICES* bs, EFI_HANDLE image_handle)
     // shouldn't return
     release_faults(); // the firmware frees our memory, and the table in it
 
+    bootlog_step("coming back from our own start of Windows"); // "handed over" may be in the log already
     print_error("boot", Status);
     bootlog_end("stopped: our own start of Windows failed");
 

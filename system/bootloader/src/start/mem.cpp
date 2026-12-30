@@ -1376,6 +1376,9 @@ EFI_STATUS enable_paging(EFI_HANDLE image_handle, EFI_BOOT_SERVICES* bs, LIST_EN
     print_string("Calling ExitBootServices" ELLIPSIS "\n");
 #endif
 
+#ifdef TEST_EXIT
+    key++; // the firmware refuses this one
+#endif
     Status = bs->ExitBootServices(image_handle, key);
     if (EFI_ERROR(Status)) {
         print_error("ExitBootServices", Status);

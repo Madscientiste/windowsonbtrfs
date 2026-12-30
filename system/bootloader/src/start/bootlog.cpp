@@ -12,6 +12,7 @@
 #include "signatures/sigload.h"
 
 static constexpr size_t BLOCK = 2048, BLOCKS = 64, SECTOR = 512, ROOM_FOR_END = 400;
+static constexpr uint64_t LAST_NUMBER = 999999999; // the format has no more digits
 static constexpr uint64_t MOST_MS = 200;          // after this, only the last step is written
 static constexpr uint64_t FREE_SPACE = 2 << 20;   // what a new log leaves on the partition, at least
 static constexpr uint64_t WATCH = 3 * 10000000;   // 3 seconds, in units of 100 ns
@@ -79,15 +80,19 @@ static uint64_t file_size() {
     return EFI_ERROR(file->GetInfo(file, &guid, &size, buf)) ? 0 : ((EFI_FILE_INFO*)buf)->FileSize;
 }
 
+static void make_blank(char* all) {
+    memset(all, ' ', BLOCK * BLOCKS);
+    for (size_t i = 1; i <= BLOCKS; i++)
+        all[(i * BLOCK) - 1] = '\n';
+}
+
 // Makes the file with its final size, so that no later start changes the partition's list of used space.
 static bool make_file(EFI_FILE_HANDLE dir, char* all) {
     EFI_FILE_HANDLE other;
 
     if (!has_room(dir) || EFI_ERROR(open_log(dir, EFI_FILE_MODE_CREATE)))
         return false;
-    memset(all, ' ', BLOCK * BLOCKS);
-    for (size_t i = 1; i <= BLOCKS; i++)
-        all[(i * BLOCK) - 1] = '\n';
+    make_blank(all);
     if (put_at(0, all, BLOCK * BLOCKS)) {
         // Closing any file makes the firmware save the list of used space. The file's entry must come after it:
         // after a power cut, space may be lost, but never used twice.
@@ -134,34 +139,43 @@ static std::string_view last_step(const char* s) {
     return last;
 }
 
-static bool failed(std::string_view last) {
+// Whether a block says nothing about how well this loader starts Windows.
+static bool says_nothing(const char* s, std::string_view last) {
+    // Another version can work where this one fails.
+    if (std::string_view(s, BLOCK).find("\nloader: " LOADER_VERSION "\n") == std::string_view::npos)
+        return true;
     // In the menu, a person can turn the computer off. After a pause of the log, nobody knows what came.
-    for (std::string_view fine : { "handed over to Windows", "waiting for a choice", "left the menu", "log pauses here",
-                                   "starting the older boot loader" }) {
-        if (last.starts_with(fine))
-            return false;
+    for (std::string_view end : { "waiting for a choice", "left the menu", "log pauses here", "starting the older boot loader",
+                                  "the older boot loader did not start Windows" }) {
+        if (last.starts_with(end))
+            return true;
     }
-    return !last.empty();
+    return last.empty();
 }
 
 static void look_back(const char* all, uint64_t newest) {
-    std::string_view last = last_step(&all[(newest % BLOCKS) * BLOCK]);
+    std::string_view last;
     unsigned int count = 0;
     char* p;
 
-    for (uint64_t n = newest; n > 0 && count < BLOCKS; n--, count++) {
+    for (uint64_t n = newest; n > 0 && newest - n < BLOCKS; n--) {
         const char* s = &all[(n % BLOCKS) * BLOCK];
+        std::string_view end = last_step(s);
 
-        if (block_number(s, n % BLOCKS) != n || !failed(last_step(s)))
+        if (block_number(s, n % BLOCKS) != n || says_nothing(s, end))
+            continue;
+        if (end == "handed over to Windows")
             break;
+        if (count++ == 0)
+            last = end;
     }
     if (count == 0)
         return;
     p = stpcpy(trouble, "The last ");
     if (count > 1)
-        p = stpcpy(dec_to_str(p, count), " starts stopped before Windows, the last one ");
+        p = stpcpy(dec_to_str(p, count), " starts with this boot loader stopped before Windows, the last one ");
     else
-        p = stpcpy(p, "start stopped before Windows ");
+        p = stpcpy(p, "start with this boot loader stopped before Windows ");
     if (last.starts_with("stopped: ")) {
         p = stpcpy(p, "with this message: ");
         last.remove_prefix(9);
@@ -227,6 +241,8 @@ static void save() {
     uint64_t pos = (number % BLOCKS) * BLOCK, before = __rdtsc();
     bool good;
 
+    if (!file) // the timer's own write can fail between a check and this one
+        return;
     busy = true;
     memset(&block[used], ' ', BLOCK - used);
     block[BLOCK - 1] = '\n';
@@ -296,6 +312,11 @@ void bootlog_open() {
     }
     if (good)
         look_back(all, newest);
+    if (good && newest == LAST_NUMBER) {
+        make_blank(all);
+        good = put_at(0, all, BLOCK * BLOCKS) && !EFI_ERROR(file->Flush(file));
+        newest = 0;
+    }
     bs->FreePool(all);
     if (!good)
         return;
@@ -312,14 +333,16 @@ void bootlog_open() {
 
 void bootlog_step(std::string_view what) {
     stop_watch();
-    if (!number || paused)
+    if (!number)
         return;
-    if (!file) { // Microsoft's loader came back
+    if (!file) { // Microsoft's loader came back, or the firmware refused to end
         EFI_FILE_HANDLE dir = open_dir();
 
         if (!dir || EFI_ERROR(open_log(dir, 0)))
             return;
     }
+    if (paused)
+        return;
 
     bool slow = spent / ticks_per_ms > MOST_MS;
 

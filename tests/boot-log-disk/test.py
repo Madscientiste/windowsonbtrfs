@@ -146,6 +146,10 @@ def many():
     check("the log took no more space", before == after)
     check("the partition is clean after many starts", fsck(disk) == "")
 
+    disk, esp = new_disk("highest", old_log(999999999))
+    boot(disk, lambda n, vm: reached(esp, n + 1), starts=2)
+    check("after the highest number, the log begins again", sorted(bootlog.blocks(bootlog.read(esp))) == [1, 2])
+
 
 def no_log():
     for name in ("read-only", "full"):
@@ -205,21 +209,27 @@ def cut_first():
     check(f"the first start: {len(results)} cuts, {len(lost)} only lost free space {bad[:3]}", len(results) > 40 and not bad)
 
 
+def version(loader):
+    """What this loader writes in its log."""
+    found = re.findall(rb"([0-9a-f]{7,}\+? \d{4}-\d\d-\d\d)\0", open(loader, "rb").read())
+    assert len(found) == 1, found
+    return found[0].decode()
+
+
 def log_after(*ends):
-    """A log whose newest starts ended with these steps."""
+    """A log whose newest starts ended with these steps. OTHER + step: that start had another loader."""
     data = bytearray(old_log(10))
     for n, end in enumerate(ends, 11):
-        text = f"=== start {n} ===\nloader: test\n   0.01 s  loading files\n   0.02 s  {end}\n".encode()
+        name = "another one" if end.startswith(OTHER) else version(f"{LOADER}/quibble.efi")
+        text = f"=== start {n} ===\nloader: {name}\n   0.01 s  loading files\n   0.02 s  {end.removeprefix(OTHER)}\n".encode()
         data[n * 2048 : (n + 1) * 2048] = text.ljust(2047) + b"\n"
     return bytes(data)
 
 
 def older(loader, to):
     """The same loader with another version in its log."""
-    data = open(loader, "rb").read()
-    found = re.findall(rb"[0-9a-f]{7,}\+? \d{4}-\d\d-\d\d\0", data)
-    assert len(found) == 1, found
-    open(to, "wb").write(data.replace(found[0], b"the older one".ljust(len(found[0]), b".")))
+    old = version(loader).encode()
+    open(to, "wb").write(open(loader, "rb").read().replace(old, b"the older one".ljust(len(old) - 1, b".") + b"\0"))
 
 
 def count(name, ends, keys, spare=True, secure=None, signed=False):
@@ -254,23 +264,35 @@ def count(name, ends, keys, spare=True, secure=None, signed=False):
     return said, {n: lines for n, lines in bootlog.blocks(bootlog.read(esp)).items() if n >= first}
 
 
+OTHER = "another loader: "
+MENU_OFF = "waiting for a choice"
 GOOD, HANG = "handed over to Windows", "still busy with: linking file 47, btrfs.sys, to ntoskrnl.exe"
 
 
 def failed():
     said, new = count("failed", [GOOD, HANG], ["up", "ret"])
-    check(f"the menu says: {said}", said == "The last start stopped before Windows at this step: linking file 47, btrfs.sys, to ntoskrnl.exe.")
+    check(f"the menu says: {said}", said == "The last start with this boot loader stopped before Windows at this step: linking file 47, btrfs.sys, to ntoskrnl.exe.")
     check("the last entry of the menu starts the older loader",
           bootlog.steps(new[13])[-1] == "starting the older boot loader" and facts(new[14])["loader"].startswith("the older one"))
     said, new = count("nobody", ["linking files", "linking files", "stopped: page fault at loader+12."], [])
-    check(f"the menu says: {said}", said == "The last 3 starts stopped before Windows, the last one with this message: page fault at loader+12.")
+    check(f"the menu says: {said}", said == "The last 3 starts with this boot loader stopped before Windows, the last one with this message: page fault at loader+12.")
     check("without a person, the new loader goes on", list(new) == [14] and bootlog.steps(new[14])[-1] == LAST)
 
 
+def remembered():
+    """The failure stays until this loader works again."""
+    for name, ends, starts in (("switched-off", [HANG, MENU_OFF], "start"),
+                               ("older-worked", [HANG, "starting the older boot loader", OTHER + GOOD], "start"),
+                               ("twice", [GOOD, HANG, OTHER + GOOD, MENU_OFF, HANG], "2 starts")):
+        said, new = count(name, ends, ["up", "ret"])
+        check(f"{name}: the menu still says: {said}", said.startswith(f"The last {starts} with this boot loader stopped"))
+        check(f"{name}: and it still offers the older loader", len(new) == 2)
+
+
 def good():
-    for name, end in (("good", GOOD), ("switched-off", "waiting for a choice")):
-        said, new = count(name, [HANG, end], ["up", "ret"])
-        check(f"{name}: the menu says nothing and offers nothing", said == "" and list(new) == [13] and bootlog.steps(new[13])[-1] == LAST)
+    for name, end in (("good", GOOD), ("other-failed", OTHER + HANG)):
+        said, new = count(name, [HANG, GOOD, end], ["up", "ret"])
+        check(f"{name}: the menu says nothing and offers nothing", said == "" and list(new) == [14] and bootlog.steps(new[14])[-1] == LAST)
     said, new = count("no-spare", [HANG], ["up", "ret"], spare=False)
     check("without an older loader, the menu does not offer one", said != "" and list(new) == [12] and bootlog.steps(new[12])[-1] == LAST)
 
@@ -287,5 +309,5 @@ def secure():
                   facts(new[12])["error"] in ("loader-old.efi returned EFI_ACCESS_DENIED", "loader-old.efi returned EFI_SECURITY_VIOLATION"))
 
 
-for part in sys.argv[3:] or ["missing", "many", "no_log", "cut_later", "cut_first", "failed", "good", "secure"]:
+for part in sys.argv[3:] or ["missing", "many", "no_log", "cut_later", "cut_first", "failed", "remembered", "good", "secure"]:
     globals()[part]()
