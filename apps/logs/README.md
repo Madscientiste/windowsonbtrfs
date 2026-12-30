@@ -3,8 +3,8 @@
 It says in one sentence how the last start of Windows went. Below that, it shows the details. Use it when Windows
 crashed, froze, or did not start.
 
-It reads two things: the diary of our boot loader, and the event logs of Windows. It works in Windows, and in Linux
-when Windows does not start.
+It reads two things: the diary of our boot loader, and the event logs of Windows. You run it in Linux, when Windows
+does not start.
 
 ```text
   [STOPPED]  The last start froze in the boot loader, which was busy with: linking file 47,
@@ -12,9 +12,6 @@ when Windows does not start.
 ```
 
 ## Use it
-
-**In Windows:** open a terminal as administrator, and run `wob-logs`. Without those rights, the diary of the boot loader
-is missing.
 
 **In Linux:** mount the Windows drive in a way that writes nothing. Then name its folder.
 
@@ -29,7 +26,6 @@ diary of the boot loader is on the boot partition, which Linux often mounts by i
 
 | Option | What it does |
 | --- | --- |
-| `--last` | Answers about the last start. This is the default. |
 | `--start N` | Shows one start. `0` is the last one, `1` the one before. |
 | `--list` | Lists all the starts, the newest first. |
 | `--json` | Prints one line of JSON, for programs. |
@@ -65,4 +61,5 @@ Read the report before you share it all the same.
 - **`starts.rs`:** puts both together, and finds out how each start ended.
 - **`facts.rs`:** the list of events that are shown, in plain words.
 - **`privacy.rs`:** cleans each value.
-- **`answer.rs` and `report.rs`:** the sentence, and all that `--json` shows.
+- **`answer.rs`:** the sentence about one start, and the only place that decides if it is sure.
+- **`report.rs`:** picks the starts that the answer needs, and holds all that `--json` shows.

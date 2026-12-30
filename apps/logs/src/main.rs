@@ -20,17 +20,9 @@ use wob_logs::{
 #[derive(Parser)]
 #[command(name = "wob-logs", version, after_help = HELP)]
 struct Args {
-    /// Answer about the last start. This is also what happens without an option
-    #[arg(long, conflicts_with_all = ["start", "list"])]
-    last: bool,
-    /// Show one start: 0 is the last one, 1 the one before. -1 works too, as in journalctl
-    #[arg(
-        long,
-        value_name = "N",
-        allow_negative_numbers = true,
-        conflicts_with = "list"
-    )]
-    start: Option<i32>,
+    /// Show one start: 0 is the last one, 1 the one before
+    #[arg(long, value_name = "N", conflicts_with = "list")]
+    start: Option<usize>,
     /// List all the starts, the newest first
     #[arg(long)]
     list: bool,
@@ -67,16 +59,15 @@ fn main() -> ExitCode {
 
 fn run(args: &Args) -> Result<()> {
     let logs = gather(args)?;
-    let chosen = args.start.map(|n| n.unsigned_abs() as usize);
     let count = logs.starts.len();
     ensure!(
-        chosen.is_none_or(|n| n < count),
+        args.start.is_none_or(|n| n < count),
         "The logs have {count} starts, numbered from 0. See them with --list."
     );
     let report = report::report(
         &logs.starts,
         logs.missing,
-        chosen,
+        args.start,
         &TimeZone::system(),
         &logs.private,
     );
