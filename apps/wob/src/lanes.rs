@@ -38,16 +38,16 @@ impl Lane {
                     return Ok(lane);
                 }
                 queue.unlock()?;
+                if !told {
+                    told = true;
+                    ui.emit(&Event::Item {
+                        kind: "queue",
+                        name: "waiting",
+                        summary: &format!("{LIMIT} VMs are the most this computer runs at once"),
+                    });
+                }
             }
-            if !told {
-                told = true;
-                ui.emit(&Event::Item {
-                    kind: "queue",
-                    name: "waiting",
-                    summary: &format!("{LIMIT} VMs are the most this computer runs at once"),
-                });
-            }
-            sleep(Duration::from_secs(1));
+            sleep(Duration::from_millis(200));
         }
     }
 
