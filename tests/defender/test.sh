@@ -10,7 +10,7 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 VM="${1:?usage: test.sh VM}"
 RUN="${RUN_DIR:-$LAB/runs/$(date +%Y%m%d-%H%M%S)-$VM-defender}"
 mkdir -p "$RUN"
-cp -r "$HERE/job" "$RUN/job"
+cp -rT "$HERE/job" "$RUN/job"
 [ -z "${LATE:-}" ] || echo late >"$RUN/job/late.txt"
 RUN_DIR="$RUN/vm" "$ROOT/tools/lab/vm.sh" run "$VM" "$RUN/job" >"$RUN/vm.log" 2>&1 || die "FAIL: the run broke, see $RUN/vm.log"
 tr -d '\r' <"$RUN/vm/serial.log" | grep -a '^DEFENDER ' >"$RUN/results.txt" || true
