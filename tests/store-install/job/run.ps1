@@ -34,6 +34,17 @@ if (Test-Path "$job\check.txt") {
     Check 'the package is still there after a restart' { Need $p 'missing' }
     Check 'it is not flagged as changed after a restart' { Need ($p -and "$($p.Status)" -notmatch 'Modified|Tampered|NeedsRemediation') "$($p.Status)" }
     Check 'its program keeps the mark of the check' { Need ((Marks "$($p.InstallLocation)\WindowsTerminal.exe") -match 'APPXFICACHE') 'no mark' }
+    # Its frameworks are other packages. A VM that was installed with an older driver has them flagged.
+    if ("$($p.Status)" -ne 'Ok') { Say "STORE NOTE  the app was not started: status $($p.Status)"; Say 'STORE done'; return }
+    # Windows shows this program's own view of AppData through the filter bindflt, which must accept C:.
+    Check 'the app starts' {
+        Start-Process "shell:AppsFolder\$($p.PackageFamilyName)!App"
+        $end = (Get-Date).AddSeconds(60)
+        while (-not (Get-Process WindowsTerminal -ErrorAction SilentlyContinue | Where-Object MainWindowHandle)) {
+            Need ((Get-Date) -lt $end) 'no window after 60 seconds'
+            Start-Sleep 1
+        }
+    }
     Say 'STORE done'
     return
 }
@@ -49,6 +60,5 @@ Check 'Windows checked every file and labelled the package' {
     Need ([Label]::Of($exe) -match $label) 'no trust label'
 }
 Check 'its program has the mark of the check' { Need ((Marks $exe) -match 'APPXFICACHE') "marks: $(Marks $exe)" }
-# Its frameworks are other packages. A VM that was installed with an older driver has them flagged.
 Say "STORE NOTE  status $($p.Status)"
 Say 'STORE done'

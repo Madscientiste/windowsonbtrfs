@@ -27,6 +27,22 @@ Two kinds of marks never reach the disk, so they last only until the driver forg
 no purge mark on the disk: Linux writes it in place, so after a crash its data may change without its sequence. And a
 file's kernel marks are not saved when they need more than one tree node, about 16 KB.
 
+## Why the driver calls itself CsvFs
+
+Windows gives most packaged desktop apps, such as Windows Terminal and Claude, their own view of `AppData`. A filter
+named `bindflt` makes that view. It only accepts file systems that Windows knows, and Windows knows them by the name of
+the driver's object. The text value `ObjectName` in the driver's service key sets that name.
+
+- **Our choice:** `\FileSystem\CsvFs`, the name for the disks of a server cluster. No file of Windows 11 uses it. Only
+  the name of the driver changes: programs that ask for the file system's name get the same answer as before.
+- **Rejected:** the names of ReFS. They also wake up `wof`, the filter for compressed system files, and folder listings
+  then fail.
+- **To switch it off:** delete `ObjectName` and restart. Those apps then don't start.
+
+Windows Defender also looks at this kind. For one it knows, it maps a file to scan it, and first sends
+`FSCTL_SET_PURGE_FAILURE_MODE`. The driver must then refuse a change that the mapped pages would not show. Without an
+answer, Defender skips the scan and says nothing.
+
 ## Packages installed with an older driver
 
 Those packages were flagged at install, and the new driver doesn't change that by itself. Alone, the Store repairs
@@ -42,6 +58,6 @@ It checks each flagged package against the hashes in its `AppxBlockMap.xml`, and
 Then it asks the Store for updates and waits for them. In a test with 46 flagged packages and one file changed on
 purpose, it took 40 minutes. It cleared 45, and kept the flag of the changed one. The Store installed 44 updates, which
 also replaced that one, and no package stayed flagged. Notepad, Calculator and the Store started.
-Windows Terminal still doesn't, for another reason: a filter of Windows refuses btrfs.
+Windows Terminal also needs the driver's name, below.
 
 Without internet, the flags are cleared, but an app may still refuse to start.
