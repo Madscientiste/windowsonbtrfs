@@ -1,0 +1,22 @@
+[package]
+name = "wob-logs"
+version = "0.1.0"
+edition = "2024"
+description = "Reads the logs of Windows and of our boot loader, and says how each start went"
+license = "LGPL-3.0-or-later"
+publish = false
+
+[dependencies]
+anyhow = "1"
+console = "0.16"
+evtx = { version = "0.18", default-features = false }
+jiff = "0.2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[target.'cfg(windows)'.dependencies]
+tempfile = "3"
+windows-sys = { version = "0.61", features = ["Win32_System_Registry"] }
+
+[dev-dependencies]
+tempfile = "3"
