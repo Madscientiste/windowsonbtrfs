@@ -346,12 +346,12 @@ pub fn start(
         let found = alone.run(project, ui)?;
         return Ok((found.answers == [Answer::Passed], found.run));
     }
-    let mut script = script(project, test, vm, extra);
+    let mut script = script(project, test, vm, extra)?;
     script.task = task.into();
     script.run_in(project, ui)
 }
 
-fn script(project: &Project, test: &Test, vm: &str, extra: &[String]) -> Script {
+fn script(project: &Project, test: &Test, vm: &str, extra: &[String]) -> Result<Script> {
     let (script, mut args) = match test.own_script() {
         Some(script) => (script, fill_in(&test.about.args, vm)),
         None => {
@@ -364,8 +364,22 @@ fn script(project: &Project, test: &Test, vm: &str, extra: &[String]) -> Script 
     };
     args.extend_from_slice(extra);
     let mut script = Script::new(format!("test {}", test.name), script, args);
-    script.only_job = test.own_script().is_none();
-    script
+    if test.own_script().is_none() {
+        // Those checks are about btrfs.
+        let on_btrfs = project
+            .lab
+            .join("vms")
+            .join(vm)
+            .join("freeldr.ini")
+            .is_file();
+        let known = if on_btrfs {
+            test.known(&project.root)?
+        } else {
+            Vec::new()
+        };
+        script.only_job = Some(known);
+    }
+    Ok(script)
 }
 
 fn fill_in(args: &[String], vm: &str) -> Vec<String> {

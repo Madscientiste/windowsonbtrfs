@@ -1,2 +1,11 @@
 summary = "Try the file features that Windows programs use"
 layer = "features"
+known = [
+    "name with 200 Japanese characters: btrfs keeps 255 bytes, see Long names in docs/status.md",
+    "change journal (search and backup tools): NTFS only, see docs/status.md",
+    "shadow copy (restore points, backups): snapshots replace it, see docs/alternatives.md",
+    "NTFS compression: btrfs has its own, see docs/alternatives.md",
+    "file encryption (EFS): NTFS only, see docs/alternatives.md",
+    "resize the partition (query): wob-resize replaces it, see docs/alternatives.md",
+    "chkdsk: NTFS only, see docs/alternatives.md",
+]
