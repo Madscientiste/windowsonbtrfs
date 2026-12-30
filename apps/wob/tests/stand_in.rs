@@ -586,25 +586,17 @@ fn status_reads_markers_locks_and_empty_limit_without_guessing() {
 fn piped_output_keeps_logs_benchmarks_errors_and_quoted_rerun() {
     let repo = Repository::new();
     let mode = fs::Permissions::from_mode(0o755);
-    for (n, layer, sh) in [
-        (
-            "bench",
-            "speed",
-            "#!/usr/bin/env bash\necho 'NTFS 100 MB/s'\n",
-        ),
-        (
-            "lost",
-            "quick",
-            "#!/usr/bin/env bash\nmkdir -p \"$RUN_DIR/vm\"\ntouch \"$RUN_DIR/vm/disk.qcow2\"\nchmod 555 \"$RUN_DIR/vm\"\necho 'FAIL: real reason'\nexit 1\n",
-        ),
-    ] {
-        repo.write(
-            &format!("tests/{n}/test.toml"),
-            &format!("summary=\"x\"\nlayer=\"{layer}\"\nargs=[]\n"),
-        );
-        repo.write(&format!("tests/{n}/test.sh"), sh);
-        fs::set_permissions(repo.path().join(format!("tests/{n}/test.sh")), mode.clone()).unwrap();
-    }
+    let add = |name: &str, layer: &str, script: &str| {
+        let about = format!("summary=\"x\"\nlayer=\"{layer}\"\nargs=[]\n");
+        repo.write(&format!("tests/{name}/test.toml"), &about);
+        let path = format!("tests/{name}/test.sh");
+        repo.write(&path, &format!("#!/usr/bin/env bash\n{script}\n"));
+        fs::set_permissions(repo.path().join(path), mode.clone()).unwrap();
+    };
+    add("bench", "speed", "echo 'NTFS 100 MB/s'");
+    let lost = r#"mkdir -p "$RUN_DIR/vm"; touch "$RUN_DIR/vm/disk.qcow2"; chmod 555 "$RUN_DIR/vm"
+echo 'FAIL: real reason'; exit 1"#;
+    add("lost", "quick", lost);
     let (code, text) = repo.wob(&["test", "bench"]);
     assert_eq!(code, Some(0), "{text}");
     assert!(
@@ -619,10 +611,7 @@ fn piped_output_keeps_logs_benchmarks_errors_and_quoted_rerun() {
         "{text}"
     );
     for e in fs::read_dir(repo.path().join(".lab/runs")).unwrap() {
-        let _ = fs::set_permissions(
-            e.unwrap().path().join("vm"),
-            fs::Permissions::from_mode(0o755),
-        );
+        let _ = fs::set_permissions(e.unwrap().path().join("vm"), mode.clone());
     }
 
     let (code, text) = repo.wob(&["test", "fix", "--once", "--", "two words", "$(x)"]);
@@ -754,4 +743,23 @@ fn same_test_named_twice_does_not_mix_output() {
         blocks[0][0], blocks[1][0],
         "expected two distinct runs:\n{text}"
     );
+}
+
+#[test]
+fn dumb_term_prove_strips_control_codes() {
+    let repo = Repository::new();
+    let test = fs::read_to_string(repo.path().join("tests/fix/test.sh")).unwrap();
+    let dirty = test.replace("the bug", "\x1b[2J\x07the bug");
+    repo.write("tests/fix/test.sh", &dirty);
+    repo.write("system/driver/driver.c", "still bad\n");
+    let out = Command::new("script")
+        .args(["-qec", concat!(env!("CARGO_BIN_EXE_wob"), " prove fix")])
+        .arg("/dev/null")
+        .current_dir(repo.path())
+        .envs([("TERM", "dumb"), ("WOB_COUNT_VMS", "0")])
+        .env("LAB", repo.path().join(".lab"))
+        .output();
+    let text = String::from_utf8(out.unwrap().stdout).unwrap();
+    assert!(text.contains("the bug is there"), "{text}");
+    assert!(!text.contains(['\x1b', '\x07']), "{text:?}");
 }
