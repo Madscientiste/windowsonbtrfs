@@ -71,6 +71,11 @@ pass. The approval of this plan is not that go.
 - **No step makes the driver more than 10 percent slower.** Five runs of `tests/benchmark` on the driver from before
   step 1 give the fixed numbers. If those five differ more by themselves, that difference is the limit.
 
+The large choices have a page each: [the core](decisions/2026-12-30-one-btrfs-core.md), [C in the
+driver](decisions/2026-12-30-driver-languages.md), [two loaders](decisions/2026-12-30-two-boot-loaders.md), [replacing
+the C](decisions/2026-12-30-replace-the-c.md), [tests](decisions/2026-12-30-tests-without-windows.md) and [the
+helper](decisions/2026-12-30-background-program.md).
+
 ## The way back
 
 | What went wrong | What you do |
