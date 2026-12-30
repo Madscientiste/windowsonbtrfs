@@ -408,3 +408,31 @@ fn a_missing_start_is_seen_by_its_number() {
     let windows = |running| put_together(vec![], begin("13:03:30"), running);
     assert!(can_miss(&windows(false), 1) && !can_miss(&windows(true), 1));
 }
+
+#[test]
+fn events_of_another_log_join_their_start() {
+    let events = [begin("13:03:30"), begin("13:20:10")].concat();
+    let mut starts = put_together(vec![], events, true);
+    let update = |time| event(time, "Microsoft-Windows-Servicing", 2, &[]);
+    add_events(
+        &mut starts,
+        vec![update("12:00:00"), update("13:05:00"), update("13:30:00")],
+    );
+    let count = |i: usize| starts[i].windows.as_ref().unwrap().events.len();
+    assert_eq!((count(0), count(1)), (3, 3));
+}
+
+/// Start 2 died early. The block of start 3 is damaged, and that one is the Windows that runs now.
+#[test]
+fn a_damaged_newest_start_does_not_give_its_windows_to_the_one_before() {
+    let count = |newest_damaged| {
+        let log = BootLog {
+            starts: vec![loader(1, "14:03:21", DONE), loader(2, "14:15:00", DONE)],
+            newest_damaged,
+            ..BootLog::default()
+        };
+        let events = [begin("13:03:30"), begin("13:20:10")].concat();
+        crate::starts::put_together(log, events, true).len()
+    };
+    assert_eq!((count(false), count(true)), (2, 3));
+}
