@@ -39,6 +39,10 @@ if (-not (Test-Path $phase)) {
     try { & "$job\share-drive.ps1" -Label shared -Uuid $uuids[1] | Out-Null; Say 'FAIL: a wrong label was taken' }
     catch { Say "REFUSED wrong label: $_" }
     & "$job\share-drive.ps1" -Label shared -Uuid $uuids[0] | ForEach-Object { Say "ENABLE $_" }
+    & "$job\share-drive.ps1" -Uuid $uuids[0] -Off | ForEach-Object { Say "OFF $_" }
+    try { 'x' | Set-Content "$(Drive shared)\off.txt"; Say 'FAIL: a write went through after -Off' }
+    catch { Say "OFF write refused: $_" }
+    & "$job\share-drive.ps1" -Label shared -Uuid $uuids[0] | ForEach-Object { Say "ENABLE $_" }
     # Fast Startup would turn a normal shutdown into a hibernation too.
     reg add 'HKLM\SYSTEM\CurrentControlSet\Control\Session Manager\Power' /v HiberbootEnabled /t REG_DWORD /d 0 /f | Out-Null
     powercfg /h on

@@ -9,13 +9,18 @@ Windows shows every btrfs of Linux read-only. One drive can be shared for writin
 3. **In Windows, as administrator:** run `tools\share-drive.ps1 -Label shared -Uuid 0b1c...`.
 
 The script refuses a drive whose label and UUID don't both match. It also refuses the drive of Windows, a btrfs on
-several partitions, and a drive with a Linux system. `-Off` makes the drive read-only again.
+several partitions, and a drive with a Linux system. `tests/shared-drive` checks the refusal of a Linux system and of a
+wrong label, but not the other refusals.
+
+`tools\share-drive.ps1 -Uuid 0b1c... -Off` makes the drive read-only again. It checks only the UUID, since read-only
+is always safe.
 
 ## When Windows sleeps or hibernates
 
 Fast Startup is a hibernation too. Before it, the driver saves what it can, but not what programs keep in mapped
 files. When Windows wakes up, it compares the drive with what it left. If Linux changed it, Windows reads it again:
 open files give an error, nothing old is written, and what Windows had not saved is lost.
+The tests check this with a normal hibernation. Fast Startup itself was not tested.
 
 ## When Linux hibernates
 
