@@ -33,6 +33,9 @@ COPIED = (
     "system/bootloader/src/btrfs/btrfs.h",
     "system/bootloader/src/btrfs/lzo.c",
 )
+# In a driver, each of these stops the whole computer.
+CAN_PANIC = ("unwrap_used", "expect_used", "panic", "unreachable", "todo", "unimplemented", "indexing_slicing", "string_slice")
+WINDOWS = "x86_64-pc-windows-gnu"
 
 
 class ToolError(Exception):
@@ -94,7 +97,17 @@ def rust_format(files):
 def clippy(_):
     everything = ("--workspace", "--all-targets")
     # The tests of the installer only build on Linux.
-    jobs = [("linux", everything), ("windows", ("--workspace", "--target", "x86_64-pc-windows-gnu"))]
+    jobs = [("linux", everything), ("windows", ("--workspace", "--target", WINDOWS))]
+    core = "system/driver/core/Cargo.toml"
+    if Path("/repo", core).exists():
+        fixed = ("--offline", "--locked", "--format-version", "1")
+        wanted = json.loads(run("cargo", "metadata", *fixed, "--manifest-path", core, noise=".*").stdout)
+        # Its own build fails when one of these crates needs std, so that needs no rule.
+        strict = tuple(arg for lint in CAN_PANIC for arg in ("-W", f"clippy::{lint}"))
+        for package in wanted["packages"]:
+            if package["source"] is None:
+                manifest = ("--manifest-path", package["manifest_path"], "--lib", "--release", "--target", WINDOWS)
+                jobs.append(("driver", (*manifest, "--", *strict)))
 
     def lint(job):
         folder, args = job
@@ -103,11 +116,14 @@ def clippy(_):
         done = run("cargo", "clippy", *fixed, *target, *args, ok=(0, 101), noise=".*")
         messages = [json.loads(line) for line in done.stdout.splitlines()]
         found = set()
-        for message in (m["message"] for m in messages if m["reason"] == "compiler-message"):
-            for span in message["spans"]:
+        for message in (m for m in messages if m["reason"] == "compiler-message"):
+            for span in message["message"]["spans"]:
                 if span["is_primary"]:
-                    file = span["file_name"].removeprefix("/repo/")
-                    found.add((file, f"line {span['line_start']}: {message['message']}"))
+                    # The name starts at the root of the workspace, and the driver's crate is a workspace of its own.
+                    above = Path(message["manifest_path"]).parents
+                    root = next((folder for folder in above if Path(folder, span["file_name"]).is_file()), "/repo")
+                    file = str(Path(root, span["file_name"])).removeprefix("/repo/")
+                    found.add((file, f"line {span['line_start']}: {message['message']['message']}"))
         # Cargo can stop before it builds, and then it only says why on its error output.
         ended = [m["success"] for m in messages if m["reason"] == "build-finished"]
         if not ended or not (ended[-1] or found):
@@ -158,6 +174,14 @@ def c_format(_):
             yield file, f"{line}: run clang-format on the lines you changed"
 
 
+def rules(_):
+    # When it finds something, it says how much on its error output.
+    done = run("ast-grep", "scan", "--json=stream", ok=(0, 1), noise=r"Error: \d+ error\(s\) found in code\.|Help: Scan succeeded .*")
+    for line in done.stdout.splitlines():
+        found = json.loads(line)
+        yield found["file"], f"line {found['range']['start']['line'] + 1}: {found['ruleId']}: {found['message']}"
+
+
 def is_shell(file):
     if file.endswith(".sh"):
         return True
@@ -173,6 +197,7 @@ def ends(*suffixes):
 CHECKS = (
     ("lines", long_files, lambda file: file.endswith(CODE) or is_shell(file)),
     ("copied-lines", copies, ends(*CODE)),
+    ("rules", rules, ends(".rs", *C)),
     ("rustfmt", rust_format, ends(".rs")),
     ("clippy", clippy, ends(".rs", "Cargo.toml", "Cargo.lock")),
     ("shfmt", shell_format, is_shell),

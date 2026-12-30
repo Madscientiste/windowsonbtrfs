@@ -54,6 +54,12 @@ stage
 check "good code" 0
 commit good
 
+# The first check has built the image.
+IMAGE="wob-check:$(sha256sum tools/check/Dockerfile | cut -c 1-12)"
+docker run --rm --network none --user "$(id -u):$(id -g)" -v "$REPO:/repo:ro" -w /repo "$IMAGE" \
+    ast-grep test --skip-snapshot-tests >"$TMP/said" 2>&1 || true
+says "the examples of the rules" '^test result: ok. 3 passed'
+
 printf '\n' >>"$old_long"
 printf '%s' "$(seq -f 'print(%g)' 501)" >tests/good/501.py
 seq -f 'f(%g);' 501 | tee tests/good/501.js tests/good/501.hpp >/dev/null
@@ -66,6 +72,9 @@ echo 'gci' >"tests/good/${accent}[1].ps1"
 printf 'int old( int a );\n' | tee tests/good/bad.c >"tests/good/n${accent}.c"
 function_named "copy" | tee tests/good/copy-one.c tests/good/copy-two.cpp >tests/good/copy-three.h
 printf 'fn  shout() -> i32 {\n    println!("x");\n    return 1;\n}\n' >>apps/wob/src/main.rs
+printf 'void f(void* t) {\n    auto entry = (IMAGE_IMPORT_DESCRIPTOR*)t;\n}\n' >system/bootloader/src/start/second.cpp
+mkdir system/driver/src/new-folder
+printf 'void f(void) {\n    write_data_phys(dev, address, data, length);\n}\n' >system/driver/src/new-folder/writes.c
 stage
 check "bad code" 1
 for file in 501.py 501.js 501.hpp long-script; do says "a new long file, $file" "^tests/good/$file: lines is 501, at most 500"; done
@@ -83,6 +92,9 @@ for file in one.c two.cpp three.h; do says "a copy, $file" "^tests/good/copy-$fi
 says "the way out of a copy" 'raise both files'
 says "rustfmt" '^apps/wob/src/main.rs: rustfmt is'
 says "clippy" 'unneeded `return`'
+says "wob prints outside its screens" '^apps/wob/src/main.rs: rules is'
+says "a second reader of the import table" '^system/bootloader/src/start/second.cpp: rules is'
+says "a new place that writes to the disk" '^system/driver/src/new-folder/writes.c: rules is'
 git reset -q --hard
 
 printf '#!/usr/bin/env bash\necho $1\n' >tests/good/half.sh
@@ -117,13 +129,33 @@ echo '// good' | tee -a tests/good/good.cpp >>apps/wob/src/ui/mod.rs
 echo '@{ Severity = 1' >tools/check/powershell.psd1
 echo '{' >tools/check/jscpd.json
 echo 'no-tab lines=501' >>tools/check/baseline.txt
+echo 'files: [' >>tools/check/rules/wob-output.yml
 stage
 check "broken settings" 2
-for tool in clippy rustfmt shellcheck clang-format powershell copied-lines tools/check/baseline.txt; do says "broken settings of $tool" "^error: $tool"; done
+for tool in clippy rustfmt shellcheck clang-format powershell copied-lines rules tools/check/baseline.txt; do says "broken settings of $tool" "^error: $tool"; done
 git reset -q --hard
 git rm -q crates/disk/src/gpt.rs
 check "a commit that only deletes a Rust file" 1
 says "a commit that only deletes a Rust file, the reason" 'file not found for module `gpt`'
+git reset -q --hard
+
+mkdir -p system/driver/core/src crates/in-driver/src
+printf '[package]\nname = "driver-core"\nedition = "2024"\n[workspace]\n[lib]\ncrate-type = ["staticlib"]\ntest = false\n[dependencies]\nin-driver = { path = "../../../crates/in-driver" }\n[profile.release]\npanic = "abort"\n' >system/driver/core/Cargo.toml
+printf '#![no_std]\npub use in_driver::first;\npub fn second(list: &[u8]) -> u8 {\n    list[1]\n}\n\n#[panic_handler]\nfn panic(_: &core::panic::PanicInfo) -> ! {\n    loop {}\n}\n' >system/driver/core/src/lib.rs
+printf '[package]\nname = "in-driver"\nedition = "2024"\n[workspace]\n' >crates/in-driver/Cargo.toml
+printf '#![no_std]\npub fn first(list: &[u8]) -> u8 {\n    list[0] + *list.last().unwrap()\n}\n' >crates/in-driver/src/lib.rs
+docker run --rm --network none --user "$(id -u):$(id -g)" -e CARGO_HOME=/tmp -v "$REPO:/repo" -w /repo "$IMAGE" \
+    bash -c 'for crate in crates/in-driver system/driver/core; do cargo generate-lockfile --quiet --manifest-path "$crate/Cargo.toml"; done'
+stage
+check "a panic in the driver" 1
+for file in system/driver/core crates/in-driver; do says "a panic in the driver, the file in $file" "^$file/src/lib.rs: clippy is"; done
+says "indexing in the driver" '^    line 3: indexing may panic'
+says "unwrap in the driver" '`unwrap\(\)`'
+sed -i 1d crates/in-driver/src/lib.rs
+sed -i 's/list\[0\].*/list.len() as u8/' crates/in-driver/src/lib.rs
+stage
+check "std in the driver" 1
+says "std in the driver, the reason" 'panic_impl'
 git reset -q --hard
 
 mkdir "$TMP/bin" "$TMP/hooks"
