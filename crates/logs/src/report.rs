@@ -63,6 +63,8 @@ pub struct Loader {
     pub choice: Option<String>,
     pub options: Option<String>,
     pub started_by: Option<String>,
+    /// Steps that failed, although the loader may have gone on.
+    pub errors: Vec<String>,
     pub steps: Vec<LoaderStep>,
     pub last_line_cut: bool,
 }
@@ -228,6 +230,7 @@ fn loader(start: &crate::boot_log::LoaderStart, private: &Private) -> Loader {
         choice: clean(&start.choice),
         options: clean(&start.options),
         started_by: clean(&start.started_by),
+        errors: start.errors.iter().map(|e| private.clean(e)).collect(),
         steps: (start.steps.iter())
             .map(|s| LoaderStep {
                 seconds: f64::from(s.at) / 100.0,
