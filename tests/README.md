@@ -176,6 +176,10 @@ with `KEEP=1` to look at the disks. A test makes small disks on top of a base VM
   After the restart, the files must be whole, and the same shrink must work.
 - **`random-writes/test.sh VM [SECONDS]`:** four programs change files at random, and compare
   each file with a copy in memory. Then again after a reboot.
+- **`growing-file/test.sh VM [SECONDS]`:** two threads make the same file longer at the same moment, over and
+  over, while a third one saves it. The file must keep the longer size, and each block must reach the disk. The bad
+  moments are so short that only a driver from `DEFINE=SLOW_SIZE=20 system/driver/build.sh` shows them: that one
+  waits 20 microseconds there.
 - **`new-nodes/test.sh VM [SECONDS]`:** three threads create pipes for Linux, while a fourth one takes
   snapshots. No snapshot may hold a file without its name.
 - **`shrink-while-reading/test.sh VM [SECONDS]`:** 16 programs open, read, shorten and close the same
