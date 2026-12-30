@@ -15,9 +15,17 @@ const SCRIPTS: &[(&str, &str)] = &[
     ("tools/lab/sign-efi.sh", ""),
     ("tools/lab/update-bootloader.sh", ""),
     ("tools/lab/vm.sh", ""),
+    ("tools/lab/linux-vm.sh", ""),
+    ("tools/lab/loaded-driver.cs", ""),
+    ("tools/lab/answer/lab-runner.ps1", ""),
     (
         "tools/lab/update-driver.sh",
-        r#"vm="$LAB/vms/$1-$BUILD"; mkdir "$vm"; cp "$DRIVER_DIR/btrfs.sys" "$vm/"
+        r#"vm="$LAB/vms/$1-$BUILD"; mkdir "$vm"
+echo "$BUILD" >"$vm/build"; echo "OsName: Windows" >"$vm/os.txt"; echo ready >>"$LAB/made""#,
+    ),
+    (
+        "tools/lab/swap-driver.sh",
+        r#"[ -f "$LAB/vms/$1/os.txt" ]; vm="$LAB/vms/$2"; mkdir "$vm"; cp "$DRIVER_DIR/btrfs.sys" "$vm/"
 echo "$BUILD" >"$vm/build"; echo "OsName: Windows" >"$vm/os.txt"; echo vm >>"$LAB/made""#,
     ),
     (
@@ -30,9 +38,14 @@ echo "$BUILD" >"$vm/build"; echo "OsName: Windows" >"$vm/os.txt"; echo vm >>"$LA
     ),
     (
         "tests/fix/test.sh",
-        r#"grep -q good "$LAB/vms/$1/btrfs.sys" || { echo "error: FAIL: the bug is there"; exit 1; }"#,
+        r#"out="$RUN_DIR/vm/out"; mkdir -p "$out"
+[ -e "$LAB/silent" ] || echo "sha256 $(cat "$LAB/vms/$1/btrfs.sys" "$LAB/other" 2>/dev/null | sha256sum | cut -d' ' -f1) x" >"$out/driver.txt"
+grep -q good "$LAB/vms/$1/btrfs.sys" || { echo "error: FAIL: the bug is there"; exit 1; }"#,
     ),
-    ("tests/other/test.sh", "echo PASS"),
+    (
+        "tests/other/test.sh",
+        r#"mkdir -p "$RUN_DIR/out"; echo "sha256 $(sha256sum <"$LAB/vms/$1/btrfs.sys")" >"$RUN_DIR/out/driver.txt"; echo PASS"#,
+    ),
 ];
 
 struct Repository(tempfile::TempDir);
@@ -121,7 +134,7 @@ fn a_test_runs_on_my_own_driver_and_what_exists_is_used_again() {
     let mine = ["test", "fix", "--mine"];
     let (code, text) = repository.wob(&mine);
     assert_eq!(code, Some(1), "{text}");
-    assert_eq!(repository.made(), "driver loader vm");
+    assert_eq!(repository.made(), "driver loader ready vm");
 
     // No commit: a test runs on the files as they are.
     repository.write("system/driver/driver.c", "good\n");
@@ -147,11 +160,11 @@ fn a_build_that_stopped_halfway_is_not_used() {
     fs::remove_file(repository.path().join(".lab/stop")).unwrap();
     repository.made();
     repository.wob(&["test", "fix", "--mine"]);
-    assert_eq!(repository.made(), "loader vm");
+    assert_eq!(repository.made(), "loader ready vm");
 }
 
 #[test]
-fn only_the_last_four_vms_stay() {
+fn only_the_last_vms_stay() {
     let repository = Repository::new();
     for round in 0..6 {
         repository.write("system/driver/driver.c", &format!("good {round}\n"));
@@ -162,8 +175,9 @@ fn only_the_last_four_vms_stay() {
     let vms = fs::read_dir(repository.path().join(".lab/vms"))
         .unwrap()
         .count();
-    // Two are the lab's own. The last round made one after the cleaning.
-    assert_eq!(vms, 2 + 5);
+    // Two are the lab's own, and 5 stay. The last round made one after the cleaning.
+    assert_eq!(vms, 2 + 5 + 1);
+    assert!(!removed.contains("ready"), "{removed}");
 }
 
 #[test]
@@ -177,7 +191,7 @@ fn a_fix_is_proven_and_what_exists_is_used_again() {
     let (code, text) = repository.wob(&["prove", "fix", "--ntfs", "--times", "2"]);
     assert_eq!(code, Some(0), "{text}");
     assert!(text.contains(r#"fix: proven. before: failed 2 of 2: "FAIL: the bug is there", now: passed 2 of 2, on NTFS: passed 2 of 2"#), "{text}");
-    assert_eq!(repository.made(), "driver driver loader vm vm");
+    assert_eq!(repository.made(), "driver driver loader ready vm vm");
 
     let (code, text) = repository.wob(&["prove", "fix", "other"]);
     assert_eq!(code, Some(1), "{text}");
@@ -199,4 +213,24 @@ fn a_fix_that_does_not_work_is_told_to_programs() {
     assert_eq!(verdict["verdict"], "still_fails");
     assert_eq!(verdict["now"]["reason"], "FAIL: the bug is there");
     assert!(Path::new(verdict["now"]["log"].as_str().unwrap()).is_file());
+}
+
+#[test]
+fn a_vm_with_another_driver_stops_everything() {
+    let repository = Repository::new();
+    repository.write("system/driver/driver.c", "good\n");
+    repository.write(".lab/silent", "");
+    let (code, text) = repository.wob(&["prove", "fix"]);
+    assert_eq!(code, Some(1), "{text}");
+    assert!(text.contains("UNCLEAR"), "{text}");
+    assert!(text.contains("never said which driver"), "{text}");
+
+    fs::remove_file(repository.path().join(".lab/silent")).unwrap();
+    repository.write(".lab/other", "changed after the build");
+    let (code, text) = repository.wob(&["prove", "fix"]);
+    assert_eq!(code, Some(2), "{text}");
+    assert!(
+        text.contains("Windows did not run the driver of this build"),
+        "{text}"
+    );
 }

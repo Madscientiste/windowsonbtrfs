@@ -10,6 +10,11 @@ if (Test-Path "$job\done") { exit 0 }
 New-Item -ItemType Directory -Force $out | Out-Null
 $n = (Get-ChildItem $out -Filter 'transcript-*.txt' -ErrorAction SilentlyContinue).Count + 1
 Start-Transcript "$out\transcript-$n.txt"
+# Before the job, because a job can end in a power cut. tools/lab/update-driver.sh makes this file.
+if (Test-Path C:\lab\loaded-driver.dll) {
+    try { Add-Type -Path C:\lab\loaded-driver.dll; $driver = [LoadedDriver]::Report() } catch { $driver = "error: $_" }
+    $driver | Out-File -Append -Encoding ascii "$out\driver.txt"
+}
 try {
     & "$job\run.ps1" -Out $out
     "exit-ok" | Out-File -Append "$out\status.txt"

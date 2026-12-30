@@ -20,10 +20,14 @@ use crate::{
     ui::{Recorder, Ui},
 };
 
-/// VMs that stay for the next time. Each holds about 500 MB.
-const KEEP: usize = 4;
+/// VMs that stay for the next time: a prepared one of about 500 MB, and those with a driver, of 100 MB at most.
+const KEEP: usize = 5;
 /// What decides how a VM is made.
 const VM_TOOLS: &[&str] = &[
+    "answer/lab-runner.ps1",
+    "linux-vm.sh",
+    "loaded-driver.cs",
+    "swap-driver.sh",
     "env.sh",
     "sign-efi.sh",
     "update-bootloader.sh",
@@ -34,6 +38,8 @@ const VM_TOOLS: &[&str] = &[
 pub struct Build {
     /// `BUILD` of the lab's scripts.
     name: String,
+    /// `BUILD` of the VM that Windows prepared once. Each driver goes on top of it.
+    ready: String,
     base: String,
     driver: PathBuf,
     loader: PathBuf,
@@ -50,13 +56,15 @@ impl Build {
         let disk = project.lab.join("vms").join(base).join("disk.qcow2");
         let disk = fs::metadata(&disk).with_context(|| format!("no disk at {}", disk.display()))?;
         let changed = disk.modified()?.duration_since(SystemTime::UNIX_EPOCH)?;
-        let mut vm = format!("{driver} {loader} {base} {} {changed:?}", disk.len());
+        let mut ready = format!("{base} {} {changed:?}", disk.len());
         for tool in VM_TOOLS {
-            vm += &tools.id(&project.root, &format!("tools/lab/{tool}"))?;
+            ready += &tools.id(&project.root, &format!("tools/lab/{tool}"))?;
         }
+        let ready = format!("wob-ready-{}", short_hash(&ready)?);
 
         let build = Self {
-            name: format!("wob-{}", short_hash(&vm)?),
+            name: format!("wob-{}", short_hash(&format!("{driver} {loader} {ready}"))?),
+            ready,
             base: base.to_owned(),
             driver: project.lab.join(format!("winbtrfs-wob-{driver}")),
             loader: project.lab.join(format!("bootloader-wob-{loader}")),
@@ -102,29 +110,88 @@ impl Build {
 
     /// Makes the VM if it does not exist. Nobody removes it while the returned file is open.
     pub fn make_vm(&self, project: &Project, ui: &dyn Ui) -> Result<File> {
-        let dir = project.lab.join("vms").join(self.vm());
-        loop {
-            let shared = lock(project, &dir, true)?;
-            if dir.join("os.txt").is_file() {
-                shared.set_modified(SystemTime::now())?;
-                return Ok(shared);
+        make(project, ui, &self.vm(), || {
+            let ready = format!("{}-{}", self.base, self.ready);
+            let _keep = make(project, ui, &ready, || {
+                let args = vec![self.base.clone()];
+                let mut script = self.script(project, "update-driver", args, &self.ready);
+                script.env.push(("DRIVER_NAME", "btrfs-swap.sys".into()));
+                Ok(script)
+            })?;
+            Ok(self.script(project, "swap-driver", vec![ready, self.vm()], &self.name))
+        })
+    }
+
+    fn script(&self, project: &Project, name: &str, args: Vec<String>, build: &str) -> Script {
+        let path = project.root.join(format!("tools/lab/{name}.sh"));
+        let mut script = Script::new(name, path, args);
+        script.env = vec![
+            ("BUILD", build.to_owned()),
+            ("DRIVER_DIR", self.driver.to_string_lossy().into_owned()),
+            ("LOADER_DIR", self.loader.to_string_lossy().into_owned()),
+        ];
+        script
+    }
+
+    /// Whether Windows said in this run that it had loaded this driver. An error when it was another one.
+    pub fn check_loaded(&self, run: &Path) -> Result<bool> {
+        let hash = Command::new("sha256sum")
+            .arg(self.driver.join("btrfs.sys"))
+            .output()?;
+        let hash = String::from_utf8(hash.stdout)?;
+        let hash = hash
+            .split_whitespace()
+            .next()
+            .context("the driver has no hash")?;
+        let mut said = false;
+        for line in reports(run)? {
+            if line.split_whitespace().nth(1) != Some(hash) {
+                bail!(
+                    "Windows did not run the driver of this build, {hash}. It said: {line}\nsee {}",
+                    run.display()
+                );
             }
-            drop(shared);
-            let _alone = lock(project, &dir, false)?;
-            if dir.join("os.txt").is_file() {
-                continue;
-            }
-            let script = project.root.join("tools/lab/update-driver.sh");
-            let mut update = Script::new("make vm", script, vec![self.base.clone()]);
-            update.env.push(("BUILD", self.name.clone()));
-            update
-                .env
-                .push(("DRIVER_DIR", self.driver.to_string_lossy().into_owned()));
-            update
-                .env
-                .push(("LOADER_DIR", self.loader.to_string_lossy().into_owned()));
+            said = true;
+        }
+        Ok(said)
+    }
+}
+
+/// The lines of each `out/driver.txt` in the folder of a run: one for each start of Windows.
+fn reports(dir: &Path) -> Result<Vec<String>> {
+    let mut lines = Vec::new();
+    for entry in fs::read_dir(dir)? {
+        let entry = entry?;
+        if entry.file_type()?.is_dir() {
+            lines.extend(reports(&entry.path())?);
+        } else if entry.file_name() == "driver.txt" && dir.ends_with("out") {
+            let text = fs::read_to_string(entry.path())?;
+            lines.extend(text.lines().filter(|line| !line.is_empty()).map(Into::into));
+        }
+    }
+    Ok(lines)
+}
+
+/// Runs the script for a VM that does not exist yet. The returned file keeps the VM.
+fn make(
+    project: &Project,
+    ui: &dyn Ui,
+    vm: &str,
+    script: impl Fn() -> Result<Script>,
+) -> Result<File> {
+    let dir = project.lab.join("vms").join(vm);
+    loop {
+        let shared = lock(project, &dir, true)?;
+        if dir.join("os.txt").is_file() {
+            shared.set_modified(SystemTime::now())?;
+            return Ok(shared);
+        }
+        drop(shared);
+        let _alone = lock(project, &dir, false)?;
+        if !dir.join("os.txt").is_file() {
+            let script = script()?;
             let _lane = Lane::wait(project, ui)?;
-            run(project, &update)?;
+            run(project, &script)?;
         }
     }
 }

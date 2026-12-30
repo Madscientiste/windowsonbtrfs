@@ -182,10 +182,23 @@ fn run_test(
     }
     let log = record.log();
     let run = Path::new(&log).file_stem().unwrap_or_default();
+    let run = project.lab.join("runs").join(run);
     // Most tests send the output of `tools/lab/vm.sh` there.
-    let vm_log = fs::read(project.lab.join("runs").join(run).join("vm.log")).unwrap_or_default();
+    let vm_log = fs::read(run.join("vm.log")).unwrap_or_default();
     let vm_log = String::from_utf8_lossy(&vm_log);
-    Ok((Outcome::read(ok, &record.lines(), &vm_log), log))
+    let outcome = Outcome::read(ok, &record.lines(), &vm_log);
+    let told = match &side.build {
+        Some(build) => build.check_loaded(&run)?,
+        None => true,
+    };
+    Ok((
+        if told {
+            outcome
+        } else {
+            outcome.of_unknown_driver()
+        },
+        log,
+    ))
 }
 
 fn tell(ui: &dyn Ui, test: &str, sides: &[Vec<(Outcome, String)>]) -> Verdict {

@@ -18,15 +18,17 @@ cargo wob vm list
 **A driver fix:** `wob prove TEST...` runs tests on the old driver and on yours, side by side. The old one is from the
 commit where your branch left `origin/main`. With `--ntfs`, the tests must pass on NTFS too. A test only counts as
 proven when it fails on the old driver and passes on yours. When it passes on both, it "proves nothing". When a run
-ends without a clear answer, such as on a full disk, the result is "unclear". For a bug that comes at random, `--times 5`
+ends without a clear answer, such as on a full disk, the result is "unclear". Windows says in each run which driver it has
+loaded, and `prove` stops when that is not the one of the build. For a bug that comes at random, `--times 5`
 runs each test 5 times on each side.
 
 **When 4 VMs run already:** a test waits for its turn, because more VMs at once make tests fail for no real reason. VMs that
 were started without `wob` count too. `VNC=20` in front of a command gives its VM a screen number of 20 or higher.
 
 **Your own build:** `--mine` builds the driver and the boot loader from your files, without a commit. It then makes a VM
-with both on top of `--vm`. The same files are never built twice. The last 4 of these VMs stay, and older ones go
-at the next run.
+with both on top of `--vm`. The same files are never built twice. The first time, Windows itself prepares a VM, in about
+two minutes. After that, a small Linux only swaps the driver's file, in seconds. The last 5 of these VMs stay, and older
+ones go at the next run.
 
 **For scripts and agents:** add `--json` to get one JSON object per line. The exit code is 0 when it
 worked, 1 when a check or a test failed, and 2 when the command could not run. Without a terminal, the

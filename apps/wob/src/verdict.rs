@@ -67,6 +67,14 @@ impl Outcome {
         }
     }
 
+    /// Without the driver's hash, a result says nothing about a driver.
+    pub fn of_unknown_driver(self) -> Self {
+        let said = self.reason().unwrap_or("it passed");
+        Self::Unclear(format!(
+            "Windows never said which driver it had loaded. The test said: {said}"
+        ))
+    }
+
     fn reason(&self) -> Option<&str> {
         match self {
             Self::Passed => None,

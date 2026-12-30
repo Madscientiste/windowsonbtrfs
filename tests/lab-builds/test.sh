@@ -8,7 +8,8 @@ trap 'rm -rf "$TMP"' EXIT
 fail() { echo "FAIL: $*" >&2; exit 1; }
 
 mkdir -p "$TMP/root/tools/lab" "$TMP/lab/vms/base/tpm"
-cp "$HERE"/../../tools/lab/{env,update-driver}.sh "$TMP/root/tools/lab/"
+cp "$HERE"/../../tools/lab/{env,update-driver}.sh "$HERE/../../tools/lab/loaded-driver.cs" "$TMP/root/tools/lab/"
+cp -r "$HERE/../../tools/lab/answer" "$TMP/root/tools/lab/"
 cat >"$TMP/root/tools/lab/vm.sh" <<'SH'
 #!/usr/bin/env bash
 mkdir -p "$RUN_DIR/out" "$RUN_DIR/tpm"
