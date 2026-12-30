@@ -422,18 +422,23 @@ fn failure_block(
         .map(|l| clean_line(l));
     let complaint = complaint.or(fallback.as_deref());
     if let Some(msg) = complaint {
+        let shown = strip_fail_prefix(msg);
         lines.extend(
-            wrap(msg, inner_w)
+            wrap(shown, inner_w)
                 .into_iter()
                 .map(|p| format!("  {rail}  {}", theme.fg_bold(&p, Color::Red))),
         );
     }
-    if tail.len() > 1 || (tail.len() == 1 && complaint.is_none()) {
+    let details: Vec<&String> = tail
+        .iter()
+        .filter(|line| complaint.is_none_or(|msg| clean_line(line) != msg))
+        .collect();
+    if !details.is_empty() {
         if complaint.is_some() {
             lines.push(format!("  {rail}"));
         }
-        let start = tail.len().saturating_sub(6);
-        for line in &tail[start..] {
+        let start = details.len().saturating_sub(6);
+        for line in &details[start..] {
             lines.push(format!(
                 "  {rail}  {}",
                 theme.dim(&truncate_str(line.trim(), inner_w, "..."))
@@ -546,4 +551,13 @@ fn complaint_line(line: &str) -> Option<String> {
 fn clean_line(line: &str) -> String {
     let clean = line.split_whitespace().collect::<Vec<_>>().join(" ");
     clean.strip_prefix("error: ").unwrap_or(&clean).to_owned()
+}
+
+pub(crate) fn strip_fail_prefix(text: &str) -> &str {
+    let rest = text
+        .strip_prefix("FAIL:")
+        .or_else(|| text.strip_prefix("FAIL "))
+        .unwrap_or(text)
+        .trim_start();
+    if rest.is_empty() { text } else { rest }
 }

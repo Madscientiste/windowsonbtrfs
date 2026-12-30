@@ -1,14 +1,22 @@
 use console::{Color, measure_text_width};
 
-use super::theme::{Badge, Theme, wrap};
+use super::{
+    rich::strip_fail_prefix,
+    theme::{Badge, Theme, wrap},
+};
 use crate::verdict::{Report, Runs, Verdict};
+
+/// Width of the widest verdict badge (` NOT PROVEN ` / `[NOT PROVEN]`), so test names line up.
+const BADGE_COL: usize = 12;
 
 /// Renders one `wob prove` verdict as a side-by-side driver table.
 pub fn render(theme: &Theme, report: &Report) -> Vec<String> {
     let (badge, headline) = verdict_copy(report);
+    let badge_str = theme.badge(badge);
+    let gap = " ".repeat(BADGE_COL.saturating_sub(measure_text_width(&badge_str)));
     let mut lines = vec![
         String::new(),
-        format!("  {}  {}", theme.badge(badge), theme.bold(&report.test)),
+        format!("  {badge_str}{gap}  {}", theme.bold(&report.test)),
     ];
     for part in wrap(headline, theme.line_width()) {
         let line = if report.verdict == Verdict::Proven {
@@ -43,13 +51,14 @@ pub fn render(theme: &Theme, report: &Report) -> Vec<String> {
 
     let cont = " ".repeat(indent + driver_w + 2 + result_w + 2);
     for (driver, runs) in rows {
-        let (cell, cell_w) = side_result(theme, runs);
+        let (cell, cell_w, is_fail) = side_result(theme, runs);
         let gap = " ".repeat(result_w.saturating_sub(cell_w));
-        let detail = runs.reason.as_deref().unwrap_or(if runs.runs > 1 {
-            "all passed"
-        } else {
-            "passed"
-        });
+        let detail = match runs.reason.as_deref() {
+            Some(reason) if is_fail => strip_fail_prefix(reason),
+            Some(reason) => reason,
+            None if runs.runs > 1 => "all passed",
+            None => "passed",
+        };
         let wrapped = wrap(detail, detail_w);
         let first = if runs.reason.is_none() {
             theme.dim(&wrapped[0])
@@ -102,13 +111,13 @@ fn verdict_copy(report: &Report) -> (Badge, &'static str) {
     }
 }
 
-fn side_result(theme: &Theme, runs: &Runs) -> (String, usize) {
-    let (label, color) = if runs.unclear > 0 || runs.runs == 0 {
-        ("UNCLEAR", Color::Yellow)
+fn side_result(theme: &Theme, runs: &Runs) -> (String, usize, bool) {
+    let (label, color, is_fail) = if runs.unclear > 0 || runs.runs == 0 {
+        ("UNCLEAR", Color::Yellow, false)
     } else if runs.passed == runs.runs {
-        ("PASS", Color::Green)
+        ("PASS", Color::Green, false)
     } else {
-        ("FAIL", Color::Red)
+        ("FAIL", Color::Red, true)
     };
     let text = if runs.runs > 1 {
         format!("{label} {}/{}", runs.passed, runs.runs)
@@ -116,7 +125,7 @@ fn side_result(theme: &Theme, runs: &Runs) -> (String, usize) {
         label.to_owned()
     };
     let width = measure_text_width(&text);
-    (theme.fg_bold(&text, color), width)
+    (theme.fg_bold(&text, color), width, is_fail)
 }
 
 fn dim_kv(theme: &Theme, indent: usize, label: &str, value: &str) -> Vec<String> {

@@ -229,7 +229,13 @@ fn running_failure_and_summary_fit_60_and_120_columns() {
             "success stays one line"
         );
         assert!(fail.contains("[FAIL]  test power-cut"));
-        assert!(fail.contains("FAIL: file hash mismatch after cut 4"));
+        assert!(fail.contains("file hash mismatch after cut 4"));
+        assert_eq!(
+            fail.matches("file hash mismatch after cut 4").count(),
+            1,
+            "complaint must show once"
+        );
+        assert!(!fail.contains("FAIL: file hash mismatch"), "{fail}");
         assert!(fail.contains("wob test power-cut --mine -- 10"));
         assert!(fail.contains("2 passed, 1 failed, 1 skipped"));
     }
@@ -327,9 +333,11 @@ fn prove_table_fits_60_and_120_columns() {
     for width in [60, 120] {
         let out = render_prove(Theme::new(width, false));
         assert_fits(&out, width);
-        assert!(out.contains("[PROVEN]  defender") && out.contains("old driver"));
+        assert!(out.contains("[PROVEN]      defender") && out.contains("old driver"));
         assert!(out.contains("your driver") && out.contains("NTFS"));
-        assert!(out.contains("[FAIL]  power-cut") && out.contains("[UNCLEAR]  hard-cut"));
+        assert!(out.contains("[FAIL]        power-cut") && out.contains("[UNCLEAR]     hard-cut"));
+        assert!(!out.contains("FAIL: Defender"), "{out}");
+        assert!(out.contains("Defender missed test virus"), "{out}");
         assert!(out.contains("No space left on device"));
     }
 }
