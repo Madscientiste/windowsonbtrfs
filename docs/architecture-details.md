@@ -208,7 +208,8 @@ The rules:
    gives the answer.
 3. **The log notes the count when it reads the file,** under the file's lock. It keeps that count only after its last
    flush. A write that comes in between isn't in the log, so it must not count. A full save empties the log, and the
-   log then forgets all counts. A file that is closed and opened again counts from zero.
+   log then forgets all counts. A changed file keeps its `File` and its count in memory until a full save, also when
+   every program closed it. Only after that save may it count from zero.
 4. **The answer is yes** when the noted save has reached `Saved`, or when the log kept the noted count or a higher one.
 5. **When the log can't hold a change,** such as a shorter file or a running transaction, it stores nothing of that
    file. A full save gives the answer.
