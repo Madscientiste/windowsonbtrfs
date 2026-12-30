@@ -104,9 +104,8 @@ saved on the disk before other programs get to the files.
 A moved folder can't go back when its old folder now lies inside it: the way back would be a loop.
 The rollback stops there too.
 
-btrfs keeps the names of a folder that share a hash together, and the links of a file too, in items with a fixed limit.
-Another program can fill the place of the old name with such names. Then the file can't get its name back, and the
-rollback stops.
+btrfs keeps the names of a folder that share a hash in one item with a fixed limit. Another program can fill the place of
+the old name with such names. Then the file can't get its name back, and the rollback stops.
 
 The stop writes an error into Windows' system event log, with the source `btrfs` and the event number
 1000. Its text names the folder, for example

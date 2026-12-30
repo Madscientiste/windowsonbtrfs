@@ -65,9 +65,10 @@ public static partial class SameHash
         Save(root, "after the renames and moves of links");
         IntPtr t = CreateTransaction(IntPtr.Zero, IntPtr.Zero, 0, 0, 0, 0, "lab");
         Check("a delete of a link in a transaction", Error(DeleteFileTransacted(dir + names[0], t)), 0);
-        Check("another program takes the link's place", Link(dir + names[62], file), 0);
-        RollbackTransaction(t); // the deleted link can't come back: it stays in the folder of the transaction
+        Check("no other program takes the link's place", Link(dir + names[62], file), 6800); // ERROR_TRANSACTIONAL_CONFLICT
+        RollbackTransaction(t);
         CloseHandle(t);
+        Check("the deleted link is back", Holds(dir + names[0], Content("x", 300)) ? 0 : 1, 0);
         Save(root, "after a cancelled delete of a link");
     }
 
@@ -76,6 +77,6 @@ public static partial class SameHash
         string dir = @"\\?\" + root + @"\hash-links\", other = @"\\?\" + root + @"\hash-links-2\";
         var all = Directory.GetFiles(dir).Concat(Directory.GetFiles(other)).ToArray();
         Check("the links after a restart", all.Count(f => Holds(f, Content("x", 300))), 123);
-        Check("the file counts them, and the one of the transaction", (int)Number(dir + "f", 10), 124);
+        Check("the file counts them", (int)Number(dir + "f", 10), 123);
     }
 }
