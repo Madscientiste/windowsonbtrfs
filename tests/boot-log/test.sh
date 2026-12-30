@@ -26,16 +26,19 @@ get_esp() {
     qemu-img convert -U -O raw --image-opts \
         "driver=raw,offset=$ESP_START,size=$ESP_SIZE,file.driver=qcow2,file.file.filename=$RUN/vm/disk.qcow2" "$RUN/esp.raw"
 }
-# install BUILD INI: puts a loader and its menu on the boot partition of the run's disk.
+fsck_text() { sed '$d' <(fsck.fat -n "$RUN/esp.raw"); } # without the count of files
+# install BUILD INI: puts a loader and its menu on the boot partition of the run's disk, and makes a new job disk.
 install() {
     get_esp
     put_quibble "$RUN/esp.raw" "$1" "$2"
+    fsck_text >"$RUN/fsck.txt"
     qemu-io -f qcow2 -c "write -q -s $RUN/esp.raw $ESP_START $ESP_SIZE" "$RUN/vm/disk.qcow2"
+    job_disk
 }
 # check START LINE... STEP: the log's block of that start must have each line, and end with the last one.
 check() {
     get_esp
-    fsck.fat -n "$RUN/esp.raw" >"$RUN/fsck-$1.txt" || die "FAIL: the boot partition is damaged, see $RUN/fsck-$1.txt"
+    fsck_text | diff "$RUN/fsck.txt" - || die "FAIL: start $1 damaged the boot partition"
     python3 "$HERE/bootlog.py" "$RUN/esp.raw" "$@" || die "FAIL: the log of start $1 is wrong"
 }
 
@@ -59,7 +62,6 @@ if [ -e "$BASE/secure-boot" ]; then
 fi
 
 install "$build" "$BASE/freeldr.ini"
-job_disk
 "$ROOT/tools/lab/vm.sh" again "$RUN/vm" >"$RUN/vm.log" 2>&1 || die "FAIL: Windows did not start, see $RUN/vm.log"
 cat "$RUN/vm/out/results.txt"
 check 1 "secure boot: $secure" "started by: microsoft" "handed over to Windows"
@@ -71,14 +73,12 @@ if [ "$secure" = on ]; then
     rm "$RUN/vm/secure-boot"
 fi
 install "$LOADER" "$RUN/freeldr.ini"
-job_disk
 "$ROOT/tools/lab/vm.sh" again "$RUN/vm" >>"$RUN/vm.log" 2>&1 || die "FAIL: Windows did not start by our own loader, see $RUN/vm.log"
 mtype -i "$RUN/vm/job.img@@1M" ::/out/results.txt
 check 2 "secure boot: off" "started by: own" "handed over to Windows"
 
 BUILD="$name" DEFINE=TEST_FREEZE=20 "$ROOT/system/bootloader/build.sh"
 install "$LAB/bootloader-$name" "$RUN/freeldr.ini"
-job_disk
 "$ROOT/tools/lab/vm.sh" again "$RUN/vm" >>"$RUN/vm.log" 2>&1 &
 pid=$!
 for _ in $(seq 60); do
