@@ -839,7 +839,7 @@ typedef struct _device_extension {
     struct btrfs_super_block superblock;
     unsigned int sector_shift;
     unsigned int csum_size;
-    bool readonly;
+    volatile bool readonly;
     bool removing;
     bool stale; // Linux changed this read-only volume while Windows slept
     struct _device_extension* next_stale;
@@ -866,6 +866,7 @@ typedef struct _device_extension {
     volatile LONG commits;
     NTSTATUS commit_status;
     bool commit_alone;
+    volatile bool failed; // changes were lost, so nothing that is asked now counts as saved
     volatile bool saving; // the disk does not use the trees in memory yet
     volatile LONGLONG writes_fail_since; // 0 while the disk takes our writes
     LIST_ENTRY committing_chunks;
@@ -1087,6 +1088,23 @@ _Requires_lock_held_(Vcb->fcb_lock)
 _Releases_lock_(Vcb->fcb_lock)
 static __inline void release_fcb_lock(device_extension* Vcb) {
     ExReleaseResourceLite(&Vcb->fcb_lock);
+}
+
+// Makes two short moments longer, for tests/growing-file.
+static __inline void slow_size() {
+#ifdef SLOW_SIZE
+    KeStallExecutionProcessor(SLOW_SIZE);
+#endif
+}
+
+// A cached write that makes a file longer changes the cache's size first. Needs Header.Resource, shared is enough.
+static __inline void take_cache_size(fcb* fcb) {
+    uint64_t size = fcb->Header.FileSize.QuadPart;
+
+    if (size > fcb->inode_item.size) {
+        slow_size();
+        fcb->inode_item.size = size;
+    }
 }
 
 static __inline void* map_user_buffer(PIRP Irp, ULONG priority) {

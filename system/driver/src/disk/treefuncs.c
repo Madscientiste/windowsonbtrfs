@@ -1370,7 +1370,7 @@ void do_rollback(device_extension* Vcb, LIST_ENTRY* rollback) {
     return;
 
 fail:
-    ERR("do_rollback failed, going readonly\n");
+    ERR("do_rollback failed\n");
 
     while (!IsListEmpty(rollback)) {
         LIST_ENTRY* le = RemoveTailList(rollback);
@@ -1379,8 +1379,7 @@ fail:
         ExFreePool(ri);
     }
 
-    Vcb->readonly = true;
-    FsRtlNotifyVolumeEvent(Vcb->root_file, FSRTL_VOLUME_FORCED_CLOSED);
+    write_failed(Vcb, STATUS_INSUFFICIENT_RESOURCES);
 }
 
 __attribute__((nonnull(1,2,3)))

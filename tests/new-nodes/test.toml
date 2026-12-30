@@ -1,0 +1,2 @@
+summary = "Create special Linux files while snapshots save the disk"
+layer = "features"
