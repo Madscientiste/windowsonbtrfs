@@ -83,8 +83,8 @@ boot loader. It doesn't check the data of files, and almost nobody uses it.
 
 ### Three crates: layouts, reader and writer
 
-A crate is a Rust library. The loader only gets the first two, so it can't write by mistake. Its code may come from
-the C driver, so the core stays under the LGPL.
+A crate is a Rust library. The loader only gets the first two, so it can't write by mistake. The core's code may come
+from the C driver, so the core stays under the LGPL.
 
 ### The Windows part of the driver stays in C
 
@@ -146,6 +146,8 @@ So Windows' Task Scheduler starts one program twice. The worker has the rights: 
 and installs updates. The messenger has none, and shows what the worker wrote to a file. `apps/recovery` becomes a
 command of this program.
 
+The driver tells the program how each disk is doing.
+
 I don't know yet how it can notice a Windows update before that one starts.
 
 ### One folder, `ntfs-compat`, for what only NTFS has
@@ -155,7 +157,10 @@ never knows NTFS. A piece goes in only when [a real program needs it](roadmap.md
 stores is a normal file or attribute that Linux can ignore.
 
 A complete NTFS on top of btrfs would be far more code, and most of it would help nobody. Named streams, rights and
-reparse points stay outside, because every open looks for them.
+reparse points stay outside, because every open looks for them. The marks
+of Windows' kernel stay outside too, because each write must check them.
+
+Each piece in the folder has a test, and the test names the program that needs it.
 
 ### The driver says "Btrfs"
 

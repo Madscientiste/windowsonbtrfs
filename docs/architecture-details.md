@@ -5,7 +5,8 @@ how the parts talk, and which rules the code follows. [Another page](homes.md) g
 sketches may change, but not who asks whom.
 
 Some plain words stand for btrfs terms here. The index is the trees of btrfs, and a save is a commit. A piece is an
-extent of a file, an area is a block group, and the log is the tree log. A host is whatever uses the core.
+extent of a file, an area is a block group, and the log is the tree log. An address is a place in btrfs' own numbering,
+and a place is where the data lies on one disk. A host is whatever uses the core.
 
 ## The parts
 
@@ -62,7 +63,7 @@ An arrow means "uses". The core has no arrow to anything outside itself. That is
 
 Inside the driver, the core is not one object behind one lock. Windows' cache takes the lock for the whole disk
 "shared" before it sends a write. If that write then needed the lock alone, the thread would wait for itself. So each
-piece of state has one home and one lock. There are three kinds of lock:
+part of the state has one home and its own locks. There are three kinds of lock:
 
 - **`tree_lock`** is for the whole disk. Many threads can hold it "shared", or one thread holds it "alone".
 - **The file's lock,** `Header.Resource`, has the same two forms. Each open file has one.
@@ -83,8 +84,8 @@ piece of state has one home and one lock. There are three kinds of lock:
 | The health of the disk: good, read-only or failed | C | one atomic value |
 | Handles, sharing rights, cache sections, transactions, the page file, the gate for sleep | C | as today |
 
-The C code takes the locks. The core never takes `tree_lock` or a file's lock. For the short locks it uses a small
-trait, `Short`. The driver gives it a Windows lock, and the tests a plain one.
+The C code takes the two large locks. The core never takes `tree_lock` or a file's lock. For the short locks it uses a
+small trait, `Short`. The driver gives it a Windows lock, and the tests a plain one.
 
 **Rules for the locks**
 
@@ -263,7 +264,7 @@ was not flushed. Linux judges the result, with `btrfs check` and a mounted disk.
 
 ## Rules for the code
 
-The core runs inside the kernel of Windows, where a panic or a missing piece of memory stops the whole computer.
+The core runs inside the kernel of Windows, where a panic stops the whole computer. Memory can run out there too.
 
 - **Damaged data is an error, never a panic.** Raw bytes become a type only after all checks.
 - **Few kinds of errors:** `Damaged`, `Unsupported`, `NoMemory`, `NoSpace`, and `Bug` with a line number. After a
