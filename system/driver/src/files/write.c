@@ -4984,6 +4984,7 @@ NTSTATUS write_file2(device_extension* Vcb, PIRP Irp, LARGE_INTEGER offset, void
         }
     }
 
+    take_cache_size(fcb);
     newlength = fcb->ads ? fcb->adsdata.Length : fcb->inode_item.size;
 
     if (fcb->deleted)

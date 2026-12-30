@@ -1089,6 +1089,12 @@ static __inline void release_fcb_lock(device_extension* Vcb) {
     ExReleaseResourceLite(&Vcb->fcb_lock);
 }
 
+// A cached write that makes a file longer changes the cache's size first. Needs Header.Resource, shared is enough.
+static __inline void take_cache_size(fcb* fcb) {
+    if ((uint64_t)fcb->Header.FileSize.QuadPart > fcb->inode_item.size)
+        fcb->inode_item.size = fcb->Header.FileSize.QuadPart;
+}
+
 static __inline void* map_user_buffer(PIRP Irp, ULONG priority) {
     if (!Irp->MdlAddress) {
         return Irp->UserBuffer;
