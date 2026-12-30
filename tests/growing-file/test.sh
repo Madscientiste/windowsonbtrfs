@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Growing-file test: two threads make the same file longer at the same moment, over and over.
 # Passes when the file always has the longer size. With the shorter one, the end of the file is lost.
+# The bad moment is very short: use a driver from DEFINE=SLOW_SIZE=20 system/driver/build.sh, which waits there.
 # Usage: tests/growing-file/test.sh VM [SECONDS]
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
