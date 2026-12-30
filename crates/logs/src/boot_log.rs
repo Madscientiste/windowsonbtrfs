@@ -16,6 +16,8 @@ pub struct LoaderStart {
     pub choice: Option<String>,
     pub options: Option<String>,
     pub started_by: Option<String>,
+    /// Steps that failed. The loader may still have gone on.
+    pub errors: Vec<String>,
     pub steps: Vec<Step>,
     /// The last line was only half written.
     pub cut: bool,
@@ -33,26 +35,27 @@ pub enum LoaderEnd {
     HandedOver,
     /// Waiting in the menu, or somebody left it. That is no failure.
     Menu,
-    /// The diary itself stopped, so the end of this start is unknown.
+    /// The diary only waited for its last step, and that one never came.
     LogStopped,
     Busy(String),
     Stopped(String),
     /// During this step. A freeze, a power cut and the power button all look the same.
     During(String),
-    /// Not one step is readable.
+    /// The last step is not readable.
     Unknown,
 }
 
 impl LoaderStart {
     pub fn end(&self) -> LoaderEnd {
-        let Some(Step { text, .. }) = self.steps.last() else {
+        // A power cut in the first write of a start leaves half of the block of an older one.
+        let Some(Step { text, .. }) = self.steps.last().filter(|_| !self.cut) else {
             return LoaderEnd::Unknown;
         };
         let after = |prefix: &str| text.strip_prefix(prefix).map(|rest| rest.trim().to_owned());
         match text.as_str() {
             "handed over to Windows" => LoaderEnd::HandedOver,
             "waiting for a choice" | "left the menu" => LoaderEnd::Menu,
-            _ if text.starts_with("log ends here") => LoaderEnd::LogStopped,
+            _ if text.starts_with("log pauses here") => LoaderEnd::LogStopped,
             _ => (after("still busy with:").map(LoaderEnd::Busy))
                 .or_else(|| after("stopped:").map(LoaderEnd::Stopped))
                 .unwrap_or_else(|| LoaderEnd::During(text.clone())),
@@ -123,6 +126,7 @@ impl LoaderStart {
             "secure boot" => self.secure_boot = Some(value),
             "choice" => self.choice = Some(value),
             "options" => self.options = Some(value),
+            "error" => self.errors.push(value),
             "started by" => self.started_by = Some(value),
             _ => {}
         }
@@ -189,7 +193,7 @@ mod tests {
         assert_eq!(end_of("waiting for a choice"), LoaderEnd::Menu);
         assert_eq!(end_of("left the menu"), LoaderEnd::Menu);
         assert_eq!(
-            end_of("log ends here: the block is full"),
+            end_of("log pauses here: the block is full"),
             LoaderEnd::LogStopped
         );
         assert_eq!(
@@ -239,14 +243,17 @@ mod tests {
         )]));
         assert_eq!(log.starts[0].steps.len(), 1);
         assert!(log.starts[0].cut);
+        assert_eq!(log.starts[0].end(), LoaderEnd::Unknown);
     }
 
     #[test]
-    fn the_last_started_by_counts() {
+    fn the_last_started_by_counts_and_each_error() {
         let log = parse(&file(&[(
             1,
-            "=== start 1 ===\nstarted by: microsoft\nstarted by: own\nnew: x\n",
+            "=== start 1 ===\nstarted by: microsoft\nstarted by: own\nnew: x\nerror: a\nerror: b\n",
         )]));
         assert_eq!(log.starts[0].started_by.as_deref(), Some("own"));
+        assert_eq!(log.starts[0].errors, ["a", "b"]);
+        assert_eq!(log.starts[0].time, None);
     }
 }
