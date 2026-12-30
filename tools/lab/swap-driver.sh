@@ -8,6 +8,7 @@ READY="$LAB/vms/${1:?usage: swap-driver.sh READY VM}"
 VM="${2:?usage: swap-driver.sh READY VM}"
 : "${BUILD:?}" "${DRIVER_DIR:?}" "${LOADER_DIR:?}"
 [ -f "$READY/os.txt" ] || die "no finished base VM at $READY"
+[ "$1" != "$VM" ] || die "the new VM needs another name than $VM"
 can_replace "$VM"
 
 TMP="$(mktemp -d -p "$LAB" swap-driver.XXXX)"
