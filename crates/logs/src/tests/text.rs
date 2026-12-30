@@ -20,7 +20,7 @@ fn plain_text_has_no_colour_and_starts_with_the_answer() {
     for line in [
         "                     4.00 s  linking files\n",
         "    0  2026-12-30 18:40:02  [STOPPED]  boot loader: linking files\n",
-        "    1  2026-12-30 13:03:30  [  OK   ]  Windows shut down at 13:10\n",
+        "    1  2026-12-30 13:03:30  [  OK   ]  Windows wrote at 13:10 that it shuts down\n",
         "  All times are in UTC.\n",
         "  Setup.evtx is not there.\n",
     ] {
@@ -39,9 +39,9 @@ fn a_doubt_is_not_shown_as_ok() {
         color: false,
     };
     assert!(
-        screen
-            .one(&report)
-            .starts_with("\n  [UNCLEAR]  The last start that we can see went well,")
+        screen.one(&report).starts_with(
+            "\n  [UNCLEAR]  Windows wrote on 30 December at 13:10 that it shuts down."
+        )
     );
 }
 
