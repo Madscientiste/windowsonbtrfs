@@ -95,16 +95,48 @@ impl Theme {
         self.dim(&"─".repeat(self.line_width().saturating_sub(indent)))
     }
 
+    pub fn heading(&self, title: &str, summary: &str) -> Vec<String> {
+        let (mut lines, budget) = (vec![String::new()], self.line_width());
+        if summary.is_empty() {
+            lines.push(format!("  {}", self.accent_bold(title)));
+        } else if measure_text_width(title) + 2 + measure_text_width(summary) <= budget {
+            lines.push(format!(
+                "  {}  {}",
+                self.accent_bold(title),
+                self.dim(summary)
+            ));
+        } else {
+            lines.push(format!("  {}", self.accent_bold(title)));
+            lines.extend(
+                wrap(summary, budget)
+                    .into_iter()
+                    .map(|p| format!("  {}", self.dim(&p))),
+            );
+        }
+        lines.push(format!("  {}", self.rule(0)));
+        lines
+    }
+
     pub fn leader_line(&self, left: &str, right: &str) -> String {
+        self.spread_line(left, right, Some('.'))
+    }
+
+    pub fn spread(&self, left: &str, right: &str) -> String {
+        self.spread_line(left, right, None)
+    }
+
+    fn spread_line(&self, left: &str, right: &str, fill: Option<char>) -> String {
         let (lw, rw, budget) = (
             measure_text_width(left),
             measure_text_width(right),
             self.line_width(),
         );
-        if lw + rw + 4 <= budget {
+        if let Some(ch) = fill
+            && lw + rw + 4 <= budget
+        {
             return format!(
                 "{left} {} {right}",
-                self.dim(&".".repeat(budget - lw - rw - 2))
+                self.dim(&ch.to_string().repeat(budget - lw - rw - 2))
             );
         }
         if lw + rw + 2 <= budget {
@@ -134,6 +166,22 @@ impl Theme {
             "{prefix}{}  {rendered}",
             self.dim(&format!("{label:<label_w$}"))
         )
+    }
+
+    /// Wraps prose values next to a fixed-width label (never use for commands or paths).
+    pub fn kv_prose(&self, prefix: &str, label: &str, label_w: usize, value: &str) -> Vec<String> {
+        let val_w = self
+            .line_width()
+            .saturating_sub(measure_text_width(prefix).saturating_sub(Self::MARGIN) + label_w + 2);
+        let wrapped = wrap(value, val_w);
+        let pad = " ".repeat(label_w + 2);
+        let mut lines = vec![format!(
+            "{prefix}{}  {}",
+            self.dim(&format!("{label:<label_w$}")),
+            wrapped[0]
+        )];
+        lines.extend(wrapped[1..].iter().map(|p| format!("{prefix}{pad}{p}")));
+        lines
     }
 }
 

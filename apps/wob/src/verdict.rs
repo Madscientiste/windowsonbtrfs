@@ -147,11 +147,13 @@ impl Verdict {
 /// What `wob prove` tells about one test.
 #[derive(Serialize)]
 pub struct Report {
-    test: String,
+    pub test: String,
     pub verdict: Verdict,
-    before: Runs,
-    now: Runs,
-    ntfs: Option<Runs>,
+    pub before: Runs,
+    pub now: Runs,
+    pub ntfs: Option<Runs>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub rerun: Option<String>,
 }
 
 impl Report {
@@ -164,6 +166,7 @@ impl Report {
             before: Runs::sum(runs(0)),
             now: Runs::sum(runs(1)),
             ntfs: sides.get(2).map(|runs| Runs::sum(runs)),
+            rerun: None,
         }
     }
 
@@ -180,6 +183,9 @@ impl Report {
         if self.verdict != Verdict::Proven {
             let logs = sides.iter();
             lines.extend(logs.map(|(name, runs)| format!("  log {name}: {}", runs.log)));
+            if let Some(cmd) = &self.rerun {
+                lines.push(format!("  again: {cmd}"));
+            }
         }
         lines
     }
@@ -190,18 +196,31 @@ impl Report {
 pub struct Runs {
     pub runs: usize,
     pub passed: usize,
+    #[serde(skip_serializing_if = "is_zero")]
+    pub unclear: usize,
     /// Why the first run that did not pass stopped.
     pub reason: Option<String>,
     /// The log of that run, or of the first one.
     pub log: String,
 }
 
+fn is_zero(count: &usize) -> bool {
+    *count == 0
+}
+
 impl Runs {
     pub fn sum(runs: &[Run]) -> Self {
-        let bad = runs.iter().find(|(outcome, _)| *outcome != Outcome::Passed);
+        let bad = runs
+            .iter()
+            .find(|(outcome, _)| matches!(outcome, Outcome::Unclear(_)))
+            .or_else(|| runs.iter().find(|(outcome, _)| *outcome != Outcome::Passed));
         Self {
             runs: runs.len(),
             passed: runs.iter().filter(|run| run.0 == Outcome::Passed).count(),
+            unclear: runs
+                .iter()
+                .filter(|run| matches!(run.0, Outcome::Unclear(_)))
+                .count(),
             reason: bad.and_then(|run| run.0.reason()).map(Into::into),
             log: bad
                 .or(runs.first())
@@ -210,10 +229,11 @@ impl Runs {
     }
 
     pub fn text(&self) -> String {
-        let count = match (self.runs, self.passed) {
-            (1, _) => String::new(),
-            (runs, passed) if passed == runs => format!(" {runs} of {runs}"),
-            (runs, passed) => format!("failed {} of {runs}: ", runs - passed),
+        let count = match (self.runs, self.passed, self.unclear) {
+            (1, _, _) => String::new(),
+            (runs, passed, 0) if passed == runs => format!(" {runs} of {runs}"),
+            (runs, passed, 0) => format!("failed {} of {runs}: ", runs - passed),
+            (runs, _, u) => format!("unclear {u} of {runs}: "),
         };
         match &self.reason {
             None => format!("passed{count}"),
@@ -313,5 +333,13 @@ mod tests {
         assert_eq!(mixed.text(), "failed 1 of 2: \"x\"");
         assert_eq!(mixed.log, "1.log");
         assert_eq!(Runs::sum(&runs("p")).text(), "passed");
+
+        let unclear = Runs::sum(&[
+            (Outcome::Failed("driver bug".into()), "0.log".into()),
+            (Outcome::Unclear("QEMU exit 137".into()), "1.log".into()),
+        ]);
+        assert_eq!(unclear.reason.as_deref(), Some("QEMU exit 137"));
+        assert_eq!(unclear.log, "1.log");
+        assert_eq!(unclear.text(), "unclear 1 of 2: \"QEMU exit 137\"");
     }
 }

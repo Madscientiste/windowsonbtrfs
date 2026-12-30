@@ -139,6 +139,25 @@ pub fn rerun(sub: &[&str], extra: &[String], include_build: bool) -> String {
     rerun_with_env(sub, extra, &refs)
 }
 
+/// Builds the rerun command for one test inside `wob prove`, keeping all flags.
+pub fn rerun_prove(name: &str, args: &ProveArgs) -> String {
+    let times = args.times.to_string();
+    let mut sub: Vec<&str> = vec!["prove", name];
+    if args.ntfs {
+        sub.push("--ntfs");
+    }
+    if let Some(commit) = &args.before {
+        sub.extend(["--before", commit.as_str()]);
+    }
+    if args.times != 1 {
+        sub.extend(["--times", times.as_str()]);
+    }
+    if args.vm != DEFAULT_VM {
+        sub.extend(["--vm", args.vm.as_str()]);
+    }
+    rerun(&sub, &args.extra, false)
+}
+
 fn rerun_with_env(sub: &[&str], extra: &[String], env: &[(&str, &str)]) -> String {
     let mut out = String::new();
     for (k, v) in env {
@@ -194,6 +213,19 @@ mod tests {
         assert_eq!(
             super::rerun_with_env(&["test", "bad"], &extra, &[]),
             "cargo wob test bad -- 'two words' '$(x)' 'it'\\''s'"
+        );
+        let args = super::ProveArgs {
+            names: vec!["fix".into()],
+            ntfs: true,
+            before: Some("HEAD~2".into()),
+            times: 3,
+            jobs: 4,
+            vm: "win11-alt".into(),
+            extra: vec!["10".into(), "two words".into()],
+        };
+        assert_eq!(
+            super::rerun_prove("fix", &args),
+            "cargo wob prove fix --ntfs --before 'HEAD~2' --times 3 --vm win11-alt -- 10 'two words'"
         );
     }
 }
