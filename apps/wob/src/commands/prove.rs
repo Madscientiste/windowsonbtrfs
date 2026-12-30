@@ -12,7 +12,7 @@ use anyhow::{Context, Result, bail};
 
 use crate::{
     builds::{self, Build},
-    cli::ProveArgs,
+    cli::{self, ProveArgs},
     commands::test,
     event::Event,
     lanes::{self, Lane},
@@ -113,7 +113,8 @@ pub fn run(project: &Project, ui: &dyn Ui, args: &ProveArgs) -> Result<bool> {
         Ok(Some((test, side, run))) => {
             runs[test][side].push(run);
             if runs[test].iter().all(|side| side.len() == args.times) {
-                let report = Report::new(&tests[test].name, &runs[test]);
+                let mut report = Report::new(&tests[test].name, &runs[test]);
+                report.rerun = Some(cli::rerun_prove(&tests[test].name, args));
                 ui.emit(&Event::Verdict(&report));
                 proven += usize::from(report.verdict == Verdict::Proven);
             }
