@@ -51,17 +51,20 @@ public static class Busy {
                 }
             });
             reader.Start();
+            using (var cached = new FileStream(path, FileMode.Open, FileAccess.Read, (FileShare)7, 1))
             try {
                 int n;
                 for (int i = 0; i < 20; i++) {
-                    long at = (i + 1) * (1L << 20);
+                    long at = (1 + 3 * i) * Page; // near the start, which every scan reads
                     Need(SetFilePointerEx(direct, at, IntPtr.Zero, 0) && WriteFile(direct, sevens, Page, out n, IntPtr.Zero), "write without the cache");
                     Fill(data, at, 7);
+                    Same(cached, data, at);
                     Thread.Sleep(round % 5);
                     at += 2 * Page;
                     // FSCTL_SET_ZERO_DATA
                     Need(DeviceIoControl(direct, 0x980C8, new[] { at, at + Page }, 16, IntPtr.Zero, 0, out n, IntPtr.Zero), "zero a part");
                     Fill(data, at, 0);
+                    Same(cached, data, at);
                     Thread.Sleep(round % 5);
                 }
                 Need(SetFilePointerEx(direct, Size / 2, IntPtr.Zero, 0) && SetEndOfFile(direct), "shorten");
@@ -70,6 +73,14 @@ public static class Busy {
         var now = File.ReadAllBytes(path);
         if (now.Length != Size / 2) throw new Exception("the file has " + now.Length + " bytes");
         for (int k = 0; k < now.Length; k++) if (now[k] != data[k]) throw new Exception("wrong content at " + k + " in round " + round);
+    }
+
+    // At once: later, Windows may have dropped an old page by itself.
+    static void Same(FileStream file, byte[] data, long at) {
+        var now = new byte[Page];
+        file.Position = at;
+        file.Read(now, 0, Page);
+        for (int k = 0; k < Page; k++) if (now[k] != data[at + k]) throw new Exception("a program still reads old content at " + (at + k));
     }
 
     static void Fill(byte[] data, long at, byte value) { for (int k = 0; k < Page; k++) data[at + k] = value; }
