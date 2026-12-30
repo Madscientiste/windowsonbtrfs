@@ -1,8 +1,11 @@
 mod json;
 mod plain;
+mod record;
 mod rich;
 
 use std::io::{IsTerminal, stdout};
+
+pub use record::Recorder;
 
 use crate::event::Event;
 

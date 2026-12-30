@@ -1,3 +1,4 @@
+mod builds;
 mod cli;
 mod commands;
 mod event;
@@ -5,6 +6,7 @@ mod host;
 mod lanes;
 mod project;
 mod runner;
+mod source;
 mod stop;
 mod ui;
 

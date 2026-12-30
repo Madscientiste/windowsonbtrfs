@@ -33,11 +33,10 @@ The [usage guide](docs/guide.md#install) shows how to install Windows on btrfs i
    ```sh
    cargo wob build bootloader      # once: two of the quick tests need it
    cargo wob test --layer quick
-   cargo wob test NAME --vm win11-btrfs-my-fix    # on your own build
+   cargo wob test NAME --mine      # on the driver and boot loader of your files
    ```
 
-   `BUILD=my-fix tools/lab/update-driver.sh win11-btrfs` makes that virtual machine (VM), from a driver and a boot loader
-   that you built with the same `BUILD=my-fix` in front. Without `--vm`, a test uses an older build.
+   `--mine` builds both, and makes a virtual machine (VM) that has them. Without it, a test uses an older build.
 
 5. Write commit messages like `fix(driver): keep the messages about one disk in order`.
 6. Open a pull request and fill in its template. Say what you did not test. If there is an issue, name it on the first line.

@@ -60,6 +60,9 @@ pub struct TestArgs {
     /// VM to run it in
     #[arg(long, default_value = DEFAULT_VM)]
     pub vm: String,
+    /// Build the driver and the boot loader from your files, and run it on a copy of the VM with both
+    #[arg(long)]
+    pub mine: bool,
     /// More arguments for the test itself
     #[arg(last = true)]
     pub extra: Vec<String>,
@@ -76,6 +79,9 @@ pub struct TryArgs {
     /// VM to copy
     #[arg(long, default_value = DEFAULT_VM)]
     pub vm: String,
+    /// Build the driver and the boot loader from your files, and use a VM with both
+    #[arg(long)]
+    pub mine: bool,
 }
 
 #[derive(Subcommand)]

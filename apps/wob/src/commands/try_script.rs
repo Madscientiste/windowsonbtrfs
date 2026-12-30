@@ -3,7 +3,9 @@ use std::{fs, io, path::Path};
 use anyhow::{Context, Result};
 use tempfile::TempDir;
 
-use crate::{cli::TryArgs, event::Event, lanes::Lane, project::Project, runner::Script, ui::Ui};
+use crate::{
+    builds, cli::TryArgs, event::Event, lanes::Lane, project::Project, runner::Script, ui::Ui,
+};
 
 /// Keeps what the script prints, and still fails when the script fails.
 const WRAPPER: &str = r#"param([string]$Out)
@@ -14,13 +16,20 @@ catch { "error: $_" | Out-File -Append -Encoding utf8 $file; throw }
 "#;
 
 pub fn run(project: &Project, ui: &dyn Ui, args: &TryArgs) -> Result<bool> {
-    project.check_vm(&args.vm)?;
     let script = match (&args.command, &args.file) {
         (Some(command), _) => command.clone(),
         (None, Some(file)) => {
             fs::read_to_string(file).with_context(|| format!("can't read {}", file.display()))?
         }
         (None, None) => unreachable!("clap asks for one of them"),
+    };
+
+    let (name, _lock) = if args.mine {
+        let (name, lock) = builds::mine(project, ui, &args.vm)?;
+        (name, Some(lock))
+    } else {
+        project.check_vm(&args.vm)?;
+        (args.vm.clone(), None)
     };
 
     // Everything the VM writes goes in these two, and disappears with them. Only the disk can be in
@@ -37,11 +46,7 @@ pub fn run(project: &Project, ui: &dyn Ui, args: &TryArgs) -> Result<bool> {
     let mut vm = Script::new(
         "try",
         project.root.join("tools/lab/vm.sh"),
-        vec![
-            "run".into(),
-            args.vm.clone(),
-            job.to_string_lossy().into_owned(),
-        ],
+        vec!["run".into(), name, job.to_string_lossy().into_owned()],
     );
     vm.env.push(("RUN_DIR", run.to_string_lossy().into_owned()));
     vm.env
