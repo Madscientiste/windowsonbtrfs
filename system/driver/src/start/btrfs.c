@@ -5114,7 +5114,9 @@ exit:
 
     if (!NT_SUCCESS(Status)) {
         if (Vcb) {
+            begin_disk_write();
             unwatch_mount(Vcb);
+            end_disk_write();
 
             if (init_lookaside) {
                 ExDeletePagedLookasideList(&Vcb->tree_data_lookaside);
@@ -5168,9 +5170,7 @@ exit:
     } else {
         ExAcquireResourceExclusiveLite(&global_loading_lock, true);
         begin_disk_write();
-        if (Vcb->mounting_entry.Flink)
-            RemoveEntryList(&Vcb->mounting_entry);
-
+        unwatch_mount(Vcb);
         InsertTailList(&VcbList, &Vcb->list_entry);
 
         if (naps != sleep_count()) { // the check after sleep did not see this volume
