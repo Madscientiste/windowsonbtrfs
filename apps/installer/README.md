@@ -143,6 +143,7 @@ From a Linux, `sgdisk --load-backup=FILE /dev/DISK` does the same, without these
   wrong place in it, and this corrects it.
 - **`firmware.rs`:** builds the entry for the computer's boot list.
 - **[`screens/`](screens/README.md):** the pages a person sees on the stick.
+- **`licences.sh`:** collects the licence texts of what is on the stick, for its folder `wob/licences`.
 - **`build.sh`:** makes the stick. **`start.cmd`** is what the small Windows runs first.
 
 Files you can add to the stick's `wob` folder: `start.cmd` starts by itself, `unattend.xml` answers Windows'
