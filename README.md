@@ -61,8 +61,8 @@ in virtual machines. Some tests cut the power while Windows writes, then check t
 ## How to use
 
 For now, use it in a virtual machine on a Linux computer. It also runs on one real laptop since 29 December 2026, beside
-Linux and another Windows. Some apps, such as Windows Terminal, don't start yet: the [status page](docs/status.md) has the
-list. Don't install it on a computer that you need.
+Linux and another Windows. The [roadmap](docs/roadmap.md) says what works and what doesn't. Don't install it on a computer
+that you need.
 
 > [!WARNING]
 > We don't recommend converting an existing Windows from NTFS to btrfs. It mostly works, but it may cause unknown
