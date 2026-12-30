@@ -26,7 +26,8 @@ Then read only what your task needs:
 - **A script of your own** needs a build with a name, and the three commands of [Your builds](#the-shared-lab) below.
   `tools/lab/update-driver.sh` replaces the VM that the same `BUILD` made, and never another one. If you made other VMs
   from it, it stops and names them: remove those first.
-- **A fix gets a test** that fails without it. Say what you did not check.
+- **A fix gets a test** that fails without it. For a driver fix, `cargo wob prove TEST --ntfs` shows it. Say what you did
+  not check.
 - **Clean up:** `cargo wob test` removes the disks of a test when it ends, also when it fails. A script that you start
   yourself does not always do it, so check.
 

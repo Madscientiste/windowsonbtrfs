@@ -33,13 +33,20 @@ echo "$BUILD" >"$vm/build"; echo "OsName: Windows" >"$vm/os.txt"; echo vm >>"$LA
     (
         "tests/fix/test.sh",
         r#"mkdir -p "$RUN_DIR/vm"; touch "$RUN_DIR/vm/disk.qcow2" "$RUN_DIR/vm/serial.log"
-grep -q good "$LAB/vms/$1/btrfs.sys" || { echo "error: FAIL: the bug is there"; exit 1; }"#,
+grep -q good "$LAB/vms/$1/btrfs.sys" || {
+    [ ! -e "$LAB/trouble" ] || install -D "$LAB/trouble" "$RUN_DIR/$(cat "$LAB/trouble-in")"
+    echo "error: FAIL: the bug is there"; exit 1; }"#,
     ),
     (
         "tests/other/test.sh",
         r#"[ -z "$INSIDE" ] || "$WOB" test fix --mine >/dev/null || true
 [ -d "$LAB/vms/$1" ] || { echo "error: FAIL: the VM went away during the test"; exit 1; }"#,
     ),
+];
+
+#[rustfmt::skip]
+const COMMIT: &[&str] = &[
+    "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "--allow-empty", "-qm", "one",
 ];
 
 struct Repository(tempfile::TempDir);
@@ -66,8 +73,7 @@ impl Repository {
         new.write(".lab/vms/win11-btrfs/btrfs.sys", "bad\n");
         new.git(&["init", "-q"]);
         new.git(&["add", "."]);
-        let who = ["-c", "user.name=t", "-c", "user.email=t@example.com"];
-        new.git(&[&who[..], &["commit", "-qm", "first"]].concat());
+        new.git(COMMIT);
         new.git(&["update-ref", "refs/remotes/origin/main", "HEAD"]);
         new
     }
@@ -255,6 +261,69 @@ fn only_the_last_four_vms_stay() {
         .count();
     // Two are the lab's own. The last round made one after the cleaning.
     assert_eq!(vms, 2 + 5);
+}
+
+#[test]
+fn a_fix_is_proven_and_what_exists_is_used_again() {
+    let repository = Repository::new();
+    let (code, text) = repository.wob(&["prove", "fix"]);
+    assert_eq!(code, Some(2), "{text}");
+    assert!(text.contains("nothing to prove"), "{text}");
+
+    repository.write("system/driver/driver.c", "good\n");
+    let (code, text) = repository.wob(&["prove", "fix", "--ntfs", "--times", "2"]);
+    assert_eq!(code, Some(0), "{text}");
+    assert!(text.contains(r#"fix: proven. before: failed 2 of 2: "FAIL: the bug is there", now: passed 2 of 2, on NTFS: passed 2 of 2"#), "{text}");
+    assert_eq!(repository.made(), "driver driver loader vm vm");
+
+    let (code, text) = repository.wob(&["prove", "fix", "other"]);
+    assert_eq!(code, Some(1), "{text}");
+    assert!(text.contains("other: PROVES NOTHING"), "{text}");
+    assert!(text.contains("1 of 2 proven"), "{text}");
+    assert_eq!(repository.made(), "");
+}
+
+#[test]
+fn a_fix_that_does_not_work_is_told_to_programs() {
+    let repository = Repository::new();
+    repository.write("system/driver/driver.c", "still bad\n");
+    let (code, text) = repository.wob(&["prove", "fix", "--json"]);
+    assert_eq!(code, Some(1), "{text}");
+    let verdict = text
+        .lines()
+        .find(|line| line.contains(r#""event":"verdict""#));
+    let verdict: serde_json::Value = serde_json::from_str(verdict.unwrap()).unwrap();
+    assert_eq!(verdict["verdict"], "still_fails");
+    assert_eq!(verdict["now"]["reason"], "FAIL: the bug is there");
+    assert!(Path::new(verdict["now"]["log"].as_str().unwrap()).is_file());
+}
+
+/// The test fails in the same way, but its logs tell of trouble that no driver made.
+#[test]
+fn trouble_in_any_log_of_a_run_is_no_proof() {
+    for (file, trouble) in [
+        (
+            "vm.log",
+            "error: QEMU exit 137 (124 means the run timed out)",
+        ),
+        ("cut-1/check.txt", "error: QEMU did not show the partition"),
+        ("cut-1/linux.txt", "error: QEMU exit 137"),
+        ("cut-1/linux.txt", "error: QEMU exit 124"),
+        ("check.txt", "check-disk.sh: line 47: 4242 Killed btrfs"),
+        ("result-cut-1.txt", "the cut itself failed, see lost.txt"),
+    ] {
+        let repository = Repository::new();
+        repository.write("system/driver/driver.c", "good\n");
+        repository.write(".lab/trouble", &format!("{trouble}\n"));
+        repository.write(".lab/trouble-in", file);
+        let (code, text) = repository.wob(&["prove", "fix"]);
+        assert_eq!(code, Some(1), "{text}");
+        assert!(text.contains("fix: UNCLEAR"), "{text}");
+        assert!(
+            text.contains(trouble.trim_start_matches("error: ")),
+            "{text}"
+        );
+    }
 }
 
 #[test]

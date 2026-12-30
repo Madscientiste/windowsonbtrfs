@@ -10,9 +10,16 @@ cargo wob test --layer quick    # the tests without a VM, in seconds
 cargo wob test power-cut        # run one
 cargo wob test power-cut -- 10  # with 10 power cuts
 cargo wob test power-cut --mine # on the driver and boot loader of your files
+cargo wob prove defender --ntfs # show that a driver fix works
 cargo wob try -c 'Get-Volume'   # run a line of PowerShell in a throwaway Windows
 cargo wob vm list
 ```
+
+**A driver fix:** `wob prove TEST...` runs tests on the old driver and on yours, side by side. The old one is from the
+commit where your branch left `origin/main`. A test is proven when it fails on the old driver and passes on yours, and
+on NTFS too with `--ntfs`. When it passes on both, it "proves nothing". A run that ends without a clear answer, such as
+at the time limit of the VM, is "unclear". A full disk can pause the VM. A test that then stops the VM itself still says
+FAIL. For a bug that comes at random, `--times 5` runs each test 5 times on each side.
 
 **When 4 VMs run already:** a test waits for its turn, because more VMs at once make tests fail for no real reason. VMs
 that were started without `wob` count too. The first in line gets the next free place.

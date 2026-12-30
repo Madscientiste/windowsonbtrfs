@@ -120,7 +120,7 @@ fn run_one(project: &Project, ui: &dyn Ui, test: &Test, vm: &str, args: &TestArg
     script(project, test, vm, &args.extra).run(project, ui)
 }
 
-fn script(project: &Project, test: &Test, vm: &str, extra: &[String]) -> Script {
+pub fn script(project: &Project, test: &Test, vm: &str, extra: &[String]) -> Script {
     let (script, mut args) = match test.own_script() {
         Some(script) => (script, fill_in(&test.about.args, vm)),
         None => {

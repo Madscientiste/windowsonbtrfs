@@ -4,7 +4,10 @@ use console::{Term, style, truncate_str};
 use indicatif::{ProgressBar, ProgressStyle};
 
 use super::{Ui, duration};
-use crate::event::{Event, Status};
+use crate::{
+    event::{Event, Status},
+    verdict::Verdict,
+};
 
 const FRAMES: &[&str] = &["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏", " "];
 const TAIL: usize = 6;
@@ -123,6 +126,10 @@ impl Ui for Rich {
                 );
             }
             Event::Result { text } => println!("\n{text}"),
+            Event::Verdict(report) => {
+                let proven = report.verdict == Verdict::Proven;
+                println!("{} {}", mark(proven), report.lines().join("\n   "));
+            }
             Event::Summary { ok, message } => println!("\n{} {}", mark(*ok), style(message).bold()),
             Event::Error { message } => eprintln!("{} {message}", style("no").red().bold()),
         }

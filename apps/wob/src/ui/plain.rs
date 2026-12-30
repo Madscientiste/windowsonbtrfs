@@ -33,6 +33,7 @@ impl Ui for Plain {
             Event::Group { name, summary } => println!("{name}: {summary}"),
             Event::Skipped { task, reason } => println!("{task}: skipped, {reason}"),
             Event::Result { text } => println!("\n{text}"),
+            Event::Verdict(report) => println!("{}", report.lines().join("\n")),
             Event::Summary { message, .. } => println!("{message}"),
             Event::Error { message } => eprintln!("error: {message}"),
         }
