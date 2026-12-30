@@ -209,11 +209,12 @@ A shrink can take minutes, because it moves files first.
 ## Use Secure Boot
 
 Secure Boot is a setting of the computer. It only lets signed programs start. My driver is not signed by
-Microsoft, so two things are needed:
+Microsoft, so two things are needed. **[The recipe](../system/driver/policy/README.md) makes both, step by step.**
 
 - **Your own keys,** which sign the boot loader. The computer must trust them. The first one is called the
   platform key.
-- **A policy file,** signed with the platform key. It tells Microsoft's loader to trust the driver.
+- **A policy file,** signed with the platform key. It tells Microsoft's loader to trust the driver. Each person makes
+  their own.
 
 The order matters:
 
@@ -222,10 +223,11 @@ The order matters:
 3. Turn it **on** before Windows starts for the first time. Windows decides at that start whether it accepts
    the policy.
 
-In the lab, one command does all of this. First install `xxd`, which often comes with the editor Vim.
-Without it, the command stops, and the error does not say why.
+In the lab, two commands do all of this. The first one makes the policy's first half in the VM `win11`, once. Install
+`xxd` before, which often comes with the editor Vim. Without it, the second command stops, and the error does not say why.
 
 ```sh
+tools/lab/policy-template.sh win11
 SECURE_BOOT=1 tests/install/test.sh win11-btrfs-sb
 ```
 

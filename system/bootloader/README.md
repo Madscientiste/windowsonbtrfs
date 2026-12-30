@@ -20,7 +20,7 @@ Windows itself, without those four things. It also does so in three other cases:
 
 - Microsoft's loader comes back with an error.
 - The snapshot was hibernated. Its old session must not come back on a disk that changed.
-- Secure Boot is on, and the [driver policy](../driver/policy/make.sh) is missing from the boot partition.
+- Secure Boot is on, and the [driver policy](../driver/policy/README.md) is missing from the boot partition.
   Microsoft's loader would then refuse my driver.
 
 **What this does not catch:** Microsoft's loader can stop on its own error screen, and then it never comes back.

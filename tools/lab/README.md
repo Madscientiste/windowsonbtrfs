@@ -97,6 +97,8 @@ With `BUILD=NAME`, give it `win11-btrfs-NAME`, and put the same `BUILD=NAME` in 
   and refuses to start Windows when one fails. It trusts Microsoft's root for Windows and the lab's test
   certificate for my driver. [../../docs/loader-signatures.md](../../docs/loader-signatures.md) says what this
   protects and what it does not.
+- **The driver policy:** `tools/lab/policy-template.sh win11` makes its first half, once, from an example inside that
+  Windows. `tests/install` needs it with `SECURE_BOOT=1`. [The recipe](../../system/driver/policy/README.md) explains it.
 - **Test mode:** with Secure Boot on, Quibble only passes a short list of harmless options from
   `freeldr.ini` to Windows. `TESTSIGNING` is not on it.
 - **`BUILD=NAME`:** `tools/lab/update-bootloader.sh` and `tools/lab/secure-boot.sh` then take the loader that
