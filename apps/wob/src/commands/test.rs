@@ -28,22 +28,55 @@ enum Shown {
 
 pub fn run(project: &Project, ui: &dyn Ui, args: &TestArgs) -> Result<bool> {
     let all = project.tests()?;
-    if args.names.is_empty() && args.layer.is_none() {
+    if args.names.is_empty() && args.layer.is_empty() {
         list(ui, &all);
         return Ok(true);
     }
-    let tests = choose(ui, &all, args)?;
+    if args.jobs > 1 && args.layer.contains(&Layer::Speed) {
+        bail!("a benchmark runs alone, so leave out --jobs");
+    }
+    let named = choose(&all, args)?;
     let (vm, _lock) = choose_vm(project, ui, args)?;
-    let shown = if args.jobs > 1 {
-        side_by_side(project, ui, &tests, &vm, args)?
-    } else {
-        let run = |test: &&Test| run_one(project, ui, test, &vm, args);
-        tests.iter().map(run).collect::<Result<_>>()?
-    };
-    Ok(tell(ui, &tests, &shown))
+    if !named.is_empty() {
+        return run_all(project, ui, &named, &vm, args, "");
+    }
+    let mut layers = args.layer.clone();
+    layers.sort();
+    layers.dedup();
+    let mut ok = true;
+    for layer in layers {
+        let name = format!("{layer:?}").to_lowercase();
+        if !ok && !args.keep_going {
+            ui.emit(&Event::Skipped {
+                task: &name,
+                reason: "a layer before it failed. --keep-going runs it too",
+            });
+            continue;
+        }
+        let tests = of_layer(ui, &all, layer);
+        ok &= run_all(project, ui, &tests, &vm, args, &format!("{name}: "))?;
+    }
+    Ok(ok)
 }
 
-fn choose<'a>(ui: &dyn Ui, all: &'a [Test], args: &TestArgs) -> Result<Vec<&'a Test>> {
+fn run_all(
+    project: &Project,
+    ui: &dyn Ui,
+    tests: &[&Test],
+    vm: &str,
+    args: &TestArgs,
+    title: &str,
+) -> Result<bool> {
+    let shown = if args.jobs > 1 {
+        side_by_side(project, ui, tests, vm, args)?
+    } else {
+        let run = |test: &&Test| run_one(project, ui, test, vm, args);
+        tests.iter().map(run).collect::<Result<_>>()?
+    };
+    Ok(tell(ui, tests, &shown, title))
+}
+
+fn choose<'a>(all: &'a [Test], args: &TestArgs) -> Result<Vec<&'a Test>> {
     let mut tests = Vec::new();
     for name in &args.names {
         let Some(test) = all.iter().find(|test| test.name == *name) else {
@@ -61,10 +94,15 @@ fn choose<'a>(ui: &dyn Ui, all: &'a [Test], args: &TestArgs) -> Result<Vec<&'a T
             tests.len()
         );
     }
-    for test in all
-        .iter()
-        .filter(|test| Some(test.about.layer) == args.layer)
-    {
+    if args.jobs > 1 && tests.iter().any(|test| test.about.layer == Layer::Speed) {
+        bail!("a benchmark runs alone, so leave out --jobs");
+    }
+    Ok(tests)
+}
+
+fn of_layer<'a>(ui: &dyn Ui, all: &'a [Test], layer: Layer) -> Vec<&'a Test> {
+    let mut tests = Vec::new();
+    for test in all.iter().filter(|test| test.about.layer == layer) {
         match &test.about.needs {
             None => tests.push(test),
             Some(needs) => ui.emit(&Event::Skipped {
@@ -73,10 +111,7 @@ fn choose<'a>(ui: &dyn Ui, all: &'a [Test], args: &TestArgs) -> Result<Vec<&'a T
             }),
         }
     }
-    if args.jobs > 1 && tests.iter().any(|test| test.about.layer == Layer::Speed) {
-        bail!("a benchmark runs alone, so leave out --jobs");
-    }
-    Ok(tests)
+    tests
 }
 
 /// The VM of the tests, and the lock that keeps it.
@@ -143,13 +178,13 @@ fn side_by_side(
 }
 
 /// Returns whether every test passed at its first try.
-fn tell(ui: &dyn Ui, tests: &[&Test], shown: &[Shown]) -> bool {
+fn tell(ui: &dyn Ui, tests: &[&Test], shown: &[Shown], title: &str) -> bool {
     let names = |wanted: Shown| -> Vec<&str> {
         let pairs = tests.iter().zip(shown);
         let pairs = pairs.filter(|(_, shown)| **shown == wanted);
         pairs.map(|(test, _)| test.name.as_str()).collect()
     };
-    let mut message = format!("{} passed", names(Shown::Passed).len());
+    let mut message = format!("{title}{} passed", names(Shown::Passed).len());
     for (what, names) in [
         ("failed", names(Shown::Failed)),
         ("passed only at the second try", names(Shown::SecondTry)),
@@ -159,7 +194,7 @@ fn tell(ui: &dyn Ui, tests: &[&Test], shown: &[Shown]) -> bool {
         }
     }
     let ok = shown.iter().all(|shown| *shown == Shown::Passed);
-    if tests.len() > 1 || shown.contains(&Shown::SecondTry) {
+    if !title.is_empty() || tests.len() > 1 || shown.contains(&Shown::SecondTry) {
         ui.emit(&Event::Summary {
             ok,
             message: &message,

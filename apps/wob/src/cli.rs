@@ -59,9 +59,12 @@ pub enum Part {
 pub struct TestArgs {
     /// Names of the tests
     pub names: Vec<String>,
-    /// Run all the tests of one layer
-    #[arg(long, conflicts_with_all = ["names", "extra"])]
-    pub layer: Option<Layer>,
+    /// Run all the tests of a layer, or of more, such as quick,features. The quickest layer goes first
+    #[arg(long, value_delimiter = ',', conflicts_with_all = ["names", "extra"])]
+    pub layer: Vec<Layer>,
+    /// Go on with the next layer after a failure
+    #[arg(long, requires = "layer")]
+    pub keep_going: bool,
     /// VM to run it in
     #[arg(long, default_value = DEFAULT_VM)]
     pub vm: String,

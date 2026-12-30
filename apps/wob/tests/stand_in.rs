@@ -446,6 +446,29 @@ fn tests_that_run_side_by_side_are_all_told() {
 }
 
 #[test]
+fn a_layer_only_starts_when_the_one_below_passed() {
+    let repository = Repository::new();
+    repository.write("system/driver/driver.c", "good\n");
+    passes_at(&repository, "last", 1);
+    let layers = ["test", "--layer", "damage,features", "--mine", "--once"];
+    let (code, text) = repository.wob(&layers);
+    assert_eq!(code, Some(0), "{text}");
+    let order = text.find("features: 2 passed").unwrap();
+    assert!(order < text.find("damage: 1 passed").unwrap(), "{text}");
+
+    let layers = ["test", "--layer", "damage,features", "--once"];
+    let (code, text) = repository.wob(&layers);
+    assert_eq!(code, Some(1), "{text}");
+    assert!(text.contains("features: 1 passed, 1 failed: fix"), "{text}");
+    assert!(text.contains("damage: skipped"), "{text}");
+    assert!(!text.contains("test last"), "{text}");
+
+    let (code, text) = repository.wob(&[&layers[..], &["--keep-going"]].concat());
+    assert_eq!(code, Some(1), "{text}");
+    assert!(text.contains("damage: 1 passed"), "{text}");
+}
+
+#[test]
 fn a_fail_line_of_a_job_fails_the_test() {
     let repository = Repository::new();
     let about = "summary = \"A test\"\nlayer = \"features\"\n";
