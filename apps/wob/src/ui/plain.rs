@@ -1,20 +1,22 @@
 use std::{
     collections::HashMap,
     fmt::Write as _,
-    io::{Write, stdout},
+    io::{IsTerminal, Write, stdout},
     sync::Mutex,
 };
 
-use super::{Ui, theme::duration};
-use crate::{
-    commands::status::{RunState, StatusReport},
-    event::{Event, Status},
+use super::{
+    Ui,
+    theme::{duration, sanitize},
 };
+use crate::event::{Event, Status};
 
-/// Compact text without colours or movement, for logs and pipes.
+type Pending = (String, Option<String>, Vec<String>);
+
+/// Compact text without colours or movement, for logs, pipes, and `TERM=dumb`.
 #[derive(Default)]
 pub struct Plain {
-    tasks: Mutex<HashMap<String, (String, Vec<String>)>>,
+    tasks: Mutex<HashMap<String, Pending>>,
 }
 
 impl Plain {
@@ -24,19 +26,30 @@ impl Plain {
         let _ = out.flush();
     }
 
+    fn clean(text: &str) -> String {
+        if stdout().is_terminal() {
+            sanitize(text)
+        } else {
+            text.to_owned()
+        }
+    }
+
     fn dump_pending(&self) {
         let pending: Vec<_> = self.tasks.lock().unwrap().drain().collect();
         if pending.is_empty() {
             return;
         }
         let mut block = String::new();
-        for (task, (log, lines)) in pending {
+        for (log, (task, rerun, lines)) in pending {
             let _ = writeln!(block, "{task}: interrupted");
             for line in lines {
                 let _ = writeln!(block, "  {line}");
             }
             if !log.is_empty() {
                 let _ = writeln!(block, "  log: {log}");
+            }
+            if let Some(cmd) = rerun {
+                let _ = writeln!(block, "  again: {cmd}");
             }
         }
         Self::write_stdout(&block);
@@ -52,22 +65,25 @@ impl Drop for Plain {
 impl Ui for Plain {
     fn emit(&self, event: &Event) {
         match event {
-            Event::Started { task, log } => {
-                self.tasks
-                    .lock()
-                    .unwrap()
-                    .insert((*task).to_owned(), ((*log).to_owned(), Vec::new()));
+            Event::Started { task, log, rerun } => {
+                let key = if log.is_empty() { *task } else { *log };
+                self.tasks.lock().unwrap().insert(
+                    key.to_owned(),
+                    ((*task).to_owned(), rerun.map(str::to_owned), Vec::new()),
+                );
                 Self::write_stdout(&format!("{task}: started (log: {log})\n"));
             }
-            Event::Output { task, line } => {
+            Event::Output { task, log, line } => {
+                let line = Self::clean(line);
                 if !line.trim().is_empty() {
+                    let key = if log.is_empty() { *task } else { *log };
                     self.tasks
                         .lock()
                         .unwrap()
-                        .entry((*task).to_owned())
-                        .or_default()
-                        .1
-                        .push((*line).to_owned());
+                        .entry(key.to_owned())
+                        .or_insert_with(|| ((*task).to_owned(), None, Vec::new()))
+                        .2
+                        .push(line);
                 }
             }
             Event::Finished {
@@ -77,12 +93,13 @@ impl Ui for Plain {
                 log,
                 rerun,
             } => {
+                let key = if log.is_empty() { *task } else { *log };
                 let lines = self
                     .tasks
                     .lock()
                     .unwrap()
-                    .remove(*task)
-                    .map_or_default(|(_, lines)| lines);
+                    .remove(key)
+                    .map_or_default(|p| p.2);
                 let time = duration(*seconds);
                 let mut block = String::new();
                 if *ok {
@@ -108,7 +125,7 @@ impl Ui for Plain {
                     Status::Warning => "warning",
                     Status::Failed => "FAILED",
                 };
-                let mut block = format!("{:<8} {:<16} {}\n", word, check.name, check.detail);
+                let mut block = format!("{word:<8} {:<16} {}\n", check.name, check.detail);
                 if let Some(fix) = &check.fix {
                     let _ = writeln!(block, "{:<8} fix: {fix}", "");
                 }
@@ -121,17 +138,24 @@ impl Ui for Plain {
             Event::Skipped { task, reason } => {
                 Self::write_stdout(&format!("{task}: skipped, {reason}\n"))
             }
-            Event::Result { text } => Self::write_stdout(&format!("\n{text}\n")),
+            Event::Result { text } => {
+                let body: Vec<_> = text.lines().map(Self::clean).collect();
+                Self::write_stdout(&format!("\n{}\n", body.join("\n")));
+            }
             Event::Verdict(report) => {
                 Self::write_stdout(&format!("{}\n", report.lines().join("\n")))
             }
-            Event::Status(report) => {
-                Self::write_stdout(&format!("{}\n", status_lines(report).join("\n")))
-            }
-            Event::Summary { ok, message } => {
-                let word = if *ok { "PASS" } else { "FAIL" };
-                Self::write_stdout(&format!("{word}  {message}\n"));
-            }
+            Event::Status(r) => Self::write_stdout(&format!(
+                "lanes: {} of {} used, {} waiting, {} runs\n",
+                r.lanes_used,
+                r.lanes_limit,
+                r.waiting.len(),
+                r.runs.len()
+            )),
+            Event::Summary { ok, message } => Self::write_stdout(&format!(
+                "{}  {message}\n",
+                if *ok { "PASS" } else { "FAIL" }
+            )),
             Event::Hint { text } => Self::write_stdout(&format!("next: {text}\n")),
             Event::Error { message } => {
                 self.dump_pending();
@@ -139,23 +163,4 @@ impl Ui for Plain {
             }
         }
     }
-}
-
-pub fn status_lines(status: &StatusReport) -> Vec<String> {
-    let mut lines = vec![format!(
-        "lanes: {} of {} used, {} waiting",
-        status.lanes_used,
-        status.lanes_limit,
-        status.waiting.len()
-    )];
-    for run in &status.runs {
-        let word = match run.state {
-            RunState::Pass => "PASS",
-            RunState::Fail => "FAIL",
-            RunState::Running => "LIVE",
-            RunState::Unknown => "UNKNOWN",
-        };
-        lines.push(format!("  {word}  {}", run.task));
-    }
-    lines
 }

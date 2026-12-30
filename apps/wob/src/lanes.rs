@@ -38,13 +38,33 @@ pub struct Snapshot {
 }
 
 fn locked_pid(path: &Path) -> Option<u32> {
-    File::open(path).ok()?.try_lock().is_err().then(|| {
-        fs::read_to_string(path)
-            .unwrap_or_default()
-            .trim()
-            .parse()
-            .unwrap_or(0)
-    })
+    let locked = File::open(path).ok()?.try_lock().is_err();
+    let text = fs::read_to_string(path).unwrap_or_default();
+    locked.then(|| text.trim().parse().unwrap_or(0))
+}
+
+fn wait_files(locks: &Path) -> impl Iterator<Item = PathBuf> {
+    fs::read_dir(locks)
+        .ok()
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(|e| {
+            e.file_name()
+                .to_str()?
+                .starts_with("wait-")
+                .then(|| e.path())
+        })
+}
+
+fn vm_system() -> Option<System> {
+    if std::env::var_os("WOB_COUNT_VMS").is_some_and(|c| c == "0") {
+        return None;
+    }
+    let mut s = System::new().ok()?;
+    let k = ProcessRefreshKind::nothing().with_cmd(UpdateKind::Always);
+    s.refresh_processes_specifics(ProcessesToUpdate::All, true, k);
+    Some(s)
 }
 
 /// Inspects active lanes, unmanaged lab VMs, and queued processes without creating or editing files.
@@ -53,30 +73,8 @@ pub fn inspect(project: &Project) -> Result<Snapshot> {
     let held: Vec<u32> = (1..=LIMIT)
         .filter_map(|n| locked_pid(&locks.join(format!("lane-{n}"))))
         .collect();
-    let waiting_pids: Vec<u32> = fs::read_dir(&locks)
-        .ok()
-        .into_iter()
-        .flatten()
-        .flatten()
-        .filter(|e| {
-            e.file_name()
-                .to_str()
-                .is_some_and(|n| n.starts_with("wait-"))
-        })
-        .filter_map(|e| locked_pid(&e.path()))
-        .collect();
-    let skip_vms = std::env::var_os("WOB_COUNT_VMS").is_some_and(|count| count == "0");
-    let system = (!skip_vms)
-        .then(System::new)
-        .and_then(Result::ok)
-        .map(|mut s| {
-            s.refresh_processes_specifics(
-                ProcessesToUpdate::All,
-                true,
-                ProcessRefreshKind::nothing().with_cmd(UpdateKind::Always),
-            );
-            s
-        });
+    let waiting_pids: Vec<u32> = wait_files(&locks).filter_map(|p| locked_pid(&p)).collect();
+    let system = vm_system();
     let slot_for = |pid: u32| Slot {
         task: system
             .as_ref()
@@ -108,31 +106,27 @@ pub fn inspect(project: &Project) -> Result<Snapshot> {
 }
 
 fn describe_pid(system: &System, pid: u32) -> Option<String> {
-    let words: Vec<_> = system
-        .process(Pid::from_u32(pid))?
-        .cmd()
-        .iter()
-        .map(|w| w.to_string_lossy())
-        .collect();
-    let (first, rest) = words.split_first()?;
+    let cmd = system.process(Pid::from_u32(pid))?.cmd();
+    let (first, rest) = cmd.split_first()?;
+    let first = first.to_string_lossy();
     let name = Path::new(first.as_ref())
         .file_name()
         .and_then(|n| n.to_str())
-        .unwrap_or(first);
-    Some(if rest.is_empty() {
-        name.to_owned()
+        .unwrap_or(&first);
+    if rest.is_empty() {
+        Some(name.to_owned())
     } else {
-        format!("{name} {}", rest.join(" "))
-    })
+        let args: Vec<_> = rest.iter().map(|w| w.to_string_lossy()).collect();
+        Some(format!("{name} {}", args.join(" ")))
+    }
 }
 
 #[cfg(unix)]
 fn owner_of(pid: u32) -> String {
-    use std::os::unix::fs::MetadataExt;
     let Ok(meta) = fs::metadata(format!("/proc/{pid}")) else {
         return String::new();
     };
-    let uid = meta.uid().to_string();
+    let uid = std::os::unix::fs::MetadataExt::uid(&meta).to_string();
     fs::read_to_string("/etc/passwd")
         .ok()
         .and_then(|p| {
@@ -178,6 +172,15 @@ impl Drop for WaitMark {
     }
 }
 
+/// Removes unlocked `wait-*` files left behind when a waiting process was killed with SIGKILL.
+fn sweep_dead_waiters(locks: &Path) {
+    for path in wait_files(locks) {
+        if File::open(&path).is_ok_and(|f| f.try_lock().is_ok()) {
+            let _ = fs::remove_file(path);
+        }
+    }
+}
+
 /// A place for one VM, free again when this is dropped.
 pub struct Lane {
     _lock: File,
@@ -194,6 +197,7 @@ impl Lane {
 
     fn wait_in(locks: &Path, ui: &dyn Ui, vms: fn() -> Result<Vec<Vec<u32>>>) -> Result<Self> {
         fs::create_dir_all(locks)?;
+        sweep_dead_waiters(locks);
         let queue = File::create(locks.join("queue"))?;
         let mut first = false;
         let mut _wait_mark = None;
@@ -278,30 +282,26 @@ struct LabVm {
 }
 
 fn scan_lab_vms(system: &System) -> Vec<LabVm> {
-    let parent = |pid: Pid| system.process(pid).and_then(|process| process.parent());
+    let parent = |pid: Pid| system.process(pid).and_then(|p| p.parent());
     system
         .processes()
         .values()
-        .filter(|process| process.thread_kind().is_none())
-        .filter_map(|process| {
-            let words: Vec<_> = process
-                .cmd()
-                .iter()
-                .map(|word| word.to_string_lossy())
-                .collect();
-            if !is_lab_vm(&words) {
+        .filter(|p| p.thread_kind().is_none())
+        .filter_map(|p| {
+            let w: Vec<_> = p.cmd().iter().map(|s| s.to_string_lossy()).collect();
+            if !is_lab_vm(&w) {
                 return None;
             }
-            let name = words
+            let name = w
                 .windows(2)
-                .find(|pair| pair[0] == "-name")
-                .map_or("lab VM", |pair| pair[1].as_ref())
+                .find(|x| x[0] == "-name")
+                .map_or("lab VM", |x| x[1].as_ref())
                 .to_owned();
-            let ancestors = std::iter::successors(process.parent(), |pid| parent(*pid))
+            let ancestors = std::iter::successors(p.parent(), |pid| parent(*pid))
                 .map(Pid::as_u32)
                 .collect();
             Some(LabVm {
-                pid: process.pid().as_u32(),
+                pid: p.pid().as_u32(),
                 name,
                 ancestors,
             })
@@ -310,18 +310,15 @@ fn scan_lab_vms(system: &System) -> Vec<LabVm> {
 }
 
 fn vm_owners() -> Result<Vec<Vec<u32>>> {
-    // For the tests of `wob` itself: they start no VM, and would wait for real ones.
-    if std::env::var_os("WOB_COUNT_VMS").is_some_and(|count| count == "0") {
+    if std::env::var_os("WOB_COUNT_VMS").is_some_and(|c| c == "0") {
         return Ok(Vec::new());
     }
-    let Ok(mut system) = System::new() else {
+    let Some(system) = vm_system() else {
         bail!("can't count the running VMs");
     };
-    let commands = ProcessRefreshKind::nothing().with_cmd(UpdateKind::Always);
-    system.refresh_processes_specifics(ProcessesToUpdate::All, true, commands);
     Ok(scan_lab_vms(&system)
         .into_iter()
-        .map(|vm| vm.ancestors)
+        .map(|v| v.ancestors)
         .collect())
 }
 
@@ -486,17 +483,20 @@ mod tests {
             lab: dir.path().join(".lab"),
         };
         let locks = project.lab.join("locks");
+        fs::create_dir_all(&locks).unwrap();
+        let stale = locks.join("wait-99999-0");
+        fs::write(&stale, "99999").unwrap();
         let wait = || Lane::wait_in(&locks, &Quiet, || Ok(Vec::new())).unwrap();
         let mut held: Vec<_> = (0..LIMIT).map(|_| wait()).collect();
-        assert!(inspect(&project).unwrap().waiting.is_empty());
-        std::thread::scope(|scope| {
-            let queued = scope.spawn(wait);
+        assert!(!stale.exists() && inspect(&project).unwrap().waiting.is_empty());
+        std::thread::scope(|s| {
+            let q = s.spawn(wait);
             assert!((0..50).any(|_| {
                 sleep(Duration::from_millis(20));
                 inspect(&project).unwrap().waiting.len() == 1
             }));
             held.pop();
-            queued.join().unwrap();
+            q.join().unwrap();
         });
         assert!(inspect(&project).unwrap().waiting.is_empty());
     }
