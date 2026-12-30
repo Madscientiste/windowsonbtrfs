@@ -529,37 +529,35 @@ fn nothing_starts_on_a_full_computer() {
 #[test]
 fn status_reads_markers_locks_and_empty_limit_without_guessing() {
     let repo = Repository::new();
-    let mode = fs::Permissions::from_mode(0o755);
     repo.write(".lab/disk-limit", "120\n");
     repo.write(".lab/disk-used", "2048\n");
     repo.write(".lab/logs/1700000000-1-test-killed.log", "PASS ok\n");
     repo.write(".lab/logs/1700000001-2-test-live.log", "working\n");
     let locks = repo.path().join(".lab/locks");
     fs::create_dir_all(&locks).unwrap();
-    let _s = fs::File::create(locks.join("screen-2")).unwrap();
+    let (_s, _w) = (
+        fs::File::create(locks.join("screen-2")).unwrap(),
+        fs::File::create(locks.join("wait-99999-0")).unwrap(),
+    );
     _s.try_lock().unwrap();
-    let wp = locks.join("wait-99999-0");
-    let _w = fs::File::create(&wp).unwrap();
     _w.try_lock().unwrap();
-    fs::write(&wp, "99999").unwrap();
-    for (n, sh) in [
-        ("ok-err", "#!/usr/bin/env bash\necho 'error: ok'\n"),
-        ("qfail", "#!/usr/bin/env bash\necho 'nothing'\nexit 1\n"),
-    ] {
+    fs::write(locks.join("wait-99999-0"), "99999").unwrap();
+    let mode = fs::Permissions::from_mode(0o755);
+    for (n, sh) in [("ok-err", "echo 'error: ok'"), ("qfail", "echo x; exit 1")] {
         repo.write(
             &format!("tests/{n}/test.toml"),
             "summary=\"x\"\nlayer=\"quick\"\nargs=[]\n",
         );
-        repo.write(&format!("tests/{n}/test.sh"), sh);
-        fs::set_permissions(repo.path().join(format!("tests/{n}/test.sh")), mode.clone()).unwrap();
+        let p = format!("tests/{n}/test.sh");
+        repo.write(&p, &format!("#!/usr/bin/env bash\n{sh}\n"));
+        fs::set_permissions(repo.path().join(p), mode.clone()).unwrap();
     }
     assert_eq!(repo.wob(&["test", "ok-err"]).0, Some(0));
     assert_eq!(repo.wob(&["test", "qfail", "--once"]).0, Some(1));
-
     let (code, json) = repo.wob(&["status", "--json"]);
     assert_eq!(code, Some(0), "{json}");
     let v: serde_json::Value = serde_json::from_str(json.trim()).unwrap();
-    assert_eq!(v["disk"]["limit_gb"], 120);
+    assert_eq!(v["disk"]["limit_gb"].as_u64(), Some(120));
     assert_eq!(v["waiting"].as_array().unwrap().len(), 1);
     let runs = v["runs"].as_array().unwrap();
     let st = |t: &str| {
@@ -567,16 +565,21 @@ fn status_reads_markers_locks_and_empty_limit_without_guessing() {
             .find(|r| r["task"] == t)
             .and_then(|r| r["state"].as_str())
     };
-    assert_eq!(st("test ok-err"), Some("pass"), "{json}");
-    assert_eq!(st("test qfail"), Some("fail"), "{json}");
-    assert_eq!(st("test live"), Some("running"), "{json}");
-    assert_eq!(st("test killed"), Some("unknown"), "{json}");
-
+    assert_eq!(
+        [
+            st("test ok-err"),
+            st("test qfail"),
+            st("test live"),
+            st("test killed")
+        ],
+        [Some("pass"), Some("fail"), Some("running"), Some("unknown")],
+        "{json}"
+    );
     repo.write(".lab/disk-limit", " \n");
-    let (code, json) = repo.wob(&["status", "--json"]);
-    assert_eq!(code, Some(0), "{json}");
-    let v: serde_json::Value = serde_json::from_str(json.trim()).unwrap();
-    assert!(v["disk"]["limit_gb"].is_null());
+    let (_, j2) = repo.wob(&["status", "--json"]);
+    assert!(
+        serde_json::from_str::<serde_json::Value>(j2.trim()).unwrap()["disk"]["limit_gb"].is_null()
+    );
 }
 
 #[test]
@@ -603,7 +606,9 @@ fn ctrl_c_does_not_hide_a_failure_on_tty() {
         .unwrap();
     let text = String::from_utf8_lossy(&out.stdout);
     assert!(
-        text.contains("[FAIL]") && text.contains("real failure before stop"),
+        text.contains("[FAIL]  test slowfail")
+            && text.contains("real failure before stop")
+            && text.contains("again  cargo wob test slowfail"),
         "Ctrl+C hid the failure block: {text:?}"
     );
     assert!(
@@ -614,44 +619,48 @@ fn ctrl_c_does_not_hide_a_failure_on_tty() {
 
 #[test]
 fn piped_output_keeps_logs_benchmarks_errors_and_quoted_rerun() {
-    let repository = Repository::new();
+    let repo = Repository::new();
     let mode = fs::Permissions::from_mode(0o755);
-    repository.write(
-        "tests/bench/test.toml",
-        "summary = \"Speed\"\nlayer = \"speed\"\nargs = []\n",
-    );
-    repository.write(
-        "tests/bench/test.sh",
-        "#!/usr/bin/env bash\necho 'NTFS 100 MB/s'\n",
-    );
-    fs::set_permissions(repository.path().join("tests/bench/test.sh"), mode.clone()).unwrap();
-    let (code, text) = repository.wob(&["test", "bench"]);
+    for (n, layer, sh) in [
+        (
+            "bench",
+            "speed",
+            "#!/usr/bin/env bash\necho 'NTFS 100 MB/s'\n",
+        ),
+        (
+            "lost",
+            "quick",
+            "#!/usr/bin/env bash\nmkdir -p \"$RUN_DIR/vm\"\ntouch \"$RUN_DIR/vm/disk.qcow2\"\nchmod 555 \"$RUN_DIR/vm\"\necho 'FAIL: real reason'\nexit 1\n",
+        ),
+    ] {
+        repo.write(
+            &format!("tests/{n}/test.toml"),
+            &format!("summary=\"x\"\nlayer=\"{layer}\"\nargs=[]\n"),
+        );
+        repo.write(&format!("tests/{n}/test.sh"), sh);
+        fs::set_permissions(repo.path().join(format!("tests/{n}/test.sh")), mode.clone()).unwrap();
+    }
+    let (code, text) = repo.wob(&["test", "bench"]);
     assert_eq!(code, Some(0), "{text}");
     assert!(
         text.contains("test bench: started (log:") && text.contains("NTFS 100 MB/s"),
         "{text}"
     );
 
-    repository.write(
-        "tests/lost/test.toml",
-        "summary = \"Lost\"\nlayer = \"quick\"\nargs = []\n",
-    );
-    repository.write("tests/lost/test.sh", "#!/usr/bin/env bash\nmkdir -p \"$RUN_DIR/vm\"\ntouch \"$RUN_DIR/vm/disk.qcow2\"\nchmod 555 \"$RUN_DIR/vm\"\necho 'FAIL: real reason'\nexit 1\n");
-    fs::set_permissions(repository.path().join("tests/lost/test.sh"), mode).unwrap();
-    let (code, text) = repository.wob(&["test", "lost", "--once"]);
+    let (code, text) = repo.wob(&["test", "lost", "--once"]);
     assert_eq!(code, Some(2), "{text}");
     assert!(
-        text.contains("FAIL: real reason"),
-        "complaint lost on cleanup error: {text}"
+        text.contains("FAIL: real reason") && text.contains("again: cargo wob test lost"),
+        "{text}"
     );
-    for entry in fs::read_dir(repository.path().join(".lab/runs")).unwrap() {
-        let vm = entry.unwrap().path().join("vm");
-        if vm.is_dir() {
-            let _ = fs::set_permissions(vm, fs::Permissions::from_mode(0o755));
-        }
+    for e in fs::read_dir(repo.path().join(".lab/runs")).unwrap() {
+        let _ = fs::set_permissions(
+            e.unwrap().path().join("vm"),
+            fs::Permissions::from_mode(0o755),
+        );
     }
 
-    let (code, text) = repository.wob(&["test", "fix", "--once", "--", "two words", "$(x)"]);
+    let (code, text) = repo.wob(&["test", "fix", "--once", "--", "two words", "$(x)"]);
     assert_eq!(code, Some(1), "{text}");
     assert!(
         text.contains("again: cargo wob test fix -- 'two words' '$(x)'"),
@@ -661,30 +670,34 @@ fn piped_output_keeps_logs_benchmarks_errors_and_quoted_rerun() {
 
 #[test]
 fn tty_shows_output_without_stderr_and_falls_back_on_dumb_term() {
-    let repository = Repository::new();
-    let bin = env!("CARGO_BIN_EXE_wob");
-    let run = |term: &str, redir: &str| {
-        let cmd = format!("'{bin}' test other {redir}");
-        let out = Command::new("script")
-            .args(["-qec", &cmd, "/dev/null"])
-            .current_dir(repository.path())
-            .env("TERM", term)
-            .env("NO_COLOR", "1")
-            .output()
-            .unwrap();
-        assert!(out.status.success(), "{out:?}");
+    let repo = Repository::new();
+    repo.write(
+        "tests/col/test.toml",
+        "summary=\"x\"\nlayer=\"quick\"\nargs=[]\n",
+    );
+    let sh = "#!/usr/bin/env bash\nprintf '\\033[2JFAIL: bad\\007\\n'\nsleep 0.3\nexit 1\n";
+    repo.write("tests/col/test.sh", sh);
+    let mode = fs::Permissions::from_mode(0o755);
+    fs::set_permissions(repo.path().join("tests/col/test.sh"), mode).unwrap();
+    let run = |term, args| {
+        let cmd = format!("'{}' {args}", env!("CARGO_BIN_EXE_wob"));
+        let mut c = Command::new("script");
+        c.args(["-qec", &cmd, "/dev/null"]).current_dir(repo.path());
+        let out = c.env("TERM", term).env("NO_COLOR", "1").output().unwrap();
         String::from_utf8_lossy(&out.stdout).into_owned()
     };
-    let no_stderr = run("xterm-256color", "2>/dev/null");
+    let no_err = run("xterm-256color", "test other 2>/dev/null");
+    assert!(no_err.contains("[PASS]") && no_err.contains("test other"));
+    let args = "test col -- 10 'two  words' 'a much longer argument here'";
+    let live = run("xterm-256color", args);
     assert!(
-        no_stderr.contains("[PASS]") && no_stderr.contains("test other"),
-        "expected rich output on stdout with stderr=/dev/null: {no_stderr:?}"
+        live.contains("test col") && live.contains("                    0s"),
+        "{live:?}"
     );
-    let dumb = run("dumb", "");
-    assert!(
-        dumb.contains("test other: started (log:") && dumb.contains("test other: passed"),
-        "expected plain fallback on TERM=dumb: {dumb:?}"
-    );
+    assert!(live.contains(&format!("cargo wob {args}")), "{live:?}");
+    let dumb = run("dumb", "test col");
+    assert!(dumb.contains("test col: started (log:") && dumb.contains("FAIL: bad"));
+    assert!(!dumb.contains('\x1b') && !dumb.contains('\x07'), "{dumb:?}");
 }
 
 #[test]
@@ -697,8 +710,9 @@ fn piped_jobs_do_not_interleave_failure_blocks() {
             &format!("tests/{name}/test.toml"),
             "summary = \"Mix\"\nlayer = \"damage\"\nargs = []\n",
         );
+        // Barrier makes all 4 tests finish and flush 1500 lines at the same moment.
         let script = format!(
-            "#!/usr/bin/env bash\nfor n in $(seq 1 200); do echo \"TAG={name} line $n\"; done\nexit 1\n"
+            "#!/usr/bin/env bash\nseq -f 'TAG={name} line %.0f' 1500\ntouch \"$LAB/at-{name}\"\nwhile [ \"$(ls \"$LAB\"/at-* 2>/dev/null | wc -l)\" -lt 4 ]; do sleep 0.01; done\nexit 1\n"
         );
         repository.write(&format!("tests/{name}/test.sh"), &script);
         fs::set_permissions(
@@ -733,4 +747,46 @@ fn piped_jobs_do_not_interleave_failure_blocks() {
         }
     }
     assert_eq!(seen, 4, "expected 4 failure blocks in:\n{text}");
+}
+
+#[test]
+fn same_test_named_twice_does_not_mix_output() {
+    let repo = Repository::new();
+    repo.write(
+        "tests/dup/test.toml",
+        "summary=\"x\"\nlayer=\"damage\"\nargs=[]\n",
+    );
+    let sh = "#!/usr/bin/env bash\ntag=\"pid-$$\"\necho \"before $tag\"\nsleep 0.3\necho \"FAIL: $tag\"\nexit 1\n";
+    repo.write("tests/dup/test.sh", sh);
+    fs::set_permissions(
+        repo.path().join("tests/dup/test.sh"),
+        fs::Permissions::from_mode(0o755),
+    )
+    .unwrap();
+    let (code, text) = repo.wob(&["test", "dup", "dup", "--jobs", "2", "--once"]);
+    assert_eq!(code, Some(1), "{text}");
+    let mut blocks: Vec<Vec<&str>> = Vec::new();
+    for line in text.lines() {
+        if line.starts_with("test dup: FAILED") {
+            blocks.push(Vec::new());
+        } else if let Some(cur) = blocks.last_mut()
+            && (line.starts_with("  before ") || line.starts_with("  FAIL: "))
+        {
+            cur.push(line.trim());
+        }
+    }
+    assert_eq!(blocks.len(), 2, "expected 2 failure blocks:\n{text}");
+    for b in &blocks {
+        assert_eq!(b.len(), 2, "block mixed or missing lines: {b:?}\n{text}");
+        let tag = b[0].strip_prefix("before ").unwrap();
+        assert_eq!(
+            b[1],
+            format!("FAIL: {tag}"),
+            "block mixed two runs: {b:?}\n{text}"
+        );
+    }
+    assert_ne!(
+        blocks[0][0], blocks[1][0],
+        "expected two distinct runs:\n{text}"
+    );
 }

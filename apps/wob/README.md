@@ -14,6 +14,7 @@ cargo wob test power-cut -- 10  # with 10 power cuts
 cargo wob test power-cut --mine # on the driver and boot loader of your files
 cargo wob prove defender --ntfs # show that a driver fix works
 cargo wob try -c 'Get-Volume'   # run a line of PowerShell in a throwaway Windows
+cargo wob status                # VMs running now, lab space, and last 10 runs
 cargo wob vm list
 ```
 
@@ -50,13 +51,16 @@ ones go at the next run.
 ## For scripts and agents
 
 - **JSON (`--json`):** prints one JSON object per line, with stable `event` names from `event.rs`.
-  `started` includes `log`. `output` includes `task` so parallel runs stay separate. `finished`
-  includes `ok`, `seconds`, `log`, and `rerun` (a quoted `cargo wob` command to run that task
-  alone). `verdict` includes `before`, `now`, `ntfs`, and `rerun`.
+  `started` includes `log` and optional `rerun`. `output` includes `task` and `log` so parallel
+  runs stay separate. `finished` includes `ok`, `seconds`, `log`, and `rerun` (a quoted `cargo wob`
+  command). `verdict` includes `before`, `now`, `ntfs`, and `rerun`. `hint` carries the suggested
+  next command (`text`). `status` carries `lanes_used`, `lanes_limit`, `running`, `waiting`,
+  `disk`, `vms`, `builds`, and `runs`.
 - **Plain output (no terminal, or `TERM=dumb`):** stays compact for logs and pipes. Each task
   prints its start line and log path at once. Passing tasks print one line with duration and log
   path (plus any `known:` lines, or full output for benchmarks). Failing tasks print their output
-  as one atomic block, with `log:` and `again:`. The run ends with one summary line.
+  as one atomic block, with `log:` and `again:`. On a terminal (`TERM=dumb`), control codes are
+  stripped. The run ends with one summary line.
 - **Exit codes:** `0` means it worked, `1` means a check or test failed, and `2` means the command
   could not run.
 

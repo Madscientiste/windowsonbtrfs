@@ -2,7 +2,7 @@ use console::{Color, measure_text_width};
 
 use super::{
     rich::strip_fail_prefix,
-    theme::{Badge, KvStyle, Theme, wrap},
+    theme::{Badge, Theme, sanitize, wrap},
 };
 use crate::verdict::{Report, Runs, Verdict};
 
@@ -53,7 +53,8 @@ pub fn render(theme: &Theme, report: &Report) -> Vec<String> {
     for (driver, runs) in rows {
         let (cell, cell_w, is_fail) = side_result(theme, runs);
         let gap = " ".repeat(result_w.saturating_sub(cell_w));
-        let detail = match runs.reason.as_deref() {
+        let clean = runs.reason.as_deref().map(sanitize);
+        let detail = match clean.as_deref() {
             Some(reason) if is_fail => strip_fail_prefix(reason),
             Some(reason) => reason,
             None if runs.runs > 1 => "all passed",
@@ -80,12 +81,12 @@ pub fn render(theme: &Theme, report: &Report) -> Vec<String> {
         .flatten()
         {
             if !runs.log.is_empty() {
-                lines.extend(theme.kv_styled(&pad, label, 8, &runs.log, KvStyle::Dim));
+                lines.push(theme.kv_line(&pad, label, 8, &runs.log, false));
             }
         }
         let fallback = format!("cargo wob prove {}", report.test);
         let cmd = report.rerun.as_deref().unwrap_or(&fallback);
-        lines.extend(theme.kv_styled(&pad, "again", 8, cmd, KvStyle::Accent));
+        lines.push(theme.kv_line(&pad, "again", 8, cmd, true));
     }
     lines
 }

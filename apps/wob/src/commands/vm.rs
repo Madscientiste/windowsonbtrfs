@@ -34,7 +34,7 @@ pub fn run(project: &Project, ui: &dyn Ui, action: &VmAction) -> Result<bool> {
                     .iter()
                     .find(|(name, _)| name == DEFAULT_VM)
                     .map_or(vms[0].0.as_str(), |(name, _)| name.as_str());
-                format!("wob test boot --vm {pick}")
+                format!("cargo wob test boot --vm {pick}")
             };
             ui.emit(&Event::Hint { text: &next });
         }

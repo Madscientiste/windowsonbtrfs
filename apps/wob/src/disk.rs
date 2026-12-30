@@ -41,8 +41,10 @@ pub fn limit(project: &Project) -> Result<Option<(u64, Vec<String>)>> {
         return Ok(None);
     };
     let mut words = text.split_whitespace();
-    let most = words.next().and_then(|number| number.parse().ok());
-    let most: u64 = most.context(".lab/disk-limit must start with a number of GB")?;
+    let most = words
+        .next()
+        .and_then(|n| n.parse().ok())
+        .context(".lab/disk-limit must start with a number of GB")?;
     Ok(Some((most, words.map(str::to_owned).collect())))
 }
 
@@ -50,8 +52,10 @@ pub fn limit(project: &Project) -> Result<Option<(u64, Vec<String>)>> {
 pub fn cached_used(project: &Project) -> Option<(u64, u64)> {
     let path = project.lab.join("disk-used");
     let mb: u64 = fs::read_to_string(&path).ok()?.trim().parse().ok()?;
-    let modified = fs::metadata(&path).ok()?.modified().ok()?;
-    let age = SystemTime::now().duration_since(modified).ok()?.as_secs();
+    let age = SystemTime::now()
+        .duration_since(fs::metadata(&path).ok()?.modified().ok()?)
+        .ok()?
+        .as_secs();
     Some((mb, age))
 }
 

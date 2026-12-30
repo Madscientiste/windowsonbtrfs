@@ -1,6 +1,6 @@
 use console::{Color, measure_text_width, truncate_str};
 
-use super::theme::{Badge, Theme, duration};
+use super::theme::{Badge, Theme, duration, sanitize};
 use crate::commands::status::{Entry, RunState, StatusReport};
 
 /// Renders `wob status` for a terminal.
@@ -22,10 +22,14 @@ pub fn render_plain(status: &StatusReport) -> Vec<String> {
         status.waiting.len()
     )];
     for slot in &status.running {
-        lines.push(format!("  running: {} (pid {})", slot.task, slot.pid));
+        lines.push(format!(
+            "  running: {} (pid {})",
+            sanitize(&slot.task),
+            slot.pid
+        ));
     }
     for slot in &status.waiting {
-        lines.push(format!("  waiting: {}", slot.task));
+        lines.push(format!("  waiting: {}", sanitize(&slot.task)));
     }
     lines.push(format!("disk: {}", disk_summary(status)));
     lines.push(format!(
@@ -65,16 +69,24 @@ fn render_lanes(theme: &Theme, status: &StatusReport, lines: &mut Vec<String>) {
         return;
     }
     for slot in &status.running {
-        let left = format!("  {}  {}", theme.badge(Badge::Live), theme.bold(&slot.task));
-        let right = slot_meta(&slot.who, slot.pid);
+        let left = format!(
+            "  {}  {}",
+            theme.badge(Badge::Live),
+            theme.bold(&sanitize(&slot.task))
+        );
+        let right = slot_meta(&sanitize(&slot.who), slot.pid);
         lines.push(format!("  {}", theme.spread(&left, &theme.dim(&right))));
     }
     if status.waiting.is_empty() {
         lines.push(format!("    {}", theme.dim("nobody waiting")));
     } else {
         for slot in &status.waiting {
-            let left = format!("  {}  {}", theme.badge(Badge::Wait), theme.bold(&slot.task));
-            let right = slot_meta(&slot.who, slot.pid);
+            let left = format!(
+                "  {}  {}",
+                theme.badge(Badge::Wait),
+                theme.bold(&sanitize(&slot.task))
+            );
+            let right = slot_meta(&sanitize(&slot.who), slot.pid);
             lines.push(format!("  {}", theme.spread(&left, &theme.dim(&right))));
         }
     }
