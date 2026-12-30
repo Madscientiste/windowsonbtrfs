@@ -36,7 +36,8 @@ These jobs were the most scattered on 30 December 2026:
 flowchart TD
     W["Windows"] --> R["request: every way in, begin and end"]
     R --> S["start: load, mount, boot, sleep"]
-    S --> F["files: open, new, read, write, size, names, rights, snapshots"]
+    S --> N["ntfs-compat: journal, transactions, the name NTFS"]
+    N --> F["files: open, new, read, write, size, names, rights, snapshots"]
     F --> V["volume: save, health, disks, resize, scrub"]
     V --> C["The core, through one header"]
     V --> D["disk-io: one way to a disk"]
@@ -50,6 +51,7 @@ one for itself.
 | --- | --- | --- |
 | `request` | Windows' requests, rights, which locks a request needs | what a file or a snapshot is |
 | `start` | loading, finding disks, mounting, sleep | how a request is handled |
+| `ntfs-compat` | what Windows or a program expects from NTFS only | how a btrfs block looks |
 | `files` | Windows' security, one open file, the folder it is in | how to answer a request, how a btrfs block looks |
 | `volume` | one whole disk: saves, health, size | open handles of programs |
 | `disk-io` | disk requests, trying again | btrfs, files |
@@ -61,7 +63,7 @@ a disk request. It gets a `request` with everything ready, and returns a status.
 **`base` holds what several folders need,** so nobody has to call up:
 
 - **`base/locks.c`** is the only file that takes the disk's lock. Only eight files may use it: `request/request.c`,
-  `base/cache.c`, `files/transactions.c`, `volume/save.c`, `volume/scrub.c`, `volume/lock.c` to close a disk,
+  `base/cache.c`, `ntfs-compat/transactions.c`, `volume/save.c`, `volume/scrub.c`, `volume/lock.c` to close a disk,
   `start/mount.c`, and `start/arrival.c` for a disk that comes or goes.
 - **`base/open-files.c`** lists the open files, each with its lock, its `File` of the core, and its place in Windows'
   cache. A save uses it to tell each file about moved pieces. It needs nothing else from `files`.
@@ -69,8 +71,11 @@ a disk request. It gets a `request` with everything ready, and returns a status.
 - **`base/gate.c`** holds back every write during sleep. `disk-io` goes through it. `start/sleep.c` closes and opens
   it.
 
-**When a lower folder must wake an upper one,** the upper one hands it a function before. This happens twice. The gate
-calls `start/sleep.c` when the computer runs again. A save calls `request.c` when a file is safe.
+**When a lower folder must wake an upper one,** the upper one hands it a function before. This happens three times. The
+gate calls `start/sleep.c` when the computer runs again. A save calls `request.c` when a file is safe. `files` asks
+`ntfs-compat` before and after a change, because a transaction may hold that file.
+
+**[Why `ntfs-compat` is a folder of its own](decisions/2026-12-30-ntfs-compat.md),** and what may go in it.
 
 ## One way to do each common thing
 
@@ -173,13 +178,15 @@ here.
 | Rename, move, delete, hard links | `files/names.c` |
 | Show and set information, list a folder | `files/info.c`, `files/folder.c` |
 | Windows' cache: flush and drop | `base/cache.c` |
-| Undo of a transaction | `files/transactions.c` |
+| Transactions and their undo | `ntfs-compat/transactions.c` |
+| The change journal | `ntfs-compat/journal.c`, today `windows/usn.c` |
+| The name "NTFS" or "Btrfs", and the list of features | `ntfs-compat/identity.c`, today `windows/name-policy.c` |
 | New and removed subvolumes and snapshots, because they are names in a folder | `files/subvolumes.c` |
 | Holes, ranges, shared pieces, for Windows | `files/ranges.c` |
 | Requests for resizing, the scrub, the name and free space of a disk | one file each in `volume` |
 
 - **Already one home:** `start/sleep.c` without its gate, `start/boot.c`, `files/kernel-marks.c`,
-  `files/linux-rules.c`, `files/pagefile.c` and `windows/usn.c`. They show that it works.
+  `files/linux-rules.c`, `files/pagefile.c` and `windows/usn.c`, which only moves. They show that it works.
 - **A scrub is not a normal read.** `give` stops at the first good copy, and a scrub must look at all of them. So it
   has its own loop, with the same check.
 
