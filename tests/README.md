@@ -120,6 +120,9 @@ with `KEEP=1` to look at the disks. A test makes small disks on top of a base VM
 - **`damaged-copies/test.sh VM`:** the same with a real Windows. It damages the first copy of every index block of
   the disk, then the first superblock (the block that the rest is found from). Each time, Windows must start and
   find its files as they were.
+- **`core-checks/test.sh VM`:** the Rust part of the driver checks each index block beside the C code. On `C:`, it must
+  have checked many and refused none. A second disk has one block with a wrong file system id, which the C code never
+  looks at. Windows must read all its files, and the driver must report that block.
 - **`secure-boot/test.sh VM`:** needs a VM with Secure Boot on, and tests our own loader. A good Windows must start. Then
   Windows asks for test mode, and the loader must ignore that. Windows also makes a driver without a
   signature inside a boot driver, and the loader must find it in a catalog. Last, Linux changes one
