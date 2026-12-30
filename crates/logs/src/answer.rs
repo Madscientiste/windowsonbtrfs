@@ -5,7 +5,7 @@ use jiff::{civil::DateTime, tz::TimeZone};
 use crate::{
     boot_log::LoaderEnd,
     privacy::Private,
-    starts::{Crash, End, Start, WindowsStart},
+    starts::{Crash, End, Start},
 };
 
 #[derive(Clone, Debug, PartialEq)]
@@ -24,7 +24,7 @@ const NOT_SURE: &str =
 pub fn about(start: &Start, name: &str, zone: &TimeZone, private: &Private) -> Answer {
     let windows = start.windows.as_ref();
     let when = windows
-        .map(|w| moment(last_sign(w, zone)))
+        .map(|w| moment(zone.to_datetime(w.last)))
         .or_else(|| start.loader.as_ref()?.time.map(moment));
     let when = when.unwrap_or_else(|| "at an unknown time".into());
     let sure = |text: String| Answer {
@@ -81,6 +81,31 @@ pub fn about(start: &Start, name: &str, zone: &TimeZone, private: &Private) -> A
     }
 }
 
+/// The same in a few words, for a list.
+pub fn in_short(start: &Start, zone: &TimeZone, private: &Private) -> String {
+    let last = start
+        .windows
+        .as_ref()
+        .map(|w| zone.to_datetime(w.last).strftime("at %H:%M").to_string());
+    let at = last.unwrap_or_else(|| "early".into());
+    match &start.end {
+        End::Running => "Windows runs now".into(),
+        End::Clean => format!("Windows shut down {at}"),
+        End::Hibernated => format!("Windows hibernated {at}"),
+        End::Crashed(crash) => format!("Windows crashed {at}: {}", crash_name(crash)),
+        End::Cut { .. } | End::Open => format!("Windows stopped {at}, without a shutdown"),
+        End::NoTrace => "Windows wrote nothing about it".into(),
+        End::InSnapshot => "a snapshot was started".into(),
+        End::InLoader(LoaderEnd::Menu) => "it ended in the boot menu".into(),
+        End::InLoader(
+            LoaderEnd::Busy(text) | LoaderEnd::Stopped(text) | LoaderEnd::During(text),
+        ) => {
+            format!("boot loader: {}", sentence(private, text))
+        }
+        End::InLoader(_) | End::Unknown => "the logs do not say how it ended".into(),
+    }
+}
+
 fn in_loader(end: &LoaderEnd, name: &str, private: &Private) -> Answer {
     let (text, note) = match end {
         LoaderEnd::Menu => (
@@ -127,17 +152,6 @@ fn lower(name: &str) -> String {
         .next()
         .map(|first| first.to_lowercase().chain(letters).collect())
         .unwrap_or_default()
-}
-
-/// The last event of a start. A crash or a power loss came at that moment or a little later.
-pub fn last_sign(windows: &WindowsStart, zone: &TimeZone) -> DateTime {
-    let last = windows
-        .events
-        .iter()
-        .map(|e| e.time)
-        .max()
-        .unwrap_or(windows.began);
-    zone.to_datetime(last)
 }
 
 /// "on 30 December at 18:12"

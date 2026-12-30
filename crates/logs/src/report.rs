@@ -32,6 +32,8 @@ pub struct Entry {
     pub began: Option<String>,
     pub outcome: Outcome,
     pub answer: String,
+    /// The answer in a few words.
+    pub short: String,
     pub note: Option<String>,
     pub sure: bool,
     pub loader: Option<Loader>,
@@ -176,6 +178,7 @@ fn entry(starts: &[Start], i: usize, zone: &TimeZone, private: &Private) -> Entr
         began: began(start, zone).map(|at| at.strftime(CLOCK).to_string()),
         outcome: outcome(&start.end),
         answer: answer.text,
+        short: answer::in_short(start, zone, private),
         note: answer.note,
         sure: answer.sure,
         loader: start.loader.as_ref().map(|l| loader(l, private)),
