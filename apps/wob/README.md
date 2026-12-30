@@ -8,6 +8,7 @@ cargo wob build driver          # or bootloader, converter, installer
 cargo wob test                  # list the tests
 cargo wob test --layer quick    # the tests without a VM, in seconds
 cargo wob test power-cut        # run one
+cargo wob test boot features --jobs 2 # run two, side by side
 cargo wob test power-cut -- 10  # with 10 power cuts
 cargo wob test power-cut --mine # on the driver and boot loader of your files
 cargo wob prove defender --ntfs # show that a driver fix works
@@ -21,6 +22,12 @@ on NTFS too with `--ntfs`. When it passes on both, it "proves nothing". A run th
 on a full disk or at the time limit of the VM, is "unclear". Windows says in each run which driver it has loaded, and
 `prove` stops when that is not the one of the build. For a bug that comes at random, `--times 5` runs each test 5 times
 on each side.
+
+**When a test fails:** it runs a second time, to show whether it always fails. A test that only passes at the second try is
+told as such, and it still counts as a failure. `--once` leaves the second try out.
+
+**A disk that is almost full:** no VM starts with less than 25 GB free. For a limit on the lab as a whole, write it in GB in
+`.lab/disk-limit`, with the other folders that count. The worktrees always count. Example: `120 /home/me/scratch`.
 
 **When 4 VMs run already:** a test waits for its turn, because more VMs at once make tests fail for no real reason. VMs
 that were started without `wob` count too. The first in line gets the next free place.

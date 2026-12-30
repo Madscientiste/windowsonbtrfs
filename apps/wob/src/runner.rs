@@ -19,6 +19,8 @@ pub struct Script {
     pub path: PathBuf,
     pub args: Vec<String>,
     pub env: Vec<(&'static str, String)>,
+    /// A job without a script of its own: a line with FAIL in its `results.txt` counts as a failure.
+    pub only_job: bool,
 }
 
 impl Script {
@@ -28,6 +30,7 @@ impl Script {
             path,
             args,
             env: Vec::new(),
+            only_job: false,
         }
     }
 
@@ -79,7 +82,14 @@ impl Script {
             writeln!(log, "{line}")?;
             ui.emit(&Event::Output { line: &line });
         }
-        let ok = child.wait()?.success();
+        let mut ok = child.wait()?.success();
+        if self.only_job {
+            for line in failures(&run_dir.join("out/results.txt")) {
+                ok = false;
+                writeln!(log, "{line}")?;
+                ui.emit(&Event::Output { line: &line });
+            }
+        }
         stop::unwatch(child.id());
         // They are large, and the logs say what happened. KEEP=1 leaves them for a closer look.
         if env::var_os("KEEP").is_none() {
@@ -93,6 +103,13 @@ impl Script {
         });
         Ok(ok)
     }
+}
+
+fn failures(results: &Path) -> Vec<String> {
+    let text = fs::read(results).unwrap_or_default();
+    let text = String::from_utf8_lossy(&text).replace(['\0', '\u{feff}'], "");
+    let failed = text.lines().filter(|line| line.starts_with("FAIL"));
+    failed.map(str::to_owned).collect()
 }
 
 /// Removes the virtual disks in a run's folder, and in the folders inside it.

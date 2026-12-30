@@ -70,22 +70,26 @@ fn memory() -> Check {
     }
 }
 
-fn disk(lab: &Path) -> Check {
+/// The free space on the disk of the lab.
+pub fn free_gb(lab: &Path) -> Option<u64> {
     let disks = Disks::new_with_refreshed_list().ok();
     // The lab folder may not exist yet, and the longest matching path is its own disk.
-    let Some(disk) = disks
+    let disk = disks
         .iter()
         .flat_map(|disks| disks.iter())
         .filter(|disk| lab.starts_with(disk.mount_point()))
-        .max_by_key(|disk| disk.mount_point().as_os_str().len())
-    else {
+        .max_by_key(|disk| disk.mount_point().as_os_str().len())?;
+    Some(disk.available_space() / GB)
+}
+
+fn disk(lab: &Path) -> Check {
+    let Some(free) = free_gb(lab) else {
         return Check::warning(
             "Disk",
             "could not read the free space",
             format!("have {DISK_GB} GB free"),
         );
     };
-    let free = disk.available_space() / GB;
     let detail = format!("{free} GB free");
     // A lab that is already filled needs much less.
     if free >= DISK_GB || lab.join("vms").is_dir() {

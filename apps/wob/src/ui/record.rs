@@ -6,26 +6,82 @@ use crate::event::Event;
 /// Shows nothing, and keeps what a script said. For scripts that run side by side.
 #[derive(Default)]
 pub struct Recorder {
-    lines: RefCell<Vec<String>>,
-    log: RefCell<String>,
+    said: RefCell<Vec<Said>>,
+}
+
+enum Said {
+    Started(String),
+    Output(String),
+    Finished {
+        task: String,
+        ok: bool,
+        seconds: u64,
+        log: String,
+    },
 }
 
 impl Recorder {
     pub fn lines(&self) -> Vec<String> {
-        self.lines.borrow().clone()
+        let line = |said: &Said| match said {
+            Said::Output(line) => Some(line.clone()),
+            _ => None,
+        };
+        self.said.borrow().iter().filter_map(line).collect()
     }
 
     pub fn log(&self) -> String {
-        self.log.borrow().clone()
+        let log = |said: &Said| match said {
+            Said::Finished { log, .. } => Some(log.clone()),
+            _ => None,
+        };
+        self.said
+            .borrow()
+            .iter()
+            .rev()
+            .find_map(log)
+            .unwrap_or_default()
+    }
+
+    /// Shows it all, as if it happened now.
+    pub fn show(&self, ui: &dyn Ui) {
+        for said in self.said.borrow().iter() {
+            ui.emit(&match said {
+                Said::Started(task) => Event::Started { task },
+                Said::Output(line) => Event::Output { line },
+                Said::Finished {
+                    task,
+                    ok,
+                    seconds,
+                    log,
+                } => Event::Finished {
+                    task,
+                    ok: *ok,
+                    seconds: *seconds,
+                    log,
+                },
+            });
+        }
     }
 }
 
 impl Ui for Recorder {
     fn emit(&self, event: &Event) {
-        match event {
-            Event::Output { line } => self.lines.borrow_mut().push((*line).to_owned()),
-            Event::Finished { log, .. } => *self.log.borrow_mut() = (*log).to_owned(),
-            _ => {}
-        }
+        let said = match *event {
+            Event::Started { task } => Said::Started(task.into()),
+            Event::Output { line } => Said::Output(line.into()),
+            Event::Finished {
+                task,
+                ok,
+                seconds,
+                log,
+            } => Said::Finished {
+                task: task.into(),
+                ok,
+                seconds,
+                log: log.into(),
+            },
+            _ => return,
+        };
+        self.said.borrow_mut().push(said);
     }
 }
