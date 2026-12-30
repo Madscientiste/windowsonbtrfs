@@ -23,7 +23,7 @@ impl Recorder {
 impl Ui for Recorder {
     fn emit(&self, event: &Event) {
         match event {
-            Event::Output { line } => self.lines.borrow_mut().push((*line).to_owned()),
+            Event::Output { line, .. } => self.lines.borrow_mut().push((*line).to_owned()),
             Event::Finished { log, .. } => *self.log.borrow_mut() = (*log).to_owned(),
             _ => {}
         }

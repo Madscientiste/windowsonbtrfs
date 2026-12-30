@@ -1,0 +1,125 @@
+use console::{Color, Style, Term, measure_text_width, strip_ansi_codes, truncate_str};
+
+/// Visual rules shared by every terminal screen of `wob`.
+#[derive(Clone, Copy, Debug)]
+pub struct Theme {
+    pub width: usize,
+    pub color: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Badge {
+    Pass,
+    Fail,
+    Skip,
+    Warn,
+    Ok,
+    Proven,
+    NotProven,
+    Unclear,
+}
+
+impl Theme {
+    pub const MARGIN: usize = 2;
+
+    pub fn for_terminal() -> Self {
+        let cols = usize::from(Term::stdout().size().1);
+        let width = if cols == 0 { 80 } else { cols.clamp(60, 200) };
+        Self::new(width, console::colors_enabled())
+    }
+
+    pub fn new(width: usize, color: bool) -> Self {
+        Self {
+            width: width.clamp(60, 200),
+            color,
+        }
+    }
+
+    /// Caps line width so wide terminals stay calm and easy to scan.
+    pub fn line_width(&self) -> usize {
+        self.width.min(96).saturating_sub(Self::MARGIN)
+    }
+
+    fn paint(&self, text: &str, style: Style) -> String {
+        style.force_styling(self.color).apply_to(text).to_string()
+    }
+
+    pub fn bold(&self, text: &str) -> String {
+        self.paint(text, Style::new().bold())
+    }
+
+    pub fn dim(&self, text: &str) -> String {
+        self.paint(text, Style::new().dim())
+    }
+
+    pub fn accent(&self, text: &str) -> String {
+        self.paint(text, Style::new().cyan())
+    }
+
+    pub fn accent_bold(&self, text: &str) -> String {
+        self.paint(text, Style::new().cyan().bold())
+    }
+
+    /// Status word on a coloured pill, or bracketed in `NO_COLOR` mode with the same width.
+    pub fn badge(&self, badge: Badge) -> String {
+        let (word, fg, bg) = match badge {
+            Badge::Pass => ("PASS", Color::Black, Color::Green),
+            Badge::Fail => ("FAIL", Color::White, Color::Red),
+            Badge::Skip => ("SKIP", Color::Black, Color::Yellow),
+            Badge::Warn => ("WARN", Color::Black, Color::Yellow),
+            Badge::Ok => (" OK ", Color::Black, Color::Green),
+            Badge::Proven => ("PROVEN", Color::Black, Color::Green),
+            Badge::NotProven => ("NOT PROVEN", Color::Black, Color::Yellow),
+            Badge::Unclear => ("UNCLEAR", Color::Black, Color::Yellow),
+        };
+        if self.color {
+            self.paint(&format!(" {word} "), Style::new().fg(fg).bg(bg).bold())
+        } else {
+            format!("[{word}]")
+        }
+    }
+
+    pub fn rule(&self, indent: usize) -> String {
+        self.dim(&"─".repeat(self.line_width().saturating_sub(indent)))
+    }
+
+    pub fn leader_line(&self, left: &str, right: &str) -> String {
+        let (lw, rw, budget) = (
+            measure_text_width(left),
+            measure_text_width(right),
+            self.line_width(),
+        );
+        if lw + rw + 4 <= budget {
+            return format!(
+                "{left} {} {right}",
+                self.dim(&".".repeat(budget - lw - rw - 2))
+            );
+        }
+        if lw + rw + 2 <= budget {
+            return format!("{left}{}{right}", " ".repeat(budget - lw - rw));
+        }
+        format!(
+            "{}  {right}",
+            truncate_str(left, budget.saturating_sub(rw + 2), "...")
+        )
+    }
+}
+
+pub fn duration(seconds: u64) -> String {
+    match seconds {
+        0..60 => format!("{seconds}s"),
+        _ => format!("{}m {:02}s", seconds / 60, seconds % 60),
+    }
+}
+
+/// Strips ANSI escapes and control codes from untrusted test output before printing.
+pub fn sanitize(text: &str) -> String {
+    strip_ansi_codes(text)
+        .chars()
+        .filter_map(|c| match c {
+            '\t' | '\n' => Some(' '),
+            c if c.is_control() => None,
+            c => Some(c),
+        })
+        .collect()
+}
