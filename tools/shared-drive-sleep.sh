@@ -157,7 +157,7 @@ session_processes() {
             pid="$(loginctl show-session -P Leader "$session")"
             echo "$pid"
             # The user manager starts every program, so its children don't count.
-            [ "$(cat "/proc/$pid/comm")" = systemd ] || pgrep -P "$pid"
+            [ "$(cat "/proc/$pid/comm" 2>/dev/null)" = systemd ] || pgrep -P "$pid"
         done
         awk '$8 ~ /\/(wayland-|\.X11-unix\/X)[0-9]+$/ { print $7 }' /proc/net/unix | while read -r socket; do
             find /proc/[0-9]*/fd -lname "socket:\[$socket\]" 2>/dev/null
@@ -200,8 +200,9 @@ end_programs() {
     done
     if [ ${#pids[@]} = 0 ] || [ ${#stay[@]} != 0 ]; then
         text="The drive changed. It stays read-only until this lets go of it: $(names "${stay[@]}")."
-        [ "$text" = "$said" ] || echo "$text"
-        said="$text"
+        # Without the numbers, because a script can start the same program again and again.
+        [ "${text//[0-9]/}" = "$said" ] || echo "$text"
+        said="${text//[0-9]/}"
         return
     fi
     echo "The drive changed, so the programs that used it are closed: $(names "${pids[@]}")."
