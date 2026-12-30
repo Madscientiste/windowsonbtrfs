@@ -242,6 +242,7 @@ only [the fixes that can't wait](architecture.md#what-we-decided). It is all of 
   with `unsafe`.
 - **Numbers of the driver's requests:** `contract`. Today the driver, the tools and the tests each repeat them.
 - **Talking to the driver from Rust:** `crates/disk`, for resize and the helper.
+- **Reading the logs of Windows and of our loader:** `crates/logs`, for `apps/logs`.
 - **Events and progress:** each program has its own `event.rs` for now. They become one crate when the helper needs it
   too.
 - **Test jobs in Windows:** `tests/lib.ps1` gets `Say`, `Check`, `Step` and `Need`, which many jobs repeat today. Old
