@@ -695,23 +695,26 @@ fn a_replay_finds_the_tests_that_a_failure_needs() {
 #[test]
 fn tests_that_share_a_windows_prove_a_fix_without_wrong_blame() {
     let repository = Repository::new();
-    for name in ["a", "b", "c"] {
+    for name in ["a", "b", "c", "d"] {
         sharing(&repository, name, GOOD);
     }
     repository.write("tests/a/says-after-alone.txt", &format!("{BAD}\n"));
     repository.write("tests/c/says-after-a.txt", &format!("{BAD}\n"));
+    // d fails for a reason of its own.
+    repository.write("tests/d/says-after-alone.txt", &BAD.replace("two", "three"));
     repository.write("system/driver/driver.c", "good\n");
-    let prove = ["prove", "a", "b", "c", "--together", "--jobs", "1"];
+    let prove = ["prove", "a", "b", "c", "d", "--together", "--jobs", "1"];
     let (code, text) = repository.wob(&prove);
     assert_eq!(code, Some(1), "{text}");
     assert!(text.contains("a: proven"), "{text}");
     assert!(text.contains("b: PROVES NOTHING"), "{text}");
     assert!(text.contains("c: UNCLEAR"), "{text}");
+    assert!(text.contains("d FAIL three"), "{text}");
     assert!(
         text.contains("it only fails beside other tests: FAIL two"),
         "{text}"
     );
-    assert_eq!(shared(&repository), "a b c; a; c; a b c; ");
+    assert_eq!(shared(&repository), "a b c d; a; c; d; a b c d; ");
 }
 
 #[test]
