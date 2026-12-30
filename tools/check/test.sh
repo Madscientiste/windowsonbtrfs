@@ -50,6 +50,12 @@ git add -A
 check "good code" 0
 commit good
 
+# The first check has built the image.
+IMAGE="wob-check:$(sha256sum tools/check/Dockerfile | cut -c 1-12)"
+docker run --rm --network none --user "$(id -u):$(id -g)" -v "$REPO:/repo:ro" -w /repo "$IMAGE" \
+    ast-grep test --skip-snapshot-tests >"$TMP/said" 2>&1 || true
+says "the examples of the rules" '^test result: ok. 3 passed'
+
 old_long="$(grep -m1 'lines=[0-9]*$' tools/check/baseline.txt | cut -f 1)"
 printf '\n' >>"$old_long"
 seq -f 'print(%g)' 501 >tests/good/501.py
@@ -61,6 +67,8 @@ for name in one two; do
     { echo "int $name(int a) {" && for i in $(seq 30); do echo "    a = call_$i(a, $i);"; done && echo '    return a;' && echo '}'; } >"tests/good/copy-$name.c"
 done
 printf 'fn  shout() -> i32 {\n    println!("x");\n    return 1;\n}\n' >>apps/wob/src/main.rs
+printf 'void f(void* t) {\n    auto entry = (IMAGE_IMPORT_DESCRIPTOR*)t;\n}\n' >system/bootloader/src/start/second.cpp
+printf 'void f(void) {\n    write_data_phys(dev, address, data, length);\n}\n' >system/driver/src/windows/writes.c
 git add -A
 check "bad code" 1
 says "a new long file" '^tests/good/501.py: lines is 501, at most 500'
@@ -74,6 +82,9 @@ says "clang-format" '^tests/good/bad.c: clang-format is'
 says "a copy" '^tests/good/copy-one.c: copied-lines is'
 says "rustfmt" '^apps/wob/src/main.rs: rustfmt is'
 says "clippy" 'unneeded `return`'
+says "wob prints outside its screens" '^apps/wob/src/main.rs: rules is'
+says "a second reader of the import table" '^system/bootloader/src/start/second.cpp: rules is'
+says "a new place that writes to the disk" '^system/driver/src/windows/writes.c: rules is'
 git reset -q --hard
 
 printf '#!/usr/bin/env bash\necho $1\n' >tests/good/half.sh
@@ -97,6 +108,23 @@ printf '\n' >>"$old_long"
 git add -A
 check "a count can't go back up" 1
 git reset -q --hard
+
+mkdir -p system/driver/core/src crates/in-driver/src
+printf '[package]\nname = "driver-core"\nedition = "2024"\n[workspace]\n[lib]\ncrate-type = ["staticlib"]\ntest = false\n[dependencies]\nin-driver = { path = "../../../crates/in-driver" }\n[profile.release]\npanic = "abort"\n' >system/driver/core/Cargo.toml
+printf '#![no_std]\npub use in_driver::first;\n\n#[panic_handler]\nfn panic(_: &core::panic::PanicInfo) -> ! {\n    loop {}\n}\n' >system/driver/core/src/lib.rs
+printf '[package]\nname = "in-driver"\nedition = "2024"\n[workspace]\n' >crates/in-driver/Cargo.toml
+printf '#![no_std]\npub fn first(list: &[u8]) -> u8 {\n    list[0] + *list.last().unwrap()\n}\n' >crates/in-driver/src/lib.rs
+docker run --rm --network none --user "$(id -u):$(id -g)" -e CARGO_HOME=/tmp -v "$REPO:/repo" -w /repo "$IMAGE" \
+    bash -c 'for crate in crates/in-driver system/driver/core; do cargo generate-lockfile --quiet --manifest-path "$crate/Cargo.toml"; done'
+git add -A
+check "a panic in the driver" 1
+says "indexing in the driver" '^    line 3: indexing may panic'
+says "unwrap in the driver" '`unwrap\(\)`'
+sed -i 1d crates/in-driver/src/lib.rs
+sed -i 's/list\[0\].*/list.len() as u8/' crates/in-driver/src/lib.rs
+git add -A
+check "std in the driver" 1
+says "std in the driver, the reason" 'panic_impl'
 
 [ "$failed" = 0 ] || die "a check does not do its work"
 echo "PASS: all"

@@ -1,0 +1,11 @@
+id: disk-write
+valid:
+  - void f() { IrpSp->MajorFunction = IRP_MJ_READ; }
+  - void f() { if (IrpSp->MajorFunction == IRP_MJ_WRITE) return; }
+  - void f() { DriverObject->MajorFunction[IRP_MJ_WRITE] = drv_write; }
+  - void f() { free_write_data_stripes(&wtc); }
+invalid:
+  - void f() { IrpSp->MajorFunction = IRP_MJ_WRITE; }
+  - void f() { Status = write_data_phys(dev, address, data, length); }
+  - void f() { Irp = IoBuildSynchronousFsdRequest(IRP_MJ_WRITE, disk, data, length, &offset, &event, &iosb); }
+  - void f() { Status = dev_ioctl(disk, IOCTL_STORAGE_MANAGE_DATA_SET_ATTRIBUTES, &trim, size, NULL, 0, true, NULL); }

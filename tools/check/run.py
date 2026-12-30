@@ -27,6 +27,10 @@ COPIED = (
     "system/bootloader/src/btrfs/btrfs.h",
     "system/bootloader/src/btrfs/lzo.c",
 )
+# In a driver, each of these stops the whole computer.
+CAN_PANIC = ("unwrap_used", "expect_used", "panic", "unreachable", "todo", "unimplemented", "indexing_slicing", "string_slice")
+WINDOWS = "x86_64-pc-windows-gnu"
+
 
 class ToolError(Exception):
     pass
@@ -82,15 +86,23 @@ def rust_format(files):
 def clippy(_):
     everything = ("--workspace", "--all-targets")
     # The tests of the installer only build on Linux.
-    jobs = [("linux", everything), ("windows", ("--workspace", "--target", "x86_64-pc-windows-gnu"))]
-
-    def lint(job):
-        folder, args = job
-        target = ("--target-dir", f"/out/{folder}")
-        return run("cargo", "clippy", "--offline", "--quiet", "--message-format", "json", *target, *args, ok=(0, 101))
-
+    jobs = [("linux", everything, ()), ("windows", ("--workspace", "--target", WINDOWS), ())]
+    core = "system/driver/core/Cargo.toml"
+    if Path("/repo", core).exists():
+        wanted = json.loads(run("cargo", "metadata", "--offline", "--format-version", "1", "--manifest-path", core))
+        # Its own build fails when one of these crates needs std, so that needs no rule.
+        strict = tuple(arg for lint in CAN_PANIC for arg in ("-W", f"clippy::{lint}"))
+        for package in wanted["packages"]:
+            if package["source"] is None:
+                manifest = ("--manifest-path", package["manifest_path"], "--lib", "--release", "--target", WINDOWS)
+                jobs.append(("driver", manifest, strict))
+    by_folder = defaultdict(list)
+    for folder, args, lints in jobs:
+        command = ("cargo", "clippy", "--offline", "--quiet", "--message-format", "json", "--target-dir", f"/out/{folder}", *args)
+        by_folder[folder].append((*command, "--", *lints))
     with ThreadPoolExecutor() as pool:
-        messages = [json.loads(line) for out in pool.map(lint, jobs) for line in out.splitlines()]
+        outputs = pool.map(lambda commands: [run(*c, ok=(0, 101)) for c in commands], by_folder.values())
+        messages = [json.loads(line) for out in outputs for part in out for line in part.splitlines()]
     found = set()
     for message in (m["message"] for m in messages if m["reason"] == "compiler-message"):
         for span in message["spans"]:
@@ -135,6 +147,12 @@ def c_format(_):
             yield file, f"{line}: run clang-format on the lines you changed"
 
 
+def rules(_):
+    for line in run("ast-grep", "scan", "--json=stream", ok=(0, 1)).splitlines():
+        found = json.loads(line)
+        yield found["file"], f"line {found['range']['start']['line'] + 1}: {found['ruleId']}: {found['message']}"
+
+
 def is_shell(file):
     if file.endswith(".sh"):
         return True
@@ -150,6 +168,7 @@ def ends(*suffixes):
 CHECKS = (
     ("lines", long_files, ends(*CODE)),
     ("copied-lines", copies, ends(*CODE)),
+    ("rules", rules, ends(".rs", ".c", ".h", ".cpp")),
     ("rustfmt", rust_format, ends(".rs")),
     ("clippy", clippy, ends(".rs", "Cargo.toml", "Cargo.lock")),
     ("shfmt", shell_format, is_shell),

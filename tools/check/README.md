@@ -22,9 +22,22 @@ To run the first one at each commit, turn on the hook once: `git config core.hoo
 | `shfmt`, `shellcheck` | shell scripts | `.editorconfig`, `.shellcheckrc` |
 | `powershell` | PSScriptAnalyzer. A script must also run in PowerShell 5.1, which Windows 11 has | `powershell.psd1` |
 | `clang-format` | C and C++, only the lines that changed since `main` or the last commit | `.clang-format` |
+| `rules` | ast-grep: which part of the code may do what | `rules/` |
 
 - **Copied code:** `lines` and `copied-lines` leave out whole files from other projects. `COPIED` in `run.py` lists them.
 - **Our driver and boot loader:** they started as copies too, but we change them, so they count.
+
+## The rules
+
+Each file in `rules/` is one rule and says why it exists. The file with the same name in `rule-tests/` has good and bad code.
+
+- **`import-table`:** in the boot loader, only `peload.cpp` reads the import table of a driver.
+- **`disk-write`:** in the driver, only the files that write to the disk today may do it.
+- **`wob-output`:** in `apps/wob`, only `src/ui/` prints.
+
+Rust code in the driver gets stricter settings of Clippy: no `unwrap`, no `expect`, no `panic!` and no `list[i]`. They
+start to count when `system/driver/core` exists. They apply to that crate and to each of our crates that it uses.
+A crate that needs Rust's standard library doesn't compile there.
 
 ## Old code
 
