@@ -14,6 +14,6 @@ rule:
       regex: ^_?P?(IMAGE_(IMPORT|DELAYLOAD|BOUND_IMPORT)_DESCRIPTOR|IMAGE_THUNK_DATA(32|64)?)$
     # The same tables by their number.
     - kind: subscript_expression
-      regex: DataDirectory\s*\[\s*(1|11|12|13)\s*\]$
+      regex: DataDirectory\s*\[\s*(1|11|12|13|0[xX]0*[1bBcCdD])\s*\]$
     - kind: binary_expression
-      regex: DataDirectory\s*\+\s*(1|11|12|13)$
+      regex: DataDirectory\s*\+\s*(1|11|12|13|0[xX]0*[1bBcCdD])$

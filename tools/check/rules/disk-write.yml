@@ -31,7 +31,7 @@ rule:
     - kind: assignment_expression
       all:
         - has: { field: left, regex: "MajorFunction$" }
-        - has: { field: right, regex: '^(\(\w+\)\s*)?IRP_MJ_WRITE$' }
+        - has: { field: right, regex: '(^|[?:()])\s*IRP_MJ_WRITE\s*($|[:)])' }
     - kind: call_expression
       all:
         - has: { field: function, regex: ^IoBuild(Asynchronous|Synchronous)FsdRequest$ }

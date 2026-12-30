@@ -141,13 +141,14 @@ git reset -q --hard
 
 mkdir -p system/driver/core/src crates/in-driver/src
 printf '[package]\nname = "driver-core"\nedition = "2024"\n[workspace]\n[lib]\ncrate-type = ["staticlib"]\ntest = false\n[dependencies]\nin-driver = { path = "../../../crates/in-driver" }\n[profile.release]\npanic = "abort"\n' >system/driver/core/Cargo.toml
-printf '#![no_std]\npub use in_driver::first;\n\n#[panic_handler]\nfn panic(_: &core::panic::PanicInfo) -> ! {\n    loop {}\n}\n' >system/driver/core/src/lib.rs
+printf '#![no_std]\npub use in_driver::first;\npub fn second(list: &[u8]) -> u8 {\n    list[1]\n}\n\n#[panic_handler]\nfn panic(_: &core::panic::PanicInfo) -> ! {\n    loop {}\n}\n' >system/driver/core/src/lib.rs
 printf '[package]\nname = "in-driver"\nedition = "2024"\n[workspace]\n' >crates/in-driver/Cargo.toml
 printf '#![no_std]\npub fn first(list: &[u8]) -> u8 {\n    list[0] + *list.last().unwrap()\n}\n' >crates/in-driver/src/lib.rs
 docker run --rm --network none --user "$(id -u):$(id -g)" -e CARGO_HOME=/tmp -v "$REPO:/repo" -w /repo "$IMAGE" \
     bash -c 'for crate in crates/in-driver system/driver/core; do cargo generate-lockfile --quiet --manifest-path "$crate/Cargo.toml"; done'
 stage
 check "a panic in the driver" 1
+for file in system/driver/core crates/in-driver; do says "a panic in the driver, the file in $file" "^$file/src/lib.rs: clippy is"; done
 says "indexing in the driver" '^    line 3: indexing may panic'
 says "unwrap in the driver" '`unwrap\(\)`'
 sed -i 1d crates/in-driver/src/lib.rs

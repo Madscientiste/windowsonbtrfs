@@ -16,7 +16,9 @@ rule:
         regex: ^(::)?(\w+::)*(stdout|stderr)$
       # Asking whether a person reads along prints nothing.
       not:
-        inside: { kind: field_expression, has: { field: field, regex: ^is_terminal$ } }
+        any:
+          - inside: { kind: field_expression, has: { field: field, regex: ^is_terminal$ } }
+          - inside: { kind: arguments, stopBy: end, follows: { regex: "is_terminal$" } }
     # The tools see the inside of a macro as loose words.
     - kind: identifier
       regex: ^(stdout|stderr)$
@@ -26,3 +28,4 @@ rule:
         any:
           - follows: { regex: ^\.$ }
           - precedes: { kind: identifier, regex: ^is_terminal$, stopBy: end }
+          - inside: { kind: token_tree, follows: { kind: identifier, regex: ^is_terminal$ } }

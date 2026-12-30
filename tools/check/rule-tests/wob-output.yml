@@ -5,6 +5,9 @@ valid:
   - fn f() { let s = format!("println!"); }
   - fn f() { assert!(stdout().is_terminal()); }
   - fn f() { assert!(output.stdout.is_empty()); }
+  - fn f() { let a = IsTerminal::is_terminal(&stdout()); }
+  - fn f() { let a = std::io::IsTerminal::is_terminal(&std::io::stdout()); }
+  - fn f() { assert!(IsTerminal::is_terminal(&stdout())); }
 invalid:
   - fn f() { ::std::println!("hello"); }
   - fn f() { let out = ::std::io::stdout(); }

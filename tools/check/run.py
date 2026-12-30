@@ -116,11 +116,14 @@ def clippy(_):
         done = run("cargo", "clippy", *fixed, *target, *args, ok=(0, 101), noise=".*")
         messages = [json.loads(line) for line in done.stdout.splitlines()]
         found = set()
-        for message in (m["message"] for m in messages if m["reason"] == "compiler-message"):
-            for span in message["spans"]:
+        for message in (m for m in messages if m["reason"] == "compiler-message"):
+            for span in message["message"]["spans"]:
                 if span["is_primary"]:
-                    file = span["file_name"].removeprefix("/repo/")
-                    found.add((file, f"line {span['line_start']}: {message['message']}"))
+                    # The name starts at the root of the workspace, and the driver's crate is a workspace of its own.
+                    above = Path(message["manifest_path"]).parents
+                    root = next((folder for folder in above if Path(folder, span["file_name"]).is_file()), "/repo")
+                    file = str(Path(root, span["file_name"])).removeprefix("/repo/")
+                    found.add((file, f"line {span['line_start']}: {message['message']['message']}"))
         # Cargo can stop before it builds, and then it only says why on its error output.
         ended = [m["success"] for m in messages if m["reason"] == "build-finished"]
         if not ended or not (ended[-1] or found):
