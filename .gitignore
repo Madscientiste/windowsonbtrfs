@@ -1,5 +1,6 @@
 .lab/
 __pycache__/
 /target/
-# Private notes. They stay on the computer that made them.
+# My own notes. They stay on the computer that made them.
 /docs/research/
+/docs/decisions/

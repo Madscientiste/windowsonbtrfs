@@ -86,7 +86,8 @@ held never takes the disk's lock.
 For a change through a handle, such as a write, the old state and its undo note are there before the change. For a name
 that is made or moved, the note is prepared before and written right after, in the same hold of the lock.
 
-**[Why `ntfs-compat` is a folder of its own](decisions/2026-12-30-ntfs-compat.md),** and what may go in it.
+The [architecture](architecture.md#what-i-chose-and-why) says why `ntfs-compat` is a folder of its own, and what may
+go in it.
 
 ## One way to do each common thing
 
@@ -168,7 +169,7 @@ A named stream, such as `movie.mp4:Zone.Identifier`, is stored as an attribute o
 - **`save(volume, extra)`** is the only way to start a save. `is_safe(file)` is the only answer to "is it on the
   disk?". When that takes a write, `when_safe` calls back later.
 - **`stop_writing(volume, reason)`** is the only way to make a disk read-only or failed. It tells Windows, and keeps
-  the reason for [the helper](decisions/2026-12-30-background-program.md).
+  the reason for [the helper](architecture.md#what-i-chose-and-why).
 - **`disk-io`** has two functions, read some places and write some places.
 - **`TRY(call)`** logs a failed call with its file and line, then goes to `end`. In Rust, the `?` sign does this.
 

@@ -1,7 +1,7 @@
 # Tools for faster and smaller tests
 
 **Proposed on 30 December 2026.** Shaade has not approved this page yet, and [some
-decisions](requirements.md#open-decisions-for-shaade) are open.
+decisions](../docs/requirements.md#open-decisions-for-shaade) are open.
 
 These are new `wob` commands. Each gain is calculated, not measured.
 

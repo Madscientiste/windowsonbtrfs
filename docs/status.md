@@ -45,7 +45,7 @@ All of this was tested on Windows 11, in [virtual machines](#test-machines). Sin
 **Share with Linux**
 
 - **Linux disks in Windows:** they show as a drive, read-only. A btrfs on two partitions works too.
-- **One drive that both write:** also while one of them hibernates. [This page](shared-drive.md) says how.
+- **One drive that both write:** also while one of them hibernates. [This page](features/shared-drive.md) says how.
 - **Permissions:** a private file of Linux stays private in Windows. [This page](permissions.md) has the rules.
 - **The Windows disk in Linux:** Linux reads and writes it, and finds the last safe writes after a power cut.
 
@@ -72,7 +72,7 @@ All of this was tested on Windows 11, in [virtual machines](#test-machines). Sin
 **Programs**
 
 - **Built-in apps installed with an older driver:** Windows marked them as damaged, such as Notepad and the Store.
-  [A script](store-apps.md#packages-installed-with-an-older-driver) repairs them once. A new installation has no such mark.
+  [A script](../system/driver/store-apps.md#packages-installed-with-an-older-driver) repairs them once. A new installation has no such mark.
 - **Search in the taskbar, with an older driver:** it opens and closes at once. The newer driver fixes it in virtual
   machines. We have not checked it on the laptop yet.
 - **Windows Terminal, Claude and other packaged desktop apps:** they don't start. Windows keeps their settings apart

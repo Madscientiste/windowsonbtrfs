@@ -15,6 +15,8 @@ For a quick try, no test is needed. This runs one line in a throwaway Windows an
 cargo wob try -c 'Get-Volume -DriveLetter C'
 ```
 
+Ideas for faster and smaller tests are on [their own page](planned-tools.md).
+
 ## The layers
 
 `cargo wob test --layer NAME` runs all the tests of a layer, one after the other.

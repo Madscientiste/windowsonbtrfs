@@ -10,7 +10,7 @@ Then read only what your task needs:
 - **Installer:** [its README](apps/installer/README.md). Its tests are `install` and `install-laptop`. They
   take the build from the USB stick, so `--vm` changes nothing there. Put your `BUILD=NAME` in front of
   `cargo wob build installer` too. Without it, the stick gets the driver and boot loader without a name.
-- **Another tool:** the README in its folder. [The list of folders](docs/decisions/2026-12-28-repo-structure.md#the-folders)
+- **Another tool:** the README in its folder. [The list of folders](docs/README.md#the-folders)
   shows where it is.
 - **A test:** [the test page](tests/README.md).
 - **Docs only:** [where a page goes](docs/README.md#where-a-new-page-goes). A docs change needs no virtual machine (VM) and

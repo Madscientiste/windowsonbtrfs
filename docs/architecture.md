@@ -71,10 +71,45 @@ pass. The approval of this plan is not that go.
 - **No step makes the driver more than 10 percent slower.** Five runs of `tests/benchmark` on the driver from before
   step 1 give the fixed numbers. If those five differ more by themselves, that difference is the limit.
 
-The large choices have a page each: [the core](decisions/2026-12-30-one-btrfs-core.md), [C in the
-driver](decisions/2026-12-30-driver-languages.md), [two loaders](decisions/2026-12-30-two-boot-loaders.md), [replacing
-the C](decisions/2026-12-30-replace-the-c.md), [tests](decisions/2026-12-30-tests-without-windows.md), [the
-helper](decisions/2026-12-30-background-program.md) and [what only NTFS has](decisions/2026-12-30-ntfs-compat.md).
+## What I chose, and why
+
+- **One btrfs core, with no operating system inside.** It never calls out for data. It answers "I need this block", and
+  the driver reads it and asks again. A core that waits for its host is easier to write, but it would wait inside
+  Windows, often with a lock held. It comes in three crates: the layouts, the reader and the writer. The loader only
+  gets the first two, so it can't write by mistake. The core stays under the LGPL, because its code may come from the C
+  driver.
+- **The Windows part of the driver stays in C,** about 38,000 lines. Microsoft's Rust library for drivers calls itself
+  not ready for production. Bindings of my own would copy each structure of Windows by hand, and one wrong field
+  damages memory without a message. I tried the build: a Rust library for `x86_64-pc-windows-gnu` links into
+  `btrfs.sys` on Linux, without unwinding code. Windows has not loaded that file yet.
+- **The core replaces the old engine in one piece,** about 44,000 lines of C. The index, the free space and the saves
+  share their structures, so half of them in Rust would give the same data two owners. A driver with both engines and
+  a setting would be an easier way back. I left it out, because there is one laptop and one tester.
+- **A small Rust loader, with Quibble as the backup.** Quibble can start Windows without Microsoft's loader. That
+  takes about 16,600 lines that depend on private parts of Windows, so I don't write them again. Quibble needs one
+  small change: it must accept the choice that was made in the first menu.
+- **When Quibble can go:** when nobody needed it for six months, and its two special cases have another answer. The
+  first is a snapshot that was hibernated. Hiding its `hiberfil.sys` may solve that one. The second is Secure Boot
+  without the policy file for the driver.
+- **Quibble's reader limits `C:`.** It refuses a disk with a feature that it doesn't know. So `C:` gets no new btrfs
+  feature as long as Quibble may have to start it.
+- **The core is tested on a simulated disk, and Linux is the judge.** Such a test can cut the power after any step, in
+  seconds. My own reader never judges my own writer alone, because both could share a mistake. Three rules make it
+  honest:
+  - Every write, flush and erase goes through the plan of the core. The test can't see one outside it.
+  - The test remembers every "yes, your file is safe", and compares the disk with it after each power cut.
+  - Other work runs between two steps of a save, in random order: readers, writes, a shrink, and failed writes.
+
+  It doesn't test the C code around the core, so the tests in a real Windows stay.
+- **One background program, `apps/helper`.** It warns when `C:` becomes read-only, takes snapshots and updates the
+  driver. A driver can't show a message, and a snapshot needs administrator rights. So Windows' Task Scheduler starts
+  the same program twice: once with rights for the work, and once without them for the messages. The driver tells it how
+  the disk is doing. A snapshot before each new driver must exist before the new core reaches the laptop, at least as a
+  script. I don't know yet how to notice a Windows update before it starts.
+- **One folder, `ntfs-compat`, for what only NTFS has.** The core never knows NTFS. A piece goes in there only when a
+  real program needs it, and Linux can still read the disk. A complete NTFS on top of btrfs would be far more code, and
+  most of it would help nobody. Named streams, rights, links and the marks of Windows' kernel stay outside the folder,
+  because every open or every write has to look at them.
 
 ## The way back
 
