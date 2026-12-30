@@ -70,13 +70,18 @@ fn run_all(
     args: &TestArgs,
     title: &str,
 ) -> Result<bool> {
+    let (sharing, alone): (Vec<&Test>, Vec<&Test>) = tests
+        .iter()
+        .partition(|test| args.together && test.can_share());
+    let mut groups: Vec<_> = alone.chunks(1).collect();
+    groups.extend((!sharing.is_empty()).then_some(&sharing[..]));
     let shown = if args.jobs > 1 {
-        side_by_side(project, ui, tests, vm, args)?
+        side_by_side(project, ui, &groups, vm, args)?
     } else {
-        let run = |test: &&Test| run_one(project, ui, test, vm, args);
-        tests.iter().map(run).collect::<Result<_>>()?
+        let run = |group: &&[&Test]| run_group(project, ui, group, vm, args);
+        groups.iter().map(run).collect::<Result<Vec<_>>>()?
     };
-    Ok(tell(ui, tests, &shown, title))
+    Ok(tell(ui, &groups.concat(), &shown.concat(), title))
 }
 
 fn choose<'a>(all: &'a [Test], args: &TestArgs) -> Result<Vec<&'a Test>> {
@@ -146,27 +151,27 @@ fn list(ui: &dyn Ui, tests: &[Test]) {
     }
 }
 
-/// Shows each test when it has ended.
+/// Shows each group when it has ended.
 fn side_by_side(
     project: &Project,
     ui: &dyn Ui,
-    tests: &[&Test],
+    groups: &[&[&Test]],
     vm: &str,
     args: &TestArgs,
-) -> Result<Vec<Shown>> {
-    let mut shown = vec![Shown::Failed; tests.len()];
+) -> Result<Vec<Vec<Shown>>> {
+    let mut shown = vec![Vec::new(); groups.len()];
     let mut error = None;
     let broken = AtomicBool::new(false);
-    let work = |(index, test): (usize, &&Test)| {
+    let work = |(index, group): (usize, &&[&Test])| {
         if broken.load(Ordering::SeqCst) {
             return None;
         }
         let record = Recorder::default();
-        let done = run_one(project, &record, test, vm, args);
+        let done = run_group(project, &record, group, vm, args);
         broken.fetch_or(done.is_err(), Ordering::SeqCst);
         Some((index, record, done))
     };
-    let items = tests.iter().enumerate().collect();
+    let items = groups.iter().enumerate().collect();
     lanes::each(args.jobs, items, work, |done| {
         let Some((index, record, done)) = done else {
             return;
@@ -204,6 +209,50 @@ fn tell(ui: &dyn Ui, tests: &[&Test], shown: &[Shown], title: &str) -> bool {
         });
     }
     ok
+}
+
+/// Several tests share one Windows. One that did not pass there runs again alone, so that no other test can be to blame.
+fn run_group(
+    project: &Project,
+    ui: &dyn Ui,
+    group: &[&Test],
+    vm: &str,
+    args: &TestArgs,
+) -> Result<Vec<Shown>> {
+    if let [test] = group {
+        return Ok(vec![run_one(project, ui, test, vm, args)?]);
+    }
+    project.check_vm(vm)?;
+    let together = Shared {
+        task: "tests together".into(),
+        tests: group.to_vec(),
+        vm: vm.into(),
+        seconds: None,
+    };
+    let answers = {
+        let _lane = Lane::wait(project, ui)?;
+        together.run(project, ui)?.answers
+    };
+    let alone = |(test, answer): (&&Test, Answer)| {
+        if stop::requested() {
+            bail!("stopped");
+        }
+        match answer {
+            Answer::Passed => Ok(Shown::Passed),
+            // It has no result yet, so this is its first try.
+            Answer::DidNotRun | Answer::Unclear(_) => run_one(project, ui, test, vm, args),
+            Answer::Failed(_) if args.once => Ok(Shown::Failed),
+            Answer::Failed(_) => {
+                let task = format!("test {} alone", test.name);
+                let _lane = Lane::wait(project, ui)?;
+                match start(project, ui, test, &task, vm, &args.extra)?.0 {
+                    true => Ok(Shown::SecondTry),
+                    false => Ok(Shown::Failed),
+                }
+            }
+        }
+    };
+    group.iter().zip(answers).map(alone).collect()
 }
 
 fn run_one(

@@ -21,6 +21,9 @@ use crate::{
     ui::{Recorder, Ui},
 };
 
+/// No test is silent for this long, on top of the seconds that it asks for.
+const SILENCE: Duration = Duration::from_secs(600);
+
 pub struct Shared<'a> {
     /// What the user sees, such as "test same-name".
     pub task: String,
@@ -34,6 +37,12 @@ pub struct Found {
     /// One for each test, in the same order.
     pub answers: Vec<Answer>,
     pub run: PathBuf,
+}
+
+/// What went wrong for all the tests together.
+enum Trouble {
+    Windows(String),
+    Disk(String),
 }
 
 impl Shared<'_> {
@@ -64,11 +73,8 @@ impl Shared<'_> {
         let trouble = trouble?;
         told.host("end")?;
 
-        let judge = |name| match (told.timeline.answer(name), &trouble) {
-            (Answer::Passed, Some(why)) => Answer::Failed(why.clone()),
-            (answer, _) => answer,
-        };
-        let answers: Vec<_> = names.into_iter().map(judge).collect();
+        let answers = names.into_iter().map(|name| told.timeline.answer(name));
+        let answers = blame(answers.collect(), trouble);
         ui.emit(&Event::Finished {
             task: &self.task,
             ok: answers.iter().all(|answer| *answer == Answer::Passed),
@@ -95,7 +101,7 @@ impl Shared<'_> {
         project: &Project,
         run: &Path,
         told: &mut Told,
-    ) -> Result<Option<String>> {
+    ) -> Result<Option<Trouble>> {
         let text = |path: PathBuf| path.to_string_lossy().into_owned();
         let vm = run.join("vm");
         let mut windows = Script::new(
@@ -104,8 +110,8 @@ impl Shared<'_> {
             vec!["run".into(), self.vm.clone(), text(run.join("job"))],
         );
         windows.env.push(("RUN_DIR", text(vm.clone())));
-        if let Some(trouble) = told.follow(project, &windows, &vm)? {
-            return Ok(Some(trouble));
+        if let Some(trouble) = told.follow(project, &windows, &vm, self.silence())? {
+            return Ok(Some(Trouble::Windows(trouble)));
         }
         let of_btrfs = format!("vms/{}/freeldr.ini", self.vm);
         if !project.lab.join(of_btrfs).is_file() {
@@ -128,8 +134,37 @@ impl Shared<'_> {
         let last = error.or(lines.last()).map_or("", String::as_str);
         let why = format!("FAIL disk check: {last}");
         told.host(&why)?;
-        Ok(Some(why))
+        Ok(Some(Trouble::Disk(why)))
     }
+
+    fn silence(&self) -> Duration {
+        let longest = self
+            .tests
+            .iter()
+            .filter_map(|test| test.about.seconds)
+            .max();
+        SILENCE + Duration::from_secs(self.seconds.or(longest).unwrap_or(0))
+    }
+}
+
+/// A test that passed may still have done what went wrong for all of them.
+fn blame(mut answers: Vec<Answer>, trouble: Option<Trouble>) -> Vec<Answer> {
+    let Some(trouble) = trouble else {
+        return answers;
+    };
+    let failed = |answer: &Answer| matches!(answer, Answer::Failed(_));
+    let blamed = match trouble {
+        Trouble::Windows(_) if answers.iter().any(failed) => {
+            Answer::Unclear("another test stopped Windows".into())
+        }
+        // Nobody knows which test did it.
+        Trouble::Windows(why) | Trouble::Disk(why) => Answer::Failed(why),
+    };
+    let passed = |answer: &&mut Answer| **answer == Answer::Passed;
+    for answer in answers.iter_mut().filter(passed) {
+        *answer = blamed.clone();
+    }
+    answers
 }
 
 /// Keeps each moment in the timeline, and shows it.
@@ -151,18 +186,27 @@ impl Told<'_> {
         Ok(())
     }
 
-    /// Reads the serial port until the VM stops.
-    fn follow(&mut self, project: &Project, windows: &Script, vm: &Path) -> Result<Option<String>> {
+    /// Reads the serial port until the VM stops. Stops the VM itself when Windows says nothing for too long.
+    fn follow(
+        &mut self,
+        project: &Project,
+        windows: &Script,
+        vm: &Path,
+        silence: Duration,
+    ) -> Result<Option<String>> {
         let mut port = Port::new(vm.join("serial.log"));
+        let mut frozen = None;
         let (ok, lines) = thread::scope(|scope| {
             let script = scope.spawn(|| {
                 let record = Recorder::default();
                 let ok = windows.run(project, &record);
                 ok.map(|ok| (ok, record.lines()))
             });
+            let mut heard = self.timeline.elapsed();
             loop {
                 let done = script.is_finished();
                 for line in port.lines(done)? {
+                    heard = self.timeline.elapsed();
                     if let Some(moment) = self.timeline.serial(&line)? {
                         let line = moment.line();
                         self.show(&line)?;
@@ -171,13 +215,24 @@ impl Told<'_> {
                 if done {
                     break;
                 }
+                if frozen.is_none() && self.timeline.elapsed() - heard > silence {
+                    let text = format!("FAIL Windows said nothing for {} s", silence.as_secs());
+                    self.host(&text)?;
+                    frozen = Some(text);
+                    let qmp = project.root.join("tools/lab/qmp.py");
+                    let quit = Command::new(qmp)
+                        .arg(vm.join("qmp.sock"))
+                        .arg("quit")
+                        .output()?;
+                    self.host(String::from_utf8_lossy(&quit.stdout).trim())?;
+                }
                 thread::sleep(Duration::from_millis(50));
             }
             script.join().expect("the thread of the VM does not panic")
         })?;
         fs::write(vm.with_file_name("vm.log"), lines.join("\n"))?;
-        if ok {
-            return Ok(None);
+        if ok || frozen.is_some() {
+            return Ok(frozen);
         }
         let last = lines.last().map_or("it printed nothing", String::as_str);
         let why = format!("FAIL {last}");

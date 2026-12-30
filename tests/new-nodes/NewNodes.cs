@@ -83,6 +83,6 @@ public static class NewNodes
                 foreach (var t in threads) t.Join();
             }
         }
-        return broken != null ? "FAIL " + broken : "DONE " + made + " new files during " + snapshots + " snapshots";
+        return broken != null ? "FAIL " + broken : "PASS " + made + " new files during " + snapshots + " snapshots";
     }
 }

@@ -73,7 +73,7 @@ impl Timeline {
 
     /// Reads one line of the serial port. A test's line is "WOB NUMBER NAME TEXT".
     pub fn serial(&mut self, line: &str) -> Result<Option<&Moment>> {
-        let line: String = line.chars().filter(|c| !c.is_control()).collect();
+        let line = plain(line);
         let line = line.trim();
         if line.is_empty() {
             return Ok(None);
@@ -153,6 +153,22 @@ impl Timeline {
     }
 }
 
+/// The boot loader clears the screen and moves the cursor: "ESC [ 2 J". That is not text.
+fn plain(line: &str) -> String {
+    let mut text = String::new();
+    let mut chars = line.chars();
+    while let Some(char) = chars.next() {
+        if char == '\u{1b}' {
+            if chars.next() == Some('[') {
+                chars.by_ref().find(char::is_ascii_alphabetic);
+            }
+        } else if !char.is_control() {
+            text.push(char);
+        }
+    }
+    text
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub enum Answer {
     Passed,
@@ -205,7 +221,11 @@ mod tests {
 
         let run = tempfile::tempdir().unwrap();
         let mut timeline = Timeline::new(run.path()).unwrap();
-        for line in ["WOB 1 a START Change", "driver: hello", "WOB 3 a PASS one"] {
+        for line in [
+            "WOB 1 a START Change",
+            "\u{1b}[2J\u{1b}[01;01H\u{1b}[=3hdriver: hello",
+            "WOB 3 a PASS one",
+        ] {
             timeline.serial(line).unwrap();
         }
         assert!(timeline.lost);

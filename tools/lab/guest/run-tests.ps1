@@ -3,6 +3,7 @@
 param([string]$Out)
 $ErrorActionPreference = 'Stop'
 $job = Split-Path -Parent $MyInvocation.MyCommand.Path
+. "$job\state.ps1"
 $port = New-Object System.IO.Ports.SerialPort COM1, 115200
 $port.Open()
 $script:number = 0
@@ -25,12 +26,17 @@ function Start-Part($name, $part, $seconds) {
 
 if (Test-Path "$Out\driver.txt") { Say '-' "NOTE driver $(Get-Content "$Out\driver.txt" | Select-Object -Last 1)" }
 $plan = @(Get-Content "$job\plan.txt" | ForEach-Object { , ($_ -split ' ') })
+$names = $plan | ForEach-Object { $_[0] }
+$before = Get-State $names
 foreach ($test in $plan) {
     $name = $test[0]
     $text = Get-Content -Raw "$job\$name\test.ps1"
     foreach ($part in 'Change', 'Check', 'Clean') {
         if ($text -match "(?m)^function $part\b") { Start-Part $name $part $test[1] }
     }
+    $after = Get-State $names
+    Compare-State $before $after | ForEach-Object { Say $name "FAIL left behind: $_" }
+    $before = $after
     Say $name 'DONE'
 }
 Say '-' 'DONE'
