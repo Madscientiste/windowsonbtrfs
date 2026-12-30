@@ -448,7 +448,7 @@ Found in each filter's code, with public symbols. Evidence: code, unless marked.
 - **`wof.sys`:** it moves a file's data into a named stream, `:WofCompressedData`, and marks the
   file with a reparse point. It also reads the reparse index above. It enlists in file transactions
   (`FltEnlistInTransaction`). Our driver accepts these, but other programs see the changes before the
-  commit. [The design](transactions.md) says why.
+  commit. [The design](../system/driver/transactions.md) says why.
 - **`wcifs.sys` and `bindflt.sys`:** they work with their own reparse tags. Their code also holds
   `FSCTL_DUPLICATE_EXTENTS_TO_FILE` (copy by sharing blocks), `FSCTL_QUERY_USN_JOURNAL` and
   `FSCTL_MARK_HANDLE`. Which of their paths send these was not traced.

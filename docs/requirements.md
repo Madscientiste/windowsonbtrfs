@@ -82,7 +82,7 @@ Microsoft. The [roadmap](roadmap.md) says which of them may come later.
 Each milestone ends with something that a command or a filled list can show. Several can run at the same time.
 
 1. **One driver passes everything.** *End:* the layers `quick`, `features` and `damage` pass on the same commit.
-2. **Tests need less space and time.** *End:* the [first three tools](test-tools.md) work,
+2. **Tests need less space and time.** *End:* the [first three tools](../tests/planned-tools.md) work,
    and the lab stays under 90 GB.
 3. **The laptop works every day:** 2, 4, 5 and 15. *End:* a list in the repository, with a date for each line. Only
    Shaade can fill it.

@@ -10,8 +10,8 @@ package whose files can't be marked is flagged "NeedsRemediation", and its apps 
 
 ## What our driver answers
 
-btrfs has no change journal, and we don't add one (see the [roadmap](roadmap.md)). The driver answers those questions
-from what btrfs has. Each subvolume counts as a journal, and its ID comes from the subvolume's uuid. A file's number
+btrfs has no change journal, and I do not add one: see the [roadmap](../../docs/roadmap.md). The driver answers those
+questions from what btrfs has. Each subvolume counts as a journal, and its ID comes from the subvolume's uuid. A file's number
 comes from its inode sequence, which grows with each change, in Windows and in Linux. The journal holds no records, and
 says so. A program that wants to read records, such as a search tool, still hears that there is no journal.
 

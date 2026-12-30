@@ -20,7 +20,7 @@ causes it, stopping is safe enough for now, and this comes later:
 
 - **Warn about a drive that gets worse:** Windows should show a notification before the drive dies. The driver already
   counts the errors of each drive, as Linux does. The message needs
-  [the helper](decisions/2026-12-30-background-program.md).
+  [the helper](architecture.md#what-i-chose-and-why).
 
 ## Snapshots on another disk or in the cloud
 
@@ -32,7 +32,7 @@ driver](architecture.md#what-we-decided) leaves out sending a snapshot, so these
 ## Sharing files between Linux and Windows
 
 - **Notice a hibernated Linux:** Windows should keep a shared drive read-only then, from a sign in the swap partition.
-  Until then, Linux protects itself, as [this page](shared-drive.md#when-linux-hibernates) says.
+  Until then, Linux protects itself, as [this page](features/shared-drive.md#when-linux-hibernates) says.
 
 ## Bigger projects
 
