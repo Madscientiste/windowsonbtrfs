@@ -89,7 +89,14 @@ impl Shared<'_> {
         fs::rename(job.join("run-tests.ps1"), job.join("run.ps1"))?;
         let mut plan = String::new();
         for test in &self.tests {
-            copy(&test.dir, &job.join(&test.name))?;
+            let folder = job.join(&test.name);
+            copy(&test.dir, &folder)?;
+            let prepare = test.dir.join("prepare.sh");
+            if prepare.is_file() {
+                let done = Command::new(&prepare).arg(&folder).output()?;
+                let error = String::from_utf8_lossy(&done.stderr);
+                anyhow::ensure!(done.status.success(), "{}: {error}", prepare.display());
+            }
             let seconds = self.seconds.or(test.about.seconds).unwrap_or(0);
             plan += &format!("{} {seconds}\r\n", test.name);
         }

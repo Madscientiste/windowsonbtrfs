@@ -54,6 +54,8 @@ result, also when `Change` failed or died. `Clean` always runs, and takes back w
 They get `$Dir` (that folder) and `$Seconds` (from `test.toml`, or the number after `--`).
 They answer with `Pass TEXT`, `Fail TEXT` and `Note TEXT`. `Must TEXT { ... }` passes when its block throws no error.
 
+What has to be made on Linux first comes from `prepare.sh FOLDER`, in the same place.
+
 The lines go over the serial port with a number, so a lost line is no pass. A test without one `Pass` has failed, and so
 has one that stops before its end. `timeline.jsonl` in the folder of the run keeps every line with its time.
 
@@ -232,7 +234,7 @@ A run before a release still gives each test its own Windows.
   files, over and over. No program may get stuck, and what was cut off must come back as zeros.
 - **`changing-memory`:** writes files while another thread changes the same memory. Windows must
   still be able to read every block.
-- **`ntfs-checks/test.sh VM`:** tries each Windows file that insists on the name "NTFS". The checks are
+- **`ntfs-checks`:** tries each Windows file that insists on the name "NTFS". The checks are
   written in `system/driver/ntfs-checks.toml`. Run it on the NTFS VM too, to know that the checks are right.
 - **`ntfs-scan/test.sh`:** tests `system/driver/ntfs-scan.py` on small made-up programs. It must find the text and
   the functions that use it, and compare them with an inventory. A new file must never get "NTFS".
@@ -252,7 +254,7 @@ A run before a release still gives each test its own Windows.
   downloads the file once. Windows must check every file of the package and mark it, and keep the marks over a restart.
   A small app of our own must then start, and its file must land in its own copy of `AppData`.
   Run it on the NTFS VM too: both must pass.
-- **`defender/test.sh VM`:** the EICAR test file, a harmless text that virus scanners report, arrives on `C:` as a new
+- **`defender`:** the EICAR test file, a harmless text that virus scanners report, arrives on `C:` as a new
   file, a write and a mapped write. Windows Defender must find it each time. Then a program changes 40 large files, 41
   times each, while Defender scans them. It must see no error, and read its new content back at once. Last, 100
   transactions change a file during its scan and are cancelled. The old content must be back at once. Run it on the
