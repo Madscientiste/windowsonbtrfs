@@ -3,7 +3,7 @@
 It says in one sentence how the last start of Windows went. Below that, it shows the details. Use it when Windows
 crashed, froze, or did not start.
 
-It reads two things: the diary of our boot loader, and the event logs of Windows. It works in Windows, and in Linux
+It reads two things: the diary of my boot loader, and the event logs of Windows. It works in Windows, and in Linux
 when Windows does not start.
 
 ```text
@@ -46,7 +46,7 @@ The exit code is 0 when there is a report, also about a crash. It is 2 when no l
 - **The driver behind a crash:** Windows writes the code of a blue screen in its log, but not the name of the driver.
 - **A blue screen on btrfs:** Windows can't save its code there. It leaves the same trace as a freeze or a power loss, so
   the answer says that it is not sure.
-- **A wake-up from hibernation** is a start of its own in the list, because our boot loader runs then too.
+- **A wake-up from hibernation** is a start of its own in the list, because my boot loader runs then too.
 - **A snapshot:** its events are in the snapshot, not in the normal Windows. Inside a snapshot, it is the other way round.
 - **The exact time of a crash:** the logs only have the last event before it. So the answer says "some time after 18:12".
 - **A shutdown that hangs at the very end:** Windows writes its last word before it closes the drive. When Windows is off,
@@ -58,7 +58,7 @@ The exit code is 0 when there is a report, also about a crash. It is 2 when no l
 
 The report stays on your computer, and nothing is sent. It leaves out the names of people and of the computer,
 addresses, keys, and the paths of your files. A word in brackets, such as `(name)`, takes their place. Only the events
-on our own list are shown, so an unknown one can't bring something personal with it.
+on my own list are shown, so an unknown one can't bring something personal with it.
 Read the report before you share it all the same.
 
 ## How it is built
