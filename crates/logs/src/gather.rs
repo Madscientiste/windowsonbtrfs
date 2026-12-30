@@ -126,9 +126,13 @@ impl Gathered {
             }
         }
         let Some(log) = newest else {
-            self.missing.push(
-                "We found no log of our boot loader. Mount the boot partition, or name the file with --boot-log.".into(),
-            );
+            let help = if cfg!(windows) {
+                "Only an administrator can read it."
+            } else {
+                "Mount the boot partition, or name the file with --boot-log."
+            };
+            self.missing
+                .push(format!("We found no log of our boot loader. {help}"));
             return Ok(BootLog::default());
         };
         if log.damaged > 0 {
@@ -141,7 +145,7 @@ impl Gathered {
     }
 
     /// The folders of the users have their names.
-    fn learn_people(&mut self, windows: &Path) {
+    pub(crate) fn learn_people(&mut self, windows: &Path) {
         let users = [
             inside(windows, &["Users"]),
             windows.parent().and_then(|drive| inside(drive, &["Users"])),
@@ -236,5 +240,5 @@ fn vfat_folder(line: &str) -> Option<PathBuf> {
 
 #[cfg(windows)]
 fn boot_partitions() -> Vec<PathBuf> {
-    vec![]
+    crate::live::boot_partition().into_iter().collect()
 }
