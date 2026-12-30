@@ -32,7 +32,7 @@ Harmstone, and our fixes from December 2026 are on top.
 - `worker-thread.c`: reads and writes that wait on another thread, so the program can go on.
 - `pagefile.c`: a map of the page file.
 - `kernel-marks.c`: the `$KERNEL.` marks that code integrity and the app service set on a file. Windows
-  trusts them, so only the kernel sets one, and a change of the data drops it.
+  trusts them, so only the kernel sets one, and a change of the data drops it. [This page](store-apps.md) explains them.
 - `txf.c`: undoes cancelled file transactions, which Windows uses to install its parts.
   [This page](transactions.md) explains them.
 
