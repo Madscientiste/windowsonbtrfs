@@ -3,8 +3,8 @@
 It says in one sentence how the last start of Windows went. Below that, it shows the details. Use it when Windows
 crashed, froze, or did not start.
 
-It reads two things: the diary of our boot loader, and the event logs of Windows. You run it in Linux, when Windows
-does not start.
+It reads two things: the diary of our boot loader, and the event logs of Windows. It works in Windows, and in Linux
+when Windows does not start.
 
 ```text
   [STOPPED]  The last start froze in the boot loader, which was busy with: linking file 47,

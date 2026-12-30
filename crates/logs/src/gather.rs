@@ -241,14 +241,21 @@ fn boot_logs(partition: &Path) -> Vec<PathBuf> {
         .collect()
 }
 
+#[cfg(not(windows))]
 fn boot_partitions() -> Vec<PathBuf> {
     let mounts = fs::read_to_string("/proc/self/mounts").unwrap_or_default();
     mounts.lines().filter_map(vfat_folder).collect()
 }
 
 /// From "/dev/nvme0n1p1 /boot/efi vfat rw 0 0". Linux writes a space in a path as "\040".
+#[cfg(not(windows))]
 fn vfat_folder(line: &str) -> Option<PathBuf> {
     let mut fields = line.split(' ').skip(1);
     let (folder, kind) = (fields.next()?, fields.next()?);
     (kind == "vfat").then(|| folder.replace("\\040", " ").into())
+}
+
+#[cfg(windows)]
+fn boot_partitions() -> Vec<PathBuf> {
+    crate::live::boot_partition().into_iter().collect()
 }
