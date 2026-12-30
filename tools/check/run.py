@@ -269,10 +269,9 @@ def main():
         before = old.get((file, check), LONGEST_FILE if check == "lines" else 0)
         print(f"{file}: {check} is {count}, at most {before} is allowed")
         shown = texts[file, check]
-        for text in shown[:SHOWN]:
+        more = [f"and {len(shown) - SHOWN} more"] if len(shown) > SHOWN else []
+        for text in shown[:SHOWN] + more:
             print(f"    {text}")
-        if len(shown) > SHOWN:
-            print(f"    and {len(shown) - SHOWN} more")
     for error in errors:
         print(f"error: {error}")
     if higher:
@@ -281,8 +280,9 @@ def main():
             print(f"  {WAYS_OUT[check]}")
     if errors:
         print("FAIL: a tool did not work, so nobody knows if this code is good.")
-    if errors or higher:
-        return 2 if errors else 1
+        return 2
+    if higher:
+        return 1
     if mode == "update":
         write_baseline(counts)
     lower = 0 if mode == "staged" else sum(counts.get(key, 0) < count for key, count in old.items())

@@ -1,10 +1,7 @@
 {
   "format": ["cpp", "csharp", "rust", "bash", "powershell", "python", "javascript"],
   "formatsExts": { "cpp": ["c", "h", "cpp", "hpp", "cc"] },
-  "minTokens": 100,
-  "maxSize": "5mb",
-  "mode": "weak",
-  "reporters": ["json"],
-  "silent": true,
+  "minTokens": 100, "maxSize": "5mb", "mode": "weak",
+  "reporters": ["json"], "silent": true,
   "failOnEmpty": true
 }
