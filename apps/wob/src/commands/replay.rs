@@ -181,6 +181,7 @@ mod tests {
                 seconds: None,
                 cuts: None,
                 last: None,
+                known: Vec::new(),
                 needs: None,
             },
         };
