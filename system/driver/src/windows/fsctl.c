@@ -2344,6 +2344,26 @@ static NTSTATUS zero_data(device_extension* Vcb, fcb* fcb, uint64_t start, uint6
     return STATUS_SUCCESS;
 }
 
+// Writes a part of the file out of the cache, and drops it there. False if someone still has it mapped.
+// The caller holds tree_lock and the file's lock.
+static bool drop_pages(fcb* fcb, uint64_t start, uint64_t length) {
+    IO_STATUS_BLOCK iosb;
+    LARGE_INTEGER offset;
+
+    // In parts, because the size is a ULONG here and 0 means the whole file.
+    for (uint64_t done = 0; done < length; done += 0x40000000) {
+        ULONG part = (ULONG)min(length - done, 0x40000000);
+
+        offset.QuadPart = start + done;
+        CcFlushCache(&fcb->nonpaged->segment_object, &offset, part, &iosb);
+
+        if (!NT_SUCCESS(iosb.Status) || !CcPurgeCacheSection(&fcb->nonpaged->segment_object, &offset, part, false))
+            return false;
+    }
+
+    return true;
+}
+
 // Windows Defender maps a file to scan it, after this request. While it does, a change that the mapped pages would not
 // show must fail with STATUS_PURGE_FAILED. The filter manager then ends the scan and tries the change again.
 static NTSTATUS set_purge_failure_mode(PIRP Irp) {
@@ -2351,6 +2371,7 @@ static NTSTATUS set_purge_failure_mode(PIRP Irp) {
     fcb* fcb = IrpSp->FileObject->FsContext;
     NTSTATUS Status = STATUS_SUCCESS;
     ULONG flags;
+    bool late_purge;
 
     if (Irp->RequestorMode != KernelMode)
         return STATUS_INVALID_PARAMETER;
@@ -2374,32 +2395,32 @@ static NTSTATUS set_purge_failure_mode(PIRP Irp) {
     else
         Status = STATUS_INVALID_PARAMETER;
 
+    late_purge = fcb->purge_to && !fcb->scans;
+
     ExReleaseResourceLite(fcb->Header.Resource);
     ExReleaseResourceLite(&fcb->nonpaged->size_lock);
+
+    if (late_purge) {
+        // Again, because writing the cache needs tree_lock, which comes first.
+        ExAcquireResourceSharedLite(&fcb->Vcb->tree_lock, true);
+        ExAcquireResourceExclusiveLite(&fcb->nonpaged->size_lock, true);
+        ExAcquireResourceExclusiveLite(fcb->Header.Resource, true);
+
+        // If another program has it mapped, the next scan tries again.
+        if (!fcb->scans && drop_pages(fcb, 0, fcb->purge_to))
+            fcb->purge_to = 0;
+
+        ExReleaseResourceLite(fcb->Header.Resource);
+        ExReleaseResourceLite(&fcb->nonpaged->size_lock);
+        ExReleaseResourceLite(&fcb->Vcb->tree_lock);
+    }
 
     return Status;
 }
 
 // Whether this part of the file can change now: no scan has it, or its pages could be dropped first.
-static bool scan_lets_go(fcb* fcb, uint64_t start, uint64_t length) {
-    IO_STATUS_BLOCK iosb;
-    LARGE_INTEGER offset;
-
-    if (!fcb->scans)
-        return true;
-
-    // In parts, because the size is a ULONG here and 0 means the whole file.
-    for (uint64_t done = 0; done < length; done += 0x40000000) {
-        ULONG part = (ULONG)min(length - done, 0x40000000);
-
-        offset.QuadPart = start + done;
-        CcFlushCache(&fcb->nonpaged->segment_object, &offset, part, &iosb);
-
-        if (!NT_SUCCESS(iosb.Status) || !CcPurgeCacheSection(&fcb->nonpaged->segment_object, &offset, part, false))
-            return false;
-    }
-
-    return true;
+bool scan_lets_go(fcb* fcb, uint64_t start, uint64_t length) {
+    return !fcb->scans || drop_pages(fcb, start, length);
 }
 
 static NTSTATUS set_zero_data(device_extension* Vcb, PFILE_OBJECT FileObject, void* data, ULONG length, PIRP Irp) {

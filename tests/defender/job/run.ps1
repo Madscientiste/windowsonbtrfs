@@ -2,6 +2,7 @@
 # change a file during a scan must see no error.
 param([string]$Out)
 $ErrorActionPreference = 'Stop'
+$job = Split-Path -Parent $MyInvocation.MyCommand.Path
 $port = New-Object System.IO.Ports.SerialPort COM1, 115200
 $port.Open()
 function Say($text) { $port.Write("`n$text`n") }
@@ -52,8 +53,16 @@ foreach ($way in $ways.Keys) {
     }
 }
 
-Add-Type -Path "$(Split-Path -Parent $MyInvocation.MyCommand.Path)\Busy.cs"
+Add-Type -Path "$job\Busy.cs"
+if (Test-Path "$job\late.txt") {
+    $errors = [Busy]::Cancel($dir, 20, $true)
+    Check 'after a cancel that did not wait, the old content is back once the scans end' { if ($errors) { throw $errors } }
+    Say 'DEFENDER done'
+    return
+}
 $errors = [Busy]::Run($dir, 40)
 Say "DEFENDER NOTE  $([Busy]::Opens) scans were asked for during $([Busy]::Changes) changes"
 Check 'programs change a file during its scan' { if ($errors) { throw $errors } }
+$errors = [Busy]::Cancel($dir, 100, $false)
+Check 'a cancelled transaction brings the old content back during a scan' { if ($errors) { throw $errors } }
 Say 'DEFENDER done'

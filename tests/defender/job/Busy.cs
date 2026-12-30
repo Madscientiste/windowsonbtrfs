@@ -14,6 +14,15 @@ public static class Busy {
     static extern bool SetEndOfFile(SafeFileHandle h);
     [DllImport("kernel32", SetLastError = true)]
     static extern bool DeviceIoControl(SafeFileHandle h, uint code, long[] input, int length, IntPtr o, int m, out int done, IntPtr ov);
+    [DllImport("ktmw32", SetLastError = true)]
+    static extern IntPtr CreateTransaction(IntPtr sa, IntPtr id, uint options, uint isolation, uint flags, uint timeout, string text);
+    [DllImport("ktmw32", SetLastError = true)]
+    static extern bool RollbackTransaction(IntPtr transaction);
+    [DllImport("kernel32")]
+    static extern bool CloseHandle(IntPtr h);
+    [DllImport("kernel32", SetLastError = true, CharSet = CharSet.Unicode)]
+    static extern SafeFileHandle CreateFileTransacted(string name, uint access, uint share, IntPtr sa, uint how, uint flags, IntPtr t,
+        IntPtr transaction, IntPtr version, IntPtr extended);
     [DllImport("kernel32")]
     static extern IntPtr VirtualAlloc(IntPtr a, IntPtr n, uint type, uint protect);
 
@@ -41,16 +50,9 @@ public static class Busy {
         new Random(round).NextBytes(data);
         data[0] = (byte)'M'; data[1] = (byte)'Z';
         File.WriteAllBytes(path, data);
-        stop = false;
         using (var direct = CreateFileW(path, 0xC0000000, 7, IntPtr.Zero, 3, 0x20000000, IntPtr.Zero)) {
             if (direct.IsInvalid) throw new Exception("open: " + new Win32Exception().Message);
-            var reader = new Thread(() => {
-                while (!stop) {
-                    try { using (new FileStream(path, FileMode.Open, FileAccess.Read, (FileShare)7)) Interlocked.Increment(ref Opens); }
-                    catch (IOException) { }
-                }
-            });
-            reader.Start();
+            var reader = Scans(path);
             using (var cached = new FileStream(path, FileMode.Open, FileAccess.Read, (FileShare)7, 1))
             try {
                 int n;
@@ -75,12 +77,72 @@ public static class Busy {
         for (int k = 0; k < now.Length; k++) if (now[k] != data[k]) throw new Exception("wrong content at " + k + " in round " + round);
     }
 
+    static Thread Scans(string path) {
+        var reader = new Thread(() => {
+            while (!stop) {
+                try { using (new FileStream(path, FileMode.Open, FileAccess.Read, (FileShare)7)) Interlocked.Increment(ref Opens); }
+                catch (IOException) { }
+            }
+        });
+        stop = false;
+        reader.Start();
+        return reader;
+    }
+
+    // Changes a file in a transaction, and cancels that while Defender scans the file. Returns the first error, or nothing.
+    // `late` looks once the scans have ended. It makes the file longer too: NTFS often refuses that during scans (1224).
+    public static string Cancel(string dir, int rounds, bool late) {
+        string path = Path.Combine(dir, "cancel.exe");
+        var data = new byte[Size];
+        new Random(1).NextBytes(data);
+        data[0] = (byte)'M'; data[1] = (byte)'Z';
+        File.WriteAllBytes(path, data);
+        var sevens = new byte[60 * Page];
+        for (int k = 0; k < sevens.Length; k++) sevens[k] = 7;
+        Opens = 0;
+        var reader = Scans(path);
+        try {
+            using (var cached = new FileStream(path, FileMode.Open, FileAccess.Read, (FileShare)7, 1))
+                for (int round = 0; round < rounds; round++) {
+                    IntPtr transaction = CreateTransaction(IntPtr.Zero, IntPtr.Zero, 0, 0, 0, 0, null);
+                    Need(transaction != (IntPtr)(-1), "start a transaction");
+                    using (var h = CreateFileTransacted(path, 0xC0000000, 7, IntPtr.Zero, 3, 0, IntPtr.Zero, transaction, IntPtr.Zero, IntPtr.Zero)) {
+                        Need(!h.IsInvalid, "open in a transaction");
+                        using (var file = new FileStream(h, FileAccess.ReadWrite, 1)) {
+                            file.Position = Page; file.Write(sevens, 0, sevens.Length);
+                            if (late) { file.Position = Size; file.Write(sevens, 0, sevens.Length); }
+                        }
+                    }
+                    Thread.Sleep(round % 20);
+                    Need(RollbackTransaction(transaction), "cancel");
+                    CloseHandle(transaction);
+                    if (late) { stop = true; reader.Join(); Thread.Sleep(2000); }
+                    for (int i = 1; i <= 60; i++) Same(cached, data, i * Page);
+                    long length = new FileInfo(path).Length;
+                    if (length != Size) throw new Exception("the file has " + length + " bytes");
+                    if (!late) continue;
+                    // Longer again: the end must have zeros, not the cancelled content.
+                    using (var file = new FileStream(path, FileMode.Open, FileAccess.ReadWrite, (FileShare)7, 1)) {
+                        file.SetLength(Size + sevens.Length);
+                        file.Position = Size;
+                        var end = new byte[sevens.Length];
+                        file.Read(end, 0, end.Length);
+                        foreach (byte b in end) if (b != 0) throw new Exception("the cancelled end of the file is back");
+                        file.SetLength(Size);
+                    }
+                    reader = Scans(path);
+                }
+        } catch (Exception e) { return e.Message; }
+        finally { stop = true; reader.Join(); }
+        return Opens < rounds ? "only " + Opens + " scans were asked for" : null;
+    }
+
     // At once: later, Windows may have dropped an old page by itself.
     static void Same(FileStream file, byte[] data, long at) {
         var now = new byte[Page];
         file.Position = at;
         file.Read(now, 0, Page);
-        for (int k = 0; k < Page; k++) if (now[k] != data[at + k]) throw new Exception("a program still reads old content at " + (at + k));
+        for (int k = 0; k < Page; k++) if (now[k] != data[at + k]) throw new Exception("a program reads other content at " + (at + k));
     }
 
     static void Fill(byte[] data, long at, byte value) { for (int k = 0; k < Page; k++) data[at + k] = value; }

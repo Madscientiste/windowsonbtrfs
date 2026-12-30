@@ -361,6 +361,7 @@ typedef struct _fcb {
     bool xattrs_changed;
     bool created;
     ULONG scans; // virus scans that have the file in memory now, see set_purge_failure_mode
+    uint64_t purge_to; // the cache has old pages before this offset, to drop when the last scan ends; 0 if it has none
 
     bool ads;
     uint32_t adshash;
@@ -1620,6 +1621,7 @@ NTSTATUS fcb_load_csums(_Requires_lock_held_(_Curr_->tree_lock) device_extension
 
 // in fsctl.c
 NTSTATUS fsctl_request(PDEVICE_OBJECT DeviceObject, PIRP* Pirp, uint32_t type);
+bool scan_lets_go(fcb* fcb, uint64_t start, uint64_t length);
 void do_unlock_volume(device_extension* Vcb);
 void trim_whole_device(device* dev);
 void flush_subvol_fcbs(root* subvol);
