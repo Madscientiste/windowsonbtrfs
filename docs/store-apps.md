@@ -37,10 +37,13 @@ the driver's object. The text value `ObjectName` in the driver's service key set
   the name of the driver changes: programs that ask for the file system's name get the same answer as before.
 - **Rejected:** the names of ReFS. They also wake up `wof`, the filter for compressed system files, and folder listings
   then fail.
+- **On a Windows that is already installed:** install this driver or a newer one first, because an older one stops
+  Defender's scans. Then run this as an administrator, and restart:
+  `reg add HKLM\SYSTEM\CurrentControlSet\Services\btrfs /v ObjectName /t REG_SZ /d \FileSystem\CsvFs`
 - **To switch it off:** delete `ObjectName` and restart. Those apps then don't start.
 
-Windows Defender also looks at this kind. For one it knows, it maps a file to scan it, and first sends
-`FSCTL_SET_PURGE_FAILURE_MODE`. The driver must then refuse a change that the mapped pages would not show. Without an
+Windows Defender also looks at the driver's name. When Windows knows it, Defender maps a file to scan it, and first
+sends `FSCTL_SET_PURGE_FAILURE_MODE`. The driver must then refuse a change that the mapped pages would not show. Without an
 answer, Defender skips the scan and says nothing.
 
 ## Packages installed with an older driver
@@ -58,6 +61,6 @@ It checks each flagged package against the hashes in its `AppxBlockMap.xml`, and
 Then it asks the Store for updates and waits for them. In a test with 46 flagged packages and one file changed on
 purpose, it took 40 minutes. It cleared 45, and kept the flag of the changed one. The Store installed 44 updates, which
 also replaced that one, and no package stayed flagged. Notepad, Calculator and the Store started.
-Windows Terminal also needs the driver's name, below.
+Windows Terminal also needs the driver's name, above.
 
 Without internet, the flags are cleared, but an app may still refuse to start.

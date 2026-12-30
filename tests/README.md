@@ -192,8 +192,9 @@ with `KEEP=1` to look at the disks. A test makes small disks on top of a base VM
   The app must then show its window. In a VM that was installed with an older driver, it is not started.
   Run it on the NTFS VM too: both must pass.
 - **`defender/test.sh VM`:** the EICAR test file, a harmless text that virus scanners report, arrives on `C:` as a new
-  file, a write, a mapped write and a rename. Windows Defender must find it each time. Then a program changes a large
-  file 40 times while Defender scans it. It must see no error, and the content must be right. Run it on the NTFS VM too.
+  file, a write, a mapped write and a rename. Windows Defender must find it each time. Then a program changes 40 large
+  files, 41 times each, while Defender scans them. It must see no error, and the content must be right. Run it on the
+  NTFS VM too.
 - **`transactions/test.sh VM`:** changes files inside a transaction, a group of changes that all happen
   or none does. After a commit the files must be the same as without a transaction. After a rollback, or
   when the program dies, every file must be as it was: content, times, access rules and extended

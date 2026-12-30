@@ -2363,6 +2363,8 @@ static NTSTATUS set_purge_failure_mode(PIRP Irp) {
 
     flags = *(ULONG*)Irp->AssociatedIrp.SystemBuffer;
 
+    // A shrink keeps size_lock until the cache has dropped the old pages. No scan may map them before.
+    ExAcquireResourceExclusiveLite(&fcb->nonpaged->size_lock, true);
     ExAcquireResourceExclusiveLite(fcb->Header.Resource, true);
 
     if (flags == SET_PURGE_FAILURE_MODE_ENABLED)
@@ -2373,6 +2375,7 @@ static NTSTATUS set_purge_failure_mode(PIRP Irp) {
         Status = STATUS_INVALID_PARAMETER;
 
     ExReleaseResourceLite(fcb->Header.Resource);
+    ExReleaseResourceLite(&fcb->nonpaged->size_lock);
 
     return Status;
 }
