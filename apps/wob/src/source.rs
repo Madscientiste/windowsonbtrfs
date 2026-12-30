@@ -25,6 +25,9 @@ impl Source {
     pub fn commit(root: &Path, commit: &str) -> Result<Self> {
         let hash = format!("{commit}^{{commit}}");
         let name = git(root, &["rev-parse", "--short", &hash])?;
+        if git(root, &["merge-base", "--is-ancestor", &hash, "HEAD"]).is_err() {
+            bail!("{name} is not in your branch, so more than your fix would differ");
+        }
         let tree = git(root, &["rev-parse", &format!("{commit}^{{tree}}")])?;
         Ok(Self { name, tree })
     }

@@ -298,6 +298,18 @@ fn trouble_in_any_log_of_a_run_is_no_proof() {
 }
 
 #[test]
+fn the_old_driver_comes_from_this_branch() {
+    let repository = Repository::new();
+    repository.git(&["switch", "-qc", "other"]);
+    repository.git(COMMIT);
+    repository.git(&["switch", "-q", "-"]);
+    repository.write("system/driver/driver.c", "good\n");
+    let (code, text) = repository.wob(&["prove", "fix", "--before", "other"]);
+    assert_eq!(code, Some(2), "{text}");
+    assert!(text.contains("is not in your branch"), "{text}");
+}
+
+#[test]
 fn a_test_gives_its_exit_code_and_keeps_only_its_logs() {
     let repository = Repository::new();
     let (code, text) = repository.wob(&["test", "fix"]);
