@@ -1,6 +1,7 @@
 //! The btrfs superblock: the first block of a btrfs, 64 KiB into its partition.
 
 use anyhow::{Result, bail, ensure};
+use btrfs_format::checksum::crc32c;
 
 /// Where the first copy is, from the start of the partition.
 pub const AT: u64 = 64 << 10;
@@ -17,14 +18,6 @@ pub struct Superblock {
     pub num_devices: u64,
     /// The size of the device this copy is on.
     pub device_bytes: u64,
-}
-
-fn crc32c(data: &[u8]) -> u32 {
-    !data.iter().fold(!0, |sum, &byte| {
-        (0..8).fold(sum ^ u32::from(byte), |sum, _| {
-            sum >> 1 ^ if sum & 1 == 1 { 0x82f6_3b78 } else { 0 }
-        })
-    })
 }
 
 fn number(block: &[u8], at: usize) -> u64 {
@@ -91,11 +84,6 @@ mod tests {
         assert_eq!(sb.device_bytes, 9 << 30);
         assert_eq!(sb.num_devices, 1);
         assert_eq!(sb.id(), "1b1b1b1b-1b1b-1b1b-1b1b-1b1b1b1b1b1b");
-    }
-
-    #[test]
-    fn the_checksum_is_the_usual_one() {
-        assert_eq!(crc32c(b"123456789"), 0xe306_9283);
     }
 
     fn good_block() -> Vec<u8> {
