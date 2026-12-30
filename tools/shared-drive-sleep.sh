@@ -19,7 +19,8 @@ STATE="/run/shared-drive-sleep/$uuid"
 FREEZE=/sys/power/freeze_filesystems
 
 die() {
-    echo "error: $*" >&2; exit 1
+    echo "error: $*" >&2
+    exit 1
 }
 
 # Each place that shows the drive: its path, the folder of the drive it shows, and its options.
@@ -62,7 +63,8 @@ changed() {
     local disk memory
     disk="$(dd if="$DEVICE" iflag=direct bs=4096 skip=16 count=1 2>/dev/null | od -An -tu8 -j72 -N8 | tr -d ' ')"
     memory="$(cat "$KERNEL/generation" 2>/dev/null)"
-    [ -z "$disk" ] || [ -z "$memory" ] || [ "$disk" -gt "$memory" ]
+    [ -n "$disk" ] && [ -n "$memory" ] || die "can't read the drive, so no program was closed. The kernel protects it."
+    [ "$disk" -gt "$memory" ]
 }
 
 close_drive() {
@@ -93,7 +95,7 @@ session_processes() {
             # The user manager starts every program, so its children don't count.
             [ "$(cat "/proc/$pid/comm")" = systemd ] || pgrep -P "$pid"
         done
-        awk '/\/wayland-|\/\.X11-unix\// { print $7 }' /proc/net/unix | while read -r socket; do
+        awk '$8 ~ /\/(wayland-|\.X11-unix\/X)[0-9]+$/ { print $7 }' /proc/net/unix | while read -r socket; do
             find /proc/[0-9]*/fd -lname "socket:\[$socket\]" 2>/dev/null
         done | cut -d/ -f3
         pgrep -x xinit | xargs -r -n 1 pgrep -P
@@ -108,13 +110,15 @@ session_processes() {
 # must_live PID SESSION-PROCESSES: whether more than one program could end with it. systemd keeps normal programs in
 # app.slice and background.slice, and everything that a desktop needs somewhere else.
 must_live() {
-    local first=
+    local group first=""
+    # It ended by itself meanwhile.
+    group="$(cat "/proc/$1/cgroup" 2>/dev/null)" || return 1
     ! grep -qx "$1" <<<"$2" || return 0
-    case "$(cat "/proc/$1/cgroup" 2>/dev/null)" in
+    case "$group" in
     */user@*.service/app.slice/* | */user@*.service/background.slice/*) return 1 ;;
     # A login shell has a dash in front of its name.
     */user.slice/*/session-*.scope*)
-        read -r -d '' first <"/proc/$1/cmdline"
+        read -r -d '' first 2>/dev/null <"/proc/$1/cmdline"
         [[ "$first" = -* ]]
         ;;
     *) return 0 ;;
@@ -166,8 +170,14 @@ open_drive() {
     local at folder options failed=
     [ -d "$KERNEL" ] || [ -s "$STATE" ] || return 0
     remember
-    # When the drive changed, btrfs made it read-only as Linux woke up.
+    # A USB drive can take a moment to come back.
+    for _ in {1..30}; do
+        [ ! -b "$DEVICE" ] || break
+        sleep 1
+    done
     if [ -d "$KERNEL" ] && changed; then
+        # btrfs made it read-only as Linux woke up. Otherwise, to unmount it would write the old memory.
+        ! grep -q ' rw,' < <(mounts) || die "the drive changed, but is still writable. Restart Linux, and save nothing on it."
         unmount 2>/dev/null
         [ ! -d "$KERNEL" ] || end_programs
         until
@@ -175,11 +185,6 @@ open_drive() {
             [ ! -d "$KERNEL" ]
         do sleep 1; done
     fi
-    # A USB drive can take a moment to come back.
-    for _ in {1..30}; do
-        [ ! -b "$DEVICE" ] || break
-        sleep 1
-    done
     while read -r at folder options <&3; do
         at="$(printf %b "$at")"
         mount_again "$at" "$(printf %b "$folder")" "$(printf %b "$options")" || failed+=" $at"
