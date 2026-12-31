@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
-# The boot log of six starts, one after the other on the same disk (docs/boot-log.md):
+# The boot log of seven starts, one after the other on the same disk (docs/boot-log.md):
 #   1. Microsoft's loader starts Windows, with Secure Boot on when the VM has it.
 #   2. After a made-up freeze in the log, the menu starts the older loader, and that one Microsoft's. Windows must come.
 #   3. Our own loader starts Windows, with Secure Boot off.
 #   4. A build of our loader hangs while it links file 20, and the power goes. The log must name that file.
 #   5. The menu of that build starts our normal loader as the older one, without Microsoft's. Windows must come.
-#   6. The firmware refuses to end for our loader. The log must not leave it at "handed over to Windows".
+#   6. The firmware refuses three times to end for our loader, then agrees. Windows must come.
+#   7. The firmware always refuses. The log must not leave it at "handed over to Windows".
 # Usage: tests/boot-log/test.sh VM      (a VM with Windows on btrfs)
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -126,8 +127,14 @@ start_older older-own
 check 7 "starting the older boot loader"
 check 8 "started by: own" "handed over to Windows"
 
-BUILD="$name" DEFINE=TEST_EXIT "$ROOT/system/bootloader/build.sh"
+BUILD="$name" DEFINE=TEST_EXIT=3 "$ROOT/system/bootloader/build.sh"
+install "$LAB/bootloader-$name" "$RUN/freeldr.ini"
+"$ROOT/tools/lab/vm.sh" again "$RUN/vm" >>"$RUN/vm.log" 2>&1 || die "FAIL: Windows did not start after three refusals, see $RUN/vm.log"
+mtype -i "$RUN/vm/job.img@@1M" ::/out/results.txt
+check 9 "started by: own" "handed over to Windows"
+
+BUILD="$name" DEFINE=TEST_EXIT=99 "$ROOT/system/bootloader/build.sh"
 install "$LAB/bootloader-$name" "$RUN/freeldr.ini"
 start_until 'stopped: '
-check 9 "error: boot returned EFI_INVALID_PARAMETER" "stopped: our own start of Windows failed"
+check 10 "error: boot returned EFI_INVALID_PARAMETER" "stopped: our own start of Windows failed"
 echo "PASS"
