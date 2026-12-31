@@ -1,0 +1,3 @@
+#!/bin/sh
+# A hook of systemd. It notes how much of the disk was trimmed, right before the computer sleeps.
+[ "$1" = post ] || { sleep 0.3 && cat /sys/block/vdc/stat >/tmp/stat; }

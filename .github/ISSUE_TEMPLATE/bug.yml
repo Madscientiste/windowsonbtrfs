@@ -18,7 +18,7 @@ body:
       label: Example
       description: One real case, step by step, from the start. Use the real names, values and messages.
       placeholder: |
-        1. I took a snapshot with `C:\snapshot.exe "Before the update"`.
+        1. I took a snapshot with `C:\wob-snapshot.exe "Before the update"`.
         2. I restarted Windows.
         3. The boot menu had no "Snapshots" line.
     validations:
