@@ -1,17 +1,5 @@
 param([string]$Out)
-$ErrorActionPreference = 'Stop'
-$job = Split-Path -Parent $MyInvocation.MyCommand.Path
-$folder = 'C:\Program Files\Windows on btrfs'
-$tool = "$folder\snapshot.exe"
-function Say($text) { $text | Out-File -Append -Encoding ascii "$Out\results.txt" }
-function Check($what, $ok) { Say "$(if ($ok) { 'ok' } else { 'FAIL' }): $what" }
-function Tool {
-    $lines = @(& $tool --json @args)
-    if (!$lines) { return $null }
-    $last = $lines[-1] | ConvertFrom-Json
-    if ($last.event -eq 'error') { Say "it said: $($last.message)" }
-    $last
-}
+. "$PSScriptRoot\tool.ps1"
 # Starts a step of bob.ps1 as bob. Await waits for its end.
 function Bob($step, $at) {
     # The password of an account that only lives in this VM.
