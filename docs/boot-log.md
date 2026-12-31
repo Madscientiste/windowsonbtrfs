@@ -1,10 +1,10 @@
 # The boot log
 
-Our boot loader keeps a short diary of each start of the computer. When a start freezes, the last line of the diary
+My boot loader keeps a short diary of each start of the computer. When a start freezes, the last line of the diary
 names the step that froze. Before this, a photo of the screen was the only trace.
 
 The diary is one text file on the boot partition: `EFI\WindowsOnBtrfs\boot.log`. A computer that was not installed by
-our installer may not have that folder. The file is then in the folder of the loader itself, such as
+my installer may not have that folder. The file is then in the folder of the loader itself, such as
 `EFI\Microsoft\Boot\boot.log`.
 
 ## Read it
@@ -75,7 +75,7 @@ add some.
 | `secure boot` | `on` or `off` |
 | `choice` | `Windows`, or `snapshot 257` with the number of the snapshot's subvolume. Never the name in the menu, because a person can type anything there. |
 | `options` | The options of the menu entry, or `none`. Only `SUBVOL` shows its value, in base 16. The others show `=hidden`, because one of them can hold a key. |
-| `started by` | `microsoft` or `own`: whose loader starts Windows. It is there twice when Microsoft's loader came back and ours took over. The last one counts. |
+| `started by` | `microsoft` or `own`: whose loader starts Windows. It is there twice when Microsoft's loader came back and mine took over. The last one counts. |
 | `error` | A step that failed, with the firmware's name for the error. The loader may still go on. At most five. |
 | `log` | What this log cost: the number of writes before this line, and the time for them and for reading the log. |
 
@@ -85,12 +85,12 @@ Each step is written before it begins. So the last step of a block tells how the
 
 | Last step | What happened |
 | --- | --- |
-| `handed over to Windows` | Our loader finished its work. When the firmware then refuses to end, later steps follow. |
+| `handed over to Windows` | My loader finished its work. When the firmware then refuses to end, later steps follow. |
 | `waiting for a choice` | The computer went off in the menu. That is no failure. |
 | `left the menu` | Somebody left the menu without starting Windows. That is no failure. |
 | `starting the older boot loader` | Somebody chose the older loader in the menu. That one writes its own block, if it has a log. |
 | `the older boot loader did not start Windows` | The firmware refused the older loader, or that loader came back. An `error` line may say why. |
-| `log pauses here: ...` | Writing was too slow, or the block was full. The loader then only writes its last step. That one did not come, so the start ended later, and we don't know where. |
+| `log pauses here: ...` | Writing was too slow, or the block was full. The loader then only writes its last step. That one did not come, so the start ended later, and the log can't tell where. |
 | `still busy with: ...` | The loader froze. The text names the file. |
 | `stopped: ...` | The loader gave up, and the text says why. |
 | Anything else | The start ended during this step: a freeze, a power cut, or somebody who turned the computer off. |
@@ -112,16 +112,21 @@ Windows. These starts change nothing, so the loader skips them:
 
 **The older loader:** the menu then also offers `EFI\WindowsOnBtrfs\loader-old.efi`, when that file is there. It comes
 below the entries for Windows, and above "Snapshots". The default choice stays the normal start, so nothing changes
-without a person. It uses the same `freeldr.ini` and `drivers` folder.
+without a person.
+
+**What it can't repair:** both loaders use the same `freeldr.ini` and the same btrfs reader, `drivers\btrfs.efi`. When one
+of those files is the fault, the older loader fails too.
 
 **Who puts it there:** the update tool of the lab, `tools/lab/update-bootloader.sh`. It keeps the loader that it replaces,
 and there is only ever one.
 
+- **After a freeze:** a loader only becomes the older one when the log has a good start of it. Its last step must be
+  `handed over to Windows`. So a loader that froze never replaces one that worked.
 - **The same loader again:** the older one stays, so it never becomes a copy of the new one.
 - **Little room:** when less than 2 MB would stay free, the tool only puts the new loader there, and says so.
 - **Secure Boot:** the older one gets the same signature as the new one.
 
-Our installer always makes a new boot partition, so it has no older loader to keep.
+My installer always makes a new boot partition, so it has no older loader to keep.
 
 **With Secure Boot on**, the firmware checks the signature of the older loader, as for any program it starts. When it
 refuses, the loader says so and restarts the computer after a key.
@@ -129,7 +134,7 @@ refuses, the loader says so and restarts the computer after a key.
 ## Was the start good?
 
 "Handed over to Windows" does not prove that the desktop came. After that line, Microsoft's loader or the Windows
-kernel does the work, and our loader can't write any more.
+kernel does the work, and my loader can't write any more.
 
 **The simple proof is Windows itself.** A program that reads the log inside Windows knows that the newest start was
 good, because it runs. For the older ones, it can ask the event log of Windows. Each start of the Windows kernel is
@@ -149,7 +154,7 @@ other bytes in them are the same as before. So a power cut leaves old bytes or n
 **A cut in the middle of a new block:** its first line is saved last. Until then, the block still belongs to the oldest
 start. Each step saves the whole block again, with the same text and one more line.
 
-**Our installer makes the file**, still empty, so the loader never takes any space. On a computer without it, the first
+**My installer makes the file**, still empty, so the loader never takes any space. On a computer without it, the first
 start makes it, and that one time it does take space. The loader first lets the firmware save the list of used space,
 then the file's entry. A cut in between can lose 128 KB of free space, which `chkdsk` or `fsck.fat` gives back. The
 loader makes no file when less than 2 MB would stay free.

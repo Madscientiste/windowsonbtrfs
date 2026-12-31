@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Put the current Quibble build into a VM that starts from btrfs, without converting again.
 # Usage: tools/lab/update-bootloader.sh VM
-# The loader from before stays beside it as the older one, which the boot menu offers after a failed start.
+# The loader from before stays beside it as the older one, which the boot menu offers after a failed start. It must have
+# a good start in the boot log, so that a loader that froze never replaces one that worked.
 # BUILD=NAME takes the build that system/bootloader/build.sh made with the same BUILD. LOADER_DIR takes it from another folder.
 set -euo pipefail
 . "$(dirname "$0")/env.sh"
@@ -25,6 +26,9 @@ extract "$ESP_START" "$ESP_SIZE" "$TMP/esp.raw"
 mkdir "$TMP/older"
 older="$TMP/older/quibble.efi"
 if ! mcopy -i "$TMP/esp.raw" ::/EFI/WindowsOnBtrfs/loader.efi "$older" 2>/dev/null || same_loader "$QUIBBLE/quibble.efi" "$older"; then
+    older=
+elif ! worked "$TMP/esp.raw" "$older"; then
+    echo "The loader from before has no good start in the boot log, so it does not become the older one" >&2
     older=
 fi
 if [ -e "$LAB/vms/$VM/secure-boot" ]; then

@@ -185,6 +185,24 @@ has_room() {
 # same_loader UNSIGNED FILE: whether FILE is this loader, signed or not. A signature is at the end, and changes the first KB.
 same_loader() { cmp -s -i 1024 -n $(($(stat -c %s "$1") - 1024)) "$1" "$2"; }
 
+# worked ESP LOADER: whether the boot log on ESP has a start of this loader that ended with "handed over to Windows".
+# The version in the log is also in the loader's file. A build without one, "unknown", never counts.
+worked() {
+    local version
+    while read -r version; do
+        ! grep -aqF -- "$version" "$2" || return 0
+    done < <(mtype -i "$1" ::/EFI/WindowsOnBtrfs/boot.log 2>/dev/null | awk '
+        function finish() {
+            if (step == "handed over to Windows" && version ~ /^[0-9a-f]+[+]? /) print version
+            version = step = ""
+        }
+        /^=== start / || /^ *$/ { finish() }
+        /^loader: / { version = substr($0, 9) }
+        / s  / && sub(/^ +[0-9]+[.][0-9][0-9] s  /, "") { step = $0 }
+        END { finish() }' | sort -u)
+    return 1
+}
+
 # keep_older ESP FILE: FILE becomes the only older loader that the menu can offer (docs/boot-log.md), if there is room.
 keep_older() {
     local older=::/EFI/WindowsOnBtrfs/loader-old.efi before

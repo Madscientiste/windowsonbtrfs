@@ -128,16 +128,18 @@ with `KEEP=1` to look at the disks. A test makes small disks on top of a base VM
   exist while it links file 20. The serial port must say where that happened, and in which step. The screen shows the
   same, but only a person can check that picture. With a Windows folder that does not exist, a key at the error must
   bring back the firmware's menu. About 1 minute.
-- **`boot-log/test.sh VM`:** starts Windows with Microsoft's loader, then with ours and Secure Boot off. A build with
-  `DEFINE=TEST_FREEZE=20` then hangs while it links file 20. Its menu must start our normal loader as the older one, and
+- **`boot-log/test.sh VM`:** starts Windows with Microsoft's loader, also from the older loader in the menu with Secure
+  Boot on. Then my loader starts it itself, with Secure Boot off. A build with
+  `DEFINE=TEST_FREEZE=20` then hangs while it links file 20. Its menu must start my normal loader as the older one, and
   Windows must come. In a build with `DEFINE=TEST_EXIT`, the firmware refuses to end. The log must have the right last
-  step for each start. About 5 minutes.
-- **`boot-log-disk/test.sh [PART]`:** starts our loader in a small VM without Windows, about 25 times. The log must keep
+  step for each start. About 6 minutes.
+- **`boot-log-disk/test.sh [PART]`:** starts my loader in a small VM without Windows, about 25 times. The log must keep
   its size, and a full or read-only partition must not stop a start. The power is cut after each write, and `fsck.fat`
   must find no damage. After a failed start, the menu must say so and offer the older loader. With Secure Boot on, one
   without a signature must be refused. It takes about 3 minutes.
 - **`older-loader/test.sh`:** updates the boot loader on a small boot partition, with made-up loaders. The one from before
-  must stay as the only older one, with a signature when Secure Boot is on. The same loader again, or a full partition,
+  must stay as the only older one when it worked. When the boot log says that it froze or came back, the one before it
+  must stay. The older one has a signature when Secure Boot is on. The same loader again, or a full partition,
   must change nothing else. A few seconds, without a VM.
 - **`failing-disk/test.sh VM`:** an NVMe disk refuses every write. When it comes back after 15 seconds, no save may
   have failed. When it stays away, or when one sector stays bad, the program must get an error. The same holds when the

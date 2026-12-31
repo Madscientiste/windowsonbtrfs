@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # Checks what tools/lab/update-bootloader.sh leaves on a boot partition. The loaders are made-up files, and nothing starts.
+# The blocks of the boot log in logs/ are from real starts in a VM.
 # Usage: tests/older-loader/test.sh
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -31,11 +32,13 @@ mkfs.fat -F 32 -S 512 --offset 2048 "$TMP/disk.raw" 51200 >/dev/null 2>&1
 esp="$TMP/disk.raw@@1M"
 mmd -i "$esp" ::/EFI ::/EFI/Boot ::/EFI/WindowsOnBtrfs
 
-build() { # build NAME: a loader of 2 MB that only holds its name
+version() { echo "$(sha1sum <<<"$1" | cut -c 1-7) 2026-12-30"; } # as in the file of a real loader
+build() {                                                        # build NAME: a loader of 2 MB that only holds its name and its version
     mkdir -p "$LAB/bootloader-$1"
-    yes "$1" 2>/dev/null | head -c 2097152 >"$LAB/bootloader-$1/quibble.efi" || true
+    { yes "$1" 2>/dev/null || true; } | head -c 2097000 >"$LAB/bootloader-$1/quibble.efi"
+    printf '%152s' "$(version "$1")" >>"$LAB/bootloader-$1/quibble.efi"
     echo reader >"$LAB/bootloader-$1/btrfs.efi"
-    head -c 131072 /dev/zero | tr '\0' ' ' >"$LAB/bootloader-$1/boot.log"
+    for _ in {1..64}; do printf '%2047s\n' ''; done >"$LAB/bootloader-$1/boot.log"
 }
 update() { # update NAME: puts it in the VM, then copies the partition's files to $TMP/now
     qemu-img convert -O qcow2 "$TMP/disk.raw" "$LAB/vms/vm/disk.qcow2"
@@ -44,6 +47,18 @@ update() { # update NAME: puts it in the VM, then copies the partition's files t
     rm -rf "$TMP/now" "$LAB/vms/vm/disk.qcow2"
     mkdir "$TMP/now"
     mcopy -i "$esp" "::/EFI/WindowsOnBtrfs/*.*" "$TMP/now/"
+}
+start=0
+logged() { # logged NAME HOW: the next start in the boot log is one of this loader, as in logs/HOW.txt
+    local text
+    start=$((start + 1))
+    text="=== start $start ===
+$(sed "s/^loader: .*/loader: $(version "$1")/" "$HERE/logs/$2.txt")"
+    mcopy -n -i "$esp" ::/EFI/WindowsOnBtrfs/boot.log "$TMP/boot.log"
+    printf '%s\n%*s\n' "$text" $((2046 - ${#text})) '' |
+        dd of="$TMP/boot.log" bs=2048 seek=$((start % 64)) conv=notrunc status=none
+    mcopy -o -i "$esp" "$TMP/boot.log" ::/EFI/WindowsOnBtrfs/boot.log
+    rm "$TMP/boot.log"
 }
 holds() { # holds LOADER OLDER: which two loaders there are, or "none"
     [ "$(tail -c +1025 "$TMP/now/loader.efi" | head -n 2 | tail -n 1)" = "$1" ] || fail "the loader is not $1"
@@ -55,18 +70,32 @@ holds() { # holds LOADER OLDER: which two loaders there are, or "none"
     fi
 }
 
-for name in first second third fourth fifth; do build "$name"; done
+for name in first second third fourth fifth sixth; do build "$name"; done
 update first
 holds first none
 [ "$(wc -c <"$TMP/now/boot.log")" = 131072 ] || fail "there is no empty boot log"
-echo "a log of this computer" | mcopy -o -i "$esp" - ::/EFI/WindowsOnBtrfs/boot.log
+update second
+holds second none
+update first
+logged first worked
 update second
 holds second first
-grep -q 'of this computer' "$TMP/now/boot.log" || fail "the update replaced a boot log that was in use"
+grep -q '^=== start 1 ===$' "$TMP/now/boot.log" || fail "the update replaced a boot log that was in use"
 update second
 holds second first
+logged second froze
+update third
+holds third first
+logged third came-back
+update fourth
+holds fourth first
+grep -q 'has no good start' "$TMP/log" || fail "the update did not say why the older loader stayed"
+update second
+logged second worked
+logged second froze
 update third
 holds third second
+logged third worked
 
 echo keys >"$LAB/vms/vm/secure-boot"
 update third
@@ -78,11 +107,16 @@ for file in loader loader-old; do
 done
 update fourth
 holds fourth third
+logged fourth worked
 
-mdel -i "$esp" ::/EFI/WindowsOnBtrfs/loader-old.efi ::/EFI/WindowsOnBtrfs/boot.log
+mdel -i "$esp" ::/EFI/WindowsOnBtrfs/loader-old.efi
 free="$(mdir -i "$esp" ::/ | sed -n 's/ bytes free$//p' | tr -d ' ')"
 head -c $((free - 2097152)) /dev/zero | mcopy -i "$esp" - ::/full
 update fifth
-[ "$(ls "$TMP/now")" = $'freeldr.ini\nloader.efi' ] || fail "a full partition got more than the new loader"
+holds fifth none
 grep -q 'No room to keep' "$TMP/log" || fail "the update did not say that there is no older loader"
-echo "PASS: one older loader at most, and only when there is room"
+mdel -i "$esp" ::/EFI/WindowsOnBtrfs/boot.log
+head -c 131072 /dev/zero | mcopy -i "$esp" - ::/more
+update sixth
+[ "$(ls "$TMP/now")" = $'freeldr.ini\nloader.efi' ] || fail "a full partition got more than the new loader"
+echo "PASS: one older loader at most, one that worked, and only when there is room"
