@@ -50,6 +50,7 @@ files = [
 
 [tests]
 ".cargo/" = ["unit"]
+".githooks/" = ["before-push"]
 "Cargo.lock" = ["resize", "resize-cut", "unit"]
 "Cargo.toml" = ["resize", "resize-cut", "unit"]
 "apps/installer/" = ["install", "install-laptop", "unit"]
@@ -203,6 +204,7 @@ files = [
     "snapshot-manager",
 ]
 "tests/transactions/" = ["transactions-cut"]
+"tools/check/push.py" = ["before-push"]
 "tools/lab/lose-writes.py" = ["boot-log-disk", "hard-cut"]
 "tools/lab/lose-writes.sh" = ["hard-cut", "lab-trouble"]
 "tools/lab/place.py" = [
