@@ -79,6 +79,42 @@ test "delete is in the menu, asks first, and Cancel has the focus" {
     assert a.snapshots.dialog == .None && a.work is .Some(_)
 }
 
+test "a snapshot that is being deleted has no Go back" {
+    let a = demo("snapshots")
+    let w = ui.Scene.open<Msg>(1024, 1040.0, 700.0)
+    let sh = ui.FakeShell {}
+    let card = page("snapshots").child("s279").child("end")
+    let _ = w.step_with(a, mut sh, ui.OutlineText {}, draw)
+    assert w.rect_of(card.child("buttons").child("back")) is .Some(_)
+    let cmds = ui.Cmds.new<Msg>()
+    assert a.act(.Snapshots(.Delete(279)), mut cmds)
+    w.invalidate()
+    let _ = w.step_with(a, mut sh, ui.OutlineText {}, draw)
+    assert w.rect_of(card.child("buttons").child("back")) is .None
+    assert w.rect_of(card.child("finish")) is .Some(_)
+}
+
+test "Enter takes a snapshot from the name, and not from Cancel" {
+    let a = demo("snapshots")
+    let w = ui.Scene.open<Msg>(1024, 1040.0, 700.0)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(a, mut sh, ui.OutlineText {}, draw)
+    let take = page("snapshots").child("new").child("end").child("take")
+    w.input_with(mut a, .Activate(take), draw, click)
+    let _ = w.step_with(a, mut sh, ui.OutlineText {}, draw)
+    assert w.focused() == in_dialog("name")
+    w.input_with(mut a, .Key { key: .Tab }, draw, click)
+    w.input_with(mut a, .Key { key: .Tab }, draw, click)
+    assert w.focused() == button_of("cancel")
+    w.input_with(mut a, .Key { key: .Enter }, draw, click)
+    assert a.snapshots.dialog == .None && a.work is .None
+    let _ = w.step_with(a, mut sh, ui.OutlineText {}, draw)
+    w.input_with(mut a, .Activate(take), draw, click)
+    let _ = w.step_with(a, mut sh, ui.OutlineText {}, draw)
+    w.input_with(mut a, .Key { key: .Enter }, draw, click)
+    assert a.snapshots.dialog == .None && a.work is .Some(_)
+}
+
 test "the arrows go through a menu, and closing it gives the focus back" {
     let a = demo("settings")
     let w = ui.Scene.open<Msg>(1024, 1040.0, 700.0)

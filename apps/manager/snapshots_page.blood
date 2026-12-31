@@ -48,7 +48,11 @@ fn SnapshotsPage.act(mut p: SnapshotsPage, move msg: SnapshotsMsg, idle: bool, m
             if bad_name(p.name) != "" { return .None }
             Work { options: "take -- \"${p.name.trim()}\"", doing: "Taking the snapshot...", failed: "We couldn't take the snapshot" }
         }
-        .Delete(id) => Work { options: "delete $id", doing: "Deleting the snapshot...", failed: "We couldn't delete the snapshot" }
+        .Delete(id) => {
+            // Its kernel goes away early, so from now on nobody can go back to it. The list after this says what is left.
+            if p.find(id) is .Some(i) { p.all[i].kind = .HalfDeleted }
+            Work { options: "delete $id", doing: "Deleting the snapshot...", failed: "We couldn't delete the snapshot" }
+        }
         .Keep => Work { options: "keep", doing: "Keeping this Windows...", failed: "We couldn't keep this Windows" }
         .Daily(on) => Work { options: "settings --daily ${if on { "on" } else { "off" }}", doing: "Changing the setting...", failed: "We couldn't change the setting" }
         .Days(n) => Work { options: "settings --keep $n", doing: "Changing the setting...", failed: "We couldn't change the setting" }
@@ -286,7 +290,7 @@ priv fn SnapshotsPage.draw_take(p: SnapshotsPage, look: Look, mut v: ui.View<Msg
             border: .Some(if bad == "" { look.soft } else { look.bad }), pad: ui.Insets.xy(11.0, 5.0)
         })
         v.field("name", "Name", p.name, ui.FieldSpec { h: .Fixed(32.0), style: st }, { move t => .Snapshots(.Typed(move t)) })
-        v.key(.Enter, ui.Mods {}, .Snapshots(.Take))
+        v.on_key(.Enter, ui.Mods {}, .Snapshots(.Take))
         if bad != "" { say(mut v, "bad", bad, .Caption, look.bad); v.describe_live_polite() }
     }, { mut v =>
         button(mut v, look, "do", "Take", .Accent, bad == "", true, .Snapshots(.Take))
