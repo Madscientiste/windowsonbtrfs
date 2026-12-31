@@ -11,7 +11,9 @@ cleanup() {
     rm -rf "$TMP"
 }
 trap cleanup EXIT
-fail() { echo "FAIL: $*" >&2; exit 1; }
+fail() {
+    echo "FAIL: $*" >&2; exit 1
+}
 # until_true COMMAND...: waits up to 10 seconds for it.
 until_true() {
     for _ in {1..200}; do
@@ -26,7 +28,7 @@ export LAB="$TMP/lab" TMPDIR="$TMP"
 export WOB_COUNT_VMS=0 WOB_FREE_GB=0
 LINUX="$LAB/cache/linux-vm-2" BASE="$LAB/vms/base"
 mkdir -p "$TMP/bin" "$TMP/root/tools" "$LINUX" "$BASE/tpm" "$TMP/job"
-cp -r "$HERE/../../tools/lab" "$TMP/root/tools/"
+cp -R "$HERE/../../tools/lab" "$TMP/root/tools/"
 echo 'find_ovmf() { OVMF_CODE=none; }' >>"$TMP/root/tools/lab/env.sh"
 TOOLS="$TMP/root/tools/lab" PLACE="$TMP/root/tools/lab/place.py"
 
