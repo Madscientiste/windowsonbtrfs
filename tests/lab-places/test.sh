@@ -7,7 +7,7 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 TMP="$(mktemp -d)"
 cleanup() {
     # shellcheck disable=SC2046  # one word for each job
-    kill $(jobs -p) 2>/dev/null || true
+    kill $(jobs -p) $(cat "$TMP/tpms" 2>/dev/null) 2>/dev/null || true
     rm -rf "$TMP"
 }
 trap cleanup EXIT
@@ -37,6 +37,10 @@ echo "== every start of QEMU asks for a place"
 without="$(cd "$HERE/../.." && grep -rnE --include='*.sh' --include='*.py' 'qemu-system-x86_64"?,? .*-name' tools tests |
     grep -vE '^tools/lab/(vm|linux-vm)\.sh:|place\.py')" || true
 [ -z "$without" ] || fail "put tools/lab/place.py in front of: $without"
+
+echo "== no daemon keeps a place"
+without="$(cd "$HERE/../.." && grep -rnE --include='*.sh' '^ *\(?(qemu-storage-daemon|swtpm socket)' tools tests)" || true
+[ -z "$without" ] || fail "put without_place in front of: $without"
 
 echo "== a fifth command waits, and gets the place of one that was killed"
 holders=()
@@ -86,9 +90,14 @@ ls "$RUNNING" | wc -l >>"$RUNNING.most"
 rm "$RUNNING/$$"
 echo EXIT-CODE 0
 SH
-printf '#!/bin/sh\n' >"$TMP/bin/swtpm"
+# As the real one when QEMU never comes: it stays.
+cat >"$TMP/bin/swtpm" <<'SH'
+#!/usr/bin/env bash
+sleep 60 >/dev/null 2>&1 &
+echo $! >>"$TPMS"
+SH
 chmod +x "$TMP/bin/"*
-export PATH="$TMP/bin:$PATH" RUNNING="$TMP/running"
+export PATH="$TMP/bin:$PATH" RUNNING="$TMP/running" TPMS="$TMP/tpms"
 starts=()
 for n in {1..6}; do
     ASLEEP=1 RUN_DIR="$TMP/run-$n" "$TOOLS/vm.sh" run base "$TMP/job" >"$TMP/vm-$n.log" 2>&1 &
@@ -101,6 +110,9 @@ for start in "${starts[@]}"; do wait "$start" || fail "a VM did not run: $(tail 
 most="$(sort -n "$RUNNING.most" | tail -n 1)"
 [ "$most" -le 4 ] || fail "$most VMs ran at once"
 [ -e "$RUNNING.full" ] || fail "only $most VMs ran at once, and there are 4 places"
+
+echo "== a TPM that stays keeps no place"
+timeout 10 "$PLACE" --vms 4 true || fail "a place is lost, although no VM runs"
 
 echo "== the VMs of a script use the places of that script"
 cat >"$TMP/one-by-one.sh" <<'SH'
@@ -124,6 +136,7 @@ export PLACE
 holder=$!
 until_true test -e "$TMP/three"
 timeout 10 "$PLACE" "$TMP/one-by-one.sh" || fail "a script could not start one VM after the other"
+timeout 10 "$PLACE" "$PLACE" true || fail "a script that becomes place.py waits for itself"
 kill "$holder"
 ! timeout 25 "$PLACE" "$TMP/two-at-once.sh" "$TMP/second" 2>"$TMP/second.log" || fail "a script had 2 VMs in 1 place"
 [ ! -e "$TMP/second" ] || fail "the second VM of a script ran in the place of the first"
@@ -150,6 +163,24 @@ assert taken([10], [[12, 11, 10, 1]]) == 1, "a VM in its place counts once"
 assert taken([10, 10], [[11, 10, 1]]) == 2, "a place counts while its VM is off"
 assert taken([10], [[10], [10], [7, 1]]) == 3, "other VMs, and more than the places, count too"
 PY
+mkdir "$TMP/locks"
+python3 -I - "$TOOLS" "$TMP/locks" <<'PY' || fail "it does not look at the real VMs"
+import subprocess, sys
+from pathlib import Path
+sys.path.insert(0, sys.argv[1])
+import place
+def room(others):
+    place.running_vms = lambda: [[1]] * others
+    return place.take(locks, 1)
+locks = Path(sys.argv[2])
+assert not room(4), "4 VMs without a place leave no room"
+gone = subprocess.Popen(["true"])
+gone.wait()
+(locks / "lane-1").write_text(str(gone.pid))
+held = place.lock(locks / "lane-1")
+assert not room(4)
+assert room(3), "a VM that outlives its script counts once"
+PY
 
 echo "== the disks"
 says() { # says WORDS COMMAND...: it fails with these words
@@ -169,4 +200,28 @@ echo "== the command starts as if nothing was in between"
 code=0
 "$PLACE" bash -c 'exit 7' || code=$?
 [ "$code" = 7 ] || fail "the exit code was $code, not 7"
+code=0
+"$PLACE" no-such-command 2>"$TMP/said" || code=$?
+[ "$code" = 127 ] || fail "the exit code was $code, not 127"
+grep -q "can't start no-such-command" "$TMP/said" || fail "it did not say what is missing: $(cat "$TMP/said")"
+[ "$("$PLACE" --vms 2 -- echo -- -n)" = "-- -n" ] || fail "it does not take -- in front of the command"
+
+echo "== Ctrl+C ends it without a word, also while it waits"
+"$PLACE" --vms 4 bash -c 'touch "$0"; exec sleep 60' "$TMP/four" &
+holder=$!
+until_true test -e "$TMP/four"
+python3 -I - "$PLACE" <<'PY' || fail "Ctrl+C does not end it well"
+import signal, subprocess, sys
+signal.signal(signal.SIGINT, signal.SIG_DFL)  # a test in the background ignores it
+waits = subprocess.Popen([sys.argv[1], "true"], stderr=subprocess.PIPE, text=True)
+assert waits.stderr.readline().startswith("waiting"), "it did not wait"
+waits.send_signal(signal.SIGINT)
+said = waits.communicate(timeout=10)[1]
+assert waits.returncode == -signal.SIGINT and not said, (waits.returncode, said)
+PY
+kill "$holder"
+
+echo "== a lock file of somebody else"
+mkdir -p "$TMP/other/locks/queue"
+says "can't write $TMP/other/locks/queue" env LAB="$TMP/other" "$PLACE" true
 echo "PASS: at most 4 VMs run at once"

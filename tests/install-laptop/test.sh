@@ -47,7 +47,7 @@ read -r BOOT_START BOOT_SIZE BOOT_ID < <(sfdisk --json "$TMP/table" 2>/dev/null 
 part "$BASE/disk.qcow2" "$BOOT_START" "$BOOT_SIZE" "$TMP/esp.raw"
 qemu-img create -q -f qcow2 -b "$BASE/disk.qcow2" -F qcow2 "$one" "$((SIZE + (64 << 30)))"
 touch "$TMP/one"
-qemu-storage-daemon --blockdev "driver=file,node-name=file,filename=$one" \
+without_place qemu-storage-daemon --blockdev "driver=file,node-name=file,filename=$one" \
     --blockdev driver=qcow2,node-name=disk,file=file \
     --export "type=fuse,id=e,node-name=disk,mountpoint=$TMP/one,writable=on" >"$TMP/daemon.log" 2>&1 &
 DAEMON=$!

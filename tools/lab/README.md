@@ -66,10 +66,14 @@ checkouts share the places, and `cargo wob` uses the same ones.
 - **Waiting is automatic:** `vm.sh`, `linux-vm.sh` and the tests wait for a free place before they start a VM. Nobody has
   to count VMs first.
 - **A script of your own:** it can call `vm.sh` as often as it likes. To wait only once, start the whole script in a
-  place: `tools/lab/place.py ./my-script.sh`. The place is free again when the script ends, also when it is killed.
+  place: `tools/lab/place.py ./my-script.sh`. The place is free again when the script and all that it started have ended,
+  also when it was killed. After Ctrl+Z, a script keeps its place: `fg` goes on with it, and `kill %1` ends it.
 - **More VMs at once:** ask for them at the start, such as `tools/lab/place.py --vms 2 ./my-script.sh`. Without that, the
   second VM stops with an error. A test asks with `vms = 2` in its `test.toml`.
 - **QEMU without `vm.sh`:** put `tools/lab/place.py` in front of the QEMU command.
+- **`wob` in your script:** `wob` takes its own place. Under `tools/lab/place.py`, it stops with an error.
+- **A program in the background,** such as a daemon: start it with `without_place` from `env.sh`. Otherwise it keeps the
+  place for as long as it runs.
 - **Disk space:** a VM only starts with 25 GB free. To limit what the lab uses, write a number of GB in
   `.lab/disk-limit`, such as `180`. The full path of other folders can follow, and they count too, like the worktrees.
 

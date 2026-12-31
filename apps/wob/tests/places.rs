@@ -52,6 +52,7 @@ fn start(root: &Path, program: &str, args: &[&str]) -> Child {
         .env("PLACE", PLACE)
         // Only the places count here, and not the real VMs and disks of this computer.
         .envs([("WOB_COUNT_VMS", "0"), ("WOB_FREE_GB", "0")])
+        .env_remove("WOB_PLACE")
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .spawn()
@@ -102,6 +103,26 @@ fn a_lab_script_waits_for_a_place_of_wob() {
     assert!(test.wait().unwrap().success());
     assert!(script.wait().unwrap().success());
     assert!(fifth.exists());
+}
+
+#[test]
+fn wob_inside_a_script_with_a_place_stops_at_once() {
+    let dir = repository();
+    let wob = env!("CARGO_BIN_EXE_wob");
+    let words = [PLACE, wob, "test", "holds", "--once"];
+    let done = Command::new("timeout")
+        .arg("10")
+        .args(words)
+        .current_dir(dir.path())
+        .env("LAB", dir.path().join(".lab"))
+        .envs([("WOB_COUNT_VMS", "0"), ("WOB_FREE_GB", "0")])
+        .env_remove("WOB_PLACE")
+        .output()
+        .unwrap();
+    assert_ne!(done.status.code(), Some(124), "it waited for its own place");
+    assert!(!done.status.success());
+    let said = [done.stdout, done.stderr].concat();
+    assert!(String::from_utf8_lossy(&said).contains("without tools/lab/place.py"));
 }
 
 #[test]

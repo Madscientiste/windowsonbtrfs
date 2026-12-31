@@ -39,7 +39,10 @@ def find_lab():
 
 def lock(path):
     """The open file with its lock, or None when another program has it. The command inherits the file, and so the lock."""
-    file = os.open(path, os.O_RDWR | os.O_CREAT, 0o666)
+    try:
+        file = os.open(path, os.O_RDWR | os.O_CREAT, 0o666)
+    except OSError as error:
+        die(f"can't write {path}: {error.strerror}")
     try:
         fcntl.flock(file, fcntl.LOCK_EX | fcntl.LOCK_NB)
     except BlockingIOError:
@@ -110,7 +113,9 @@ def look(locks):
 
 def take(locks, count):
     free, held = look(locks)
-    enough = len(free) >= count and taken(held.values(), running_vms()) + count <= LIMIT
+    # The VM of a script that is gone keeps the place busy, and counts by itself.
+    owners = [pid for pid in held.values() if not pid or Path(f"/proc/{pid}").exists()]
+    enough = len(free) >= count and taken(owners, running_vms()) + count <= LIMIT
     for file in list(free.values())[count if enough else 0 :]:
         os.close(file)
     if enough:
@@ -138,8 +143,8 @@ def wait(locks, count):
 
 
 def use_ours(locks, count, command):
-    """Uses the places of the script that started this one. False when it has none."""
-    above = set(line_of(os.getppid()))
+    """Uses the places of the script that started this one, or that became this one. False when it has none."""
+    above = set(line_of(os.getpid()))
     # The VM before this one can need a moment to go away.
     for _ in range(25):
         free, held = look(locks)
@@ -204,6 +209,9 @@ def main():
     parser.add_argument("--vms", type=int, default=1, choices=range(1, LIMIT + 1))
     parser.add_argument("command", nargs=argparse.REMAINDER)
     args = parser.parse_args()
+    # Some versions of Python leave this in.
+    if args.command[:1] == ["--"]:
+        del args.command[0]
     if not args.command:
         parser.error("which command?")
     if signal.getsignal(signal.SIGINT) == signal.default_int_handler:
@@ -223,7 +231,9 @@ def main():
     try:
         os.execvp(args.command[0], args.command)
     except OSError as error:
-        die(f"can't start {args.command[0]}: {error.strerror}")
+        print(f"error: can't start {args.command[0]}: {error.strerror}", file=sys.stderr)
+        # As a shell does it.
+        sys.exit(127 if isinstance(error, FileNotFoundError) else 126)
 
 
 if __name__ == "__main__":

@@ -118,6 +118,8 @@ FAKE_QEMU="$(job_ends out/status.txt)" RUN_DIR="$TMP/killed" expect 1 "the job n
 FAKE_QEMU="$(job_ends job/done)" RUN_DIR="$TMP/no-status" expect 1 "the job never finished" vm.sh run base "$TMP/job"
 FAKE_QEMU="$(job_ends out/status.txt)" RUN_DIR="$TMP/asleep" ASLEEP=1 expect 0 "" vm.sh run base "$TMP/job"
 FAKE_QEMU="$(job_ends out/status.txt job/done)" RUN_DIR="$TMP/whole" expect 0 "" vm.sh run base "$TMP/job"
+expect 1 "at most 4 extra disks" vm.sh again "$TMP/whole" 1 2 3 4 5
+! pgrep -f "swtpm.*$TMP" >"$TMP/log" || fail "a TPM stays, although its VM never came: $(cat "$TMP/log")"
 touch "$TMP/run/writes.raw" # but no disk
 expect 1 "the lab itself failed" lose-writes.sh "$TMP/run"
 

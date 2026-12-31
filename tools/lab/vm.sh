@@ -35,8 +35,28 @@ start_tpm() {
     [ "$(printf %s "$dir/tpm.sock" | wc -c)" -le 107 ] ||
         die "Linux refuses a socket path over 107 characters: set RUN_DIR or LAB to a shorter folder than $dir"
     mkdir -p "$dir/tpm"
-    swtpm socket --tpm2 --tpmstate dir="$dir/tpm" \
-        --ctrl type=unixio,path="$dir/tpm.sock" --daemon --terminate
+    TPM="$dir/tpm"
+    trap stop_tpm EXIT
+    (without_place swtpm socket --tpm2 --tpmstate dir="$TPM" --ctrl type=unixio,path="$TPM.sock" \
+        --pid file="$TPM.pid" --daemon --terminate)
+}
+
+# The TPM ends by itself when QEMU does, but not when QEMU never came to it.
+stop_tpm() {
+    local pid
+    pid="$(cat "$TPM.pid" 2>/dev/null)" || return 0
+    # Another program can have this number by now.
+    ! grep -qsaF "$TPM.sock" "/proc/$pid/cmdline" || kill "$pid"
+}
+
+# run_qemu TIME ARG...: runs the VM for at most this time.
+run_qemu() {
+    local rc=0
+    # When something stops only this script, the VM goes on, and still needs its TPM.
+    trap - EXIT
+    timeout "$1" qemu-system-x86_64 "${@:2}" || rc=$?
+    stop_tpm
+    return "$rc"
 }
 
 # Prints the QEMU arguments shared by every lab VM, one per line.
@@ -121,7 +141,7 @@ boot_base() {
     shift
     start_tpm "$dir"
     mapfile -t args < <(base_args "$dir" "$dir/disk.qcow2")
-    timeout 2h qemu-system-x86_64 "${args[@]}" "$@" \
+    run_qemu 2h "${args[@]}" "$@" \
         -drive "if=none,id=ans,media=cdrom,readonly=on,file=$dir/answer.iso" \
         -device ide-cd,drive=ans,bus=ide.2 \
         || die "the VM did not finish (QEMU exit $?)"
@@ -196,7 +216,7 @@ boot_run() {
     done
 
     local rc=0
-    timeout "${RUN_TIMEOUT:-60m}" qemu-system-x86_64 "${args[@]}" || rc=$?
+    run_qemu "${RUN_TIMEOUT:-60m}" "${args[@]}" || rc=$?
     mcopy -s -n -i "$run/job.img@@1M" ::/out "$run/" 2>/dev/null || true
     ! grep -a "HV crash" "$run/crash.log" >&2 || die "Windows crashed; what the job wrote is in $run/out"
     [ "$rc" -eq 0 ] || die "QEMU exit $rc (124 means the run timed out); partial output in $run/out"
