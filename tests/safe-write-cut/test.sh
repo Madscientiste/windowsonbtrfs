@@ -3,7 +3,7 @@
 # and checks that no part that Windows had called safe is lost. Also checks the btrfs disk after each cut.
 # A real Linux kernel then replays the driver's log on a copy of the disk, and has to find the same writes.
 # Usage: tests/safe-write-cut/test.sh VM [CUTS]
-# It says how many cuts left a log on the disk, so you know that the driver's log was tested too.
+# It says how many cuts left a log on the disk. With none, the driver's log was not tested, and that is no pass.
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 . "$HERE/../../tools/lab/env.sh"
@@ -61,4 +61,5 @@ for ((round = 0; round <= CUTS; round++)); do
         "$ROOT/tools/lab/check-disk.sh" "$copy.qcow2" >"$RUN/check-linux-$round.txt" 2>&1 || die "FAIL: btrfs check after Linux, see $RUN/check-linux-$round.txt"
     fi
 done
+! on_btrfs "$VM" || [ "$logs" != 0 ] || die "no cut left a log on the disk, so this run proves nothing"
 echo "PASS: $CUTS cuts, $logs with a log on the disk"
