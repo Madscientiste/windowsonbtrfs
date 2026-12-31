@@ -119,7 +119,7 @@ for case in "${CASES[@]}"; do
         grep -aq '^DMESG .*emergency shutdown' "$RUN/$case.log" || echo "FAIL: $case did not cut the old memory off"
         ;;
     busy-outside) want "$case" 'SPARED programs' ;;
-    busy-container) want "$case" 'VISIBLE and read-only' 'PLAYER ended' ;;
+    busy-container) want "$case" 'VISIBLE and read-only' 'CLOSED the last program' ;;
     busy-same) want "$case" 'PLAYER runs' 'PROGRAM-WRITES ok' ;;
     busy-unprotected)
         want "$case" 'PLAYER runs' 'PROGRAM-WRITES ok'

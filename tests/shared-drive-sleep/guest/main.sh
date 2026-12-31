@@ -74,12 +74,13 @@ busy*)
     [ "$case" != busy-changed ] || as_ada --unit=editor "$PWD/music-player" "$at" stubborn
     # A system service that saves all the time, so also as Linux wakes up.
     [ "$case" != busy-log ] || systemd-run -q --unit=saver bash -c "while echo x && sync $at/linux/saver; do sleep 0.02; done >$at/linux/saver"
+    # Here nothing else may keep the drive open.
+    [[ "$case" != busy-container && "$case" != busy-outside ]] || systemctl --user -M ada@ stop player
     if [ "$case" = busy-container ]; then
         systemd-run -q --unit=box unshare -m sh -c "mount --bind $at/linux /mnt && umount $at && cd / && exec sleep 6003"
-        systemd-run -q --unit=rootjob -p WorkingDirectory="$at/linux" sleep 6004
+        within 5 grep -q /mnt "/proc/$(systemctl show -P MainPID box)/mounts"
     fi
     if [ "$case" = busy-outside ]; then
-        systemctl --user -M ada@ stop player
         mkdir "$at/inner"
         mount -t tmpfs none "$at/inner"
         as_ada --unit=inner --working-directory="$at/inner" sleep 6005
@@ -144,12 +145,16 @@ busy-outside)
     umount "$at/inner"
     ;;
 busy-container)
-    waits_for 'sleep ([0-9]*), sleep ([0-9]*)\.'
-    sleep 6
-    ls "$at/linux/big" && ! touch "$at/new" && runs music-player && say VISIBLE and read-only
-    systemctl stop box
     waits_for 'sleep ([0-9]*)\.'
-    systemctl stop rootjob
+    sleep 3
+    ls "$at/linux/big" && ! touch "$at/new" && say VISIBLE and read-only
+    # These come later, so the script must look again.
+    systemd-run -q --unit=rootjob -p WorkingDirectory="$at/linux" sleep 6004
+    as_ada --unit=late --working-directory="$at/linux" sleep 6007
+    waits_for 'sleep ([0-9]*), sleep ([0-9]*)\.'
+    systemctl stop box
+    sleep 4
+    runs 'sleep 6007' && ! is_rw && systemctl stop rootjob && within 15 is_rw && ! runs 'sleep 6007' && say CLOSED the last program
     ;;
 busy-same | busy-unprotected)
     sleep 5
