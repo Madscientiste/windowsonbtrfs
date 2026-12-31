@@ -27,8 +27,13 @@ fetch https://github.com/microsoft/Selawik/releases/download/1.01/Selawik_Releas
 python3 -I -m zipfile -e "$CACHE/selawik-1.01.zip" "$CACHE/selawik"
 
 # The boot log shows this. A "+" marks a build of files that no commit has.
-version="$(git -C "$ROOT" log -1 --format='%h %cs' 2>/dev/null)" || version=unknown
-git -C "$ROOT" diff --quiet HEAD -- system/bootloader 2>/dev/null || version="${version/ /+ }"
+# `cargo wob` builds a copy without git: there, the name of the build takes the place of the commit.
+if version="$(git -C "$ROOT" log -1 --format='%h %cs' 2>/dev/null)"; then
+    git -C "$ROOT" diff --quiet HEAD -- system/bootloader || version="${version/ /+ }"
+else
+    name="${BUILD:-unknown}"
+    version="${name#wob-}+ $(date +%F)"
+fi
 
 mkdir -p "$WORK" "$OUT"
 "$HERE/src/signatures/keys/embed.py" "$HERE"/src/signatures/keys/*.pem "$DRIVER_CERT" >"$WORK/sigkeys.cpp"
