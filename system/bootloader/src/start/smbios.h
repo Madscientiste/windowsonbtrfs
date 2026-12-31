@@ -32,6 +32,7 @@ static const void* firmware_table(const EFI_GUID& guid) {
 }
 
 // Windows maps the table by its physical address long after the start, so it must not be in memory that Windows reuses.
+// An address in no memory at all is refused too, so this comes before each read of an address that a table holds.
 static bool stays_in_memory(uint64_t start, uint64_t size) {
     uint64_t kept = 0;
     for (UINTN i = 0; i < efi_map_size / map_desc_size; i++) {
@@ -44,7 +45,7 @@ static bool stays_in_memory(uint64_t start, uint64_t size) {
             return false;
         kept += from < to ? to - from : 0;
     }
-    return size && kept == size;
+    return start >= EFI_PAGE_SIZE && size && kept == size; // an empty entry points to the first page
 }
 
 // Goes through the whole table, and finds the BIOS version in it. False: the table is damaged.
@@ -91,18 +92,21 @@ static bool read_smbios(SMBIOS3_TABLE_HEADER& entry, std::string_view& bios_vers
                            bios_version);
 }
 
-// The ACPI table that names the maker of the firmware.
+// The ACPI table that names the maker of the firmware. A bad entry in the list of tables is skipped.
 static const uint8_t* find_fadt() {
     auto rsdp = (const RSDP_DESCRIPTOR*)firmware_table(ACPI_20_TABLE_GUID);
-    auto xsdt = rsdp && rsdp->revision >= 2 ? (const uint8_t*)(uintptr_t)rsdp->xsdt_physical_address : nullptr;
+    uint64_t list = rsdp && rsdp->revision >= 2 ? rsdp->xsdt_physical_address : 0, table;
+    auto xsdt = (const uint8_t*)(uintptr_t)list;
     uint32_t length;
-    uint64_t table;
-    if (!xsdt || memcmp(xsdt, "XSDT", 4) || (memcpy(&length, xsdt + 4, sizeof(length)), byte_sum(xsdt, length)))
+    if (!stays_in_memory(list, 36) || memcmp(xsdt, "XSDT", 4))
+        return nullptr;
+    memcpy(&length, xsdt + 4, sizeof(length));
+    if (!stays_in_memory(list, length) || byte_sum(xsdt, length))
         return nullptr;
 
     for (size_t at = 36; at + sizeof(table) <= length; at += sizeof(table)) {
         memcpy(&table, xsdt + at, sizeof(table));
-        if (!memcmp((const void*)(uintptr_t)table, "FACP", 4))
+        if (stays_in_memory(table, 28) && !memcmp((const void*)(uintptr_t)table, "FACP", 4))
             return (const uint8_t*)(uintptr_t)table;
     }
     return nullptr;
@@ -138,7 +142,7 @@ static void report_smbios(T& extblock, SMBIOS3_TABLE_HEADER& entry, bios_lines& 
         if (build != WIN11_BUILD_24H2)
             return;
         if (!read_smbios(entry, version)) {
-            print_string("Windows will not know the model of this computer: the firmware's table is missing or damaged.\n");
+            print_string("Windows will not know the model of this computer: the firmware's table is missing, damaged, or in memory that Windows reuses.\n");
             return;
         }
         extblock.SMBiosEPSHeader = &entry;
