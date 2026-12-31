@@ -297,6 +297,19 @@ test "an update asks first, and only the newest one is offered" {
     assert a.updates.restart && !a.updates.waiting()
 }
 
+test "a new boot loader can ask for the key of the PC first" {
+    let a = demo("updates")
+    a.updates.needs_key = true
+    let w = ui.Scene.open<Msg>(1024, 1040.0, 700.0)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(a, mut sh, ui.OutlineText {}, draw)
+    let state = page("updates").child("state").child("end")
+    assert w.rect_of(state.child("install")) is .None
+    w.input_with(mut a, .Activate(state.child("key")), draw, click)
+    let .Some(work) = a.work else { assert false; return }
+    assert work.program == UPDATER && work.options == "import-key --ask"
+}
+
 test "after an update, one button restarts the PC" {
     let a = demo("updates")
     a.updates.restart = true

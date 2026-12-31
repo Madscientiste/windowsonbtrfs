@@ -199,6 +199,7 @@ files = [
 "tests/install/" = ["backup-start", "boot-manager-update", "install-laptop", "secure-boot"]
 "tests/kernel-marks/" = ["move-to-subvolume"]
 "tests/linux-disks/" = ["unplug"]
+"tests/loader-update/" = ["first-release"]
 "tests/loader-memory/" = ["loader-rules"]
 "tests/loader-signatures/" = ["loader-rules"]
 "tests/manager/" = ["first-release", "update-install"]

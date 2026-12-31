@@ -12,10 +12,10 @@ check() {
     "$ROOT/tools/lab/check-disk.sh" "$RUN/vm/disk.qcow2" >"$RUN/$1-check.txt" 2>&1 || die "FAIL: btrfs check, see $RUN/$1-check.txt"
 }
 
-# start NAME [KEY]...: starts the VM again, and presses the keys in the boot menu.
+# start NAME [KEY]...: starts the VM again, and presses the keys in the boot menu. EXTRA_DISK is a second disk.
 start() {
     rm -f "$RUN/vm/qmp.sock"
-    NEW_JOB=1 "$ROOT/tools/lab/vm.sh" again "$RUN/vm" >>"$RUN/vm.log" 2>&1 &
+    NEW_JOB=1 "$ROOT/tools/lab/vm.sh" again "$RUN/vm" ${EXTRA_DISK:+"$EXTRA_DISK"} >>"$RUN/vm.log" 2>&1 &
     python3 "$ROOT/tests/snapshot/keys.py" "$RUN/vm" "$RUN/$1" "${@:2}"
     wait $! || die "Windows did not finish; see $RUN/vm.log"
 }

@@ -68,7 +68,8 @@ pub fn install(version: Version) -> Result<Event> {
         .as_u64()
         .unwrap_or(0);
     ensure!(
-        u64::from(release.driver_needs) & !loader_can == 0,
+        // A new boot loader comes before the driver, and fits it.
+        !release.loader_sums().is_empty() || u64::from(release.driver_needs) & !loader_can == 0,
         "the new driver needs a newer boot loader than the one of this PC, so nothing is installed"
     );
 

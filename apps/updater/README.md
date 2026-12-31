@@ -16,7 +16,7 @@ wob-update settings --check off
 - **`install`** takes a version that the last check found. It never installs one by itself.
 - **`import-key`** takes the Secure Boot key of this PC into Windows, once. It looks on all disks for the folder where the
   Linux program [sbctl](https://github.com/Foxboron/sbctl) keeps it. `import-key FOLDER` takes `db.key` and `db.pem` from
-  a folder of yours.
+  a folder of yours. With `--ask`, a window asks for that folder when it finds none.
 - **It sends** a plain request, with the name "WoB Manager" and nothing about you or your computer.
 - **`build.sh OUT.exe`** builds it. `WOB_VERSION=1.2.3` in front of it gives it that version. Without one, it finds nothing.
 

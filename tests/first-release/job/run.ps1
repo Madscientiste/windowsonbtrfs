@@ -5,6 +5,7 @@ $job = $PSScriptRoot
 $updater = "$folder\wob-update.exe"
 function Updates { @(& $updater @args)[-1] | ConvertFrom-Json }
 function Running-Sum { (Get-FileHash "C:\Windows\System32\drivers\$((Updates settings).driver)").Hash }
+function New-Loader { "$((Tool list).loader)".Contains((Get-Content "$job\loader.txt").Trim()) }
 $new = (Get-FileHash "$job\releases\v1.0.0\btrfs.sys").Hash
 function Start-Server {
     Remove-Item "$job\ready.txt" -ErrorAction SilentlyContinue
@@ -26,6 +27,9 @@ function First {
     Click 'See the update'
     Wait-For 'The first version with updates.' | Out-Null
     Shot 'update'
+    Check 'the old boot loader runs' (!(New-Loader))
+    Click 'Import key'
+    Wait-For 'Version 1.0.0 is not in use completely' 120 | Out-Null
     Click 'Install'
     Check 'it asks first' ((Focus) -eq 'Cancel')
     Shot 'question'
@@ -41,6 +45,7 @@ function First {
 function Second {
     Start-Server
     Check 'the new driver runs' ((Running-Sum) -eq $new)
+    Check 'the new boot loader runs' (New-Loader)
     Open-Window
     Check 'Home offers nothing' (!(Find 'An update is ready'))
     Click 'Updates'

@@ -18,15 +18,19 @@ mine="$(openssl x509 -in "$LAB/cache/test-signing/cert.pem" -outform DER | sha25
 export WOB_VERSION="$version"
 rm -rf "$OUT/programs" "$OUT/licences" "$OUT/files"
 mkdir "$OUT/files"
-BUILD="release-$version" system/driver/build.sh
+export BUILD="release-$version"
+system/driver/build.sh
+system/bootloader/build.sh
 apps/manager/build-all.sh "$OUT/programs"
 apps/setup/build.sh "$OUT/files/WoB-Manager-Setup.exe" "$OUT/programs"
 cp "$LAB/winbtrfs-release-$version/btrfs.sys" "$OUT/programs/"*.exe "$OUT/files/"
-# The texts of the boot loader are in it too. It builds none, but wants its sources: system/bootloader/build.sh gets them.
+# Without a signature: with Secure Boot on, each PC signs them with its own key.
+cp "$LAB/bootloader-release-$version/btrfs.efi" "$OUT/files/"
+cp "$LAB/bootloader-release-$version/quibble.efi" "$OUT/files/loader.efi"
 apps/installer/licences.sh "$OUT/licences"
 (cd "$OUT" && zip -q -r files/licences.zip licences)
 
-for name in btrfs.sys wob-manager.exe wob-setup.exe wob-snapshot.exe wob-update.exe; do
+for name in btrfs.efi btrfs.sys loader.efi wob-manager.exe wob-setup.exe wob-snapshot.exe wob-update.exe; do
     jq -n --arg name "$name" --argjson size "$(stat -c %s "$OUT/files/$name")" \
         --arg sha256 "$(sha256sum <"$OUT/files/$name" | cut -d' ' -f1)" '$ARGS.named'
 done | jq -s --arg version "$version" --argjson driver_needs "$driver_needs" --rawfile changes "$OUT/changes.txt" \
