@@ -79,13 +79,14 @@ Windows 11 on NTFS and on btrfs, on the same disk of my laptop, with version 0.3
 | Delete small files | 10,088 per s | 33,589 per s | **3.3 times faster** |
 | Create small files | 2,620 per s | 1,821 per s | 1.4 times slower |
 | Write a big file | 1,611 MB/s | 814 MB/s | 2 times slower |
+| Small safe writes, one at a time | 454 per s | 214 per s | 2.1 times slower |
 | Read small files | 18,154 per s | 6,380 per s | 2.8 times slower |
 | Read a big file | 5,144 MB/s | 1,338 MB/s | 3.8 times slower |
 
 - **Only a rough guide:** the Windows on NTFS is older, and it ran memory integrity, a protection that slows some things
   down.
-- **Small safe writes are the weak point:** in a virtual machine, btrfs did 957 per second and NTFS 9,752. I haven't
-  measured them on the laptop yet.
+- **A fast disk shows a bigger gap:** in a virtual machine on a server, btrfs did 957 small safe writes per second, and NTFS
+  9,752.
 - **Safe write:** the program waits until the disk really has the data.
 - **Better than before:** the driver used to save its whole index, the map of all files, after each safe write. Now it
   only saves what changed. These numbers already count this.
