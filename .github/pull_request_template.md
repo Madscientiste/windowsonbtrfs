@@ -25,7 +25,8 @@ Origin: <!-- "Fixes: #12" when this completes the issue, "Refs: #12" when it is 
 
 ## Tested
 
-<!-- The commands you ran and their result on the last commit. A fix has a test that fails without it. -->
+<!-- The commands you ran and their result, with the commit when it is not the last one.
+     A fix has a test that fails without it. -->
 
 **Not tested:**
 <!-- What was not checked, and why. -->

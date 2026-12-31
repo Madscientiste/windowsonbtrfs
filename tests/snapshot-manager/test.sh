@@ -11,7 +11,7 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 VM="${1:?usage: test.sh VM}"
 RUN="${RUN_DIR:-$LAB/runs/$(date +%Y%m%d-%H%M%S)-$VM-snapshot-manager}"
 mkdir -p "$RUN/job"
-cp "$HERE/job/run.ps1" "$HERE/../snapshot-attack/job/tool.ps1" "$RUN/job/"
+cp "$HERE/job/run.ps1" "$HERE/../snapshot-attack/job/"{tool.ps1,btrfs.cs} "$RUN/job/"
 "$ROOT/apps/recovery/build.sh" "$RUN/job/wob-snapshot.exe"
 
 RUN_DIR="$RUN/vm" "$ROOT/tools/lab/vm.sh" run "$VM" "$RUN/job" >"$RUN/vm.log" 2>&1
