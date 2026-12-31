@@ -16,9 +16,8 @@ grep -aq '^READY' "$RUN/vm/serial.log" || die "Windows did not make the users"
 "$ROOT/tools/lab/linux-vm.sh" "$DISK" "$HERE/linux.sh" >"$RUN/linux.txt" 2>&1
 grep -aq '^MADE' "$RUN/linux.txt" || die "Linux did not make the files, see $RUN/linux.txt"
 
-mdel -i "$RUN/vm/job.img@@1M" ::/job/done # or Windows skips the job
 echo check | mcopy -o -i "$RUN/vm/job.img@@1M" - ::/job/check.txt
-"$ROOT/tools/lab/vm.sh" again "$RUN/vm" >>"$RUN/vm.log" 2>&1
+NEW_JOB=1 "$ROOT/tools/lab/vm.sh" again "$RUN/vm" >>"$RUN/vm.log" 2>&1
 grep -aq '^CHECKED' "$RUN/vm/serial.log" || die "the check in Windows did not finish, see $RUN/vm/out"
 "$ROOT/tools/lab/linux-vm.sh" "$DISK" "$HERE/check.sh" >"$RUN/check.txt" 2>&1
 

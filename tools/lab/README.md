@@ -43,6 +43,20 @@ FAT32 disk labelled `LABJOB`. At each logon, the runner runs `job\run.ps1`, save
 output in `out\`, and shuts down. A job asks for a reboot by creating `job\reboot`. After
 the VM stops, `out\` is copied to the run folder in `.lab/runs/`.
 
+**4. Look at its files, and start it again.** `tools/lab/files.sh` reads and changes files on the boot partition and on
+the job's disk, without starting Windows. With `RUN` as the folder of a run:
+
+```sh
+tools/lab/files.sh "$RUN" boot ls EFI/WindowsOnBtrfs
+tools/lab/files.sh "$RUN" boot get EFI/WindowsOnBtrfs/freeldr.ini menu.ini
+tools/lab/files.sh "$RUN" boot put menu.ini EFI/WindowsOnBtrfs/freeldr.ini
+echo 2 | tools/lab/files.sh "$RUN" job put - job/round.txt
+NEW_JOB=1 tools/lab/vm.sh again "$RUN"    # without NEW_JOB, Windows starts and the job stays over
+```
+
+It also takes the name of a base VM. It changes one only with the `BUILD=NAME` that made it, and never a disk that
+another VM or a kept run needs.
+
 ## Watching a VM
 
 Every VM shows its screen over VNC on `127.0.0.1:5901`. Open it with Remmina or

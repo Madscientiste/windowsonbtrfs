@@ -109,9 +109,8 @@ entry=$((first + (RANDOM * 32768 + RANDOM) % (last - first + 1)))
 mv "$FROM/vm/cut-$entry.qcow2" "$FROM/vm/disk.qcow2"
 safe_at "$entry" >"$RUN/windows-safe.txt"
 for file in round.txt last.txt; do echo 1 | mcopy -o -i "$FROM/vm/job.img@@1M" - "::/job/$file"; done
-mdel -i "$FROM/vm/job.img@@1M" ::/job/done 2>/dev/null || true # an earlier test of this recording left it
 mcopy -o -i "$FROM/vm/job.img@@1M" "$RUN/windows-safe.txt" ::/job/safe.txt
-"$ROOT/tools/lab/vm.sh" again "$FROM/vm" >"$RUN/windows.log" 2>&1 || die "FAIL: Windows did not finish, see $RUN/windows.log"
+NEW_JOB=1 "$ROOT/tools/lab/vm.sh" again "$FROM/vm" >"$RUN/windows.log" 2>&1 || die "FAIL: Windows did not finish, see $RUN/windows.log"
 tr -d '\r' <"$FROM/vm/serial.log" >"$RUN/windows-serial.log"
 grep -aq '^CHECK-DONE' "$RUN/windows-serial.log" || die "FAIL: Windows did not check its files, see $RUN/windows-serial.log"
 ! grep -aE '^(BAD|ERROR)' "$RUN/windows-serial.log" || die "FAIL: Windows lost or damaged a safe write"

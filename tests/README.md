@@ -333,6 +333,8 @@ A run before a release still gives each test its own Windows.
   move together or not at all, and the list of changes must be right.
 - **`lab-trouble/test.sh`:** kills the programs that the lab scripts use, such as QEMU and `btrfs check`. Each script must
   say so in words that `wob prove` knows. Small stand-ins take their place.
+- **`lab-files/test.sh`:** reads and changes files with `tools/lab/files.sh` on a small made-up disk. It must refuse a VM
+  that runs, a base VM of somebody else, and a disk that another one needs.
 - **`one-file/test.sh`:** runs small tests in PowerShell on Linux, such as one that prints `FAIL: two`. Each must tell
   the host exactly what it found.
 - **`sysmain/job`:** lists volumes the way SysMain does, and C: must be in the list. Windows must show C:

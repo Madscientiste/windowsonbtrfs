@@ -16,9 +16,8 @@ grep -aq '^MADE' "$RUN/vm/serial.log" || die "Windows did not make the file"
 grep -aq '^SAFE' "$RUN/linux.log" || die "Linux did not write, see $RUN/linux.log"
 disk btrfs inspect-internal dump-super {} | awk '$1 == "log_root" && $2 { found = 1 } END { exit !found }' || die "Linux left no log"
 
-mdel -i "$RUN/vm/job.img@@1M" ::/job/done # or Windows skips the job
 echo check | mcopy -o -i "$RUN/vm/job.img@@1M" - ::/job/check.txt
-"$ROOT/tools/lab/vm.sh" again "$RUN/vm" >>"$RUN/vm.log" 2>&1
+NEW_JOB=1 "$ROOT/tools/lab/vm.sh" again "$RUN/vm" >>"$RUN/vm.log" 2>&1
 grep -a '^PARTS' "$RUN/vm/serial.log" || die "FAIL: the check did not run"
 grep -aq '^PARTS 64 new, 192 old, 0 wrong' "$RUN/vm/serial.log" || die "FAIL: Windows did not find what Linux wrote"
 disk >"$RUN/check.txt" 2>&1 || die "FAIL: btrfs check, see $RUN/check.txt"
