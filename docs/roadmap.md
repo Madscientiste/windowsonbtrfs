@@ -31,12 +31,13 @@ means that I have not seen it there.
 | Feature | VM | Laptop | Good to know |
 | --- | --- | --- | --- |
 | Go back to a snapshot | yes | not yet | A broken Windows starts again from an older state |
-| Take, delete and keep snapshots in a window | yes | not yet | [WoB Manager](../apps/manager/README.md). The installer doesn't put it on `C:` yet |
+| Take, delete and keep snapshots in a window | yes | not yet | [WoB Manager](../apps/manager/README.md). The installer puts it on `C:` |
 | Keep saved files after a power cut | yes | not yet | Nothing that Windows had called safe was lost in 20 cuts, and in 36 harder ones |
 | Survive a disk that stops answering | yes | not yet | Programs wait for up to a minute, then `C:` becomes read-only. That happens at once when the disk can't confirm what it kept |
 | Start with a damaged index | yes | not yet | btrfs keeps two copies of its index, but only one on a SATA SSD. Your files have one copy |
 | Survive a full disk | yes | not yet | Windows says so when about 1.3 GB is left, keeps the older files, and works again after a delete |
 | Hibernation | yes | not yet | If Linux changed the disk in between, Windows starts fresh |
+| Crash dumps | yes | not yet | After a blue screen, Windows keeps a part of its memory in a file for later study |
 | [File transactions](../system/driver/transactions.md) | yes | not yet | Groups of file changes that all happen, or none does, also after a power cut. Windows installs its parts with them |
 
 ### Every day
@@ -79,7 +80,6 @@ means that I have not seen it there.
 
 **Windows features**
 
-- **Crash dumps:** when Windows crashes, it can't save its memory for later study.
 - **Resizing with Windows' own tools:** use `wob-resize`.
 - **Finding the partition of `C:`:** `Get-Partition -DriveLetter C` finds nothing, so a tool that asks Windows this way
   can't work with that partition. I don't know the cause yet.
@@ -110,8 +110,7 @@ The [requirements](requirements.md) say what must work before I call this ready,
   written four times. The [architecture](architecture.md) has the plan.
 - **A small background program:** it warns you when `C:` becomes read-only or when a drive gets worse. The driver
   already counts the errors of each drive, but [a driver can't show a message](architecture.md#what-i-chose-and-why).
-- **Automatic snapshots:** one before a new driver. A daily one works in a virtual machine, but you must
-  [switch it on](guide.md#take-a-snapshot) yourself.
+- **A snapshot before a new driver:** by itself. The [daily one](guide.md#take-a-snapshot) is there already.
 - **Faster small writes:** after the core, because every speed trick in the old code would be written twice.
 - **Snapshots on another disk or in the cloud:** snapshots on the same disk are lost with it. This needs its own
   design first.

@@ -75,7 +75,7 @@ only waits.
    ```sh
    mkdir -p .lab/session
    echo 'Start-Sleep 86400' > .lab/session/run.ps1
-   apps/recovery/build.sh .lab/session/wob-snapshot.exe
+   apps/manager/build-all.sh .lab/session/manager
    apps/resize/build.sh
    cp target/x86_64-pc-windows-gnu/release/wob-resize.exe .lab/session/
    ```
@@ -89,8 +89,14 @@ only waits.
 
 3. Open a VNC viewer on `127.0.0.1:5901`. It shows the screen of the VM.
 
-4. In Windows, open the disk named `LABJOB`. Its `job` folder holds `wob-snapshot.exe` and `wob-resize.exe`.
-   Copy both to `C:\`.
+4. In Windows, open the disk named `LABJOB`. Its `job` folder holds `wob-resize.exe`, which you copy to `C:\`, and the
+   folder `manager`. Copy that folder to `C:\` too. Then open a terminal as administrator, and run the script in it:
+
+   ```bat
+   powershell -ExecutionPolicy Bypass -File C:\manager\setup.ps1
+   ```
+
+   It adds WoB Manager to the Start menu, and turns the daily snapshots on.
 
 To stop, shut Windows down from its Start menu. The script then says that "the job never finished". That is
 normal here, because the job only waits.
@@ -113,22 +119,17 @@ virtual machines itself.
 
 A snapshot is a saved state of `C:`. Take one before a risky change, such as an update or a new driver.
 
-Open a terminal as administrator in Windows, and give the snapshot a label:
+Open **WoB Manager** in the Start menu, and choose "Take a snapshot". Windows also takes one each day by itself. The
+settings can turn that off.
+
+In a terminal as administrator, this does the same:
 
 ```bat
-C:\wob-snapshot.exe "Before the update"
-```
-
-It prints the new folder, such as `C:\Snapshots\2026-12-28 20.45 Before the update`. To get one each day
-too, switch it on. This runs as Windows itself, so the tool must be in `C:\Program Files`, where other programs
-can't change it:
-
-```bat
-mkdir "C:\Program Files\Windows on btrfs"
 cd "C:\Program Files\Windows on btrfs"
-copy C:\wob-snapshot.exe .
-.\wob-snapshot.exe settings --daily on
+wob-snapshot take "Before the update"
 ```
+
+It prints the new folder, such as `C:\Snapshots\2026-12-28 20.45 Before the update`.
 
 The newest 7 daily ones stay. The ones you take yourself always stay.
 
@@ -141,22 +142,18 @@ The newest 7 daily ones stay. The ones you take yourself always stay.
 Windows starts as it was at that moment. The snapshot itself never changes: you run a copy of it. The copy
 is in the menu too, with "Copy of" in its name.
 
-**To keep it:** the next start still uses the old Windows. To make the one you are in the normal one, run
-this as administrator:
-
-```bat
-C:\wob-snapshot.exe --keep
-```
+**To keep it:** the next start still uses the old Windows. To make the one you are in the normal one, open WoB Manager
+and choose "Keep this Windows".
 
 **To undo that:** the Windows you replaced stays in the menu. The first one is called "Previous Windows".
-Start it, and run `--keep` there. No test covers this step yet.
+Start it, and keep it in the same way. No test covers this step yet.
 
 Good to know:
 
 - **Your files go back too.** A document made after the snapshot is only in the Windows you replaced.
-- **Copies stay on the disk,** and they grow as you use them. `C:\wob-snapshot.exe list` shows the number of each one, and
-  `C:\wob-snapshot.exe delete 258` deletes number 258. This takes some minutes.
-- **The tool must be in the snapshot.** Copy `wob-snapshot.exe` to `C:\` before you take the first one.
+- **Copies stay on the disk,** and they grow as you use them. WoB Manager shows each one, and can delete
+  it. This takes some minutes.
+- **WoB Manager must be in the snapshot.** Put it on `C:` before you take the first one.
 
 ## Update
 
@@ -281,7 +278,7 @@ so use it to repair, not every day.
 ### 2. Go back to a snapshot
 
 If the backup start fails too, Windows itself is probably broken. [Start a snapshot](#go-back-to-a-snapshot). If
-it works, run `wob-snapshot.exe --keep` in it.
+it works, choose "Keep this Windows" in WoB Manager there.
 
 ### 3. No boot menu at all
 
@@ -309,6 +306,21 @@ There are five causes:
   more. Everything else works. Update the boot loader.
 - **A Windows with another kernel than build 26100.** The loader prints nothing about it. Everything else works. Windows 11
   25H2 is not one of them: `winver` shows 26200, but its kernel is build 26100.
+
+### Find out why it crashed
+
+After a blue screen, Windows restarts and keeps a small crash dump: a file of a few MB with a part of the memory. You
+find it in `C:\Windows\Minidump`, with the date in its name. Microsoft's free program WinDbg opens it, and often names the
+driver that failed.
+
+> [!WARNING]
+> **A crash dump can hold personal data,** such as the ID of your account, web addresses, and the names and folders of
+> your programs. Send it only to somebody you trust, and never put it in a public issue.
+
+To keep more memory, press Windows + R, open `sysdm.cpl`, then **Advanced**, **Startup and Recovery**, **Settings**.
+The larger kinds go to `C:\Windows\MEMORY.DMP`, and can take more than 1 GB. The installer only makes the first choice.
+
+The screen can stay at "100% complete". The dump is finished then, so turn the computer off and on.
 
 ### Get your files out
 

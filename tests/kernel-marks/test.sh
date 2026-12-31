@@ -50,9 +50,8 @@ S
         awk '$1 == "log_root" && $2 { found = 1 } END { exit !found }' || die "FAIL: Linux left no log"
 fi
 
-mdel -i "$RUN/vm/job.img@@1M" ::/job/done # or Windows skips the job
 echo check | mcopy -o -i "$RUN/vm/job.img@@1M" - ::/job/check.txt
-"$ROOT/tools/lab/vm.sh" again "$RUN/vm" >>"$RUN/vm.log" 2>&1 || die "FAIL: the second run broke, see $RUN/vm.log"
+NEW_JOB=1 "$ROOT/tools/lab/vm.sh" again "$RUN/vm" >>"$RUN/vm.log" 2>&1 || die "FAIL: the second run broke, see $RUN/vm.log"
 serial | grep -aq '^MARKS done' || die "FAIL: the second run did not finish"
 
 { cat "$RUN/first.txt"; serial; } | grep -a '^MARKS \(PASS\|FAIL\)' | tee "$RUN/results.txt"

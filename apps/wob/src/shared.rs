@@ -3,7 +3,7 @@
 use std::{
     env,
     fs::{self, File},
-    io::{Read, Seek, SeekFrom, Write},
+    io::Write,
     path::{Path, PathBuf},
     process::{self, Command},
     sync::atomic::{AtomicU32, Ordering},
@@ -15,6 +15,7 @@ use anyhow::Result;
 
 use crate::{
     event::Event,
+    port::{Port, cut_power},
     project::{Project, Test},
     runner::{Script, remove_disks},
     timeline::{Answer, Timeline},
@@ -215,10 +216,7 @@ impl Told<'_> {
         vm: &Path,
         silence: Duration,
     ) -> Result<Option<Answer>> {
-        let mut port = Port {
-            path: vm.join("serial.log"),
-            ..Default::default()
-        };
+        let mut port = Port::of(vm);
         let (ok, lines) = thread::scope(|scope| {
             let script = scope.spawn(|| {
                 let record = Recorder::default();
@@ -246,12 +244,7 @@ impl Told<'_> {
                     );
                     self.host(&text)?;
                     self.timeline.silent = Some(text);
-                    let qmp = project.root.join("tools/lab/qmp.py");
-                    let quit = Command::new(qmp)
-                        .arg(vm.join("qmp.sock"))
-                        .arg("quit")
-                        .output()?;
-                    self.host(String::from_utf8_lossy(&quit.stdout).trim())?;
+                    self.host(cut_power(project, vm)?)?;
                 }
                 thread::sleep(Duration::from_millis(50));
             }
@@ -271,28 +264,7 @@ impl Told<'_> {
     }
 }
 
-/// What QEMU wrote from the serial port. The file does not exist at first.
-#[derive(Default)]
-struct Port {
-    path: PathBuf,
-    at: u64,
-    rest: Vec<u8>,
-}
-
-impl Port {
-    fn lines(&mut self) -> Result<Vec<String>> {
-        if let Ok(mut file) = File::open(&self.path) {
-            file.seek(SeekFrom::Start(self.at))?;
-            self.at += file.read_to_end(&mut self.rest)? as u64;
-        }
-        let whole = self.rest.iter().rposition(|byte| *byte == b'\n');
-        let lines = self.rest.drain(..whole.map_or(0, |last| last + 1));
-        let lines = String::from_utf8_lossy(&lines.collect::<Vec<_>>()).into_owned();
-        Ok(lines.lines().map(Into::into).collect())
-    }
-}
-
-fn copy(from: &Path, to: &Path) -> Result<()> {
+pub fn copy(from: &Path, to: &Path) -> Result<()> {
     let done = Command::new("cp").arg("-rT").args([from, to]).status()?;
     anyhow::ensure!(done.success(), "can't copy {}", from.display());
     Ok(())

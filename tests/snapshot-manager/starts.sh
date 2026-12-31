@@ -15,8 +15,7 @@ check() {
 # start NAME [KEY]...: starts the VM again, and presses the keys in the boot menu.
 start() {
     rm -f "$RUN/vm/qmp.sock"
-    mdel -i "$RUN/vm/job.img@@1M" ::/job/done 2>/dev/null || true
-    "$ROOT/tools/lab/vm.sh" again "$RUN/vm" >>"$RUN/vm.log" 2>&1 &
+    NEW_JOB=1 "$ROOT/tools/lab/vm.sh" again "$RUN/vm" >>"$RUN/vm.log" 2>&1 &
     python3 "$ROOT/tests/snapshot/keys.py" "$RUN/vm" "$RUN/$1" "${@:2}"
     wait $! || die "Windows did not finish; see $RUN/vm.log"
 }

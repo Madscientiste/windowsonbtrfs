@@ -18,10 +18,9 @@ round=1
 for what in index superblock; do
     round=$((round + 1))
     WRITE=1 "$ROOT/tools/lab/check-disk.sh" "$RUN/vm/disk.qcow2" python3 -I "$HERE/damage.py" {} "$what"
-    mdel -i "$RUN/vm/job.img@@1M" ::/job/done # or Windows skips the job
     echo "$round" | mcopy -o -i "$RUN/vm/job.img@@1M" - ::/job/check.txt
     : >"$RUN/vm/serial.log"
-    "$ROOT/tools/lab/vm.sh" again "$RUN/vm" >>"$RUN/vm.log" 2>&1 &
+    NEW_JOB=1 "$ROOT/tools/lab/vm.sh" again "$RUN/vm" >>"$RUN/vm.log" 2>&1 &
     pid=$!
     for ((t = 0; t < ${LIMIT:-600}; t++)); do
         kill -0 "$pid" 2>/dev/null || break

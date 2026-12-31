@@ -20,12 +20,15 @@ For a quick try, no test is needed. This runs one line in a throwaway Windows an
 tools/wob try -c 'Get-Volume -DriveLetter C'
 ```
 
+A script can also restart Windows, hibernate it, or cut its power: see "A quick try" on
+[the page of `wob`](../apps/wob/README.md).
+
 Ideas for faster and smaller tests are on [their own page](planned-tools.md).
 
 ## The layers
 
 `tools/wob test --layer NAME` runs all the tests of a layer, one after the other. With `--jobs 3`,
-up to 3 run side by side.
+up to 3 run side by side. The `quick` tests always do, so a new one must keep its files in a folder of its own.
 
 `--changed` runs only the tests that your changes can break. When a new test or a new source file arrives, give it a line
 in [covers.toml](covers.toml). Without one, a change there runs almost every test. The `quick` tests always run,
@@ -136,11 +139,13 @@ A run before a release still gives each test its own Windows.
   install in the free space, start from its own entry in the firmware's list, and leave the Linux as it was.
   That Linux spans two partitions and has crashed, so its last file is only in its log. Windows must
   show that Linux disk once, read its files, and be refused when it writes.
+  It must also be set to small crash dumps, and keep another choice over a restart.
   With `SECURE_BOOT=1`, Secure Boot is on from the first start of the new Windows. Windows must then accept my
   driver because of the policy on its boot partition, without test mode.
   It needs the first half of that policy: run `tools/lab/policy-template.sh VM` once before.
   With `VENTOY=1`, a real Ventoy starts my ISO, and the answers come from the `wob` folder beside it.
   `install/ventoy.sh` makes that stick.
+  With `UNREADABLE=1`, a part of one file of WoB Manager on my stick gives a read error. Windows must be installed and start without it.
 - **`install-laptop/test.sh [VM]`:** the same installation on a computer with two disks. The first disk holds
   an older Windows on NTFS and a free space. The second disk holds an Arch Linux and the only boot
   partition, which all systems share. The new Windows must reach the desktop, the Linux must not change,
@@ -305,6 +310,12 @@ A run before a release still gives each test its own Windows.
   Linux then adds 200 files to its disk. Windows must start fresh, and the 200 files must stay whole. The boot log must
   show that the boot loader saw the change before it woke Windows. With `--untouched` Linux adds nothing, and Windows
   must go on where it was. With `--log` Linux makes one safe write and crashes, so the change is only in its log.
+- **`crash-dump/test.sh VM [wake | taken | shared]`:** Windows gets blue screens on purpose, and each one must leave a good
+  crash dump. They come right after a start, long after a second hibernation, and after Linux took the blocks of the page
+  file during hibernation. No dump may land in Linux's file, or in a page file that a snapshot shares. `wake` and
+  `taken` crash Windows right after waking up, before our driver looks at the disk. They want a VM with a driver from
+  `DEFINE=CRASH_ON_WAKE system/driver/build.sh`. `shared` wants `DEFINE=CRASH_ON_SHARED`: Windows crashes at the start,
+  while a snapshot still shares its page file. The snapshot must not change.
 - **`windows-update/test.sh VM`:** installs a real monthly Windows update (a 5 GB download),
   restarts, and compares the version number. Run it on an NTFS VM too, to know that the update is good.
 - **`resize/test.sh VM [GIB]`:** shrinks `C:` to 25 GiB with `wob-resize`, while two programs write
@@ -339,6 +350,8 @@ A run before a release still gives each test its own Windows.
   move together or not at all, and the list of changes must be right.
 - **`lab-trouble/test.sh`:** kills the programs that the lab scripts use, such as QEMU and `btrfs check`. Each script must
   say so in words that `wob prove` knows. Small stand-ins take their place.
+- **`lab-files/test.sh`:** reads and changes files with `tools/lab/files.sh` on a small made-up disk. It must refuse a VM
+  that runs, a base VM of somebody else, and a disk that another one needs.
 - **`one-file/test.sh`:** runs small tests in PowerShell on Linux, such as one that prints `FAIL: two`. Each must tell
   the host exactly what it found.
 - **`sysmain/job`:** lists volumes the way SysMain does, and C: must be in the list. Windows must show C:

@@ -1,0 +1,15 @@
+<!-- A stack of snapshots, the newest on top. README.md says how icon.ico is made from it. -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48">
+  <defs>
+    <linearGradient id="back" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#1f9bf0"/>
+      <stop offset="1" stop-color="#0b4f9e"/>
+    </linearGradient>
+  </defs>
+  <rect x="2" y="2" width="44" height="44" rx="10" fill="url(#back)"/>
+  <g stroke-width="2" stroke-linejoin="round">
+    <path d="M24 26 L38 33 L24 40 L10 33 Z" fill="#78b2e4" stroke="#78b2e4"/>
+    <path d="M24 18 L38 25 L24 32 L10 25 Z" fill="#c3def6" stroke="#c3def6"/>
+    <path d="M24 10 L38 17 L24 24 L10 17 Z" fill="#fff" stroke="#fff"/>
+  </g>
+</svg>
