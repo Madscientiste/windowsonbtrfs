@@ -32,6 +32,12 @@ cp -R "$HERE/../../tools/lab" "$TMP/root/tools/"
 echo 'find_ovmf() { OVMF_CODE=none; }' >>"$TMP/root/tools/lab/env.sh"
 TOOLS="$TMP/root/tools/lab" PLACE="$TMP/root/tools/lab/place.py"
 
+echo "== every start of QEMU asks for a place"
+# vm.sh and linux-vm.sh ask when they start.
+without="$(cd "$HERE/../.." && grep -rnE --include='*.sh' --include='*.py' 'qemu-system-x86_64"?,? .*-name' tools tests |
+    grep -vE '^tools/lab/(vm|linux-vm)\.sh:|place\.py')" || true
+[ -z "$without" ] || fail "put tools/lab/place.py in front of: $without"
+
 echo "== a fifth command waits, and gets the place of one that was killed"
 holders=()
 for n in 1 2 3 4; do
