@@ -41,7 +41,7 @@ saves() { # the number of saves, and where the log is
 }
 change() { # change CASE UUID
     local step="write" vm
-    [ "$1" != busy-log ] || step=cut
+    [ "$1" != busy-log ] || step="cut"
     if [ -z "${WINDOWS:-}" ]; then
         # The sleeping Arch still needs its own disk as it was.
         boot "$1" "lab.case=other-$step" ,snapshot=on
