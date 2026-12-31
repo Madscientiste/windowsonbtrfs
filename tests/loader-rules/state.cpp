@@ -7,7 +7,7 @@
 #include "start/securebootstate.h"
 
 // A registry with Select\Current, and the answer to one question.
-static uint32_t current = 1, value_type;
+static uint32_t current = 1, value_type, value;
 static bool has_value;
 static std::u16string opened;
 
@@ -23,7 +23,7 @@ static EFI_STATUS EFIAPI query_value(EFI_REGISTRY_HIVE*, HKEY, const wchar_t* na
 
     if (select ? wanted != u"Current" : !has_value || wanted != u"CustomKernelSignerLockedEnabled")
         return EFI_NOT_FOUND;
-    *(uint32_t*)data = select ? current : 0;
+    *(uint32_t*)data = select ? current : value;
     *length = 4;
     *type = select ? REG_DWORD : value_type;
     return EFI_SUCCESS;
@@ -45,6 +45,19 @@ static bool choice(uint32_t set, bool exists, uint32_t type) {
     has_value = exists;
     value_type = type;
     return has_signer_choice(&hive, 0);
+}
+
+// Whether Microsoft's loader starts it, when our driver policy is there.
+static bool microsoft_starts(bool exists, uint32_t holds, uint32_t type = REG_DWORD, uint32_t set = 1) {
+    EFI_REGISTRY_HIVE hive = {};
+
+    hive.FindKey = find_key;
+    hive.QueryValue = query_value;
+    current = set;
+    has_value = exists;
+    value = holds;
+    value_type = type;
+    return takes_policy(&hive, 0);
 }
 
 static int lines;
@@ -80,6 +93,11 @@ int main() {
     expect(!choice(1, false, REG_DWORD), "the registry value is missing");
     expect(!choice(1, true, REG_SZ), "the registry value has another type");
     expect(!choice(2, true, REG_DWORD), "the registry value is only in a control set that Windows doesn't use");
+
+    expect(microsoft_starts(true, 1), "a Windows that accepts our policy goes to Microsoft's loader");
+    expect(!microsoft_starts(true, 0), "a Windows that refuses our policy starts by our own loader");
+    expect(microsoft_starts(false, 0), "a Windows without a choice goes to Microsoft's loader, and makes it there");
+    expect(!microsoft_starts(true, 2) && !microsoft_starts(true, 1, REG_SZ), "an unknown choice starts by our own loader");
 
     expect(fills(good) && !lines, "a kernel that reads the state at 0x88 gets it");
     expect(refuses(kernel_with({ 0x90 })) && refuses(kernel_with({ 0x188 })), "a kernel that reads it elsewhere gets a line only");

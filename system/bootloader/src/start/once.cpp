@@ -38,7 +38,7 @@ void once_take() {
 void once_leave_mark() {
     EFI_RUNTIME_SERVICES* rt = systable->RuntimeServices;
     static_assert(sizeof(LOADER_VERSION) <= sizeof(loader_mark::build));
-    loader_mark mark = { LOADER_MARK_VERSION, LOADER_CAN_START_ONCE, LOADER_VERSION };
+    loader_mark mark = { LOADER_MARK_VERSION, LOADER_CAN_START_ONCE | LOADER_CAN_READ_SIGNER_CHOICE, LOADER_VERSION };
 
     // A variable with this name and other attributes would refuse ours.
     rt->SetVariable((CHAR16*)mark_name, &ours, 0, 0, nullptr);

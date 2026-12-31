@@ -153,7 +153,7 @@ int main() {
     once_leave_mark();
     auto* m = (loader_mark*)variables[mark].data.data();
     check("Windows can read the version of the loader, until the next restart", variables[mark].attributes == 6 &&
-                                                                                    variables[mark].data.size() == 64 && m->can == LOADER_CAN_START_ONCE && !strcmp(m->build, "1234567 2026-12-31"));
+                                                                                    variables[mark].data.size() == 64 && m->can == (LOADER_CAN_START_ONCE | LOADER_CAN_READ_SIGNER_CHOICE) && !strcmp(m->build, "1234567 2026-12-31"));
 
     puts(failures ? "FAIL" : "PASS");
     return failures != 0;

@@ -5337,10 +5337,40 @@ static bool snapshot_sleeps(EFI_FILE_IO_INTERFACE* fs) {
     return EFI_ERROR(Status) || !memcmp(signature, "HIBR", 4) || !memcmp(signature, "RSTR", 4);
 }
 
+// Reads it in the registry file of the Windows that is about to start. When in doubt, our own loader starts it.
+static bool windows_takes_policy(EFI_FILE_IO_INTERFACE* fs, EFI_REGISTRY_PROTOCOL* reg) {
+    static const wchar_t* const logs[] = { L"SYSTEM.LOG1", L"SYSTEM.LOG2" };
+    EFI_FILE_HANDLE root, config, file;
+    EFI_REGISTRY_HIVE* hive;
+    HKEY key;
+    uint32_t recovery[5] = {};
+
+    if (EFI_ERROR(fs->OpenVolume(fs, &root)))
+        return false;
+
+    EFI_STATUS Status = open_file(root, &config, L"Windows\\System32\\config");
+    root->Close(root);
+    if (EFI_ERROR(Status))
+        return false;
+
+    Status = open_file(config, &file, L"SYSTEM");
+    if (!EFI_ERROR(Status)) {
+        Status = reg->OpenHive(file, config, logs, recovery, &hive);
+        file->Close(file);
+    }
+    config->Close(config);
+    if (EFI_ERROR(Status))
+        return false;
+
+    bool takes = !EFI_ERROR(hive->FindRoot(hive, &key)) && takes_policy(hive, key);
+    hive->Close(hive);
+    return takes;
+}
+
 // Lets Microsoft's own loader start Windows, so that Windows gets all it does: the hypervisor, processor fixes,
 // a random kernel address, the TPM's record. It only returns when it could not start.
 static EFI_STATUS start_with_microsoft(EFI_BOOT_SERVICES* bs, EFI_HANDLE image_handle, EFI_HANDLE fs_handle,
-                                       EFI_FILE_IO_INTERFACE* fs, const char* arc_name, uint64_t subvol) {
+                                       EFI_FILE_IO_INTERFACE* fs, EFI_REGISTRY_PROTOCOL* reg, const char* arc_name, uint64_t subvol) {
     EFI_STATUS Status;
     EFI_GUID guid = EFI_OPEN_SUBVOL_GUID;
     EFI_OPEN_SUBVOL_PROTOCOL* open_subvol;
@@ -5353,6 +5383,11 @@ static EFI_STATUS start_with_microsoft(EFI_BOOT_SERVICES* bs, EFI_HANDLE image_h
 
     if (!EFI_ERROR(Status) && subvol != 0 && snapshot_sleeps(fs)) {
         print_string("This snapshot was hibernated, and the disk may have changed since. It starts fresh.\n");
+        Status = EFI_ABORTED;
+    }
+
+    if (!EFI_ERROR(Status) && sig_secure_boot() && !windows_takes_policy(fs, reg)) {
+        print_string("This Windows does not accept our driver policy.\n");
         Status = EFI_ABORTED;
     }
 
@@ -5984,7 +6019,7 @@ static void EFIAPI stack_changed(EFI_BOOT_SERVICES* bs, EFI_HANDLE image_handle)
 
     if (has_option(opt->options, "MSLOADER")) {
         if (microsoft_trusts_driver(bs, image_handle)) {
-            Status = start_with_microsoft(bs, image_handle, fs_handle, fs, arc_name, cmdline.subvol);
+            Status = start_with_microsoft(bs, image_handle, fs_handle, fs, reg, arc_name, cmdline.subvol);
             bootlog_step("going on without Microsoft's loader");
             print_error("start_with_microsoft", Status);
             print_string("Microsoft's loader could not start Windows, so ours does.\n");
