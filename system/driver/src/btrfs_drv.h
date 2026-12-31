@@ -423,6 +423,7 @@ typedef struct _ccb {
     CSHORT NodeSize;
     ULONG disposition;
     ULONG options;
+    KMUTEX query_lock; // for the state of a listing, below and in reparse_*
     uint64_t query_dir_offset;
     UNICODE_STRING query_string;
     bool has_wildcard;
