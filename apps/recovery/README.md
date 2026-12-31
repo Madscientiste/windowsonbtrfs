@@ -28,5 +28,9 @@ The driver only deletes a snapshot that is empty. So the program first deletes e
 Windows kernel, and from then on the boot menu no longer offers this snapshot. When the deletion stops halfway,
 `snapshot list` says so, and you can delete it again to finish.
 
+Other users can work in a snapshot that was started, also during the deletion. So the program opens each file in its own
+folder, checks that it is still in the snapshot, and deletes it through that same handle. It never follows a link. When
+another subvolume is inside, it names that one and deletes nothing.
+
 After a deletion, an empty folder with the snapshot's name stays in `Snapshots`. The driver keeps a hidden folder of its
 own in each snapshot, `$Txf`, and no program may delete that one. It uses a few KB, and no list shows it.
