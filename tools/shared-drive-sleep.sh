@@ -284,6 +284,8 @@ end_programs() {
 # mount_again PATH FOLDER OPTIONS
 mount_again() {
     local device
+    # An automount opens it now. Otherwise "mount" would open it a second time, on top of that.
+    stat -- "$1/." >/dev/null 2>&1
     ! findmnt -rn -t btrfs -M "$1" >/dev/null || return 0
     if findmnt -sn -M "$1" >/dev/null; then
         mount -- "$1"
