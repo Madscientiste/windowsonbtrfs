@@ -46,12 +46,12 @@ while read -r name cuts round; do
         else say "$name" FAIL "$safe is gone"; say "$name" END Check 0 1; fi
     fi
     if [ "$round" = "$cuts" ]; then say "$name" DONE 0; continue; fi
-    writes=yes; say "$name" START Change
+    writes="$round"; say "$name" START Change
     [ -e "$LAB/disk-lies" ] && [ "$round" = 1 ] || echo "change $round" >"$vm/saved-$name"
     say "$name" SAFE "change $round"
     if [ -e "$LAB/not-ready" ] && [ "$name" = a ]; then say "$name" FAIL no file; else say "$name" READY; fi
 done <"$1/plan.txt"
-[ -n "$writes" ] && [ ! -e "$LAB/early" ] || exit 0
+[ -n "$writes" ] && { [ ! -e "$LAB/early" ] || [ "$writes" = 0 ]; } || exit 0
 until [ -e "$vm/quit" ]; do sleep 0.02; done
 rm "$vm/quit"; printf 'WOB 99 half a li' >>"$vm/serial.log"; exit 1"#,
     ),
@@ -352,8 +352,8 @@ fn tests_share_power_cuts_and_nothing_safe_may_be_lost() {
     assert!(text.contains("1 passed, 1 failed: b"), "{text}");
     fs::remove_file(repository.path().join(".lab/disk-lies")).unwrap();
 
-    // Windows stops before the cut. And a test that fails first must not keep the others waiting.
-    for (file, cuts) in [("early", 0), ("not-ready", 3)] {
+    // Windows stops before the second cut. And a test that fails first must not keep the others waiting.
+    for (file, cuts) in [("early", 1), ("not-ready", 3)] {
         repository.write(&format!(".lab/{file}"), "");
         let (code, text) = repository.start(&run, &[("WOB_SILENCE", "5")]);
         assert_eq!(code, Some(1), "{text}");
