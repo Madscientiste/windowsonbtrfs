@@ -17,9 +17,9 @@ rounds of `test.sh`. The server was also doing other work, so they are only a ro
 | Safe 4 KB writes, one at a time | 9,752 per s | 957 per s |
 | Safe 4 KB writes, 32 at a time | 12,593 per s | 2,958 per s |
 | Create 10,000 small files | 3.2 s | 25.7 s |
-| Read 10,000 small files | 0.4 s | 5.5 s |
+| Read 10,000 small files | 0.43 s | 5.5 s |
 | Delete 10,000 small files | 0.8 s | 0.6 s |
-| Copy the `Fonts` folder | 1.7 s | 0.2 s |
+| Copy the `Fonts` folder | 1.66 s | 0.23 s |
 | List `System32` | 0.6 s | 0.3 s |
 
 - **Safe small writes are the weak point.** A program that asks "is it on the disk?" after each small write waits
