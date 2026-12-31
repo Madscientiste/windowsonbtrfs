@@ -27,7 +27,7 @@ choose() {
     echo "Which drive do you share with Windows?"
     PS3="Number: "
     select _ in "${lines[@]}"; do
-        [[ "$REPLY" =~ ^[0-9]+$ ]] && uuid="${ids[REPLY - 1]:-}" && [ -n "$uuid" ] && return
+        [[ "$REPLY" =~ ^[1-9][0-9]*$ ]] && uuid="${ids[REPLY - 1]:-}" && [ -n "$uuid" ] && return
     done
     die "no drive was chosen"
 }
