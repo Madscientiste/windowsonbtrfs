@@ -12,25 +12,18 @@ public static class Firmware
 
     [DllImport("advapi32")]
     static extern bool OpenProcessToken(IntPtr process, int access, out IntPtr token);
-
     [DllImport("advapi32", CharSet = CharSet.Unicode)]
     static extern bool LookupPrivilegeValueW(string system, string name, out long id);
-
     [DllImport("advapi32")]
     static extern bool AdjustTokenPrivileges(IntPtr token, bool none, ref Privilege wanted, int size, IntPtr before, IntPtr beforeSize);
-
     [DllImport("kernel32")]
     static extern IntPtr GetCurrentProcess();
-
     [DllImport("kernel32", CharSet = CharSet.Unicode, SetLastError = true)]
     static extern int GetFirmwareEnvironmentVariableW(string name, string owner, byte[] data, int size);
-
     [DllImport("kernel32", CharSet = CharSet.Unicode, SetLastError = true)]
     static extern bool SetFirmwareEnvironmentVariableExW(string name, string owner, byte[] data, int size, int attributes);
-
     [DllImport("kernel32", CharSet = CharSet.Unicode, SetLastError = true)]
     static extern bool MoveFileExW(string from, string to, int flags);
-
     [DllImport("kernel32")]
     static extern bool SetProcessShutdownParameters(int level, int flags);
 

@@ -23,7 +23,6 @@ then, and WoB Manager explains the boot menu instead.
 - **What stays possible:** a person cancels the restart, and restarts within those 5 minutes in another way. When something
   ended `wob-snapshot` before, a left choice stays until WoB Manager opens. The snapshot then starts once.
 
-
 `keep` is for after a start from a snapshot. It makes the Windows that runs now the one that starts by default.
 
 - **`--json`** makes it print one JSON object per line, for other programs. The names are in `src/event.rs`.
