@@ -3,7 +3,8 @@ namespace manager
 
 fn draw_home(a: App, mut v: ui.View<Msg>) {
     let look = a.look
-    if !a.snapshots.loaded { return }
+    // The first list is still on its way.
+    if !a.snapshots.loaded && !a.idle() { return }
     let (icon, ink, title, about) = a.state()
     v.row("state", ui.Box { gap: 16.0, align: .Center }) { mut v =>
         if icon == "checkmark" { badge(mut v, "icon", icon, 40.0, ink, if look.dark { look.strip } else { look.popup }) } else { symbol(mut v, "icon", icon, 40.0, ink) }
@@ -11,9 +12,11 @@ fn draw_home(a: App, mut v: ui.View<Msg>) {
             say(mut v, "title", title, .Subtitle, look.text)
             say(mut v, "about", about, .Body, look.soft_on_back)
         }
+        if !a.snapshots.loaded { return }
         if !a.snapshots.runs_normal { button(mut v, look, "keep", "Keep this Windows", .Accent, a.idle(), false, .Snapshots(.AskKeep)) }
         button(mut v, look, "take", "Take a snapshot", if a.snapshots.runs_normal { .Accent } else { .Standard }, a.idle(), false, .Snapshots(.AskTake))
     }
+    if !a.snapshots.loaded { return }
     if a.snapshots.paused { v.spacer("gap", .Fill, .Fixed(16.0)); a.snapshots.draw_paused(look, mut v) }
 
     let shown: u64 = 0
@@ -55,6 +58,9 @@ priv fn used(a: App, mut v: ui.View<Msg>) {
 /// An icon with its colour, and what the user has to know first.
 fn App.state(a: App) -> (str, ui.Color, str, str) {
     let look = a.look
+    if !a.snapshots.loaded {
+        return ("exclamationmark.triangle", look.warn, "We don't know if you can go back", "The list of snapshots can't be read. Close WoB Manager, and open it again.")
+    }
     if !a.snapshots.runs_normal {
         return ("clock.arrow.circlepath", look.accent, "You're using a snapshot", "The next start uses your normal Windows again. If this one works better, keep it.")
     }

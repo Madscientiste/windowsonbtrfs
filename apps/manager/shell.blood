@@ -148,8 +148,13 @@ fn App.start(mut a: App, mut cmds: ui.Cmds<Msg>) needs { Win } {
         cmds.after(std.time.millis(100), .Listen)
         return
     }
+    a.not_started()
+}
+
+fn App.not_started(mut a: App) {
+    let .Some(work) = std.mem.replace(mut a.work, .None) else { return }
+    a.snapshots.loaded = false
     a.note = .Some(Note { title: work.failed.clone(), text: "${work.program} has to be in the same folder as this app." })
-    a.work = .None
 }
 
 fn App.listen(mut a: App, mut cmds: ui.Cmds<Msg>) needs { Win } {
@@ -160,20 +165,27 @@ fn App.listen(mut a: App, mut cmds: ui.Cmds<Msg>) needs { Win } {
         cmds.after(std.time.millis(100), .Listen)
         return
     }
-    let failed = a.job.close() != 0
-    let .Some(work) = std.mem.replace(mut a.work, .None) else { return }
+    if a.ended(a.job.close() != 0) { a.start(mut cmds) }
+}
+
+/// Gives back true when the snapshots have to be read again.
+fn App.ended(mut a: App, failed: bool) -> bool {
+    let .Some(work) = std.mem.replace(mut a.work, .None) else { return false }
     if failed {
         let why = if a.job.error == "" { "The program stopped without a reason. Try again." } else { a.job.error.clone() }
         a.note = .Some(Note { title: work.failed.clone(), text: why })
     }
-    if !work.quiet {
-        a.work = .Some(first_read())
-        a.start(mut cmds)
+    if work.quiet {
+        if failed { a.snapshots.loaded = false }
+        return false
     }
+    a.work = .Some(first_read())
+    true
 }
 
 fn App.hear_or_say(mut a: App, line: [u8]) {
     a.hear(line) catch { _ => {
+        a.snapshots.loaded = false
         a.note = .Some(Note { title: "We couldn't read the answer", text: "WoB Manager and its programs have to be of the same version. Install them again." })
     } }
 }
