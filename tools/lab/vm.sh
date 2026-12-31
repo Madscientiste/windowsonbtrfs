@@ -19,6 +19,7 @@
 # DISK2=FILE.qcow2 adds a second NVMe disk. The firmware's own boot list then decides what starts, or
 # BOOT_DISK2=1 starts the second disk's default loader. "run" writes to FILE itself, not to a copy.
 # RECORD=1 keeps every write and flush of the system disk in DIR/writes.raw, for tools/lab/lose-writes.sh.
+# Each start waits until fewer than 4 VMs run on this computer: see tools/lab/place.py.
 # FAILABLE=1 lets "qmp.py SOCKET fail-writes on" make the system disk refuse every write, until "off", and
 # "fail-flushes N" refuse the next N flushes.
 # SOUND=FILE.wav adds a sound card, and records what Windows plays. QEMU_ARGS adds QEMU arguments, split at spaces.
@@ -215,10 +216,14 @@ cmd_shot() {
 }
 
 case "${1:-}" in
+    # This starts the script again, with the same number, once there is a place.
+    install | resume | run | again) [ "${WOB_PLACE:-}" = "$$" ] || LAB="$LAB" exec "$ROOT/tools/lab/place.py" "$0" "$@" ;;
+esac
+case "${1:-}" in
     install) shift; find_ovmf; cmd_install "$@" ;;
     resume) shift; find_ovmf; cmd_resume "$@" ;;
     run) shift; find_ovmf; cmd_run "$@" ;;
     again) shift; find_ovmf; boot_run "$@" ;;
     shot) shift; cmd_shot "$@" ;;
-    *) sed -n '2,17p' "$0"; exit 1 ;;
+    *) sed -n '2,/^set /{/^set /d;p}' "$0"; exit 1 ;;
 esac

@@ -10,6 +10,8 @@ export TMPDIR="$TMP"
 fail() { echo "FAIL: $*" >&2; exit 1; }
 
 export LAB="$TMP/lab"
+# The real VMs of this computer, and its disk, don't matter here.
+export WOB_COUNT_VMS=0 WOB_FREE_GB=0
 BTRFS="$LAB/tools/btrfs-progs-7.3"
 mkdir -p "$TMP/bin" "$TMP/root/tools" "$LAB/cache/linux-vm-2" "$BTRFS" "$LAB/vms/base" "$TMP/job"
 cp -r "$HERE/../../tools/lab" "$TMP/root/tools/"

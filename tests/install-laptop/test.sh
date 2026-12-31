@@ -153,7 +153,7 @@ starts_linux() {
     qemu-img create -q -f qcow2 -b "$one" -F qcow2 "$TMP/one.qcow2"
     qemu-img create -q -f qcow2 -b "$two" -F qcow2 "$TMP/two.qcow2"
     fw_vars "$2" -o "$TMP/linux.fd" --delete BootNext
-    timeout 3m qemu-system-x86_64 -name lab-limine -machine q35,accel=kvm -cpu host -smp 2 -m 2G -no-reboot \
+    "$ROOT/tools/lab/place.py" timeout 3m qemu-system-x86_64 -name lab-limine -machine q35,accel=kvm -cpu host -smp 2 -m 2G -no-reboot \
         -drive "if=pflash,format=raw,readonly=on,file=$OVMF_CODE" -drive "if=pflash,format=raw,file=$TMP/linux.fd" \
         -drive "if=none,id=one,file=$TMP/one.qcow2,format=qcow2" -device nvme,serial=lab,drive=one \
         -drive "if=none,id=two,file=$TMP/two.qcow2,format=qcow2" -device nvme,serial=lab2,drive=two \
@@ -167,7 +167,7 @@ first "$TMP/laptop.fd" "$RUN/vm/vars.fd" limine.efi
 starts_linux "before the installation" "$RUN/vm/vars.fd"
 cp -r "$BASE/tpm" "$RUN/vm/tpm"
 start=$SECONDS
-timeout 40m qemu-system-x86_64 -name lab-install-laptop -machine q35,accel=kvm -cpu host -smp 4 -m "${MEM:-4G}" \
+"$ROOT/tools/lab/place.py" timeout 40m qemu-system-x86_64 -name lab-install-laptop -machine q35,accel=kvm -cpu host -smp 4 -m "${MEM:-4G}" \
     -drive "if=pflash,format=raw,readonly=on,file=$OVMF_CODE" -drive "if=pflash,format=raw,file=$RUN/vm/vars.fd" \
     -drive "if=none,id=one,file=$one,format=qcow2,discard=unmap,detect-zeroes=unmap" -device nvme,serial=lab,drive=one \
     -drive "if=none,id=two,file=$two,format=qcow2" -device nvme,serial=lab2,drive=two \
