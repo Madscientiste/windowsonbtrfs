@@ -101,8 +101,7 @@ holds third second
 logged third worked
 
 echo keys >"$LAB/vms/vm/secure-boot"
-update third
-holds third second
+[ "$(tail -c 9 "$TMP/now/loader.efi")" != SIGNATURE ] || fail "the loader has a signature before Secure Boot is on"
 update fourth
 holds fourth third
 for file in loader loader-old; do
