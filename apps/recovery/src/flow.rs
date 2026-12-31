@@ -57,10 +57,14 @@ pub fn take(label: Option<String>, name: Option<String>, reporter: &Reporter) ->
     let label = rules::check_label(&label).map_err(|e| anyhow!(e))?;
     let name = name.unwrap_or_else(|| format!("{} {label}", windows::now()).trim_end().to_owned());
     let _turn = wait_for_turn()?;
-    let path = Place::find()?.take(&name, false)?;
-    reporter.say(&Event::Taken {
-        path: windows::show(&path),
-    });
+    take_named(name, false, reporter)
+}
+
+fn take_named(name: String, daily: bool, reporter: &Reporter) -> Result<()> {
+    let path = Place::find()?.take(&name, daily)?;
+    let id = windows::snapshot_id(&path)?.context("the driver said yes, but took no snapshot")?;
+    let path = windows::show(&path);
+    reporter.say(&Event::Taken { id, name, path });
     Ok(())
 }
 
@@ -123,10 +127,7 @@ pub fn daily(reporter: &Reporter) -> Result<()> {
         }),
         // When this fails, no old one goes.
         Daily::Take => {
-            let path = Place::find()?.take(&now.to_string(), true)?;
-            reporter.say(&Event::Taken {
-                path: windows::show(&path),
-            });
+            take_named(now.to_string(), true, reporter)?;
         }
     }
     let disk = Disk::read()?;
