@@ -12,7 +12,8 @@ does seven steps:
 2. **Format:** the boot partition gets FAT32, and the Windows partition gets btrfs.
 3. **Windows files:** unpacks Windows from Microsoft's install file, with Microsoft's tool DISM.
 4. **Driver:** adds my btrfs driver to the new Windows.
-5. **Boot loader:** puts my boot loader on the new boot partition, in front of Microsoft's.
+5. **Boot loader:** puts my boot loader on the new boot partition, in front of Microsoft's, with an
+   empty [boot log](../../docs/boot-log.md).
 6. **Settings:** copies an answer file, if the stick has one.
 7. **Boot entry:** adds "Windows on btrfs" to the computer's own boot list, after the systems that are there. So the
    computer keeps starting what it started before. Only the next start goes to the new Windows by itself.
