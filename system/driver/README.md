@@ -25,7 +25,8 @@ Harmstone, and my fixes from December 2026 are on top.
 **`src/files/`:** what programs do with files.
 
 - `create.c` opens files and makes new ones. `read.c` and `write.c` move their data.
-- `fileinfo.c`: sizes, dates, renames and deletes. `dirctrl.c` lists folders.
+- `fileinfo.c`: sizes, dates, renames and deletes. `dirctrl.c` lists folders. As in Linux, a file or folder can't move to
+  another subvolume. The driver answers as for another disk, and programs then copy.
 - `cache.c` and `fastio.c`: work with Windows' file cache, and short ways for common requests.
 - `security.c`: who may do what. `linux-rules.c`: the same for files that only have Linux's permissions.
   [This page](../../docs/permissions.md) explains the rules.

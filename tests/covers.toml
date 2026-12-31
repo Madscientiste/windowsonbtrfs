@@ -136,13 +136,15 @@ files = [
     "shrink-while-reading", "transactions", "transactions-cut",
 ]
 "system/driver/src/files/dirctrl.c" = [
-    "driver-requests", "features", "link-list", "linux-disks", "linux-permissions", "same-name", "transactions",
+    "driver-requests", "features", "link-list", "linux-disks", "linux-permissions", "list-while-deleting", "same-name",
+    "transactions",
 ]
 "system/driver/src/files/fastio.c" = ["features", "growing-file", "transactions"]
 "system/driver/src/files/fileinfo.c" = [
     "below-a-file", "data-drive", "defender", "driver-requests", "features", "full-disk", "growing-file",
-    "kernel-marks", "linux-disks", "linux-permissions", "many-links", "power-cut", "random-writes", "reserved-space",
-    "same-hash-names", "same-name", "shrink-while-reading", "transactions", "transactions-cut",
+    "kernel-marks", "linux-disks", "linux-permissions", "many-links", "move-to-subvolume", "power-cut",
+    "random-writes", "reserved-space", "same-hash-names", "same-name", "shrink-while-reading", "transactions",
+    "transactions-cut",
 ]
 "system/driver/src/files/fsrtl.c" = ["driver-requests"]
 "system/driver/src/files/kernel-marks.c" = ["kernel-marks", "store-install"]
@@ -190,6 +192,7 @@ files = [
 "tests/boot-log/" = ["boot-log-disk"]
 "tests/data-drive/" = ["shared-drive"]
 "tests/install/" = ["backup-start", "boot-manager-update", "install-laptop", "secure-boot"]
+"tests/kernel-marks/" = ["move-to-subvolume"]
 "tests/linux-disks/" = ["unplug"]
 "tests/loader-memory/" = ["loader-rules"]
 "tests/loader-signatures/" = ["loader-rules"]
