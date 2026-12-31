@@ -39,9 +39,16 @@ try {
     Bob-Now 'many' 'C:\bob\race'
     # Bob is the first one to make the folder for the snapshots.
     Bob-Now 'link' 'C:\Snapshots'
+    Bob-Now 'fakes' 'C:\Snapshots'
     $real = Tool take 'Real'
     Check 'a real snapshot is taken' ($real.event -eq 'taken')
-    $names = (Tool list).snapshots.name
+    Bob-Now 'locked' $real.path
+    $held = [IO.File]::Open('C:\Windows\wob-snapshots.lock', 'Open', 'Read', 'None')
+    Check 'a second change gives up after a minute' ((Tool take 'Waits').event -eq 'error')
+    $held.Close()
+    $all = (Tool list).snapshots
+    Check 'none of the fakes counts as a daily or a half deleted one' (@($all | Where-Object kind -In 'daily', 'half_deleted').Count -eq 0)
+    $names = $all.name
     Check 'the list has the real one' (@($names) -match 'Real$')
     Check 'the list has nothing that leads out through a link' ($names -notcontains 'Planted')
     Check 'it is whole, also with a folder that has the name of our mark' ((Kind $real) -eq 'by_hand')

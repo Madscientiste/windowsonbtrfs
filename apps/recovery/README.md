@@ -22,6 +22,10 @@ snapshot keep
 They are all in `Snapshots`, at the top of the disk. The driver shows this top as the hidden folder `C:\$Root` when
 Windows runs from a copy of a snapshot.
 
+Everyone can open an old file there, when that file's own rights allow it. Only administrators and Windows itself can
+change the folder. The program repairs this each time it takes a snapshot. A subvolume that a normal user put there
+earlier never counts as one of ours.
+
 ## Why a deletion takes minutes
 
 The driver only deletes a snapshot that is empty. So the program first deletes each file in it. It starts with the

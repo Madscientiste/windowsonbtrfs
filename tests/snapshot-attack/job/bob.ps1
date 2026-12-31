@@ -4,9 +4,10 @@ $ErrorActionPreference = 'Stop'
 Add-Type -Path "$PSScriptRoot\btrfs.cs"
 
 # A subvolume that looks like a snapshot of Windows. With a link in it, all in there is the real C:\Windows.
-function Fake($Folder, $Name, [switch]$Link) {
+function Fake($Folder, $Name, [switch]$Link, [switch]$Mark) {
     New-Item -ItemType Directory -Force $Folder | Out-Null
     [Btrfs]::Subvolume($Folder, $Name)
+    if ($Mark) { 'x' | Set-Content "$Folder\$Name\deleted-by-wob-snapshot" }
     if ($Link) {
         New-Item -ItemType Junction "$Folder\$Name\Windows" -Target C:\Windows | Out-Null
         return
@@ -17,6 +18,23 @@ function Fake($Folder, $Name, [switch]$Link) {
 
 switch ($Step) {
     'link' { Fake $At 'Planted' -Link }
+    'fakes' {
+        Fake "$At\Daily" '2020-01-01 00.00' -Link -Mark
+        foreach ($n in 1..9) {
+            Fake "$At\Daily" "2031-01-0$n 00.00"
+            [IO.File]::SetAttributes("$At\Daily\2031-01-0$n 00.00", 'Directory, ReadOnly')
+        }
+    }
+    # The folder was bob's own. Now bob can still read an old file, and nothing more.
+    'locked' {
+        $folder = Split-Path $At
+        foreach ($bad in { Fake $folder 'Another' }, { New-Item -ItemType Directory "$folder\x" }, { Move-Item $At "$At x" }, { [IO.File]::OpenRead('C:\Windows\wob-snapshots.lock') }) {
+            $worked = try { & $bad | Out-Null; $true } catch { $false }
+            if ($worked) { throw "this worked: $bad" }
+        }
+        [IO.File]::ReadAllText("$At\bob\bob.ps1").Length
+        [IO.File]::ReadAllText("$At\Windows\win.ini").Length
+    }
     'mark' { 'x' | Set-Content "$(New-Item -ItemType Directory "$At\deleted-by-wob-snapshot\deeper")\file.txt" }
     'many' {
         New-Item -ItemType Directory "$At\a-many", "$At\z-last" | Out-Null

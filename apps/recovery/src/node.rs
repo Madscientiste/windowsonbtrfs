@@ -18,8 +18,8 @@ use windows_sys::{
     Wdk::{
         Foundation::OBJECT_ATTRIBUTES,
         Storage::FileSystem::{
-            FILE_NON_DIRECTORY_FILE, FILE_OPEN, FILE_OPEN_FOR_BACKUP_INTENT, FILE_OPEN_IF,
-            FILE_OPEN_REPARSE_POINT, FILE_SYNCHRONOUS_IO_NONALERT, NtCreateFile,
+            FILE_DIRECTORY_FILE, FILE_NON_DIRECTORY_FILE, FILE_OPEN, FILE_OPEN_FOR_BACKUP_INTENT,
+            FILE_OPEN_IF, FILE_OPEN_REPARSE_POINT, FILE_SYNCHRONOUS_IO_NONALERT, NtCreateFile,
         },
     },
     Win32::{
@@ -31,6 +31,8 @@ use windows_sys::{
     },
 };
 use wob_disk::windows::fs_control;
+
+use crate::rights::{self, Descriptor, ONLY_ADMINISTRATORS_WRITE};
 
 const GET_FILE_IDS: u32 = 0x0022_20a6;
 const FIRST_FILE: u64 = 0x100;
@@ -120,7 +122,14 @@ impl Node {
         })
     }
 
-    fn at(&self, name: &[u16], access: u32, how: u32, options: u32) -> io::Result<Self> {
+    fn at(
+        &self,
+        name: &[u16],
+        access: u32,
+        how: u32,
+        options: u32,
+        rights: Option<&Descriptor>,
+    ) -> io::Result<Self> {
         let size = size_of_val(name) as u16;
         let name = UNICODE_STRING {
             Length: size,
@@ -132,7 +141,7 @@ impl Node {
             RootDirectory: self.file.as_raw_handle(),
             ObjectName: &name,
             Attributes: OBJ_CASE_INSENSITIVE,
-            SecurityDescriptor: null(),
+            SecurityDescriptor: rights.map_or(null(), |r| r.0.cast_const().cast()),
             SecurityQualityOfService: null(),
         };
         let mut handle = null_mut();
@@ -160,13 +169,45 @@ impl Node {
 
     /// One thing in this folder. A link comes back as the link itself.
     pub fn child(&self, name: &[u16], access: u32) -> io::Result<Self> {
-        self.at(name, access, FILE_OPEN, 0)
+        self.at(name, access, FILE_OPEN, 0, None)
     }
 
     /// Makes an empty file in this folder, or opens the one that is there.
     pub fn new_file(&self, name: &str, access: u32) -> io::Result<Self> {
         let name: Vec<u16> = name.encode_utf16().collect();
-        self.at(&name, access, FILE_OPEN_IF, FILE_NON_DIRECTORY_FILE)
+        self.at(&name, access, FILE_OPEN_IF, FILE_NON_DIRECTORY_FILE, None)
+    }
+
+    /// Makes a folder that only an administrator can change, or repairs the one that is there.
+    pub fn our_folder(&self, name: &str, access: u32) -> io::Result<Self> {
+        let name: Vec<u16> = name.encode_utf16().collect();
+        let rights = Descriptor::new(ONLY_ADMINISTRATORS_WRITE)?;
+        let access = access | READ_CONTROL | WRITE_DAC | WRITE_OWNER;
+        let folder = self.at(
+            &name,
+            access,
+            FILE_OPEN_IF,
+            FILE_DIRECTORY_FILE,
+            Some(&rights),
+        )?;
+        if !folder.is_folder() || folder.ids.snapshot != self.ids.snapshot {
+            return Err(io::Error::other(
+                "a link or a subvolume is in its place. Delete that first",
+            ));
+        }
+        if rights::read(&folder.file)?.others_can_change() {
+            rights::set(&folder.file, &rights)?;
+        }
+        Ok(folder)
+    }
+
+    /// Needs READ_CONTROL.
+    pub fn owner(&self) -> io::Result<String> {
+        Ok(rights::read(&self.file)?.owner)
+    }
+
+    pub fn file(&self) -> &File {
+        &self.file
     }
 
     /// Something deeper in this snapshot, or nothing when a link or another snapshot is on the way.
