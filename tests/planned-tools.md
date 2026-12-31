@@ -4,7 +4,7 @@ Ideas for new `wob` commands. None of them exists yet, and each gain is calculat
 
 ## Why
 
-- **Space:** on my server, the lab, the scratch folders and the worktrees reach their limit of 120 GB.
+- **Space:** on my server, the lab, the scratch folders and the worktrees reach their limit of 180 GB.
 - **Time:** 13 of the 21 tests of the `features` layer take 44 minutes, one after the other. For the `damage` layer,
   10 of 21 take 61 minutes.
 - **What repeats:** each test starts Windows, signs in and stops, which takes 45 to 90 seconds.
