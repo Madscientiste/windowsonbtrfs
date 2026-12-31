@@ -8,6 +8,9 @@ use std::{
     time::SystemTime,
 };
 
+#[path = "stand_in/results.rs"]
+mod results;
+
 const SCRIPTS: &[(&str, &str)] = &[
     (
         "tools/lab/env.sh",
@@ -15,7 +18,10 @@ const SCRIPTS: &[(&str, &str)] = &[
     ),
     ("tools/lab/sign-efi.sh", ""),
     ("tools/lab/update-bootloader.sh", ""),
-    ("tools/lab/vm.sh", ""),
+    (
+        "tools/lab/vm.sh",
+        r#"mkdir -p "$RUN_DIR/out"; cp "$3/results.txt" "$RUN_DIR/out/""#,
+    ),
     ("tools/lab/linux-vm.sh", ""),
     ("tools/lab/loaded-driver.cs", ""),
     ("tools/lab/answer/lab-runner.ps1", ""),

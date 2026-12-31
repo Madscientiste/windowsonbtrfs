@@ -87,6 +87,8 @@ means that I have not seen it there.
 
 - **Crash dumps:** when Windows crashes, it can't save its memory for later study.
 - **Resizing with Windows' own tools:** use `wob-resize`.
+- **Finding the partition of `C:`:** `Get-Partition -DriveLetter C` finds nothing, so a tool that asks Windows this way
+  can't work with that partition. I don't know the cause yet.
 - **Old scheduled tasks:** the part that reads the format from before Windows Vista doesn't start. Normal tasks work.
 - **Long names:** a name can have 255 bytes. That is about 85 Japanese characters, against 255 on NTFS.
 - **The Recycle Bin of a new account:** Windows says that it is corrupted. The files in it are fine.
