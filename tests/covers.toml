@@ -187,6 +187,7 @@ files = [
 "tests/covers.toml" = ["unit"]
 "tests/boot-log/" = ["boot-log-disk"]
 "tests/data-drive/" = ["shared-drive"]
+"tests/hibernate/" = ["driver-update"]
 "tests/install/" = ["backup-start", "boot-manager-update", "install-laptop", "secure-boot"]
 "tests/linux-disks/" = ["unplug"]
 "tests/loader-memory/" = ["loader-rules"]
@@ -202,6 +203,7 @@ files = [
 ]
 "tests/transactions/" = ["transactions-cut"]
 "tools/check/push.py" = ["before-push"]
+"tools/driver-update/" = ["driver-update"]
 "tools/lab/lose-writes.py" = ["boot-log-disk", "hard-cut"]
 "tools/lab/lose-writes.sh" = ["hard-cut", "lab-trouble"]
 "tools/lab/place.py" = [
