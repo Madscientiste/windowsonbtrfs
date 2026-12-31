@@ -253,6 +253,20 @@ fn the_daily_run_finishes_a_deletion() {
 }
 
 #[test]
+fn only_our_own_snapshots_lose_their_big_files() {
+    let own = |path: &str, read_only| is_our_own(&Snapshot::new(found(300, path, read_only), TOP));
+    assert!(own("top/Snapshots/Daily/2026-12-30 18.05", true));
+    assert!(own("top/Snapshots/2026-12-30 18.05 Before", true));
+    assert!(!own("top/Snapshots/2026-12-30 18.05 Before", false));
+    assert!(!own("top/Snapshots/before-the-update", true));
+    let mut other = found(300, "top/Snapshots/2026-12-30 18.05", true);
+    other.ours = false;
+    assert!(!is_our_own(&Snapshot::new(other, TOP)));
+    let runs = Snapshot::new(found(300, "top/Snapshots/2026-12-30 18.05", true), 300);
+    assert!(!is_our_own(&runs));
+}
+
+#[test]
 fn only_our_own_task_counts() {
     const PROGRAM: &str = r"C:\Program Files\Windows on btrfs\wob-snapshot.exe";
     let task = |user: &str, program: &str, more: &str| {

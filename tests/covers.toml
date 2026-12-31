@@ -123,7 +123,7 @@ files = [
     "random-writes", "registry-cut", "reserved-space", "resize", "resize-cut", "safe-write-cut", "shared-drive",
     "transactions-cut",
 ]
-"system/driver/src/disk/free-space.c" = ["full-disk", "power-cut", "random-writes", "reserved-space", "resize"]
+"system/driver/src/disk/free-space.c" = ["free-space-once", "full-disk", "power-cut", "random-writes", "reserved-space", "resize"]
 "system/driver/src/disk/retry.c" = ["failing-disk", "hard-cut"]
 "system/driver/src/disk/treefuncs.c" = [
     "damaged-copies", "hard-cut", "linux-log", "many-links", "new-nodes", "power-cut", "random-writes",

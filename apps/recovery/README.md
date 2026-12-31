@@ -35,8 +35,13 @@ They are all in `Snapshots`, at the top of the disk. The driver shows this top a
 Windows runs from a copy of a snapshot. The daily ones are in `Snapshots\Daily`. So a snapshot that you name "Daily"
 yourself is never deleted by the daily run.
 
-A snapshot has no page file. Its copy is worth nothing. While two files share their blocks, Windows also
+A snapshot has no `pagefile.sys`, `hiberfil.sys` and `swapfile.sys`. Their copies are worth nothing, and Windows makes these
+files again when it starts from the snapshot. They can take many GB: Windows makes a new page file at each start, and the
+old one stays on the disk as long as a snapshot has it. While a snapshot shares the page file, Windows also
 [can't write a crash dump](../../tools/lab/README.md#crash-dumps) in the first seconds of its next start.
+
+Older snapshots still have these files. The program takes them out at each daily run, and each time it takes a snapshot. It
+leaves a snapshot alone when Linux made it, or when somebody made it writable. It knows its own ones by the date in the name.
 
 ## The daily run
 

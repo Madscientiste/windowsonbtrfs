@@ -275,6 +275,7 @@ A run before a release still gives each test its own Windows.
   snapshot in the boot menu. The old state must be back.
 - **`snapshot-manager/test.sh VM`:** takes, lists and deletes snapshots with `wob-snapshot.exe`, and keeps one that was
   started. It moves the clock through eight days: the daily run must delete the oldest daily one, and nothing else.
+  It must also take the hibernation file out of an old snapshot, and give its space back.
 - **`manager/test.sh VM`:** installs, repairs and removes WoB Manager with its setup file. Then it does the same as
   `snapshot-manager` in the window, by its controls and by keyboard.
   The window must answer within a second during a deletion.
@@ -360,6 +361,9 @@ A run before a release still gives each test its own Windows.
   each file with a copy in memory. Then again after a reboot.
 - **`kept-in-memory`:** reads a closed file of 200 MB again, which must come from memory and not from the disk. Then it
   replaces, empties, deletes or clones closed files. None of them may show content that it no longer has.
+- **`free-space-once`:** makes and deletes thousands of small files, and saves the disk after each round. The files must
+  keep their content, and the disk check must find no error. With a driver from
+  `DEFINE=COUNT_SPACE_SAVES system/driver/build.sh`, no list of free space may be written twice in one save.
 - **`growing-file`:** two threads make the same file longer at the same moment, over and
   over, while a third one saves it. The file must keep the longer size, and each block must reach the disk. The bad
   moments are so short that only a driver from `DEFINE=SLOW_SIZE=20 system/driver/build.sh` shows them: that one
