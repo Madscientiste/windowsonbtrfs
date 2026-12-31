@@ -16,6 +16,7 @@ use windows::{
                 CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED, CoCreateInstance, CoInitializeEx,
                 CoTaskMemFree, IPersistFile,
             },
+            LibraryLoader::{LOAD_LIBRARY_SEARCH_SYSTEM32, SetDefaultDllDirectories},
             Registry::*,
             SystemInformation::GetSystemWindowsDirectoryW,
         },
@@ -30,12 +31,9 @@ use windows::{
 /// The line in Windows' list of installed apps.
 pub const ENTRY: &str =
     r"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\WindowsOnBtrfsManager";
-/// Where our programs keep their settings.
-pub const SETTINGS: &str = r"SOFTWARE\WindowsOnBtrfs";
 const TITLE: PCWSTR = w!("WoB Manager");
 
-/// Windows reads this before it starts the program: take each library from System32. The folder of downloads can hold one
-/// that somebody else put there. The two numbers are the size and DependentLoadFlags of IMAGE_LOAD_CONFIG_DIRECTORY64.
+/// Windows reads this before it starts the program: take the libraries that it names from System32. The two numbers are the size and DependentLoadFlags of IMAGE_LOAD_CONFIG_DIRECTORY64.
 #[unsafe(no_mangle)]
 #[used]
 static _load_config_used: [u64; 40] = {
@@ -45,6 +43,11 @@ static _load_config_used: [u64; 40] = {
     all[0x48 / 8] = 0x800 << 48;
     all
 };
+
+/// The same for the libraries that Windows loads later.
+pub fn libraries_from_system32() -> Result<()> {
+    Ok(unsafe { SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_SYSTEM32) }?)
+}
 
 pub fn tell(text: &str) {
     unsafe {
