@@ -22,7 +22,10 @@ pub enum Event<'a> {
     Progress {
         files: u64,
     },
+    /// The number is read back from the disk, so the snapshot is really there.
     Taken {
+        id: u64,
+        name: String,
         path: String,
     },
     Deleted {
@@ -99,7 +102,7 @@ impl Reporter {
                 );
             }
             Event::Progress { files } => println!("  {files} files deleted"),
-            Event::Taken { path } => println!("{path}"),
+            Event::Taken { path, .. } => println!("{path}"),
             Event::Deleted { name, freed } => {
                 println!("deleted {name}: {:.1} GB more free", *freed as f64 / 1e9)
             }

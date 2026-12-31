@@ -27,7 +27,7 @@ if (!(Test-Path "$job\first.txt")) {
     Check 'a second one with the same name is refused' ((Tool -n (Split-Path -Leaf $new.path)).event -eq 'error')
     Check 'a label that is no folder name is refused' ((Tool take 'a/b').event -eq 'error')
     $list = Tool list
-    Check 'the list has it, and the normal Windows runs' ($list.runs_normal -and $list.snapshots.Count -eq 2 -and $list.snapshots[0].running)
+    Check 'the list has it, and the normal Windows runs' ($list.snapshots.id -contains $new.id -and $list.runs_normal -and $list.snapshots.Count -eq 2 -and $list.snapshots[0].running)
     Check 'the Windows that runs is not deleted' ((Tool delete 5).event -eq 'error' -and (Test-Path C:\Windows))
 
     # Only the first daily one holds this file, so its space comes back with that one.
