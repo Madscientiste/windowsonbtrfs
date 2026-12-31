@@ -967,42 +967,47 @@ void remove_fcb_from_subvol(_In_ _Requires_exclusive_lock_held_(_Curr_->Vcb->fcb
     RemoveEntryList(&fcb->list_entry);
 }
 
-static NTSTATUS move_across_subvols(file_ref* fileref, ccb* ccb, file_ref* destdir,
-                                    PANSI_STRING utf8, PUNICODE_STRING fnus,
-                                    PIRP Irp) {
+static void free_move_list(LIST_ENTRY* move_list) {
+    while (!IsListEmpty(move_list)) {
+        move_entry* me = CONTAINING_RECORD(RemoveHeadList(move_list), move_entry, list_entry);
+
+        if (me->dummyfcb)
+            free_fcb(me->dummyfcb);
+
+        if (me->dummyfileref)
+            free_fileref(me->dummyfileref);
+
+        free_fileref(me->fileref);
+
+        ExFreePool(me);
+    }
+}
+
+// A move gives a file a new number, and a name that stays behind would still have the old one.
+// nlink also counts the names that are not in memory. A new name needs all of fileref_lock, which the rename holds.
+static bool all_names_move(LIST_ENTRY* move_list, fcb* fcb) {
+    uint32_t names = 0;
+
+    for (LIST_ENTRY* le = move_list->Flink; le != move_list && names < fcb->inode_item.nlink; le = le->Flink) {
+        if (CONTAINING_RECORD(le, move_entry, list_entry)->fileref->fcb == fcb)
+            names++;
+    }
+
+    return names >= fcb->inode_item.nlink;
+}
+
+// Lists all that moves, and refuses what can't, before the first change. The caller frees the list, also after an error.
+static NTSTATUS plan_move_across_subvols(file_ref* fileref, PSECURITY_SUBJECT_CONTEXT subjcont, LIST_ENTRY* move_list, PIRP Irp) {
     NTSTATUS Status;
-    LIST_ENTRY move_list, *le;
+    LIST_ENTRY* le;
     move_entry* me;
-    LARGE_INTEGER time;
-    struct btrfs_timespec now;
-    file_ref* origparent;
-    SECURITY_SUBJECT_CONTEXT subjcont;
-
-    // FIXME - make sure me->dummyfileref and me->dummyfcb get freed properly
-
-    // A placeholder becomes a folder of the caller. A failure after the first change sets C: read-only, so the
-    // token is captured once, before.
-    Status = capture_caller(&subjcont);
-    if (!NT_SUCCESS(Status))
-        return Status;
-
-    InitializeListHead(&move_list);
-
-    KeQuerySystemTime(&time);
-    win_time_to_unix(time, &now);
-
-    acquire_fcb_lock_exclusive(fileref->fcb->Vcb);
 
     me = ExAllocatePoolWithTag(PagedPool, sizeof(move_entry), ALLOC_TAG);
 
     if (!me) {
         ERR("out of memory\n");
-        release_fcb_lock(fileref->fcb->Vcb);
-        SeReleaseSubjectContext(&subjcont);
         return STATUS_INSUFFICIENT_RESOURCES;
     }
-
-    origparent = fileref->parent;
 
     me->fileref = fileref;
     increase_fileref_refcount(me->fileref);
@@ -1010,22 +1015,21 @@ static NTSTATUS move_across_subvols(file_ref* fileref, ccb* ccb, file_ref* destd
     me->dummyfileref = NULL;
     me->parent = NULL;
 
-    InsertTailList(&move_list, &me->list_entry);
+    InsertTailList(move_list, &me->list_entry);
 
-    le = move_list.Flink;
-    while (le != &move_list) {
+    le = move_list->Flink;
+    while (le != move_list) {
         me = CONTAINING_RECORD(le, move_entry, list_entry);
 
         ExAcquireResourceSharedLite(me->fileref->fcb->Header.Resource, true);
 
-        if (!me->fileref->fcb->ads && me->fileref->fcb->subvol == origparent->fcb->subvol) {
+        if (!me->fileref->fcb->ads && me->fileref->fcb->subvol == fileref->parent->fcb->subvol) {
             Status = add_children_to_move_list(fileref->fcb->Vcb, me, Irp);
 
             if (!NT_SUCCESS(Status)) {
                 ERR("add_children_to_move_list returned %08lx\n", Status);
                 ExReleaseResourceLite(me->fileref->fcb->Header.Resource);
-
-                goto refused;
+                return Status;
             }
         }
 
@@ -1035,15 +1039,19 @@ static NTSTATUS move_across_subvols(file_ref* fileref, ccb* ccb, file_ref* destd
     }
 
     // A placeholder becomes a folder with rules from its folder. They must fit before the first change.
-    for (le = move_list.Flink; le != &move_list; le = le->Flink) {
+    for (le = move_list->Flink; le != move_list; le = le->Flink) {
         SECURITY_DESCRIPTOR* sd = NULL;
 
         me = CONTAINING_RECORD(le, move_entry, list_entry);
 
-        if (me->fileref->fcb != fileref->fcb->Vcb->dummy_fcb)
-            continue;
+        if (me->fileref->fcb != fileref->fcb->Vcb->dummy_fcb) {
+            if (me->fileref->fcb->inode_item.nlink > 1 && !me->fileref->fcb->ads && !all_names_move(move_list, me->fileref->fcb))
+                return STATUS_NOT_SAME_DEVICE;
 
-        Status = SeAssignSecurity(me->fileref->parent->fcb->sd, NULL, (void**)&sd, true, &subjcont, IoGetFileObjectGenericMapping(), PagedPool);
+            continue;
+        }
+
+        Status = SeAssignSecurity(me->fileref->parent->fcb->sd, NULL, (void**)&sd, true, subjcont, IoGetFileObjectGenericMapping(), PagedPool);
 
         if (NT_SUCCESS(Status) && (!sd || !sd_fits(fileref->fcb->Vcb, sd)))
             Status = STATUS_INVALID_SECURITY_DESCR;
@@ -1052,15 +1060,34 @@ static NTSTATUS move_across_subvols(file_ref* fileref, ccb* ccb, file_ref* destd
             ExFreePool(sd);
 
         if (!NT_SUCCESS(Status))
-            goto refused;
+            return Status;
     }
+
+    return STATUS_SUCCESS;
+}
+
+// fcb_lock comes after the lock of a file, so it is only held while the lists of files change.
+static NTSTATUS move_across_subvols(file_ref* fileref, ccb* ccb, file_ref* destdir,
+                                    PANSI_STRING utf8, PUNICODE_STRING fnus,
+                                    LIST_ENTRY* move_list, PSECURITY_SUBJECT_CONTEXT subjcont, PIRP Irp) {
+    NTSTATUS Status;
+    LIST_ENTRY* le;
+    move_entry* me;
+    LARGE_INTEGER time;
+    struct btrfs_timespec now;
+    file_ref* origparent = fileref->parent;
+
+    // FIXME - make sure me->dummyfileref and me->dummyfcb get freed properly
+
+    KeQuerySystemTime(&time);
+    win_time_to_unix(time, &now);
 
     send_notification_fileref(fileref, fileref->fcb->type == BTRFS_FT_DIR ? FILE_NOTIFY_CHANGE_DIR_NAME : FILE_NOTIFY_CHANGE_FILE_NAME, FILE_ACTION_REMOVED, NULL);
 
     // loop through list and create new inodes
 
-    le = move_list.Flink;
-    while (le != &move_list) {
+    le = move_list->Flink;
+    while (le != move_list) {
         me = CONTAINING_RECORD(le, move_entry, list_entry);
 
         if (me->fileref->fcb->inode != BTRFS_FIRST_FREE_OBJECTID && me->fileref->fcb != fileref->fcb->Vcb->dummy_fcb) {
@@ -1095,7 +1122,15 @@ static NTSTATUS move_across_subvols(file_ref* fileref, ccb* ccb, file_ref* destd
                 me->dummyfcb->deleted = me->fileref->fcb->deleted;
                 mark_fcb_dirty(me->dummyfcb);
 
+                acquire_fcb_lock_exclusive(me->fileref->fcb->Vcb);
                 remove_fcb_from_subvol(me->fileref->fcb);
+
+                if (!me->dummyfcb->ads)
+                    add_fcb_to_subvol(me->dummyfcb);
+
+                InsertTailList(&me->fileref->fcb->Vcb->all_fcbs, &me->dummyfcb->list_entry_all);
+                me->dummyfcb->subvol->fcbs_version++;
+                release_fcb_lock(me->fileref->fcb->Vcb);
 
                 if (!me->fileref->fcb->ads) {
                     LIST_ENTRY* le2;
@@ -1127,7 +1162,7 @@ static NTSTATUS move_across_subvols(file_ref* fileref, ccb* ccb, file_ref* destd
                         le2 = le2->Flink;
                     }
 
-                    if (le == move_list.Flink) { // first entry
+                    if (le == move_list->Flink) { // first entry
                         me->fileref->fcb->inode_item.transid = me->fileref->fcb->Vcb->superblock.generation;
                         me->fileref->fcb->inode_item.sequence++;
 
@@ -1164,20 +1199,23 @@ static NTSTATUS move_across_subvols(file_ref* fileref, ccb* ccb, file_ref* destd
                         le2 = le2->Flink;
                     }
 
-                    add_fcb_to_subvol(me->dummyfcb);
+                    acquire_fcb_lock_exclusive(me->fileref->fcb->Vcb);
                     add_fcb_to_subvol(me->fileref->fcb);
+                    me->fileref->fcb->subvol->fcbs_version++;
+                    release_fcb_lock(me->fileref->fcb->Vcb);
                 } else {
                     me->fileref->fcb->subvol = me->parent->fileref->fcb->subvol;
                     me->fileref->fcb->inode = me->parent->fileref->fcb->inode;
                     me->fileref->fcb->hash = me->parent->fileref->fcb->hash;
 
                     // put stream after parent in FCB list
+                    acquire_fcb_lock_exclusive(me->fileref->fcb->Vcb);
                     InsertHeadList(&me->parent->fileref->fcb->list_entry, &me->fileref->fcb->list_entry);
+                    me->fileref->fcb->subvol->fcbs_version++;
+                    release_fcb_lock(me->fileref->fcb->Vcb);
                 }
 
                 me->fileref->fcb->created = true;
-
-                InsertTailList(&me->fileref->fcb->Vcb->all_fcbs, &me->dummyfcb->list_entry_all);
 
                 while (!IsListEmpty(&me->fileref->fcb->hardlinks)) {
                     hardlink* hl = CONTAINING_RECORD(RemoveHeadList(&me->fileref->fcb->hardlinks), hardlink, list_entry);
@@ -1197,7 +1235,7 @@ static NTSTATUS move_across_subvols(file_ref* fileref, ccb* ccb, file_ref* destd
                 if ((!me->dummyfcb->ads && me->dummyfcb->inode_item.nlink > 1) || (me->dummyfcb->ads && me->parent->dummyfcb->inode_item.nlink > 1)) {
                     LIST_ENTRY* le2 = le->Flink;
 
-                    while (le2 != &move_list) {
+                    while (le2 != move_list) {
                         move_entry* me2 = CONTAINING_RECORD(le2, move_entry, list_entry);
 
                         if (me2->fileref->fcb == me->fileref->fcb && !me2->fileref->fcb->ads) {
@@ -1226,8 +1264,8 @@ static NTSTATUS move_across_subvols(file_ref* fileref, ccb* ccb, file_ref* destd
 
     // loop through list and create new filerefs
 
-    le = move_list.Flink;
-    while (le != &move_list) {
+    le = move_list->Flink;
+    while (le != move_list) {
         hardlink* hl;
         bool name_changed = false;
 
@@ -1243,7 +1281,7 @@ static NTSTATUS move_across_subvols(file_ref* fileref, ccb* ccb, file_ref* destd
         if (me->fileref->fcb == me->fileref->fcb->Vcb->dummy_fcb) {
             root* r = me->parent ? me->parent->fileref->fcb->subvol : destdir->fcb->subvol;
 
-            Status = create_directory_fcb(me->fileref->fcb->Vcb, r, me->fileref->parent->fcb, &subjcont, &me->fileref->fcb);
+            Status = create_directory_fcb(me->fileref->fcb->Vcb, r, me->fileref->parent->fcb, subjcont, &me->fileref->fcb);
             if (!NT_SUCCESS(Status)) {
                 ERR("create_directory_fcb returned %08lx\n", Status);
                 goto end;
@@ -1256,7 +1294,7 @@ static NTSTATUS move_across_subvols(file_ref* fileref, ccb* ccb, file_ref* destd
         } else if (me->fileref->fcb->inode == BTRFS_FIRST_FREE_OBJECTID) {
             me->dummyfileref->fcb = me->fileref->fcb;
 
-            me->fileref->fcb->subvol->parent = le == move_list.Flink ? destdir->fcb->subvol->id : me->parent->fileref->fcb->subvol->id;
+            me->fileref->fcb->subvol->parent = le == move_list->Flink ? destdir->fcb->subvol->id : me->parent->fileref->fcb->subvol->id;
         } else
             me->dummyfileref->fcb = me->dummyfcb;
 
@@ -1265,7 +1303,7 @@ static NTSTATUS move_across_subvols(file_ref* fileref, ccb* ccb, file_ref* destd
         me->dummyfileref->oldutf8 = me->fileref->oldutf8;
         me->dummyfileref->oldindex = me->fileref->dc->index;
 
-        if (le == move_list.Flink && (me->fileref->dc->utf8.Length != utf8->Length || RtlCompareMemory(me->fileref->dc->utf8.Buffer, utf8->Buffer, utf8->Length) != utf8->Length))
+        if (le == move_list->Flink && (me->fileref->dc->utf8.Length != utf8->Length || RtlCompareMemory(me->fileref->dc->utf8.Buffer, utf8->Buffer, utf8->Length) != utf8->Length))
             name_changed = true;
 
         if (!me->dummyfileref->oldutf8.Buffer) {
@@ -1485,8 +1523,8 @@ static NTSTATUS move_across_subvols(file_ref* fileref, ccb* ccb, file_ref* destd
 
     // loop through, and only mark streams as deleted if their parent inodes are also deleted
 
-    le = move_list.Flink;
-    while (le != &move_list) {
+    le = move_list->Flink;
+    while (le != move_list) {
         me = CONTAINING_RECORD(le, move_entry, list_entry);
 
         if (me->dummyfileref->fcb->ads && me->parent->dummyfileref->fcb->deleted) {
@@ -1503,7 +1541,7 @@ static NTSTATUS move_across_subvols(file_ref* fileref, ccb* ccb, file_ref* destd
     destdir->fcb->subvol->root_item.ctransid = destdir->fcb->Vcb->superblock.generation;
     destdir->fcb->subvol->root_item.ctime = now;
 
-    me = CONTAINING_RECORD(move_list.Flink, move_entry, list_entry);
+    me = CONTAINING_RECORD(move_list->Flink, move_entry, list_entry);
     send_notification_fileref(fileref, fileref->fcb->type == BTRFS_FT_DIR ? FILE_NOTIFY_CHANGE_DIR_NAME : FILE_NOTIFY_CHANGE_FILE_NAME, FILE_ACTION_ADDED, NULL);
     send_notification_fileref(me->dummyfileref->parent, FILE_NOTIFY_CHANGE_LAST_WRITE, FILE_ACTION_MODIFIED, NULL);
     send_notification_fileref(fileref->parent, FILE_NOTIFY_CHANGE_LAST_WRITE, FILE_ACTION_MODIFIED, NULL);
@@ -1511,52 +1549,10 @@ static NTSTATUS move_across_subvols(file_ref* fileref, ccb* ccb, file_ref* destd
     Status = STATUS_SUCCESS;
 
 end:
-    while (!IsListEmpty(&move_list)) {
-        le = RemoveHeadList(&move_list);
-        me = CONTAINING_RECORD(le, move_entry, list_entry);
-
-        if (me->dummyfcb)
-            free_fcb(me->dummyfcb);
-
-        if (me->dummyfileref)
-            free_fileref(me->dummyfileref);
-
-        free_fileref(me->fileref);
-
-        ExFreePool(me);
-    }
-
-    destdir->fcb->subvol->fcbs_version++;
-    fileref->fcb->subvol->fcbs_version++;
-
-    release_fcb_lock(fileref->fcb->Vcb);
-    SeReleaseSubjectContext(&subjcont);
-
     if (!NT_SUCCESS(Status)) {
         ERR("move_across_subvols returned %08lx\n", Status);
         write_failed(fileref->fcb->Vcb, Status);
     }
-
-    return Status;
-
-refused:
-    while (!IsListEmpty(&move_list)) {
-        le = RemoveHeadList(&move_list);
-        me = CONTAINING_RECORD(le, move_entry, list_entry);
-
-        if (me->dummyfcb)
-            free_fcb(me->dummyfcb);
-
-        if (me->dummyfileref)
-            free_fileref(me->dummyfileref);
-
-        free_fileref(me->fileref);
-
-        ExFreePool(me);
-    }
-
-    release_fcb_lock(fileref->fcb->Vcb);
-    SeReleaseSubjectContext(&subjcont);
 
     return Status;
 }
@@ -2468,15 +2464,16 @@ static NTSTATUS set_rename_information(device_extension* Vcb, PIRP Irp, PFILE_OB
     UNICODE_STRING fnus;
     ANSI_STRING utf8;
     NTSTATUS Status;
-    LIST_ENTRY rollback;
-    SECURITY_SUBJECT_CONTEXT subjcont;
+    LIST_ENTRY rollback, move_list;
+    SECURITY_SUBJECT_CONTEXT subjcont, caller;
     ACCESS_MASK access;
     ULONG flags;
     txn* t = ccb ? ccb->txn : NULL;
-    bool entered = false, started = false;
+    bool entered = false, started = false, other_subvol = false;
     xattr* note = NULL;
 
     InitializeListHead(&rollback);
+    InitializeListHead(&move_list);
     utf8.Buffer = NULL;
 
     if (ex)
@@ -2693,6 +2690,20 @@ static NTSTATUS set_rename_information(device_extension* Vcb, PIRP Irp, PFILE_OB
             goto end;
     }
 
+    if (fileref->parent->fcb->subvol != related->fcb->subvol && (fcb->subvol == fileref->parent->fcb->subvol || fcb == Vcb->dummy_fcb)) {
+        // A placeholder becomes a folder of the caller. A failure after the first change sets C: read-only, so the
+        // token is captured once, before.
+        Status = capture_caller(&caller);
+        if (!NT_SUCCESS(Status))
+            goto end;
+
+        other_subvol = true;
+
+        Status = plan_move_across_subvols(fileref, &caller, &move_list, Irp);
+        if (!NT_SUCCESS(Status))
+            goto end;
+    }
+
     if (oldfileref) {
         ACCESS_MASK already;
 
@@ -2745,8 +2756,8 @@ static NTSTATUS set_rename_information(device_extension* Vcb, PIRP Irp, PFILE_OB
         inherit_identity(fcb, related->fcb, &fnus, oldfileref ? oldfileref->fcb : NULL, false, Irp->RequestorMode);
     }
 
-    if (fileref->parent->fcb->subvol != related->fcb->subvol && (fileref->fcb->subvol == fileref->parent->fcb->subvol || fileref->fcb == Vcb->dummy_fcb))
-        Status = move_across_subvols(fileref, ccb, related, &utf8, &fnus, Irp);
+    if (other_subvol)
+        Status = move_across_subvols(fileref, ccb, related, &utf8, &fnus, &move_list, &caller, Irp);
     else if (related == fileref->parent) // keeping file in same directory
         Status = rename_in_same_directory(fileref, ccb, related, &utf8, &fnus, Irp);
     else
@@ -2763,6 +2774,11 @@ static NTSTATUS set_rename_information(device_extension* Vcb, PIRP Irp, PFILE_OB
     }
 
 end:
+    if (other_subvol) {
+        free_move_list(&move_list);
+        SeReleaseSubjectContext(&caller);
+    }
+
     txf_drop(t, note);
 
     // The replaced file is in the undo folder, or the move stopped half way: only a rollback is right now.
