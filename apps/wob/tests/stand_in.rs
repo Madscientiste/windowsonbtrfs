@@ -14,6 +14,9 @@ mod results;
 #[path = "stand_in/disk.rs"]
 mod disk;
 
+#[path = "stand_in/side_by_side.rs"]
+mod side_by_side;
+
 const SCRIPTS: &[(&str, &str)] = &[
     (
         "tools/lab/env.sh",

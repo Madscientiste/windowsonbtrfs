@@ -1,6 +1,6 @@
 # Requirements
 
-What must work before I call "Windows on btrfs" ready, and how I will know it. What works today is in the
+What "Windows on btrfs" should do before I call it ready, and which test shows each point. What works today is in the
 [roadmap](roadmap.md).
 
 **My goal:** Windows 11 lives on btrfs, beside a Linux on the same laptop, and feels native. One disk format serves both
@@ -13,9 +13,8 @@ sometimes.
 
 1. **Never damage a Windows or a Linux.** There is always an easy way back.
 2. **Stay a btrfs.** I add an NTFS feature only when [Windows or a program needs it](roadmap.md#what-i-skip-for-now).
-3. **Bugs that lose files don't wait.** The same goes for bugs that turn `C:` read-only. I fix those in today's
-   driver. Other bugs in it wait for [my own core](architecture.md).
-4. **Nothing goes on my laptop until I say so,** also when all tests pass.
+3. **Your files come first.** Bugs that can lose files or turn `C:` read-only are fixed in today's driver. Its
+   other bugs wait until [my own core](architecture.md) is in.
 
 ## What you should see
 
@@ -51,8 +50,8 @@ test shows it yet.
 ### Safe files
 
 9. **A power cut never loses a file that Windows called saved.**
-   *Proof:* every test with `cut` in its name. *Missing:* a real disk, but never the one in my laptop.
-10. **`C:` never becomes read-only because of a mistake in the driver.** I know three causes: [many names with the
+   *Proof:* every test with `cut` in its name. *Missing:* the same on a real disk.
+10. **`C:` never becomes read-only because of a mistake in the driver.** Three causes are known: [many names with the
     same hash](../../../issues/31), too little memory during a save, and a Linux log that the driver can't read.
     *Missing:* a test for each cause.
 11. **When `C:` does become read-only, Windows tells you why.** For example: "This drive refused 12 writes. Make a
@@ -77,11 +76,11 @@ test shows it yet.
 ### The driver and the boot loader
 
 16. **A new driver or loader installs safely, and the old one can come back.** A small window asks you, takes a
-    snapshot, and installs. Without a snapshot, it stops.
+    snapshot, and installs. If the snapshot fails, nothing is installed.
     *Missing:* a test that installs a driver that can't start, then [goes back](architecture.md#the-way-back). It then
     does the same after a power cut.
 17. **Small safe writes and small files stop being slow.**
-    *Proof:* `benchmark`, once I have [a target](#what-i-havent-decided-yet).
+    *Proof:* `benchmark`. *Missing:* [a target](#what-i-havent-decided-yet).
 18. **My own core and loader replace today's parts,** as the [architecture](architecture.md) says. Nothing changes for
     you.
     *Proof:* every test, except for [what the new driver leaves out](architecture.md#limits-i-set).
@@ -90,27 +89,28 @@ test shows it yet.
 
 ## The order
 
-Each milestone ends with something that a test or a list can show. Several can run at the same time. The numbers after a
-name are the points above.
+These are the milestones on the way there. Each one ends with something that a test or a list can show. Several can
+move forward at the same time. The numbers in brackets are the points above.
 
 1. **One driver passes everything.** The test layers `quick`, `features` and `damage` pass on the same commit.
 2. **Tests need less space and time.** The [first three tools](../tests/planned-tools.md) work, and the test lab stays
    under 90 GB.
-3. **My laptop works every day** (2, 4, 5, 15). I will keep a list here, with the date on which I saw each of them.
+3. **My laptop works every day** (2, 4, 5, 15). The [roadmap](roadmap.md#what-works) shows what already works there.
 4. **`C:` stays writable** (10). A test for each cause fails on the old driver and passes on the new one.
 5. **You can always go back** (12, 14, 16). The missing tests exist and pass.
 6. **The yearly upgrade works** (6). A test upgrades Windows on btrfs and on NTFS.
-7. **Rust starts Windows.** These are steps 1 to 4 of [the architecture](architecture.md#the-order-of-work). The start
-   tests pass with the new loader, and `features` passes with a small Rust part in the driver.
-8. **The C code is clean.** This is step 5. `wob check` finds no copy of a job outside [its home](homes.md). The old
-   btrfs code doesn't count, because it stays as it is until the switch.
-9. **The new core works in virtual machines.** These are steps 6 and 7, without my laptop. The three layers pass, and a
-   snapshot with the old driver starts after a power cut.
-10. **The new core works on my laptop.** These are steps 7 and 8. After four weeks without a problem, the old code goes.
+7. **Rust starts Windows.** A new boot loader in Rust passes the start tests, and `features` passes with a first small
+   part in Rust. These are steps 1 to 4 of [the architecture](architecture.md#the-order-of-work).
+8. **The C code is clean.** Each job of the driver has [one home](homes.md), and `wob check` finds no copy elsewhere.
+   The old btrfs code stays as it is, because the core replaces it. This is step 5 there.
+9. **The new core works in virtual machines.** The three layers of tests pass, and a snapshot with the old driver still
+   starts after a power cut. These are step 6 and the first half of step 7.
+10. **The new core works on my laptop.** After four weeks without a problem, the old code is deleted. This ends step 7
+    and step 8.
 
 ## What I haven't decided yet
 
 - **Which speed is good enough.** A program that saves after each small write waits about [ten times
-  longer](../tests/benchmark/README.md) than on NTFS. Without a target, this work never ends. I am thinking of a third
-  of the speed of NTFS, and 10,000 small files in under 10 seconds. First I need the NTFS numbers from my laptop.
+  longer](../tests/benchmark/README.md) than on NTFS. The target I have in mind is a third of the speed of NTFS, and
+  10,000 small files in under 10 seconds. The NTFS numbers of my laptop are still missing.
 - **How many snapshots from before a driver stay,** and what happens when the disk is almost full.
