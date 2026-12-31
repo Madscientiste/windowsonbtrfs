@@ -43,9 +43,9 @@ means that I have not seen it there.
 | Feature | VM | Laptop | Good to know |
 | --- | --- | --- | --- |
 | Programs | Chrome, VS Code, VLC, FL Studio | Edge, Chrome, Discord, T3 Code | |
-| Search in the taskbar | yes | yes | A Windows with an older driver needs the newer one first |
-| Notepad, Calculator and the Store | yes | not yet | Apps from an older driver [need one repair](../system/driver/store-apps.md#packages-installed-with-an-older-driver) |
-| Packaged desktop apps, such as Windows Terminal | yes | no | 35 of 109 packages on the laptop still carry a mark from an older driver. A new installation has no such mark. An older one needs that repair and [the driver's new name](../system/driver/store-apps.md#why-the-driver-calls-itself-csvfs) |
+| Search in the taskbar | yes | yes | |
+| Notepad, Calculator and the Store | yes | Notepad | |
+| Packaged desktop apps, such as Windows Terminal | yes | no | They work in a new installation. On my laptop they don't start yet |
 | Optional features of Windows, such as Telnet | yes | not yet | |
 | Windows Defender finds a virus | yes | not yet | It is slower than on NTFS, see below |
 | Windows Update | yes | not yet | The update of December 2026, KB5143899 |
