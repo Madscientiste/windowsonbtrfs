@@ -72,15 +72,22 @@ apps packaged like it.
 
 ### Speed
 
-I compared the same Windows on NTFS and on btrfs, in a virtual machine. The numbers are a rough guide:
+The same Windows on NTFS and on btrfs. These numbers are a rough guide, and I'll make a better benchmark later.
 
-- **Faster than NTFS:** copying the `Fonts` folder to the same drive took 0.2 seconds instead of 1.7. Listing `System32`
-  took half the time.
-- **Slower than NTFS:** small safe writes are about ten times slower. A safe write is one where the program waits until
-  the disk has it. Creating or reading thousands of small files is about ten times slower too. Writing a big file is
-  two to three times slower, and Windows starts in 38 seconds instead of 33.
+| Test | NTFS | btrfs | On btrfs |
+| --- | --- | --- | --- |
+| Copy the `Fonts` folder to the same drive | 1.7 s | 0.2 s | **7 times faster** |
+| List `System32` | 0.6 s | 0.3 s | **2 times faster** |
+| Delete 10,000 small files | 0.8 s | 0.6 s | **1.3 times faster** |
+| Power on to desktop | 32.9 s | 38.0 s | 1.2 times slower |
+| Write a big file | 1978 MB/s | 763 MB/s | 2.6 times slower |
+| Create 10,000 small files | 3.2 s | 25.7 s | 8 times slower |
+| Small safe writes, one at a time | 9,752 per s | 957 per s | 10 times slower |
+| Read 10,000 small files | 0.4 s | 5.5 s | 13 times slower |
+
+- **Safe write:** the program waits until the disk really has the data.
 - **Better than before:** the driver used to save its whole index, the map of all files, after each safe write. Now it
-  only saves what changed. The numbers above already count this.
+  only saves what changed. The table already counts this.
 - **Next:** faster small writes are planned, after [my own btrfs core](docs/roadmap.md#what-i-plan).
 
 [All the numbers](tests/benchmark/README.md) are on their own page. The [roadmap](docs/roadmap.md) has the full list of
