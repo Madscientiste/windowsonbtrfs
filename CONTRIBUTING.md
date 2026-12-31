@@ -104,8 +104,11 @@ Such a pull request holds nothing else, so no fix and no new feature. Its "Why" 
    "Tested" line without its command and result. Taste does not block.
 3. **Fixes:** each finding gets a fix, or the maintainer decides to keep it as it is. The Review part of the pull request
    says which.
-4. **New commits:** a review counts for one commit only. After a new commit, the change gets a new review.
-5. **Merge:** only the maintainer merges, with a merge commit, once the last commit has passed its review.
+4. **New commits:** a review counts for one commit only. After the last review that
+   [its zone allows](tests/README.md#how-much-testing-is-enough), the maintainer only looks at what the fixes changed.
+5. **Red changes:** the first review of a change that can lose files or stop Windows is by Claude Fable or Claude Mythos.
+   The maintainer asks for it. One such review can cover several pull requests of the same part.
+6. **Merge:** only the maintainer merges, with a merge commit, once the last commit has passed its review.
 
 The label `hold` means that a pull request waits for a decision of the maintainer. Nobody merges it until the label is
 gone.

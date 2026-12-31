@@ -48,6 +48,38 @@ Two computers never give the same speed, so a benchmark always compares NTFS and
 **Disk space:** when a test ends, `wob` removes its virtual disks and keeps the logs in `.lab/runs`. Start it
 with `KEEP=1` to look at the disks. A test makes small disks on top of a base VM, never full copies.
 
+## How much testing is enough
+
+Every change belongs to one of three zones. The zone is the worst thing that a mistake there can do. A change that
+touches two zones takes the stricter one.
+
+| Zone | What is in it | Tests before a merge, at most | Reviews, at most |
+| --- | --- | --- | --- |
+| **Red:** you lose files, or Windows doesn't start | driver, boot loader, installer, updates, deleting or restoring snapshots | one hour of VM time | 2 |
+| **Orange:** a button or a tool fails | the rest of WoB Manager, the tools of the lab | one VM run of 15 minutes, only when it needs Windows | 1 |
+| **Green:** something looks wrong | the screens of `wob`, docs, texts | the `quick` tests, no VM | 1 short one |
+
+**What to run for red:** the `quick` tests, the test of your fix, and the tests of the part you changed. A change
+that writes to the disk also gets one power cut test.
+
+**How often:**
+
+- **A test runs once,** on the finished code. The test of a fix also runs once without the fix.
+- **A test that waits for a rare moment,** such as two programs at once, repeats it at most 20 times.
+- **Power cuts:** at most 200, at the moments when the disk changes.
+- **A random test** runs for at most 10 minutes.
+
+**When you reach the limit:**
+
+- **All passed:** the change is safe enough. Nobody asks for one more test.
+- **A test failed:** fix it, then run that test and the tests of the changed part again. After three rounds, stop and
+  say what you know.
+- **A small problem is left:** it becomes an issue, and doesn't stop the merge.
+- **Files can be lost, or Windows can't start:** this always stops the merge.
+
+**Before a release,** all the tests run once, on the last commit. After a fix, only the ones that failed run again.
+So a bug can reach `dev`, but the full run comes before anybody installs it.
+
 ## One file for a test
 
 A test that only needs a running Windows is one file, `tests/NAME/test.ps1`. This is all of `same-name`:
