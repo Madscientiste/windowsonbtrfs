@@ -33,7 +33,7 @@ I
     chmod +x "$TMP/root/init"
     (cd "$TMP/root" && find . | cpio -o -H newc --quiet) >"$TMP/top.cpio"
     cat "$LINUX/base.cpio" "$TMP/top.cpio" >"$TMP/initrd"
-    timeout 10m qemu-system-x86_64 -name lab-ventoy -machine q35,accel=kvm -cpu host -smp 2 -m 1G -display none -no-reboot \
+    "$ROOT/tools/lab/place.py" timeout 10m qemu-system-x86_64 -name lab-ventoy -machine q35,accel=kvm -cpu host -smp 2 -m 1G -display none -no-reboot \
         -kernel "$LINUX/vmlinuz" -initrd "$TMP/initrd" -append "console=ttyS0 loglevel=4 panic=-1" \
         -serial stdio -monitor none -nic none "${@:3}" </dev/null | tr -d '\r' >"$TMP/text" || true
     grep -q '^WORKED' "$TMP/text" || { cat "$TMP/text"; die "the small Linux could not use the stick"; }

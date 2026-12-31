@@ -777,6 +777,14 @@ void remove_dir_child_from_hash_lists(fcb* fcb, dir_child* dc) {
     }
 
     RemoveEntryList(&dc->list_entry_hash_uc);
+
+    dir_child** next = disk_hash_chain(fcb, dc->disk_hash);
+
+    while (*next != dc) {
+        next = &(*next)->next_disk_hash;
+    }
+
+    *next = dc->next_disk_hash;
 }
 
 // The xattrs that hold what the driver keeps for itself. A stream may not take one of these names.
@@ -873,13 +881,13 @@ NTSTATUS create_directory_fcb(device_extension* Vcb, root* r, fcb* parfcb, PSECU
     fcb->prop_compression = parfcb->prop_compression;
     fcb->prop_compression_changed = fcb->prop_compression != PropCompression_None;
 
-    fcb->hash_ptrs = ExAllocatePoolWithTag(PagedPool, sizeof(LIST_ENTRY*) * 256, ALLOC_TAG);
+    fcb->hash_ptrs = ExAllocatePoolWithTag(PagedPool, sizeof(LIST_ENTRY*) * 512, ALLOC_TAG);
     if (!fcb->hash_ptrs) {
         ERR("out of memory\n");
         return STATUS_INSUFFICIENT_RESOURCES;
     }
 
-    RtlZeroMemory(fcb->hash_ptrs, sizeof(LIST_ENTRY*) * 256);
+    RtlZeroMemory(fcb->hash_ptrs, sizeof(LIST_ENTRY*) * 512);
 
     fcb->hash_ptrs_uc = ExAllocatePoolWithTag(PagedPool, sizeof(LIST_ENTRY*) * 256, ALLOC_TAG);
     if (!fcb->hash_ptrs_uc) {
@@ -1530,12 +1538,8 @@ end:
     SeReleaseSubjectContext(&subjcont);
 
     if (!NT_SUCCESS(Status)) {
-        ERR("move_across_subvols returned %08lx, dropping into readonly mode\n",
-            Status);
-
-        fileref->fcb->Vcb->readonly = true;
-        FsRtlNotifyVolumeEvent(fileref->fcb->Vcb->root_file,
-                               FSRTL_VOLUME_FORCED_CLOSED);
+        ERR("move_across_subvols returned %08lx\n", Status);
+        write_failed(fileref->fcb->Vcb, Status);
     }
 
     return Status;
@@ -1648,6 +1652,10 @@ void insert_dir_child_into_hash_lists(fcb* fcb, dir_child* dc) {
         if (dc2->hash_uc > dc->hash_uc)
             fcb->hash_ptrs_uc[c] = &dc->list_entry_hash_uc;
     }
+
+    dc->disk_hash = calc_crc32c(0xfffffffe, (uint8_t*)dc->utf8.Buffer, dc->utf8.Length);
+    dc->next_disk_hash = *disk_hash_chain(fcb, dc->disk_hash);
+    *disk_hash_chain(fcb, dc->disk_hash) = dc;
 }
 
 static NTSTATUS rename_stream(device_extension* Vcb, file_ref* fileref, ccb* ccb, FILE_RENAME_INFORMATION_EX* fri,
@@ -1661,6 +1669,7 @@ static NTSTATUS rename_stream(device_extension* Vcb, file_ref* fileref, ccb* ccb
     UNICODE_STRING utf16, utf16uc;
     ANSI_STRING adsxattr;
     uint32_t crc32;
+    bool hash_free;
     fcb* dummyfcb;
 
     static const WCHAR datasuf[] = L":$DATA";
@@ -1739,12 +1748,6 @@ static NTSTATUS rename_stream(device_extension* Vcb, file_ref* fileref, ccb* ccb
                     Status = STATUS_INVALID_PARAMETER;
                     goto end;
                 }
-
-                Status = delete_fileref(sf, false, Irp, rollback);
-                if (!NT_SUCCESS(Status)) {
-                    ERR("delete_fileref returned %08lx\n", Status);
-                    goto end;
-                }
             }
         } else {
             ERR("open_fileref_child returned %08lx\n", Status);
@@ -1782,13 +1785,29 @@ static NTSTATUS rename_stream(device_extension* Vcb, file_ref* fileref, ccb* ccb
     RtlCopyMemory(adsxattr.Buffer, xapref, sizeof(xapref) - 1);
     RtlCopyMemory(&adsxattr.Buffer[sizeof(xapref) - 1], utf8.Buffer, utf8.Length);
 
+    crc32 = calc_crc32c(0xfffffffe, (uint8_t*)adsxattr.Buffer, adsxattr.Length);
+
+    ExAcquireResourceSharedLite(fileref->parent->fcb->Header.Resource, true);
+    hash_free = xattr_hash_free(fileref->parent->fcb, crc32, fileref->dc, sf ? sf->dc : NULL);
+    ExReleaseResourceLite(fileref->parent->fcb->Header.Resource);
+
     // don't allow if it's one of our reserved names
 
-    if (reserved_xattr(&adsxattr)) {
-        Status = STATUS_OBJECT_NAME_INVALID;
+    if (reserved_xattr(&adsxattr) || !hash_free) {
+        Status = reserved_xattr(&adsxattr) ? STATUS_OBJECT_NAME_INVALID : STATUS_FILE_SYSTEM_LIMITATION;
         ExFreePool(utf8.Buffer);
         ExFreePool(adsxattr.Buffer);
         goto end;
+    }
+
+    if (sf) {
+        Status = delete_fileref(sf, false, Irp, rollback);
+        if (!NT_SUCCESS(Status)) {
+            ERR("delete_fileref returned %08lx\n", Status);
+            ExFreePool(utf8.Buffer);
+            ExFreePool(adsxattr.Buffer);
+            goto end;
+        }
     }
 
     utf16.Length = utf16.MaximumLength = fn.Length;
@@ -1873,7 +1892,7 @@ static NTSTATUS rename_stream(device_extension* Vcb, file_ref* fileref, ccb* ccb
     fileref->dc->name = utf16;
     fileref->dc->name_uc = utf16uc;
 
-    crc32 = calc_crc32c(0xfffffffe, (uint8_t*)adsxattr.Buffer, adsxattr.Length);
+    fileref->dc->disk_hash = crc32;
 
     fileref->fcb->adsxattr = adsxattr;
     fileref->fcb->adshash = crc32;
@@ -1890,6 +1909,41 @@ end:
         free_fileref(sf);
 
     return Status;
+}
+
+// Gives a link its new name in the file's own list, if it has one.
+static NTSTATUS rename_hardlink(file_ref* fileref, ANSI_STRING* utf8, UNICODE_STRING* name) {
+    for (LIST_ENTRY* le = fileref->fcb->hardlinks.Flink; le != &fileref->fcb->hardlinks; le = le->Flink) {
+        hardlink* hl = CONTAINING_RECORD(le, hardlink, list_entry);
+        ANSI_STRING new_utf8 = { utf8->Length, utf8->Length, NULL };
+        UNICODE_STRING new_name = { name->Length, name->Length, NULL };
+
+        if (hl->parent != fileref->parent->fcb->inode || hl->index != fileref->dc->index)
+            continue;
+
+        new_utf8.Buffer = ExAllocatePoolWithTag(PagedPool, utf8->Length, ALLOC_TAG);
+        if (!new_utf8.Buffer)
+            return STATUS_INSUFFICIENT_RESOURCES;
+
+        new_name.Buffer = ExAllocatePoolWithTag(PagedPool, name->Length, ALLOC_TAG);
+        if (!new_name.Buffer) {
+            ExFreePool(new_utf8.Buffer);
+            return STATUS_INSUFFICIENT_RESOURCES;
+        }
+
+        RtlCopyMemory(new_utf8.Buffer, utf8->Buffer, utf8->Length);
+        RtlCopyMemory(new_name.Buffer, name->Buffer, name->Length);
+
+        if (hl->utf8.Buffer)
+            ExFreePool(hl->utf8.Buffer);
+        if (hl->name.Buffer)
+            ExFreePool(hl->name.Buffer);
+        hl->utf8 = new_utf8;
+        hl->name = new_name;
+        break;
+    }
+
+    return STATUS_SUCCESS;
 }
 
 NTSTATUS rename_in_same_directory(file_ref* fileref, ccb* ccb,
@@ -1981,6 +2035,17 @@ NTSTATUS rename_in_same_directory(file_ref* fileref, ccb* ccb,
         ERR("RtlUpcaseUnicodeString returned %08lx\n", Status);
         ExReleaseResourceLite(&fileref->parent->fcb->nonpaged->dir_children_lock);
         ExFreePool(oldfn.Buffer);
+        ExFreePool(name.Buffer);
+        ExFreePool(new_utf8.Buffer);
+        return Status;
+    }
+
+    Status = rename_hardlink(fileref, utf8, fnus);
+    if (!NT_SUCCESS(Status)) {
+        ERR("out of memory\n");
+        ExReleaseResourceLite(&fileref->parent->fcb->nonpaged->dir_children_lock);
+        ExFreePool(oldfn.Buffer);
+        ExFreePool(name_uc.Buffer);
         ExFreePool(name.Buffer);
         ExFreePool(new_utf8.Buffer);
         return Status;
@@ -2380,6 +2445,24 @@ fail:
     return Status;
 }
 
+// Whether a file may get a name in this folder. A path can also go through a plain file, which has no list of names.
+static NTSTATUS check_new_place(file_ref* dir, ACCESS_MASK want, ccb* ccb, PIRP Irp) {
+    SECURITY_SUBJECT_CONTEXT subjcont;
+    NTSTATUS Status;
+
+    if (dir->fcb->type != BTRFS_FT_DIR)
+        return STATUS_INVALID_PARAMETER;
+
+    SeCaptureSubjectContext(&subjcont);
+
+    if (may_add_to(dir, &subjcont, false, want, ccb->options & FILE_OPEN_FOR_BACKUP_INTENT, Irp->RequestorMode, Irp, &Status))
+        Status = STATUS_SUCCESS;
+
+    SeReleaseSubjectContext(&subjcont);
+
+    return Status;
+}
+
 static NTSTATUS set_rename_information(device_extension* Vcb, PIRP Irp, PFILE_OBJECT FileObject, PFILE_OBJECT tfo, bool ex) {
     FILE_RENAME_INFORMATION_EX* fri = Irp->AssociatedIrp.SystemBuffer;
     fcb* fcb = FileObject->FsContext;
@@ -2568,16 +2651,9 @@ static NTSTATUS set_rename_information(device_extension* Vcb, PIRP Irp, PFILE_OB
         goto end;
     }
 
-    SeCaptureSubjectContext(&subjcont);
-
-    if (!may_add_to(related, &subjcont, false, fcb->type == BTRFS_FT_DIR ? FILE_ADD_SUBDIRECTORY : FILE_ADD_FILE,
-                    ccb->options & FILE_OPEN_FOR_BACKUP_INTENT, Irp->RequestorMode, Irp, &Status)) {
-        SeReleaseSubjectContext(&subjcont);
-        TRACE("SeAccessCheck failed, returning %08lx\n", Status);
+    Status = check_new_place(related, fcb->type == BTRFS_FT_DIR ? FILE_ADD_SUBDIRECTORY : FILE_ADD_FILE, ccb, Irp);
+    if (!NT_SUCCESS(Status))
         goto end;
-    }
-
-    SeReleaseSubjectContext(&subjcont);
 
     if (has_open_children(fileref)) {
         WARN("trying to rename file with open children\n");
@@ -2585,9 +2661,23 @@ static NTSTATUS set_rename_information(device_extension* Vcb, PIRP Irp, PFILE_OB
         goto end;
     }
 
+    // A folder inside itself would be a loop. Every move holds fileref_lock, so the folders above can't change here.
+    for (file_ref* up = related; up; up = up->parent) {
+        if (up->fcb == fileref->fcb) {
+            Status = STATUS_INVALID_PARAMETER;
+            goto end;
+        }
+    }
+
     // The undo folders are the driver's own: nothing moves in or out, and nothing takes their name.
     if (txf_is_private(fileref) || txf_reserved(related, &fnus)) {
         Status = STATUS_ACCESS_DENIED;
+        goto end;
+    }
+
+    if (!name_fits(related->fcb, &utf8, related == fileref->parent ? fileref->dc : NULL, oldfileref ? oldfileref->dc : NULL) ||
+        !link_fits(fcb, related->fcb, &utf8, fileref, oldfileref)) {
+        Status = STATUS_FILE_SYSTEM_LIMITATION;
         goto end;
     }
 
@@ -3323,16 +3413,9 @@ static NTSTATUS set_link_information(device_extension* Vcb, PIRP Irp, PFILE_OBJE
         }
     }
 
-    SeCaptureSubjectContext(&subjcont);
-
-    if (!may_add_to(related, &subjcont, false, FILE_ADD_FILE,
-                    ccb->options & FILE_OPEN_FOR_BACKUP_INTENT, Irp->RequestorMode, Irp, &Status)) {
-        SeReleaseSubjectContext(&subjcont);
-        TRACE("SeAccessCheck failed, returning %08lx\n", Status);
+    Status = check_new_place(related, FILE_ADD_FILE, ccb, Irp);
+    if (!NT_SUCCESS(Status))
         goto end;
-    }
-
-    SeReleaseSubjectContext(&subjcont);
 
     if (fcb->subvol != parfcb->subvol) {
         WARN("can't create hard link over subvolume boundary\n");
@@ -3343,6 +3426,11 @@ static NTSTATUS set_link_information(device_extension* Vcb, PIRP Irp, PFILE_OBJE
     // The undo folders are the driver's own: nothing is linked in or out, and nothing takes their name.
     if (txf_is_private(fileref) || txf_reserved(related, &fnus)) {
         Status = STATUS_ACCESS_DENIED;
+        goto end;
+    }
+
+    if (!name_fits(related->fcb, &utf8, oldfileref ? oldfileref->dc : NULL, NULL) || !link_fits(fcb, related->fcb, &utf8, oldfileref, NULL)) {
+        Status = STATUS_FILE_SYSTEM_LIMITATION;
         goto end;
     }
 

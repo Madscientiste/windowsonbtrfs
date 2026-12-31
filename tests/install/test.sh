@@ -18,6 +18,8 @@ STICK="$LAB/installer/stick.img"
 KEYS="$LAB/cache/secure-boot"
 RUN="${RUN_DIR:-$LAB/runs/$(date +%Y%m%d-%H%M%S)-install}"
 VM="${1:-}"
+POLICY="$LAB/cache/policy/template.bin"
+[ -z "${SECURE_BOOT:-}" ] || [ -f "$POLICY" ] || die "no $POLICY: run tools/lab/policy-template.sh VM first"
 [ -z "$VM" ] || [ ! -e "$LAB/vms/$VM" ] || die "$VM already exists"
 mkdir -p "$RUN/vm"
 TMP="$(mktemp -d -p "$RUN")"
@@ -102,7 +104,7 @@ if [ -n "${SECURE_BOOT:-}" ]; then
     fi
     "$ROOT/tools/lab/sign-efi.sh" "$TMP/unsigned" "$TMP/signed"
     cp "$TMP"/signed/*.efi "$wob/loader/"
-    "$ROOT/system/driver/policy/make.sh" "$LAB/cache/test-signing/cert.pem" "$KEYS/PK.key" "$KEYS/PK.crt" "$wob/policy"
+    "$ROOT/system/driver/policy/make.sh" "$POLICY" "$LAB/cache/test-signing/cert.pem" "$KEYS/PK.key" "$KEYS/PK.crt" "$wob/policy"
 fi
 if [ -n "${VENTOY:-}" ]; then
     "$HERE/ventoy.sh" make "$STICK" "$wob" "$stick"
@@ -117,7 +119,7 @@ uvx --quiet --from virt-firmware==26.12.1 virt-fw-vars -i "$OVMF_VARS" -o "$RUN/
     --append-boot-filepath '\EFI\limine\limine.efi' 2>/dev/null
 part 0 "$MIB" "$TMP/table-before"
 start=$SECONDS
-timeout 40m qemu-system-x86_64 -name lab-install -machine q35,accel=kvm -cpu host -smp 4 -m "${MEM:-4G}" \
+"$ROOT/tools/lab/place.py" timeout 40m qemu-system-x86_64 -name lab-install -machine q35,accel=kvm -cpu host -smp 4 -m "${MEM:-4G}" \
     -drive "if=pflash,format=raw,readonly=on,file=$OVMF_CODE" -drive "if=pflash,format=raw,file=$RUN/vm/vars.fd" \
     -drive "if=none,id=disk,file=$disk,format=qcow2,discard=unmap,detect-zeroes=unmap" \
     -device ide-hd,drive=disk,bus=ide.0 \
@@ -145,6 +147,10 @@ for copy in "$RUN"/partition-table-*; do
 done
 ! grep '^error:' "$RUN/wob-install.log" || die "FAIL: see $RUN/wob-install.log"
 echo "installed in $((SECONDS - start)) s"
+find_windows "$disk"
+part "$ESP_START" "$ESP_SIZE" "$TMP/new.boot"
+mtype -i "$TMP/new.boot" ::/EFI/WindowsOnBtrfs/boot.log | cmp - "$LAB/bootloader${BUILD:+-$BUILD}/boot.log" ||
+    die "FAIL: the installer made no empty boot log"
 "$ROOT/tools/lab/check-disk.sh" "$disk" >"$RUN/check-1.txt" || die "FAIL: btrfs check, see $RUN/check-1.txt"
 
 list="$(uvx --quiet --from virt-firmware==26.12.1 virt-fw-vars -i "$RUN/vm/vars.fd" --print 2>/dev/null | grep '^Boot')"

@@ -6,6 +6,7 @@ Usage:
   qmp.py SOCKET quit                 stop the VM at once
   qmp.py SOCKET fail-writes on|off   make the disk of a VM with FAILABLE=1 refuse all writes
   qmp.py SOCKET fail-writes on N     the same, but only for writes that touch sector N (of 512 bytes)
+  qmp.py SOCKET fail-flushes N       make the same disk say no to the next N flushes, and yes to the ones after
   qmp.py SOCKET ping                 exit 0 if the VM is running
   qmp.py SOCKET cmd NAME [JSON]      run any QMP command, such as device_del '{"id": "x"}', and print its answer
 """
@@ -84,6 +85,12 @@ def main():
                     "driver": "blkdebug", "node-name": below, "image": "disk",
                     "inject-error": [error]})
         cmd(f, "blockdev-reopen", options=[{"driver": "raw", "node-name": "sys", "file": below}])
+    elif action == "fail-flushes":
+        error = {"event": "none", "iotype": "flush", "errno": 5, "once": True}
+        cmd(f, "blockdev-add", **{
+            "driver": "blkdebug", "node-name": "refuse-flushes", "image": "disk",
+            "inject-error": [error] * int(sys.argv[3])})
+        cmd(f, "blockdev-reopen", options=[{"driver": "raw", "node-name": "sys", "file": "refuse-flushes"}])
     elif action == "ping":
         pass  # connecting was the test
     elif action == "cmd":

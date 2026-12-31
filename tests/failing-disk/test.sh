@@ -3,6 +3,8 @@
 # 1. The disk comes back after 15 seconds. Programs wait, no save fails, and C: stays writable.
 # 2. The disk stays away. A program must get an error for its save, and nothing that was called safe may be lost.
 # 3. One sector stays bad, and every other write works. A program must still get an error, instead of waiting for ever.
+# 4. The disk refuses a flush, and says yes to the next one. It may have dropped data, so the program must get an error.
+# After each error, Windows must also say no when a program asks again if its file is safe.
 # Windows itself waits long enough for a SATA disk, so the test uses NVMe, where it gives up at once.
 # Usage: tests/failing-disk/test.sh VM   (a VM on btrfs)
 set -euo pipefail
@@ -25,8 +27,8 @@ start() {
     : >"$serial"
     DISK_BUS=nvme FAILABLE=1 "$ROOT/tools/lab/vm.sh" again "$RUN/vm" >>"$RUN/vm.log" 2>&1 &
     pid=$!
-    for ((t = 0; t < 600; t++)); do
-        sleep 0.5
+    for ((t = 0; t < 1500; t++)); do
+        sleep 0.2
         ! grep -aq '^SAFE 5' "$serial" || return 0
         kill -0 "$pid" 2>/dev/null || die "round $1: Windows stopped by itself, see $RUN/vm.log"
     done
@@ -51,22 +53,26 @@ grep -aq '^END failed=0' "$serial" ||
     die "FAIL: saves failed while the disk was away for 15 seconds: $(grep -a '^FAILED\|^END' "$serial" | tr -d '\r')"
 check 1
 
-# refused ROUND [SECTOR]: refuses writes until a program gets an error, then cuts the power.
+# refused ROUND WHAT: refuses something until a program gets an error, then cuts the power.
 refused() {
     start "$1"
-    qmp fail-writes on "${@:2}"
+    qmp "${@:2}"
     for ((t = 0; t < 120; t++)); do
         sleep 1
-        ! grep -aq '^FAILED' "$serial" || break
+        ! grep -aq '^FAILED\|^END' "$serial" || break
     done
     sleep 5
     qmp quit
     wait "$pid" || true
     grep -aq '^FAILED' "$serial" || die "FAIL: round $1: Windows never told the program that its save failed"
+    if ! grep -aq '^ASKED no' "$serial" || grep -aq '^ASKED yes' "$serial"; then
+        die "FAIL: round $1: a save failed, and Windows then called a file safe"
+    fi
     check "$1"
 }
 
-refused 2
+refused 2 fail-writes on
 partition="$(sed -n 's/^.*STARTS AT \([0-9]*\).*$/\1/p' "$RUN/linux-2.log")"
-refused 3 "$((partition + 64 * 2048))" # btrfs keeps its spare superblock at 64 MB
-echo "PASS: a short failure costs nothing, and safe files survive a long one and a bad sector."
+refused 3 fail-writes on "$((partition + 64 * 2048))" # btrfs keeps its spare superblock at 64 MB
+refused 4 fail-flushes 1
+echo "PASS: a short failure costs nothing, and safe files survive a long one, a bad sector and a refused flush."

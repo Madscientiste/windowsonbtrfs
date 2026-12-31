@@ -55,7 +55,7 @@ EFI_STATUS pe_register(EFI_BOOT_SERVICES* BootServices, uint32_t seed) {
 EFI_STATUS pe_unregister() {
     EFI_GUID pe_guid = PE_LOADER_PROTOCOL;
 
-    return bs->UninstallProtocolInterface(&pe_handle, &pe_guid, &proto);
+    return pe_handle ? bs->UninstallProtocolInterface(pe_handle, &pe_guid, &proto) : EFI_SUCCESS;
 }
 
 static bool check_header(uint8_t* data, size_t size, IMAGE_NT_HEADERS** nth) {
@@ -316,7 +316,6 @@ static EFI_STATUS resolve_imports2_64(pe_image* img, pe_image* img2, IMAGE_EXPOR
     // loop through import names
 
     while (*orig_thunk_table) {
-        char* name = (char*)((uint8_t*)img->pub.Data + *orig_thunk_table + sizeof(uint16_t));
         uint32_t index;
         uint16_t ordinal;
         void* func;
@@ -325,6 +324,8 @@ static EFI_STATUS resolve_imports2_64(pe_image* img, pe_image* img2, IMAGE_EXPOR
         if (*orig_thunk_table & 0x8000000000000000)
             ordinal = (*orig_thunk_table & ~0x8000000000000000) - 1; // FIXME - make sure not out of bounds
         else {
+            char* name = (char*)((uint8_t*)img->pub.Data + *orig_thunk_table + sizeof(uint16_t));
+
             for (unsigned int i = 0; i < export_dir->NumberOfNames; i++) {
                 char* export_name = (char*)((uint8_t*)img2->pub.Data + name_table[i]);
 
@@ -391,7 +392,6 @@ static EFI_STATUS resolve_imports2_32(pe_image* img, pe_image* img2, IMAGE_EXPOR
     // loop through import names
 
     while (*orig_thunk_table) {
-        char* name = (char*)((uint8_t*)img->pub.Data + *orig_thunk_table + sizeof(uint16_t));
         uint32_t index;
         uint16_t ordinal;
         void* func;
@@ -400,6 +400,8 @@ static EFI_STATUS resolve_imports2_32(pe_image* img, pe_image* img2, IMAGE_EXPOR
         if (*orig_thunk_table & 0x80000000)
             ordinal = (*orig_thunk_table & ~0x80000000) - 1; // FIXME - make sure not out of bounds
         else {
+            char* name = (char*)((uint8_t*)img->pub.Data + *orig_thunk_table + sizeof(uint16_t));
+
             for (unsigned int i = 0; i < export_dir->NumberOfNames; i++) {
                 char* export_name = (char*)((uint8_t*)img2->pub.Data + name_table[i]);
 
@@ -517,6 +519,10 @@ static EFI_STATUS EFIAPI resolve_imports(EFI_PE_IMAGE* This, char* LibraryName, 
     // find import for library name
 
     for (unsigned int i = 0; i < num_entries; i++) {
+        // The table ends here. Its stated size can be larger: mingw counts all of .idata, as in our btrfs driver.
+        if (iid[i].Name == 0)
+            break;
+
         const char* name = (const char*)((uint8_t*)img->pub.Data + iid[i].Name);
 
         if (!stricmp(name, LibraryName)) {
@@ -1165,6 +1171,8 @@ static EFI_STATUS EFIAPI Load(EFI_FILE_HANDLE File, void* VirtualAddress, EFI_PE
     }
 
     img->pub.Data = (uint8_t*)(uintptr_t)addr;
+    // Between the sections, code of an earlier Windows can still be there after a restart (see reads_our_layout).
+    memset(img->pub.Data, 0, img->pages * EFI_PAGE_SIZE);
 
     if (VirtualAddress)
         img->va = VirtualAddress;

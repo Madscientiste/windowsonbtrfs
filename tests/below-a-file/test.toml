@@ -1,0 +1,2 @@
+summary = "A path below a plain file, or a folder moved into itself, is refused as on NTFS, and never stops Windows"
+layer = "features"

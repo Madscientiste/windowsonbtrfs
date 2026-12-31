@@ -108,9 +108,6 @@ impl Ui for Plain {
                 let mut block = String::new();
                 if *ok {
                     let _ = writeln!(block, "{task}: passed in {time} (log: {log})");
-                    for line in lines.iter().filter(|line| line.starts_with("known: ")) {
-                        let _ = writeln!(block, "  {line}");
-                    }
                 } else {
                     let _ = writeln!(block, "{task}: FAILED in {time}");
                     Self::details(&mut block, &lines, log, *rerun);

@@ -4,25 +4,34 @@ How to install Windows on btrfs, update it, go back to a snapshot, change the si
 Boot. The last part says what to do [when Windows doesn't start](#when-windows-doesnt-start).
 
 > [!WARNING]
-> **Virtual machines only.** One real laptop runs it, but don't try it on a computer you need. This guide uses the project's test
-> lab, which runs Windows in a virtual machine (VM) on your Linux computer.
+> **Be careful with your data.** This is experimental, and it may lose files. I test it heavily so that things don't go
+> wrong, but with data you can never be safe enough. Before you install it on the computer you use every day, back up your
+> important files on another disk, and check that you can restore them.
+
+Since 29 December 2026, I use it every day on my laptop, a Lenovo Yoga Pro 7 (14IMH9). It has an Intel Core Ultra 7
+155H, 32 GB of memory and two NVMe disks. It starts three systems: Arch Linux, a Windows 11 on NTFS, and a Windows 11
+on btrfs.
+
+This guide uses a virtual machine (VM) on a Linux computer, so you can try everything without a risk for your disks.
+For a real computer, [the installer's page](../apps/installer/README.md) says how to make the USB stick and what it
+does.
 
 ## Install
 
 > [!WARNING]
-> We don't recommend converting an existing Windows from NTFS to btrfs. It mostly works, but it may cause unknown
+> I don't recommend converting an existing Windows from NTFS to btrfs. It mostly works, but it may cause unknown
 > issues or leave Windows in a bad state. Install a new Windows, as below.
 
 These steps install Windows on btrfs in a virtual machine named `win11-btrfs`, on your Linux computer.
 
-**You need:** Linux with KVM, [Docker](https://docs.docker.com/get-docker/), [Rust](https://rustup.rs),
-[uv](https://docs.astral.sh/uv/), `sgdisk` and free disk space. Plan for about 60 GB. KVM is the part of Linux that runs
-virtual machines. The package of `sgdisk` is `gptfdisk` on Arch and `gdisk` on Ubuntu.
+**You need:** Linux with KVM, [Docker](https://docs.docker.com/get-docker/), [uv](https://docs.astral.sh/uv/),
+`sgdisk` and free disk space. Plan for about 60 GB. KVM is the part of Linux that runs virtual machines.
+The package of `sgdisk` is `gptfdisk` on Arch and `gdisk` on Ubuntu.
 
 1. **Check your computer.** This says what is missing, and how to fix it.
 
    ```sh
-   cargo wob setup
+   tools/wob setup
    ```
 
 2. **Get Windows 11.** This downloads it from Microsoft.
@@ -34,9 +43,9 @@ virtual machines. The package of `sgdisk` is `gptfdisk` on Arch and `gdisk` on U
 3. **Build the three parts.** The last command makes the USB stick, as a file.
 
    ```sh
-   cargo wob build driver
-   cargo wob build bootloader
-   cargo wob build installer
+   tools/wob build driver
+   tools/wob build bootloader
+   tools/wob build installer
    ```
 
 4. **Install.** This starts the stick in a virtual machine, and keeps the new Windows as `win11-btrfs`.
@@ -61,12 +70,12 @@ stick. A new stick opens a command window. Its screens are a separate program, a
 The lab was made for tests: a VM does one job, then shuts down. To use Windows yourself, give it a job that
 only waits.
 
-1. Make a folder with that job. Put our two tools in it.
+1. Make a folder with that job. Put my two tools in it.
 
    ```sh
    mkdir -p .lab/session
    echo 'Start-Sleep 86400' > .lab/session/run.ps1
-   apps/recovery/build.sh .lab/session/snapshot.exe
+   apps/recovery/build.sh .lab/session/wob-snapshot.exe
    apps/resize/build.sh
    cp target/x86_64-pc-windows-gnu/release/wob-resize.exe .lab/session/
    ```
@@ -80,7 +89,7 @@ only waits.
 
 3. Open a VNC viewer on `127.0.0.1:5901`. It shows the screen of the VM.
 
-4. In Windows, open the disk named `LABJOB`. Its `job` folder holds `snapshot.exe` and `wob-resize.exe`.
+4. In Windows, open the disk named `LABJOB`. Its `job` folder holds `wob-snapshot.exe` and `wob-resize.exe`.
    Copy both to `C:\`.
 
 To stop, shut Windows down from its Start menu. The script then says that "the job never finished". That is
@@ -107,11 +116,21 @@ A snapshot is a saved state of `C:`. Take one before a risky change, such as an 
 Open a terminal as administrator in Windows, and give the snapshot a label:
 
 ```bat
-C:\snapshot.exe "Before the update"
+C:\wob-snapshot.exe "Before the update"
 ```
 
-It prints the new folder, such as `C:\Snapshots\2026-12-28 20.45 Before the update`. Nothing takes snapshots
-by itself yet.
+It prints the new folder, such as `C:\Snapshots\2026-12-28 20.45 Before the update`. To get one each day
+too, switch it on. This runs as Windows itself, so the tool must be in `C:\Program Files`, where other programs
+can't change it:
+
+```bat
+mkdir "C:\Program Files\Windows on btrfs"
+cd "C:\Program Files\Windows on btrfs"
+copy C:\wob-snapshot.exe .
+.\wob-snapshot.exe settings --daily on
+```
+
+The newest 7 daily ones stay. The ones you take yourself always stay.
 
 ## Go back to a snapshot
 
@@ -126,7 +145,7 @@ is in the menu too, with "Copy of" in its name.
 this as administrator:
 
 ```bat
-C:\snapshot.exe --keep
+C:\wob-snapshot.exe --keep
 ```
 
 **To undo that:** the Windows you replaced stays in the menu. The first one is called "Previous Windows".
@@ -135,8 +154,9 @@ Start it, and run `--keep` there. No test covers this step yet.
 Good to know:
 
 - **Your files go back too.** A document made after the snapshot is only in the Windows you replaced.
-- **Copies stay on the disk.** Nothing deletes them, and they grow as you use them.
-- **The tool must be in the snapshot.** Copy `snapshot.exe` to `C:\` before you take the first one.
+- **Copies stay on the disk,** and they grow as you use them. `C:\wob-snapshot.exe list` shows the number of each one, and
+  `C:\wob-snapshot.exe delete 258` deletes number 258. This takes some minutes.
+- **The tool must be in the snapshot.** Copy `wob-snapshot.exe` to `C:\` before you take the first one.
 
 ## Update
 
@@ -152,14 +172,14 @@ The VM has no internet, so Windows Update can't run in `my-windows`. This test d
 tests/windows-update/test.sh win11-btrfs
 ```
 
-### Our driver and boot loader
+### The driver and boot loader
 
 A new driver goes into a new VM, `win11-btrfs-patched`. It needs the old VM, so keep both. The new VM also
 gets the boot loader you built last.
 
 ```sh
-cargo wob build driver
-cargo wob build bootloader
+tools/wob build driver
+tools/wob build bootloader
 tools/lab/update-driver.sh win11-btrfs
 ```
 
@@ -208,12 +228,13 @@ A shrink can take minutes, because it moves files first.
 
 ## Use Secure Boot
 
-Secure Boot is a setting of the computer. It only lets signed programs start. Our driver is not signed by
-Microsoft, so two things are needed:
+Secure Boot is a setting of the computer. It only lets signed programs start. My driver is not signed by
+Microsoft, so two things are needed. **[The recipe](../system/driver/policy/README.md) makes both, step by step.**
 
-- **Your own keys,** which sign our boot loader. The computer must trust them. The first one is called the
+- **Your own keys,** which sign the boot loader. The computer must trust them. The first one is called the
   platform key.
-- **A policy file,** signed with the platform key. It tells Microsoft's loader to trust our driver.
+- **A policy file,** signed with the platform key. It tells Microsoft's loader to trust the driver. Each person makes
+  their own.
 
 The order matters:
 
@@ -222,15 +243,28 @@ The order matters:
 3. Turn it **on** before Windows starts for the first time. Windows decides at that start whether it accepts
    the policy.
 
-In the lab, one command does all of this. First install `xxd`, which often comes with the editor Vim.
-Without it, the command stops, and the error does not say why.
+Windows then knows that Secure Boot is on. Its own update task can change the lists of trusted and blocked keys in
+the firmware, as on any PC. Those lists count for every system on the computer. So prepare this first:
+
+- **Another Windows with BitLocker:** save its recovery key. BitLocker can ask for it after such a change.
+- **Linux that starts with shim,** the small loader that Microsoft signed: update it. Windows can block old versions.
+- **A way back:** make sure that you can open the firmware's settings and turn Secure Boot off.
+
+With your own platform key, [event 1803](https://support.microsoft.com/en-au/topic/understanding-secure-boot-events-1802-and-1803-29a045f3-54bd-464b-bd16-d5989f82885d)
+in Windows' System log is normal. Windows can only add Microsoft's newest update key when the owner of the platform
+key signed it, and that owner is you.
+
+In the lab, two commands do all of this. The first one makes the policy's first half in the VM `win11`, once. Install
+`xxd` before, which often comes with the editor Vim. Without it, the second command stops, and the error does not say
+why.
 
 ```sh
+tools/lab/policy-template.sh win11
 SECURE_BOOT=1 tests/install/test.sh win11-btrfs-sb
 ```
 
-These keys are for test VMs only. [The installer's page](../apps/installer/README.md#secure-boot-and-the-first-start) says which
-files go on a stick.
+These keys are for test VMs only. [The installer's page](../apps/installer/README.md#secure-boot-and-the-first-start)
+says which files go on a stick.
 
 ## When Windows doesn't start
 
@@ -239,7 +273,7 @@ Try these in order.
 ### 1. Use the backup start
 
 Restart, and choose **Windows on btrfs (backup start)** in the boot menu. It is the same Windows, with the same
-files. Only the way it starts is different: it uses our loader alone, without Microsoft's.
+files. Only the way it starts is different: it uses my loader alone, without Microsoft's.
 
 This helps when the normal start stops on an error screen. Memory integrity and Hyper-V don't run in this mode,
 so use it to repair, not every day.
@@ -247,7 +281,7 @@ so use it to repair, not every day.
 ### 2. Go back to a snapshot
 
 If the backup start fails too, Windows itself is probably broken. [Start a snapshot](#go-back-to-a-snapshot). If
-it works, run `snapshot.exe --keep` in it.
+it works, run `wob-snapshot.exe --keep` in it.
 
 ### 3. No boot menu at all
 
@@ -259,6 +293,22 @@ lab, press Esc as soon as the VM starts to open that list.
 Windows may have refused the policy file. That happens when the file was missing, or Secure Boot was still off,
 at its first start. The
 backup start doesn't need the policy. For the normal start, install again in the order above.
+
+### Windows says that Secure Boot is unsupported
+
+There are five causes:
+
+- **The computer has no Secure Boot at all.** Its firmware is too old, or starts Windows in the old BIOS way. Windows then says
+  this with every loader.
+- **Windows only ever started with the backup start.** Start it once with the normal entry. Check first that the policy
+  file is in place. Keep Secure Boot on: with it off, Windows could decide for good to refuse the btrfs driver in a normal
+  start. If Windows stops on an error screen, restart and choose the backup start.
+- **An older Windows.** Run `winver`: the number after the dot must be 8521 or more. If not, update Windows. The boot
+  loader prints "this loader does not know its kernel" here too, but a newer loader doesn't help.
+- **An update of Windows that the boot loader doesn't know yet.** The loader prints the same line, and the number is 8521 or
+  more. Everything else works. Update the boot loader.
+- **A Windows with another kernel than build 26100.** The loader prints nothing about it. Everything else works. Windows 11
+  25H2 is not one of them: `winver` shows 26200, but its kernel is build 26100.
 
 ### Get your files out
 
