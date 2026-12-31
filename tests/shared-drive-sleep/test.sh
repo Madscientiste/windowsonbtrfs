@@ -13,7 +13,7 @@ TMP="$(mktemp -d -p "$RUN" sleep-XXXXXX)"
 trap 'rm -rf "$TMP"' EXIT
 CASES=("$@")
 [ $# != 0 ] || CASES=(idle-fstab idle-udisks idle-auto busy-changed busy-session busy-same busy-unprotected absent busy-log busy-outside busy-container
-    busy-trim busy-covered busy-killed busy-missing refuse)
+    busy-trim busy-covered busy-killed busy-missing refuse idle-gap-auto idle-gap-mount busy-image busy-hookless busy-network busy-balance)
 
 PKG="$LAB/cache/arch-kernel/linux-7.3.11.arch1-2-x86_64.pkg.tar.zst"
 fetch https://archive.archlinux.org/packages/l/linux/linux-7.3.11.arch1-2-x86_64.pkg.tar.zst \
@@ -30,13 +30,14 @@ fi
 tar -cf "$TMP/job.tar" -C "$HERE/guest" . -C "$ROOT/tools" shared-drive-sleep.sh -C "$TMP" loop.ko.zst usb-storage.ko.zst
 
 boot() { # boot CASE KERNEL-ARGUMENTS [DISK-OPTION]
-    local drive=",discard=unmap" usb=()
-    [ "$1" != busy-killed ] || drive+=",throttling.bps-write=30000000"
+    local drive=",discard=unmap" root="" usb=()
+    [[ "$1" != idle-gap-* ]] || root=",throttling.bps-write=100000000"
+    [[ "$1" != busy-killed && "$1" != busy-balance ]] || drive+=",throttling.bps-write=30000000"
     [ "$1" != refuse ] || usb=(-device qemu-xhci -drive "if=none,id=usb,file=$TMP/usb.raw,format=raw" -device "usb-storage,drive=usb")
     timeout 90 qemu-system-x86_64 -name lab-sleep -machine q35,accel=kvm -cpu host -smp 2 -m 2G -display none -no-reboot -nic none \
         -kernel "$TMP/vmlinuz" -append "console=ttyS0 root=/dev/vda rw init=/usr/lib/systemd/systemd systemd.mask=serial-getty@ttyS0.service panic=-1 $2" -monitor none \
         -chardev "file,id=log,append=on,path=$RUN/$1.log" -serial chardev:log \
-        -drive "file=$TMP/root.qcow2,if=virtio,format=qcow2${3:-}" -drive "file=$TMP/swap.raw,if=virtio,format=raw" \
+        -drive "file=$TMP/root.qcow2,if=virtio,format=qcow2$root${3:-}" -drive "file=$TMP/swap.raw,if=virtio,format=raw" \
         -drive "file=$TMP/shared.raw,if=virtio,format=raw$drive" -drive "file=$TMP/job.tar,if=virtio,format=raw,readonly=on" "${usb[@]}" \
         </dev/null || true
     # The rest of the script looks for whole lines.
@@ -81,7 +82,7 @@ run_case() {
     echo "start=2048, size=$sectors, type=L" | sfdisk -q --label gpt "$TMP/shared.raw"
     dd if="$TMP/part.raw" of="$TMP/shared.raw" bs=1M seek=1 conv=notrunc,sparse status=none
     boot "$1" "resume=/dev/vdb lab.case=$1"
-    case "$1" in busy-unprotected | busy-covered | refuse) ;; *)
+    case "$1" in busy-unprotected | busy-covered | busy-killed | busy-image | busy-balance | refuse) ;; *)
         ! grep -aq '^STEP AWAKE' "$RUN/$1.log" || echo "FAIL: $1 did not hibernate"
         case "$1" in busy-same | busy-missing | absent) ;; *)
             saves before >>"$RUN/$1.log"
@@ -108,12 +109,12 @@ journal() { grep -aq "^JOURNAL .*$2" "$RUN/$1.log" || echo "FAIL: the journal of
 for case in "${CASES[@]}"; do
     run_case "$case"
     if [ "$case" = refuse ]; then
-        want refuse 'REFUSES usb' 'REFUSES several' 'REFUSES second' 'REFUSES old-kernel'
+        want refuse 'REFUSES usb' 'REFUSES several' 'REFUSES second' 'REFUSES other-remove' 'REFUSES old-kernel'
         continue
     fi
     want "$case" 'CHECK clean' 'BYSTANDER runs' 'REMOVE clean'
     [[ "$case" = absent || "$case" = busy-missing ]] || want "$case" 'DRIVE writable' 'TRIMS allowed again' 'LINUX-FILES right' 'NEW-WRITE ok'
-    case "$case" in idle* | busy-changed | busy-session | busy-outside | busy-container | busy-trim | busy-killed) want "$case" 'OTHER-FILES right' ;; esac
+    case "$case" in idle* | busy-changed | busy-session | busy-outside | busy-container | busy-trim | busy-hookless | busy-network) want "$case" 'OTHER-FILES right' ;; esac
     case "$case" in
     idle-udisks) want "$case" 'EJECT ok' ;;
     busy-changed)
@@ -129,12 +130,19 @@ for case in "${CASES[@]}"; do
         ;;
     busy-outside) want "$case" 'SPARED programs' ;;
     busy-container) want "$case" 'VISIBLE and read-only' 'CLOSED the last program' ;;
-    busy-same) want "$case" 'PLAYER runs' 'PROGRAM-WRITES ok' ;;
-    busy-killed) want "$case" 'PLAYER ended' ;;
+    busy-same) want "$case" 'PLAYER runs' 'PROGRAM-WRITES ok' 'SUSPEND leaves' ;;
+    busy-hookless) want "$case" 'PLAYER ended' ;;
+    busy-network) want "$case" 'SPARED all programs' 'PLAYER ended' ;;
     busy-missing) want "$case" 'MISSING in the journal' 'PLAYER runs' ;;
-    busy-unprotected | busy-covered)
+    busy-killed)
+        want "$case" 'PLAYER runs'
+        journal "$case" 'Failed to put system to sleep.*busy'
+        ;;
+    busy-unprotected | busy-covered | busy-image | busy-balance)
         want "$case" 'PLAYER runs' 'PROGRAM-WRITES ok'
-        journal "$case" 'No hibernation: th'
+        [ "$case" != busy-balance ] || journal "$case" 'busy with this task: balance'
+        [ "$case" != busy-image ] || journal "$case" 'switch off loop0 (/data/linux/image)'
+        journal "$case" 'No hibernation: '
         ! grep -aq '^JOURNAL .*Performing sleep' "$RUN/$case.log" || echo "FAIL: $case hibernated without protection"
         ;;
     absent) want "$case" 'DRIVE closed' ;;

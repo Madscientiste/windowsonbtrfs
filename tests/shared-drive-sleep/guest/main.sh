@@ -46,9 +46,9 @@ if [ "$case" = refuse ]; then
     truncate -s 300M /tmp/{one,two,three}
     for i in one two three; do losetup -f /tmp/$i; done
     within 20 test -b /dev/sda
-    refuses() { # refuses NAME DEVICE TEXT
+    refuses() { # refuses NAME DEVICE TEXT [remove]
         udevadm settle
-        ./shared-drive-sleep.sh install "$(blkid -s UUID -o value "$2")" >/tmp/refused 2>&1
+        ./shared-drive-sleep.sh "${4:-install}" "$(blkid -s UUID -o value "$2")" >/tmp/refused 2>&1
         cat /tmp/refused >/dev/ttyS0
         either REFUSES "$1" "not $1" grep "$3" /tmp/refused
     }
@@ -60,6 +60,7 @@ if [ "$case" = refuse ]; then
     ./shared-drive-sleep.sh install "$uuid" >/dev/ttyS0 2>&1
     mkfs.btrfs -qf /dev/loop2
     refuses second /dev/loop2 'only one drive'
+    refuses other-remove /dev/loop2 'not installed' remove
     printf '#!/bin/sh\necho 7.0.14-arch1-1\n' >/usr/local/bin/uname
     chmod 755 /usr/local/bin/uname
     refuses old-kernel /dev/vdc1 'needs Linux 7.1'
@@ -67,8 +68,8 @@ if [ "$case" = refuse ]; then
     exit
 fi
 [ "$case" != busy-covered ] || at=/srv/data
-# How btrfs trims by itself, and whether fstrim works.
-trims() { echo "$(findmnt -rn -M "$at" -o FS-OPTIONS | grep -o 'discard[^,]*')" "$(fstrim -v "$at" | grep -c trimmed)"; }
+# How btrfs trims by itself, with its other options, and whether fstrim works.
+trims() { echo "$(findmnt -rn -t btrfs -M "$at" -o FS-OPTIONS)" "$(fstrim -v "$at" | grep -c trimmed)"; }
 # How much of the disk was trimmed until now.
 trimmed() { awk '{ print $14 }' "${1:-/sys/block/vdc/stat}"; }
 swapon /dev/vdb
@@ -88,7 +89,8 @@ case "$case" in
     systemctl start data.automount
     ;;
 *)
-    echo "UUID=$uuid $at btrfs nofail 0 0" >>/etc/fstab
+    [ "$case" != busy-same ] || options=,noacl
+    echo "UUID=$uuid $at btrfs nofail${options:-} 0 0" >>/etc/fstab
     systemctl daemon-reload
     mount "$at"
     ;;
@@ -133,6 +135,26 @@ busy*)
         systemd-run -q --unit=filler bash -c "while :; do dd if=/dev/urandom of=$at/linux/fill bs=1M count=200 conv=notrunc; done"
         cp killer /usr/lib/systemd/system-sleep/
     fi
+    if [ "$case" = busy-image ]; then
+        # btrfs, because the kernel of Arch has that one built in.
+        insmod loop.ko.zst
+        truncate -s 300M "$at/linux/image"
+        mkfs.btrfs -q "$at/linux/image"
+        mount -o loop "$at/linux/image" /mnt
+    fi
+    if [ "$case" = busy-network ]; then
+        # A file system whose server never answers, and a program that has its folder open.
+        mkdir /net
+        systemd-run -q --unit=network bash -c 'exec 3<>/dev/fuse
+            mount -i -t fuse -o fd=3,rootmode=40000,user_id=0,group_id=0 none /net
+            exec perl -e "my \$folder = q(/net); syscall(2, \$folder, 010000000); sleep"'
+        sleep 1
+    fi
+    if [ "$case" = busy-balance ]; then
+        systemd-run -q --unit=balance btrfs balance start --full-balance "$at"
+        within 5 grep -q '^balance$' "/sys/fs/btrfs/$uuid/exclusive_operation"
+    fi
+    [ "$case" != busy-hookless ] || chmod -x /usr/lib/systemd/system-sleep/shared-drive-sleep-*
     [ "$case" != busy-missing ] || cp remover /usr/lib/systemd/system-sleep/
     if [ "$case" = busy-outside ]; then
         mkdir "$at/inner"
@@ -154,6 +176,18 @@ esac
 [ "$case" != busy-unprotected ] || { printf '#!/bin/sh\necho 7.0.14-arch1-1\n' >/usr/local/bin/uname && chmod 755 /usr/local/bin/uname; }
 # Not saved yet, so that closing has something to do.
 [[ "$case" = absent || "$case" = busy-covered ]] || dd if=/dev/urandom of="$at/linux/late" bs=1M count=50
+if [[ "$case" = idle-gap-* ]]; then
+    systemd-run -q --unit=looker bash -c "while sleep 0.05; do ls /data/; fstrim /data; done"
+    # Another disk has a lot to save, so there is time to open the drive again after "close".
+    dd if=/dev/urandom of=/root/dirty bs=1M count=300
+fi
+if [ "$case" = idle-gap-mount ]; then
+    # Opens it for sure, although "close" keeps the partition for itself.
+    printf '[Unit]\nDefaultDependencies=no\nAfter=shared-drive-sleep@%s.service\nBefore=systemd-hibernate.service\n[Service]\nType=oneshot\n' "$uuid" >/etc/systemd/system/gap.service
+    echo 'ExecStart=bash -c "pkill -f [O]_EXCL; sleep 0.2; mount /data && echo GAP-MOUNT >/dev/ttyS0"' >>/etc/systemd/system/gap.service
+    systemctl daemon-reload
+    systemctl add-requires systemd-hibernate.service gap.service
+fi
 
 say HIBERNATING
 systemctl hibernate
@@ -222,10 +256,23 @@ busy-killed)
     cat /tmp/killed >/dev/ttyS0
     systemctl kill -s KILL filler
     ;;
+busy-balance)
+    btrfs balance cancel "$at"
+    program_writes
+    ;;
+busy-network)
+    within 60 journal 'maybe more programs, because the search stopped' || say NOT-IN-JOURNAL the search
+    runs music-player && say SPARED all programs during the search
+    systemctl kill -s KILL network
+    umount -l /net
+    ;;
 busy-missing) within 45 journal 'the drive is missing' && say MISSING in the journal ;;
-busy-same | busy-unprotected)
+busy-same | busy-unprotected | busy-image)
     sleep 5
     program_writes
+    # A normal suspend must not freeze the drive.
+    "/usr/lib/systemd/system-sleep/shared-drive-sleep-$uuid" pre suspend
+    either SUSPEND "leaves the drive alone" "froze the drive" timeout 5 touch "$at/linux/suspend"
     ;;
 absent) echo 1 >/sys/bus/pci/rescan ;;
 esac
@@ -237,9 +284,9 @@ absent)
     either DRIVE open closed findmnt -M /data
     ;;
 busy-missing) ;;
-busy-same | busy-unprotected | busy-covered) either DRIVE writable read-only is_rw ;;
+busy-same | busy-unprotected | busy-covered | busy-killed | busy-image | busy-balance) either DRIVE writable read-only is_rw ;;
 *)
-    either DRIVE writable "$(findmnt -rn -M "$at" -o OPTIONS)" within 20 fresh
+    either DRIVE writable "$(findmnt -rn -M "$at" -o OPTIONS)" within 40 fresh
     [ "$case" = busy-log ] || either OTHER-FILES right wrong same other/sums
     ;;
 esac
