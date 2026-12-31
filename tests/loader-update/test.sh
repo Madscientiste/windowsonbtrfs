@@ -16,14 +16,7 @@ mkdir -p "$RUN/job"
 mkdir "$PC"
 trap 'rm -rf "$PC" "$RUN/vm/disk.qcow2" "$RUN/vm/job.img" "$RUN/linux.img" "$RUN/linux"' EXIT
 
-# key FOLDER: a key and a certificate like those of sbctl, which have no marks for what they may sign.
-key() {
-    mkdir -p "$1"
-    printf '[req]\ndistinguished_name=name\nprompt=no\n[name]\nO=Platform Key\nCN=Database Key\n' >"$RUN/key.cnf"
-    openssl req -x509 -config "$RUN/key.cnf" -newkey rsa:4096 -noenc -sha256 -days 1825 \
-        -keyout "$1/db.key" -out "$1/db.pem" 2>/dev/null
-    chmod 600 "$1/db.key"
-}
+key() { uv run --quiet --no-project --with cryptography==47.0.0 python -I "$HERE/key.py" "$1"; }
 key "$RUN/linux/old/db" # one that the firmware doesn't trust
 key "$RUN/linux/root/var/lib/sbctl/keys/db"
 truncate -s 300M "$RUN/linux.img"
