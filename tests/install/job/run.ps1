@@ -10,16 +10,20 @@ $ErrorActionPreference = 'Stop'
     foreach ($sid in $links.Property) { "linux user $($links.GetValue($sid)): $((Get-LocalUser -SID $sid).Name)" }
 } | Out-File -Encoding ascii "$Out\start.txt"
 $manager = 'C:\Program Files\Windows on btrfs'
+function Others($at) { "others can change ${at}: $([bool]((icacls $at) -match '(Users|Everyone):.*[MFW]'))" }
 # The first sign-in made these. This test did not.
 & {
-    $settings = & "$manager\wob-snapshot.exe" --json settings | ConvertFrom-Json
-    "daily snapshots: $($settings.daily), keeps $($settings.keep)"
-    $link = (New-Object -ComObject WScript.Shell).CreateShortcut('C:\ProgramData\Microsoft\Windows\Start Menu\Programs\WoB Manager.lnk')
-    "start menu: $((Get-Item $link.TargetPath).Name)"
-    "licence: $(Test-Path "$manager\licences\blood-LICENSE")"
-    foreach ($at in 'C:\Snapshots', 'C:\Snapshots\Daily', $manager) {
-        "others can change ${at}: $([bool]((icacls $at) -match '(Users|Everyone):.*[MFW]'))"
+    "WoB Manager: $(Test-Path $manager)"
+    if (Test-Path $manager) {
+        $settings = & "$manager\wob-snapshot.exe" --json settings | ConvertFrom-Json
+        "daily snapshots: $($settings.daily), keeps $($settings.keep)"
+        $link = (New-Object -ComObject WScript.Shell).CreateShortcut('C:\ProgramData\Microsoft\Windows\Start Menu\Programs\WoB Manager.lnk')
+        "start menu: $((Get-Item $link.TargetPath).Name)"
+        "licence: $(Test-Path "$manager\licences\blood-LICENSE")"
+        Others $manager
     }
+    Others 'C:\Snapshots'
+    Others 'C:\Snapshots\Daily'
 } | Out-File -Encoding ascii "$Out\manager.txt"
 foreach ($file in 'drivers\btrfs.sys', 'ubtrfs.dll') {
     if ((Get-Item "C:\Windows\System32\$file").IsReadOnly) { throw "$file is read-only, so nobody can update it" }

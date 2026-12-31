@@ -24,6 +24,9 @@ pub enum Event<'a> {
     },
     Done {
         seconds: u64,
+        /// What the new Windows misses, as a text for the person.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        missing: Option<&'a str>,
     },
     /// The old partition table is back. `before` is a copy of the one that it replaced.
     Restored {
@@ -82,7 +85,12 @@ impl Reporter {
             }
             Event::Step { name, number, of } => println!("[{number}/{of}] {name}"),
             Event::Progress { percent } => println!("  {percent} %"),
-            Event::Done { seconds } => println!("done in {seconds} s"),
+            Event::Done { seconds, missing } => {
+                println!("done in {seconds} s");
+                if let Some(missing) = missing {
+                    println!("{missing}");
+                }
+            }
             Event::Restored { before } => {
                 println!("the old partition table is back");
                 if let Some(before) = before {

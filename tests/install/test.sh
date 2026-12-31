@@ -7,6 +7,7 @@
 # VENTOY=1 starts our ISO from a Ventoy stick, instead of our own stick.
 # SECURE_BOOT=1 turns Secure Boot on after the installation, with the lab's own keys. Windows then starts for the
 # first time with our driver policy in place, without test mode.
+# UNREADABLE=1 damages one program of WoB Manager on our own stick. Windows must work without WoB Manager then.
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 . "$HERE/../../tools/lab/env.sh"
@@ -112,6 +113,10 @@ else
     cp --reflink=auto "$STICK" "$stick"
     mcopy -o -s -i "$stick@@1M" "$wob" ::/
 fi
+if [ -n "${UNREADABLE:-}" ]; then
+    first="$(mshowfat -i "$stick@@1M" ::/wob/programs/wob-snapshot.exe | sed 's/.*<\([0-9]*\).*/\1/')"
+    python3 -I "$HERE/unreadable.py" "$stick" "$MIB" "$first"
+fi
 
 echo "Installing. Watch: VNC 127.0.0.1:$((5900 + ${VNC:-1}))"
 # The firmware's list already has a system. Its file is no program, so the firmware tries it and goes on to the next.
@@ -146,6 +151,7 @@ for copy in "$RUN"/partition-table-*; do
     cmp <(head -c 17408 "$TMP/restored") <(head -c 17408 "$TMP/table-before") || die "FAIL: $copy is not the table from before"
 done
 ! grep '^error:' "$RUN/wob-install.log" || die "FAIL: see $RUN/wob-install.log"
+[ -z "${UNREADABLE:-}" ] || grep '^WoB Manager is missing: ' "$RUN/wob-install.log" || die "FAIL: the log does not say that WoB Manager is missing"
 echo "installed in $((SECONDS - start)) s"
 find_windows "$disk"
 part "$ESP_START" "$ESP_SIZE" "$TMP/new.boot"
@@ -185,13 +191,20 @@ grep -q '^fast startup: 0' "$RUN/beside/out/start.txt" || die "FAIL: the install
 grep -qF 'driver object: \FileSystem\CsvFs' "$RUN/beside/out/start.txt" || die "FAIL: the driver has another name, so apps like Windows Terminal don't start"
 grep -q 'writing was refused' "$RUN/beside/out/results.txt" || die "FAIL: Windows and the Linux disk, see $RUN/beside/out"
 grep -q '^linux user 1000: lab' "$RUN/beside/out/start.txt" || die "FAIL: the account is not linked to Linux's first user"
-diff - <(tr -d '\r' <"$RUN/beside/out/manager.txt") <<'READY' || die "FAIL: WoB Manager is not ready to use"
+tr -d '\r' <"$RUN/beside/out/manager.txt" >"$TMP/manager.txt"
+if [ -n "${UNREADABLE:-}" ]; then
+    expected='WoB Manager: False'
+else
+    expected='WoB Manager: True
 daily snapshots: True, keeps 7
 start menu: wob-manager.exe
 licence: True
+others can change C:\Program Files\Windows on btrfs: False'
+fi
+diff - "$TMP/manager.txt" <<READY || die "FAIL: WoB Manager is not ready to use, or half of it is there"
+$expected
 others can change C:\Snapshots: False
 others can change C:\Snapshots\Daily: False
-others can change C:\Program Files\Windows on btrfs: False
 READY
 if [ -n "${SECURE_BOOT:-}" ]; then
     grep -q '^secure boot: True' "$RUN/beside/out/start.txt" || die "FAIL: Secure Boot is off, see $RUN/beside/out/start.txt"

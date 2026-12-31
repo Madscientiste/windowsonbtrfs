@@ -70,9 +70,10 @@ pub fn run(options: &Install, reporter: &Reporter) -> Result<()> {
     for folder in [writable.as_path(), Path::new(&format!(r"{BOOT}\"))] {
         fs::copy(LOG, folder.join("wob-install.log")).ok();
     }
-    result?;
+    let missing = result?;
     reporter.say(&Event::Done {
         seconds: clock.elapsed().as_secs(),
+        missing,
     });
     Ok(())
 }
@@ -84,7 +85,8 @@ impl Job<'_> {
         if own.exists() { own } else { self.files.join(name) }
     }
 
-    fn run(&mut self, options: &Install, stick: &Path) -> Result<()> {
+    /// Gives back what the new Windows misses, for the person.
+    fn run(&mut self, options: &Install, stick: &Path) -> Result<Option<&'static str>> {
         // Look for every file first. A missing one must not leave a half-made disk.
         let image = ["install.wim", "install.esd", "install.swm"]
             .map(|name| stick.join("sources").join(name))
@@ -200,7 +202,12 @@ impl Job<'_> {
         self.put_loader(&id)?;
 
         self.step("settings");
-        self.add_programs()?;
+        let missing = self.add_programs().err().map(|error| {
+            writeln!(self.log, "WoB Manager is missing: {error:#}").ok();
+            // Half of it would look as if it works.
+            fs::remove_dir_all(format!(r"{WINDOWS}\{PROGRAMS}")).ok();
+            "Windows works, but WoB Manager is missing: a file could not be copied. The file wob-install.log on the stick says why."
+        });
         let answers = self.file("unattend.xml");
         if answers.is_file() {
             let panther = format!(r"{WINDOWS}\Windows\Panther");
@@ -229,7 +236,7 @@ impl Job<'_> {
         if let Err(error) = next_start {
             writeln!(self.log, "the next start does not go to the new Windows by itself: {error:#}")?;
         }
-        Ok(())
+        Ok(missing)
     }
 
     /// Gives the free space back, so that the user can try again.
@@ -327,16 +334,15 @@ impl Job<'_> {
 
     /// WoB Manager, and the folders for the snapshots. They come before anybody has an account and could make them.
     fn add_programs(&self) -> Result<()> {
-        copy_folder(
-            &self.files.join("programs"),
-            Path::new(&format!(r"{WINDOWS}\{PROGRAMS}")),
-        )?;
         let rights = Descriptor::new(ONLY_ADMINISTRATORS_WRITE)?;
         for name in ["Snapshots", r"Snapshots\Daily"] {
             make_folder(Path::new(&format!(r"{WINDOWS}\{name}")), &rights)
                 .with_context(|| format!("make the folder {name}"))?;
         }
-        Ok(())
+        copy_folder(
+            &self.files.join("programs"),
+            Path::new(&format!(r"{WINDOWS}\{PROGRAMS}")),
+        )
     }
 
     /// The first person who signs in gets the files of Linux's first user, and Linux gets theirs. Their account does
