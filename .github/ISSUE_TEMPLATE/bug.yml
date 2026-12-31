@@ -46,7 +46,7 @@ body:
     id: version
     attributes:
       label: Version of the project
-      description: The output of `git rev-parse --short HEAD`.
+      description: The output of `git describe --tags --always`.
     validations:
       required: true
   - type: input
