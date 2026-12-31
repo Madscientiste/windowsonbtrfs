@@ -187,7 +187,7 @@ A run before a release still gives each test its own Windows.
   `DEFINE=TEST_FREEZE=20` then hangs while it links file 20. Its menu must start our normal loader as the older one, and
   Windows must come. In a build with `DEFINE=TEST_EXIT`, the firmware refuses to end. The log must have the right last
   step for each start. About 5 minutes.
-- **`boot-log-disk/test.sh [PART]`:** starts our loader in a small VM without Windows, about 25 times. The log must keep
+- **`boot-log-disk/test.sh VM [PART]`:** starts the loader of this VM in a small VM without Windows, about 25 times. The log must keep
   its size, and a full or read-only partition must not stop a start. The power is cut after each write, and `fsck.fat`
   must find no damage. After a failed start, the menu must say so and offer the older loader. With Secure Boot on, one
   without a signature must be refused. It takes about 3 minutes.

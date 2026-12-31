@@ -109,6 +109,9 @@ pack_winbtrfs() {
 # on_btrfs VM: whether this base VM starts from btrfs. Only those have a freeldr.ini.
 on_btrfs() { [ -f "$LAB/vms/$1/freeldr.ini" ]; }
 
+# loader_of VM: the folder of its boot loader. A VM of `cargo wob` names it, and another VM has the build of BUILD.
+loader_of() { cat "$LAB/vms/$1/loader-dir" 2>/dev/null || echo "$LAB/bootloader${BUILD:+-$BUILD}"; }
+
 # can_replace VM: stops if the base VM exists, except when the same BUILD made it and no other VM is made from it.
 can_replace() {
     local dir="$LAB/vms/$1" disk backing

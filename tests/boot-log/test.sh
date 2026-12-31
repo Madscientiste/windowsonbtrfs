@@ -12,7 +12,7 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 VM="${1:?usage: test.sh VM}"
 BASE="$LAB/vms/$VM"
 on_btrfs "$VM" || die "$VM does not start from btrfs"
-LOADER="$LAB/bootloader${BUILD:+-$BUILD}"
+LOADER="$(loader_of "$VM")"
 RUN="${RUN_DIR:-$LAB/runs/$(date +%Y%m%d-%H%M%S)-$VM-boot-log}"
 name="bootlog-hang-$$"
 pid=
