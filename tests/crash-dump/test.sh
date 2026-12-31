@@ -41,7 +41,7 @@ linux() {
     BTRFS="$BTRFS" "$ROOT/tools/lab/linux-vm.sh" "$DISK" "$RUN/linux.sh" >"$RUN/linux-$1-$2.txt" 2>&1 ||
         die "Linux could not do '$1', see $RUN/linux-$1-$2.txt"
 }
-sum() { sed -n 's/^SUM //p' "$RUN/linux-$1-$2.txt"; }
+sum() { sed -n 's/^SUM //p' "$RUN/linux-$1.txt"; }
 
 # Once the dump is written, Windows' own restart can freeze, on NTFS too. A person would then press reset.
 press_reset() {
@@ -91,8 +91,9 @@ for step in "${!plan[@]}"; do
     esac
 done
 for step in "${taken[@]}"; do
+    before="$(sum "${plan[step]#sleep-}-$step")"
     linux sum "$step"
-    [ -n "$(sum take "$step")" ] && [ "$(sum take "$step")" = "$(sum sum "$step")" ] || die "FAIL: a crash dump changed what Linux had from step $step"
+    [ -n "$before" ] && [ "$before" = "$(sum "sum-$step")" ] || die "FAIL: a crash dump changed what Linux had from step $step"
 done
 if on_btrfs "$VM"; then
     "$ROOT/tools/lab/check-disk.sh" "$DISK" >"$RUN/check.txt" 2>&1 || die "FAIL: btrfs check found errors, see $RUN/check.txt"
