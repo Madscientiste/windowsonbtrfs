@@ -26,6 +26,14 @@ function Shell($name) {
     ((Tool list).snapshots | Where-Object name -EQ $name).id
 }
 
+# A restart that nobody asked for would start this step again, for ever.
+if (Test-Path "$job\began-$step") {
+    Check "step $step runs only once" $false
+    return
+}
+New-Item "$job\began-$step" | Out-Null
+Save
+
 switch ($step) {
     0 {
         New-Item -ItemType Directory $folder, C:\lab\go-back, C:\bob | Out-Null
@@ -70,11 +78,16 @@ switch ($step) {
         Start-Sleep 8
         Tell 'blocked'
         $said = Tool start $good --wait 45
+        # Windows has ended "wob-snapshot" by now. The user presses Escape 20 seconds after the word.
+        Start-Sleep 40
         Check 'Windows did not restart, and the program with unsaved work still runs' ($said -and !$busy.HasExited)
         Say "  a choice was left: $([Firmware]::Waits()), and the last word was: $($said.event)"
         Tool list | Out-Null
         Check 'after a restart that was cancelled, no choice is left' (![Firmware]::Waits())
         Stop-Process $busy
+        # Without the Escape, Windows would restart now.
+        Start-Sleep 20
+        Say 'ok: Windows still runs when that program is closed'
 
         powercfg /h on
         Check 'a choice waits while Windows hibernates' ([Firmware]::Write(1, $good))

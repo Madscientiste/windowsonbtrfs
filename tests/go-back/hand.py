@@ -33,7 +33,7 @@ if word == "broken":
     wait(180, lambda: b"LOADER-START" in heard().split(said)[-1])
     time.sleep(40)
 else:
-    time.sleep(15)
+    time.sleep(20)
 f = qmp.connect(f"{run}/qmp.sock")
 qmp.cmd(f, "screendump", filename=f"{run}/hand.ppm")
 qmp.ppm_to_png(f"{run}/hand.ppm", picture)
