@@ -16,9 +16,24 @@ test "reads what wob-snapshot.exe says" {
     assert size(a.snapshots.free) == "12 GB"
 }
 
+test "an answer that nobody can read is told" {
+    let a = App { look: Look.new(true, 0x60cdff), demo: true }
+    a.hear_or_say(std.bytes.of_str("Segmentation fault").view_of())
+    assert a.note is .Some(_)
+}
+
+test "a program is started from our own folder" {
+    let own = wide("C:\\Program Files\\WoB\\wob-manager.exe")
+    let line = beside(own[0..own.len() - 1], "wob-snapshot.exe", "list")
+    assert line == wide("\"C:\\Program Files\\WoB\\wob-snapshot.exe\" --json list")
+}
+
 test "a name that Windows refuses is refused at once" {
     assert bad_name("Before the update") == ""
     assert bad_name("") == ""
+    let long = ""
+    for _ in 0..80 { long = "$long\u{e9}" }
+    assert bad_name(long) == "" && bad_name("${long}e") != ""
     assert bad_name("a/b") != "" && bad_name("say \"hi\"") != ""
 }
 

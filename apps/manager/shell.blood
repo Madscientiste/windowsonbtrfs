@@ -76,7 +76,7 @@ fn App.start(mut a: App, mut cmds: ui.Cmds<Msg>) needs { Win } {
 fn App.listen(mut a: App, mut cmds: ui.Cmds<Msg>) needs { Win } {
     let ended = a.job.read()
     let lines = std.mem.replace(mut a.job.lines, [])
-    for line in lines { a.hear(line) catch { _ => {} } }
+    for line in lines { a.hear_or_say(line) }
     if !ended {
         cmds.after(std.time.millis(100), .Listen)
         return
@@ -91,6 +91,12 @@ fn App.listen(mut a: App, mut cmds: ui.Cmds<Msg>) needs { Win } {
         a.work = .Some(first_read())
         a.start(mut cmds)
     }
+}
+
+fn App.hear_or_say(mut a: App, line: [u8]) {
+    a.hear(line) catch { _ => {
+        a.note = .Some(Note { tone: .Bad, title: "We couldn't read the answer", text: "WoB Manager and its programs have to be of the same version. Install them again." })
+    } }
 }
 
 /// Every page hears every line, so a change on one page also shows on another. See apps/recovery/src/event.rs.

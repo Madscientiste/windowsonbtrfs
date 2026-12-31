@@ -39,6 +39,7 @@ extern service Win {
     fn waiting(pipe: u64, buffer: u64, size: u32, read: u64, mut waiting: u32, left: u64) -> i32 = "PeekNamedPipe"
     fn read(file: u64, @ptr mut to: [u8], size: u32, mut got: u32, overlapped: u64) -> i32 = "ReadFile"
     fn wait(handle: u64, ms: u32) -> u32 = "WaitForSingleObject"
+    fn own_path(module: u64, @ptr mut to: [u16], size: u32) -> u32 = "GetModuleFileNameW"
     fn exit_code(process: u64, mut code: u32) -> i32 = "GetExitCodeProcess"
 }
 
@@ -55,6 +56,16 @@ fn wide(s: str) -> Vec<u16> {
     out
 }
 
+/// The program beside our own one. Without a full path, Windows also looks in other folders.
+fn beside(own: [u16], program: str, options: str) -> Vec<u16> {
+    let folder = own.len()
+    while folder > 0 && own[folder - 1] != 92u16 { folder -= 1 }
+    let out: Vec<u16> = [34u16]
+    for i in 0..folder { out.push(own[i]) }
+    for c in wide("$program\" --json $options") { out.push(c) }
+    out
+}
+
 fn Job.start(mut j: Job, program: str, options: str) -> bool needs { Win } {
     let read: u64 = 0
     let write: u64 = 0
@@ -63,7 +74,9 @@ fn Job.start(mut j: Job, program: str, options: str) -> bool needs { Win } {
     let _ = Win.inherit(write, 1, 1)
     let _ = Win.inherit(nothing, 1, 1)
     let started = Started {}
-    let command = wide("$program --json $options")
+    let own = Vec.filled<u16>(32768, 0u16)
+    let length = Win.own_path(0, mut own, 32768)
+    let command = beside(own[0..length.to_u64()], program, options)
     let ok = Win.start_program(0, mut command, 0, 0, 1, 0x08000000u32, 0, 0, Startup { input: nothing, output: write, errors: nothing }, mut started) != 0
     let _ = Win.close(write)
     let _ = Win.close(nothing)

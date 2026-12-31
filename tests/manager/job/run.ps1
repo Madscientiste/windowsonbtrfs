@@ -60,6 +60,8 @@ try {
         'x' | Set-Content "$job\first.txt"
         New-Item -ItemType Directory $folder | Out-Null
         Copy-Item "$job\wob-snapshot.exe", "$job\window\*.exe" $folder
+        # The window must take this one from System32, or it does not start.
+        'not a DLL' | Set-Content "$folder\dxgi.dll"
         Open-Window
         Check 'an empty list says what to do' ((Find 'No snapshots yet').Count -eq 1)
 
