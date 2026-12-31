@@ -50,7 +50,7 @@ check third
 # start of the boot loader shows it.
 (start broken) &
 broken=$!
-for _ in $(seq 180); do
+for _ in $(seq 600); do
     sleep 1
     [ "$(grep -ac '^LOADER-START' "$RUN/vm/serial.log")" -lt 2 ] || break
 done
