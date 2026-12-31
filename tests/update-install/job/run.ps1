@@ -74,7 +74,7 @@ function Second {
     '0.2.0', '0.3.0' | Set-Content "$job\list.txt"
     Open-Window
     Click 'Updates'
-    Wait-For 'Version 0.2.0' | Out-Null
+    Wait-For 'Version 0.2.0 is available' | Out-Null
     Shot 'found'
     Click 'Install'
     Check 'the window asks first' ((Focus) -eq 'Cancel' -and (Next-Driver) -eq $old)
