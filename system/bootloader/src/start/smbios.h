@@ -48,8 +48,8 @@ static bool stays_in_memory(uint64_t start, uint64_t size) {
     return start >= EFI_PAGE_SIZE && size && kept == size; // an empty entry points to the first page
 }
 
-// Goes through the whole table, and finds the BIOS version in it. False: the table is damaged.
-static bool read_structures(std::string_view table, std::string_view& bios_version) {
+// Goes through the whole table, and finds the BIOS version and the computer's own ID in it. False: the table is damaged.
+static bool read_structures(std::string_view table, std::string_view& bios_version, std::string_view& id) {
     while (table.size() >= 4) {
         uint8_t type = table[0], length = table[1];
         size_t end = length < 4 ? table.npos : table.find(std::string_view("\0", 2), length);
@@ -64,6 +64,8 @@ static bool read_structures(std::string_view table, std::string_view& bios_versi
                 strings.remove_prefix(std::min(bios_version.size() + 1, strings.size()));
             }
         }
+        if (type == 1 && length >= 8 + sizeof(GUID) && id.empty())
+            id = { &table[8], sizeof(GUID) };
         if (type == 127) // the end of the table
             return true;
         table.remove_prefix(end + 2);
@@ -73,7 +75,7 @@ static bool read_structures(std::string_view table, std::string_view& bios_versi
 
 // Windows only knows the entry of version 3. For a firmware with only the older one, this writes the same facts in the
 // new form, as winload does.
-static bool read_smbios(SMBIOS3_TABLE_HEADER& entry, std::string_view& bios_version) {
+static bool read_smbios(SMBIOS3_TABLE_HEADER& entry, std::string_view& bios_version, std::string_view& id) {
     if (auto newer = (const SMBIOS3_TABLE_HEADER*)firmware_table(SMBIOS3_TABLE_GUID)) {
         if (memcmp(newer->Signature, "_SM3_", 5) || newer->Length != sizeof(entry) || byte_sum(newer, sizeof(entry)))
             return false;
@@ -89,7 +91,7 @@ static bool read_smbios(SMBIOS3_TABLE_HEADER& entry, std::string_view& bios_vers
 
     return stays_in_memory(entry.StructureTableAddress, entry.StructureTableMaximumSize) &&
            read_structures({ (const char*)(uintptr_t)entry.StructureTableAddress, entry.StructureTableMaximumSize },
-                           bios_version);
+                           bios_version, id);
 }
 
 // The ACPI table that names the maker of the firmware. A bad entry in the list of tables is skipped.
@@ -101,7 +103,7 @@ static const uint8_t* find_fadt() {
     if (!stays_in_memory(list, 36) || memcmp(xsdt, "XSDT", 4))
         return nullptr;
     memcpy(&length, xsdt + 4, sizeof(length));
-    if (!stays_in_memory(list, length) || byte_sum(xsdt, length))
+    if (length > 0x10000 || !stays_in_memory(list, length) || byte_sum(xsdt, length)) // 64 KB holds 8000 tables
         return nullptr;
 
     for (size_t at = 36; at + sizeof(table) <= length; at += sizeof(table)) {
@@ -138,14 +140,17 @@ static void write_line(UNICODE_STRING& line, wchar_t (&out)[128], const C* text,
 template <typename T>
 static void report_smbios(T& extblock, SMBIOS3_TABLE_HEADER& entry, bios_lines& lines, uint16_t build) {
     if constexpr (std::is_same_v<decltype(T::SMBiosEPSHeader), SMBIOS3_TABLE_HEADER*>) {
-        std::string_view version;
+        std::string_view version, id;
         if (build != WIN11_BUILD_24H2)
             return;
-        if (!read_smbios(entry, version)) {
+        if (!read_smbios(entry, version, id)) {
             print_string("Windows will not know the model of this computer: the firmware's table is missing, damaged, or in memory that Windows reuses.\n");
             return;
         }
         extblock.SMBiosEPSHeader = &entry;
+        // Windows keeps settings for each ID (HKLM\SYSTEM\HardwareConfig). All ones: the firmware has none.
+        if (id.find_first_not_of('\xff') != id.npos)
+            memcpy(&extblock.HardwareConfigurationId, id.data(), id.size());
 
         // Windows keeps these three lines as SystemBiosVersion, and takes the name of the BIOS from the second one.
         if (auto fadt = find_fadt())
