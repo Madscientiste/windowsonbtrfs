@@ -13,12 +13,13 @@ use anyhow::{Context, Result, bail};
 use crate::{
     builds::{self, Build},
     cli::{self, ProveArgs},
-    commands::test,
+    commands::test::{self, Alone},
     event::Event,
     lanes::{self, Lane},
     project::{Layer, Project, Test},
     source::Source,
     stop,
+    timeline::Answer,
     ui::{Recorder, Ui},
     verdict::{Outcome, Report, Run, Verdict},
 };
@@ -196,22 +197,29 @@ fn run_test(
 ) -> Result<Run> {
     let vm = side.vm()?;
     let _lane = Lane::wait(project, record, test.about.vms)?;
-    let mut script = test::script(project, test, vm, extra)?;
-    script.task += &format!(" {}", side.name);
-    let ok = script.run(project, record)?;
+    let alone = Alone {
+        task: format!("test {} {}", test.name, side.name),
+        vm,
+        extra,
+        rerun: None,
+    };
+    let (answer, run) = test::start(project, record, test, alone)?;
     if stop::requested() {
         bail!("stopped");
     }
     let log = record.log();
-    let run = Path::new(&log).file_stem().unwrap_or_default();
-    let run = project.lab.join("runs").join(run);
     // Most tests send the output of `tools/lab/vm.sh` there.
     let vm_log = read_text(&run.join("vm.log")).unwrap_or_default();
     let mut files = Vec::new();
+    let ok = answer == Answer::Passed;
     if !ok && run.is_dir() {
         read_files(&run, &mut files)?;
     }
-    let outcome = Outcome::read(ok, &record.lines(), &vm_log, &files);
+    let outcome = match (answer, Outcome::read(ok, &record.lines(), &vm_log, &files)) {
+        (Answer::Unclear(why), _) => Outcome::Unclear(why),
+        (Answer::Failed(why), Outcome::Failed(_)) if test.can_share() => Outcome::Failed(why),
+        (_, read) => read,
+    };
     let known = match &side.build {
         Some(build) => build.check_loaded(&run)?,
         None => true,

@@ -32,6 +32,8 @@ pub struct TestFile {
     /// Arguments of `test.sh`. `{vm}` becomes the name of the VM.
     #[serde(default = "only_the_vm")]
     pub args: Vec<String>,
+    /// How long a test of the new shape works. The user can give another number after `--`.
+    pub seconds: Option<u64>,
     /// For a test without a script of its own.
     #[serde(default)]
     pub known: Vec<Known>,
@@ -95,6 +97,11 @@ impl Test {
     /// Its own script, when it has one. The others only run their job in a VM.
     pub fn own_script(&self) -> Option<PathBuf> {
         Some(self.dir.join("test.sh")).filter(|script| script.is_file())
+    }
+
+    /// Whether it has the new shape, a `test.ps1` with `Change`, `Check` and `Clean`. Then it can share a Windows.
+    pub fn can_share(&self) -> bool {
+        self.dir.join("test.ps1").is_file()
     }
 
     pub fn uses_vm(&self) -> bool {
@@ -210,7 +217,7 @@ mod tests {
     #[test]
     fn every_job_without_a_script_can_fail() {
         for test in Project::find().unwrap().tests().unwrap() {
-            if test.own_script().is_none() {
+            if test.own_script().is_none() && !test.can_share() {
                 let job = fs::read_to_string(test.dir.join("job/run.ps1")).unwrap();
                 let fails = job.contains("FAIL") || job.contains("throw");
                 assert!(fails, "{} passes whatever it finds", test.name);

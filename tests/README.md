@@ -43,6 +43,26 @@ Two computers never give the same speed, so a benchmark always compares NTFS and
 **Disk space:** when a test ends, `wob` removes its virtual disks and keeps the logs in `.lab/runs`. Start it
 with `KEEP=1` to look at the disks. A test makes small disks on top of a base VM, never full copies.
 
+## One file for a test
+
+A test that only needs a running Windows is one file, `tests/NAME/test.ps1`. This is all of `same-name`:
+
+```powershell
+Add-Type -Path "$PSScriptRoot\SameName.cs"
+function Change { Pass "$([SameName]::Run($Dir, $Seconds)) created once" }
+```
+
+It has up to three functions, and each one runs in a new PowerShell. `Change` changes files. `Check` looks at the
+result, also when `Change` failed or died. `Clean` always runs, and takes back what lies outside the test's own folder.
+
+They get `$Dir` (that folder) and `$Seconds` (from `test.toml`, or the number after `--`).
+They answer with `Pass TEXT`, `Fail TEXT` and `Note TEXT`. `Must TEXT { ... }` passes when its block throws no error.
+
+The lines go over the serial port with a number, so a lost line is no pass. A test without one `Pass` has failed, and so
+has one that stops before its end. `timeline.jsonl` in the folder of the run keeps every line with its time.
+
+A test that starts Windows more than once, or that checks the disk from Linux, keeps its `test.sh`.
+
 ## What each test does
 
 - **`install/test.sh [VM]`:** starts my USB stick in a VM, on a disk that already holds a Linux. Windows must
@@ -298,7 +318,7 @@ with `KEEP=1` to look at the disks. A test makes small disks on top of a base VM
 - **`below-a-file`:** asks for new names below a plain file, such as `plain.txt\x`: create, rename, link, streams, and
   in a transaction. It also moves folders into themselves. Each must be refused, most of them with
   the exact error of NTFS, and the files must stay whole. Run it with `tools/lab/vm.sh run VM tests/below-a-file/job`.
-- **`same-name/test.sh VM [SECONDS]`:** four programs create the same file at once. Exactly one may
+- **`same-name`:** four programs create the same file at once. Exactly one may
   succeed each time.
 - **`same-hash-names/test.sh VM`:** btrfs keeps the names of a folder that share a hash in one item of the disk index,
   and an item has a fixed limit. The test makes such names until no more fit: new files, folders, subvolumes and

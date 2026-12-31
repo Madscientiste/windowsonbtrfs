@@ -1,9 +1,10 @@
 use std::{
     fs::File,
+    path::PathBuf,
     sync::atomic::{AtomicBool, Ordering},
 };
 
-use anyhow::{Result, bail};
+use anyhow::{Context, Result, bail};
 use clap::ValueEnum;
 
 use crate::{
@@ -13,7 +14,9 @@ use crate::{
     lanes::{self, Lane},
     project::{DEFAULT_VM, Layer, Project, Test},
     runner::Script,
+    shared::Shared,
     stop,
+    timeline::Answer,
     ui::Ui,
 };
 
@@ -207,36 +210,71 @@ fn run_one(
     vm: &str,
     args: &TestArgs,
 ) -> Result<Shown> {
-    let mut script = script(project, test, vm, &args.extra)?;
-    script.rerun = Some(rerun_command(&test.name, args));
-    script.show_output = test.about.layer == Layer::Speed;
     if test.uses_vm() {
         project.check_vm(vm)?;
     }
-    let try_it = |script: &Script| {
+    let try_it = |task: String| {
         // The quick tests start no VM.
         let _lane = match test.about.layer {
             Layer::Quick => None,
             _ => Some(Lane::wait(project, ui, test.about.vms)?),
         };
-        let ok = script.run(project, ui)?;
+        let run = Alone {
+            task,
+            vm,
+            extra: &args.extra,
+            rerun: Some(rerun_command(&test.name, args)),
+        };
+        let (answer, _) = start(project, ui, test, run)?;
         if stop::requested() {
             bail!("stopped");
         }
-        Ok(ok)
+        Ok(answer == Answer::Passed)
     };
-    if try_it(&script)? {
+    if try_it(format!("test {}", test.name))? {
         return Ok(Shown::Passed);
     }
     if args.once {
         return Ok(Shown::Failed);
     }
-    script.task += " again";
-    Ok(if try_it(&script)? {
+    Ok(if try_it(format!("test {} again", test.name))? {
         Shown::SecondTry
     } else {
         Shown::Failed
     })
+}
+
+/// One run of one test.
+pub struct Alone<'a> {
+    pub task: String,
+    pub vm: &'a str,
+    pub extra: &'a [String],
+    pub rerun: Option<String>,
+}
+
+/// Runs one test alone, whatever its shape. Returns its answer, and the folder of the run.
+pub fn start(project: &Project, ui: &dyn Ui, test: &Test, run: Alone) -> Result<(Answer, PathBuf)> {
+    if test.can_share() {
+        let seconds = run.extra.first().map(|word| word.parse());
+        let alone = Shared {
+            task: run.task,
+            tests: vec![test],
+            vm: run.vm.into(),
+            seconds: seconds
+                .transpose()
+                .context("after -- goes a number of seconds")?,
+            rerun: run.rerun,
+        };
+        let (mut answers, run) = alone.run(project, ui)?;
+        return Ok((answers.remove(0), run));
+    }
+    let mut script = script(project, test, run.vm, run.extra)?;
+    script.task = run.task;
+    script.rerun = run.rerun;
+    script.show_output = test.about.layer == Layer::Speed;
+    let (ok, run) = script.run_in(project, ui)?;
+    let failed = Answer::Failed("FAIL its script".into());
+    Ok((if ok { Answer::Passed } else { failed }, run))
 }
 
 fn rerun_command(name: &str, args: &TestArgs) -> String {
@@ -250,7 +288,7 @@ fn rerun_command(name: &str, args: &TestArgs) -> String {
     cli::rerun(&sub, &args.extra, false)
 }
 
-pub fn script(project: &Project, test: &Test, vm: &str, extra: &[String]) -> Result<Script> {
+fn script(project: &Project, test: &Test, vm: &str, extra: &[String]) -> Result<Script> {
     let (script, mut args) = match test.own_script() {
         Some(script) => (script, fill_in(&test.about.args, vm)),
         None => {
