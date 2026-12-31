@@ -9,7 +9,7 @@ $table = Get-CimInstance -Namespace root\wmi MSSmBios_RawSMBiosTables
 $bios, $board, $computer = 'BIOS', 'BaseBoard', 'ComputerSystem' | ForEach-Object { Get-CimInstance "Win32_$_" }
 @(
     "registry: $($key.SystemManufacturer) $($key.SystemProductName) $($key.BIOSVersion) $($key.BaseBoardProduct)"
-    "programs: $($computer.Manufacturer) $($computer.Model) $($bios.SMBIOSBIOSVersion) $($board.Product)"
+    "programs: $($computer.Manufacturer) $($computer.Model) $($bios.Name) $($board.Product)"
     "BIOS version: $((Get-ItemProperty $system).SystemBiosVersion)"
     "table: $($table.Size) bytes, version $($table.SmbiosMajorVersion).$($table.SmbiosMinorVersion)"
 ) | Out-File -Append -Encoding ascii "$Out\results.txt"

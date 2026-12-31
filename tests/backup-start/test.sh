@@ -21,7 +21,7 @@ if [ -f "$LAB/vms/$VM/secure-boot" ]; then
     grep -aq '^LOADER-SIGNATURES checked' "$RUN/serial.txt" || die "FAIL: our loader checked no signature, see $RUN/serial.txt"
 fi
 for line in 'registry: LabMaker LabModel Bios-1.23 LabBoard' 'programs: LabMaker LabModel Bios-1.23 LabBoard' \
-    'BIOS version: Bios-1.23' 'table: [1-9][0-9]* bytes, version [23]\.[0-9]*'; do
+    'BIOS version: BOCHS  - 1 Bios-1.23 .* - [0-9A-F]*' 'table: [1-9][0-9]* bytes, version [23]\.[0-9]*'; do
     grep -q "^$line.\$" "$RUN/out/results.txt" || die "FAIL: Windows did not say \"$line\""
 done
 echo "PASS: the backup entry starts Windows with our own loader"
