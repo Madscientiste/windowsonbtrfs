@@ -288,6 +288,13 @@ with `KEEP=1` to look at the disks. A test makes small disks on top of a base VM
   the exact error of NTFS, and the files must stay whole. Run it with `tools/lab/vm.sh run VM tests/below-a-file/job`.
 - **`same-name/test.sh VM [SECONDS]`:** four programs create the same file at once. Exactly one may
   succeed each time.
+- **`same-hash-names/test.sh VM`:** btrfs keeps the names of a folder that share a hash in one item of the disk index,
+  and an item has a fixed limit. The test makes such names until no more fit: new files, folders, subvolumes and
+  snapshots, renames, moves, hard links, deletes, a cancelled transaction, and streams. Each name too many must get an
+  error, `C:` must stay writable, and Windows and Linux must still read every file.
+- **`many-links/test.sh VM`:** gives one file more names in a folder than one item of the disk index holds. First one name
+  too many, then hundreds at once, then hundreds added, removed and renamed in one save. Each save must end. After a
+  restart, no link and no other file may be missing, and Linux must find a sound disk.
 - **`benchmark/test.sh ROUNDS VM VM...`:** compares the speed of the same Windows in several
   VMs. Run nothing else on the machine during it.
 - **`benchmark/real-computer.ps1`:** measures one disk of a real computer in about a minute. Run it in Windows, from a
