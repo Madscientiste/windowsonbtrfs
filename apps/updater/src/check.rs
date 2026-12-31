@@ -139,6 +139,10 @@ fn waits_for_restart() -> Result<bool> {
         .any(|path| path.eq_ignore_ascii_case(&ours)))
 }
 
+fn other_loader(release: &Release) -> bool {
+    loader::differs(release).unwrap_or(false)
+}
+
 /// What the last check found, without a new one.
 pub fn state() -> Result<Updates> {
     let version: Option<Version> = VERSION.map(str::parse).transpose()?;
@@ -148,17 +152,18 @@ pub fn state() -> Result<Updates> {
         .as_ref()
         .and_then(|file| fs::read(file).ok())
         .map(|data| release::sum(&data));
+    let new = match version {
+        Some(version) if ready => known(version, sum.as_deref())?,
+        _ => vec![],
+    };
     Ok(Updates {
         ready,
         on: read(ON) != Some(0),
         version,
         checked: read(LAST),
-        new: match version {
-            Some(version) if ready => known(version, sum.as_deref())?,
-            _ => vec![],
-        },
+        needs_key: new.first().is_some_and(other_loader) && loader::needs_key().unwrap_or(false),
+        new,
         driver: driver.and_then(|file| Some(file.file_name()?.to_str()?.to_owned())),
-        needs_key: loader::needs_key().unwrap_or(false),
         restart: waits_for_restart()? || driver::waits(),
     })
 }
@@ -251,7 +256,9 @@ fn known(programs: Version, driver: Option<&str>) -> Result<Vec<Release>> {
         }
         let signature = fs::read_to_string(path.with_extension("minisig"))?;
         let release = Release::read(&fs::read(&path)?, &signature, KEY, new)?;
-        if release.is_new(programs, driver) {
+        // The programs from before 0.3.0 left the loader alone, so their update to this version is offered once more.
+        if release.is_new(programs, driver) || release.version == programs && other_loader(&release)
+        {
             all.push(release);
         }
     }

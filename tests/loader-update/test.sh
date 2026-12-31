@@ -7,8 +7,8 @@ set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 . "$HERE/../../tools/lab/env.sh"
 use_btrfs_progs
+. "$HERE/pc.sh"
 VM="${1:?usage: test.sh VM}"
-[ -e "$LAB/vms/$VM/secure-boot" ] || die "$VM has Secure Boot off"
 NEW="$LAB/bootloader${BUILD:+-$BUILD}"
 RUN="${RUN_DIR:-$LAB/runs/$(date +%Y%m%d-%H%M%S)-$VM-loader-update}"
 PC="$LAB/vms/$VM-with-key" # the same VM, and its firmware also trusts the new key
@@ -16,24 +16,13 @@ mkdir -p "$RUN/job"
 mkdir "$PC"
 trap 'rm -rf "$PC" "$RUN/vm/disk.qcow2" "$RUN/vm/job.img" "$RUN/linux.img" "$RUN/linux"' EXIT
 
-key() { uv run --quiet --no-project --with cryptography==47.0.0 python -I "$HERE/key.py" "$1"; }
-key "$RUN/linux/old/db" # one that the firmware doesn't trust
-key "$RUN/linux/root/var/lib/sbctl/keys/db"
-mkdir "$RUN/linux/root/db"
-echo "of another program" >"$RUN/linux/root/db/db.pem" # it is looked at first
-truncate -s 300M "$RUN/linux.img"
-mkfs.btrfs -q --rootdir "$RUN/linux" "$RUN/linux.img" >/dev/null
-
-cp -R "$LAB/vms/$VM/"{tpm,freeldr.ini,os.txt,secure-boot} "$PC/"
-qemu-img create -q -f qcow2 -b "$LAB/vms/$VM/disk.qcow2" -F qcow2 "$PC/disk.qcow2"
-uvx --quiet --from virt-firmware==26.12.1 virt-fw-vars -i "$LAB/vms/$VM/vars.fd" -o "$PC/vars.fd" \
-    --add-db "$(uuidgen)" "$RUN/linux/root/var/lib/sbctl/keys/db/db.pem" 2>/dev/null
+pc_with_key "$VM" "$VM-with-key" "$RUN"
 
 TESTS=1 "$ROOT/apps/updater/build.sh" "$RUN/job/loader-test.exe"
 cp "$HERE/job/run.ps1" "$RUN/job/"
 cp "$NEW/quibble.efi" "$RUN/job/loader.efi"
 cp "$NEW/btrfs.efi" "$RUN/job/"
-grep -aoE '[0-9a-f]{7,}[+]? 20[0-9]{2}-[0-9]{2}-[0-9]{2}' "$NEW/quibble.efi" | head -n 1 >"$RUN/job/version.txt"
+loader_version "$NEW/quibble.efi" >"$RUN/job/version.txt"
 
 RUN_DIR="$RUN/vm" "$ROOT/tools/lab/vm.sh" run "$VM-with-key" "$RUN/job" "$RUN/linux.img" >"$RUN/vm.log" 2>&1 ||
     die "Windows did not finish; see $RUN/vm.log"

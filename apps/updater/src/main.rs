@@ -10,6 +10,8 @@ mod driver;
 mod event;
 mod firmware;
 #[cfg(windows)]
+mod folder;
+#[cfg(windows)]
 mod install;
 mod key;
 #[cfg(windows)]
@@ -53,7 +55,12 @@ enum Command {
     ImportKey {
         /// With db.key and db.pem in it. Without one, it looks on all disks
         folder: Option<PathBuf>,
+        /// When it finds none, let the user choose the folder
+        #[arg(long)]
+        ask: bool,
     },
+    /// Restart the PC, which starts an installed version
+    Restart,
     /// Show or change whether it asks GitHub once a day
     Settings {
         #[arg(long, value_name = "on|off", value_parser = clap::builder::BoolishValueParser::new())]
@@ -91,8 +98,17 @@ fn run(command: &Command) -> anyhow::Result<Event> {
     match command {
         Command::Check { now } => check::check(*now),
         Command::Install { version } => return install::install(*version),
-        Command::ImportKey { folder } => {
-            loader::import_key(folder.as_deref()).and_then(|()| check::state())
+        Command::Restart => return install::restart(),
+        Command::ImportKey { folder, ask } => {
+            let found = loader::import_key(folder.as_deref());
+            let chosen = if *ask && found.is_err() {
+                folder::choose()
+            } else {
+                None
+            };
+            chosen
+                .map_or(found, |folder| loader::import_key(Some(&folder)))
+                .and_then(|()| check::state())
         }
         Command::Settings { check } => {
             if let Some(on) = check {

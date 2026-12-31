@@ -169,7 +169,10 @@ WoB Manager looks for a new version once a day, when you open it. It never insta
 
 1. Open **WoB Manager**, and choose **Updates**. The page shows what changed.
 2. Choose **Install**. It takes the snapshot "Before the update" first, and goes on only when that worked.
-3. Restart the PC. The page then says which driver runs.
+3. Choose **Restart now**. The page then says which driver runs.
+
+**With Secure Boot on,** the page first shows **Import key**, once. A new boot loader has to be signed with the key of your PC.
+WoB Manager looks for it on your Linux disk, where `sbctl` keeps it. When it finds none, you choose the folder.
 
 An update changes the boot loader, the driver and the programs. The boot loader from before stays as a spare.
 
