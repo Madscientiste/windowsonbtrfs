@@ -90,7 +90,7 @@ fn take_named(name: String, daily: bool, reporter: &Reporter) -> Result<()> {
     let id = Node::open(&path, 0)?
         .snapshot()
         .context("the driver said yes, but took no snapshot")?;
-    remove_page_file(&path).context("remove the page file from the snapshot")?;
+    remove_page_file(&path).context("make the snapshot read-only again")?;
     let path = windows::show(&path);
     reporter.say(&Event::Taken { id, name, path });
     Ok(())
@@ -99,13 +99,16 @@ fn take_named(name: String, daily: bool, reporter: &Reporter) -> Result<()> {
 /// Its copy is worth nothing. While a snapshot shares the page file, the driver allows no crash dump there, so the next
 /// start would have none until Windows makes a new page file.
 fn remove_page_file(snapshot: &Path) -> Result<()> {
-    let top = Node::open(snapshot, FILE_WRITE_ATTRIBUTES)?;
-    top.set_read_only(false)?;
-    let removed = Node::open(snapshot, 0)
+    let writable = Node::open(snapshot, FILE_WRITE_ATTRIBUTES)
+        .and_then(|top| top.set_read_only(false).map(|()| top));
+    // A snapshot with a page file is still good, so only one that stays writable is an error.
+    let Ok(top) = writable else {
+        return Ok(());
+    };
+    let _ = Node::open(snapshot, 0)
         .and_then(|top| top.find(&["pagefile.sys"], DELETE | FILE_WRITE_ATTRIBUTES))
         .and_then(|file| file.map_or(Ok(()), |file| file.delete()));
-    top.set_read_only(true)?;
-    Ok(removed?)
+    Ok(top.set_read_only(true)?)
 }
 
 pub fn delete(which: &str, reporter: &Reporter) -> Result<()> {
