@@ -29,10 +29,6 @@ fn SnapshotsPage.find(p: SnapshotsPage, id: u64) -> Option<u64> {
     .None
 }
 
-fn in_dialog(name: str) -> ui.Id { ui.key("root").child("dialog").child("center").child("middle").child("panel").child(name) }
-fn name_field() -> ui.Id { in_dialog("name") }
-fn button_of(name: str) -> ui.Id { in_dialog("buttons").child(name) }
-
 /// Gives back the program that has to run now, or nothing.
 fn SnapshotsPage.act(mut p: SnapshotsPage, move msg: SnapshotsMsg, idle: bool, mut cmds: ui.Cmds<Msg>) -> Option<Work> {
     let work = match move msg {
@@ -40,7 +36,7 @@ fn SnapshotsPage.act(mut p: SnapshotsPage, move msg: SnapshotsMsg, idle: bool, m
         .Cancel => { p.dialog = .None; return .None }
         // One change at a time.
         _ if !idle => return .None
-        .AskTake => { p.name = ""; p.dialog = .Take; cmds.focus(name_field()); return .None }
+        .AskTake => { p.name = ""; p.dialog = .Take; cmds.focus(in_dialog("name")); return .None }
         .AskDelete(id) => { p.dialog = .Delete { id }; cmds.focus(button_of("cancel")); return .None }
         .AskKeep => { p.dialog = .Keep; cmds.focus(button_of("cancel")); return .None }
         .Take => {
@@ -81,9 +77,9 @@ fn SnapshotsPage.hear(mut p: SnapshotsPage, event: str, line: [u8]) -> Heard fai
             .Nothing
         }
         "progress" => .Doing("Deleting the snapshot... ${thousands(said.u64_or("files", 0)?)} files are gone. You can keep using the PC.")
-        "taken" => .Done(Note { tone: .Good, title: "Snapshot taken", text: "" })
-        "deleted" => .Done(Note { tone: .Good, title: "Snapshot deleted", text: "" })
-        "kept" => .Done(Note { tone: .Good, title: "The PC starts this Windows from now on", text: "" })
+        "taken" => .Done("Snapshot taken")
+        "deleted" => .Done("Snapshot deleted")
+        "kept" => .Done("The PC starts this Windows from now on")
         _ => .Nothing
     }
 }
@@ -91,33 +87,28 @@ fn SnapshotsPage.hear(mut p: SnapshotsPage, event: str, line: [u8]) -> Heard fai
 fn SnapshotsPage.draw(p: SnapshotsPage, a: App, mut v: ui.View<Msg>) {
     let look = a.look
     let idle = a.idle()
-    v.row("head", ui.Box { gap: 8.0, align: .Center }) { mut v =>
-        say(mut v, "title", "Snapshots", .Title, look.text)
-        v.describe_heading()
-        button(mut v, look, "take", "Take a snapshot", .Accent, idle, false, .Snapshots(.AskTake))
+    v.row("take", ui.Box { gap: 16.0, align: .Center, pad: ui.Insets { left: 0.0, top: 0.0, right: 0.0, bottom: 12.0, specified: true } }) { mut v =>
+        say(mut v, "back", BACK, .Body, look.soft_on_back)
+        button(mut v, look, "button", "Take a snapshot", .Accent, idle, false, .Snapshots(.AskTake))
     }
-    say(mut v, "back", BACK, .Body, look.soft)
     if p.loaded && !p.runs_normal {
-        bar(mut v, look, "copy", .Good, true, "You're using a snapshot", "The next start uses your normal Windows again. If this one works better, keep it.",
+        bar(mut v, look, "copy", .Warning, "You're using a snapshot", "The next start uses your normal Windows again. If this one works better, keep it.",
             if idle { .Some(("Keep this Windows", .Snapshots(.AskKeep))) } else { .None })
     }
     if p.paused {
-        bar(mut v, look, "full", .Good, true, "Daily snapshots are paused", "C: has only ${size(p.free)} free. They start again when 10 GB are free.", .None)
+        bar(mut v, look, "full", .Warning, "Daily snapshots are paused", "C: has only ${size(p.free)} free. They start again when 10 GB are free.", .None)
     }
-    a.status(mut v)
     if p.loaded && p.all.len() < 2 {
-        v.col("empty", ui.Box { h: .Fill, gap: 8.0, align: .Center, justify: .Center }) { mut v =>
+        v.col("empty", ui.Box { gap: 8.0, align: .Center, pad: ui.Insets.xy(0.0, 80.0) }) { mut v =>
             let middle = v.style(ui.Style { font: ui.Font { align: .Center, ..font(.Subtitle) }, color: .Some(look.text) })
             v.text_box("title", "No snapshots yet", .Fill, .Hug, middle)
-            let body = v.style(ui.Style { font: ui.Font { align: .Center, ..font(.Body) }, color: .Some(look.soft) })
+            let body = v.style(ui.Style { font: ui.Font { align: .Center, ..font(.Body) }, color: .Some(look.soft_on_back) })
             v.text_box("text", "Take one before a risky change, such as an update or a new driver.", .Fill, .Hug, body)
         }
     } else {
-        v.scroll("list", ui.Box { h: .Fill, gap: 4.0 }) { mut v =>
-            for i in 0..p.all.len() { row(p.all[i], look, idle, mut v) }
-        }
+        for i in 0..p.all.len() { row(p.all[i], look, idle, mut v) }
     }
-    if p.loaded { say(mut v, "free", "${size(p.free)} free on C:", .Caption, look.soft) }
+    if p.loaded { say(mut v, "free", "${size(p.free)} free on C:", .Caption, look.soft_on_back) }
 }
 
 priv fn row(s: Snapshot, look: Look, idle: bool, mut v: ui.View<Msg>) {
@@ -148,7 +139,7 @@ priv fn row(s: Snapshot, look: Look, idle: bool, mut v: ui.View<Msg>) {
 
 fn SnapshotsPage.draw_dialog(p: SnapshotsPage, look: Look, mut v: ui.View<Msg>) {
     if p.dialog == .None { return }
-    dialog(mut v, look, .Snapshots(.Cancel)) { mut v => dialog_words(p, look, mut v) }
+    dialog(mut v, look, .Snapshots(.Cancel), { mut v => dialog_words(p, look, mut v) }, { mut v => dialog_buttons(p, look, mut v) })
 }
 
 priv fn dialog_words(p: SnapshotsPage, look: Look, mut v: ui.View<Msg>) {
@@ -177,14 +168,15 @@ priv fn dialog_words(p: SnapshotsPage, look: Look, mut v: ui.View<Msg>) {
         v.key(.Enter, ui.Mods {}, .Snapshots(.Take))
         if bad != "" { say(mut v, "bad", bad, .Caption, look.bad); v.describe_live_polite() }
     }
-    v.row("buttons", ui.Box { gap: 8.0, pad: ui.Insets { left: 0.0, top: 12.0, right: 0.0, bottom: 0.0, specified: true } }) { mut v =>
-        match p.dialog {
-            .Delete { id } => button(mut v, look, "do", "Delete", .Standard, true, true, .Snapshots(.Delete(id)))
-            .Keep => button(mut v, look, "do", "Keep this Windows", .Accent, true, true, .Snapshots(.Keep))
-            _ => button(mut v, look, "do", "Take a snapshot", .Accent, bad == "", true, .Snapshots(.Take))
-        }
-        button(mut v, look, "cancel", "Cancel", if p.dialog is .Delete { id: _ } { .Accent } else { .Standard }, true, true, .Snapshots(.Cancel))
+}
+
+priv fn dialog_buttons(p: SnapshotsPage, look: Look, mut v: ui.View<Msg>) {
+    match p.dialog {
+        .Delete { id } => button(mut v, look, "do", "Delete", .Standard, true, true, .Snapshots(.Delete(id)))
+        .Keep => button(mut v, look, "do", "Keep this Windows", .Accent, true, true, .Snapshots(.Keep))
+        _ => button(mut v, look, "do", "Take a snapshot", .Accent, bad_name(p.name) == "", true, .Snapshots(.Take))
     }
+    button(mut v, look, "cancel", "Cancel", if p.dialog is .Delete { id: _ } { .Accent } else { .Standard }, true, true, .Snapshots(.Cancel))
 }
 
 fn Snapshot.title(s: Snapshot) -> str {

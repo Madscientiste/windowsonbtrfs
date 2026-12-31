@@ -41,6 +41,7 @@ extern service Win {
     fn wait(handle: u64, ms: u32) -> u32 = "WaitForSingleObject"
     fn own_path(module: u64, @ptr mut to: [u16], size: u32) -> u32 = "GetModuleFileNameW"
     fn exit_code(process: u64, mut code: u32) -> i32 = "GetExitCodeProcess"
+    fn system_colour(part: i32) -> u32 = "GetSysColor"
 }
 
 /// Windows text: UTF-16, ended by a zero.

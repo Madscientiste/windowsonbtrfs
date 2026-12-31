@@ -1,0 +1,107 @@
+/// The controls that the pages use, as Windows 11 draws them. Sizes are from learn.microsoft.com/windows/apps/design: 4 px
+/// corners on controls, 8 px on menus and dialogs, controls of 32 px, and a card of at least 68 px for a setting.
+namespace manager
+
+@derive(Copy, Eq)
+enum Push { Accent, Standard }
+
+fn button(mut v: ui.View<Msg>, look: Look, key: str, label: str, kind: Push, enabled: bool, wide: bool, move msg: Msg) {
+    let w: ui.Sizing = if wide { .Fill } else { .Hug }
+    let (bg, fg) = match kind {
+        .Accent => (look.accent, look.on_accent)
+        .Standard => (look.control, look.text)
+    }
+    let base = ui.Style {
+        font: ui.Font { align: .Center, ..font(.Body) }, bg: .Some(bg), color: .Some(fg), radius: 4.0
+        border_w: if kind == .Standard { 1.0 } else { 0.0 }, border: .Some(look.edge), pad: ui.Insets.xy(11.0, 5.0)
+    }
+    if !enabled {
+        let _ = move msg
+        let box_st = v.style(ui.Style { bg: .Some(look.line), border_w: 0.0, ..base })
+        v.row(key, ui.Box { w, h: .Fixed(32.0), style: box_st }) { mut v =>
+            v.describe(ui.DISABLED, "")
+            let st = v.style(ui.Style { font: base.font, color: .Some(look.off) })
+            v.text_box("label", label, w, .Hug, st)
+        }
+        return
+    }
+    // The one with the focus gets this colour too.
+    let hover = if kind == .Accent { look.accent.with_alpha(0.9) } else { look.over }
+    let st = v.style(ui.Style { hover_bg: .Some(hover), focus_for: v.scope_id().child(key), ..base })
+    v.button_box(key, label, w, .Fixed(32.0), st, move msg)
+}
+
+/// Windows' switch is 40 by 20 pixels, with its state in words before it.
+fn switch(mut v: ui.View<Msg>, look: Look, key: str, label: str, on: bool, move msg: Msg) {
+    let state = v.style(ui.Style { font: font(.Body), color: .Some(look.text) })
+    v.text("state", if on { "On" } else { "Off" }, state)
+    v.decorative()
+    v.stack(key, ui.Box { w: .Fixed(40.0), h: .Fixed(20.0) }) { mut v =>
+        let hit = v.style(ui.Style {
+            font: ui.Font.sized(0.0, 0u8), radius: 10.0, bg: .Some(if on { look.accent } else { look.card })
+            border_w: 1.0, border: .Some(if on { look.accent } else { look.soft }), focus_for: v.scope_id().child("hit")
+        })
+        v.button_box("hit", label, .Fill, .Fill, hit, move msg)
+        v.describe_switch(on)
+        let pad = v.style(ui.Style { pad: ui.Insets { left: if on { 24.0 } else { 4.0 }, top: 4.0, right: 0.0, bottom: 0.0, specified: true } })
+        v.col("knob", ui.Box { style: pad }) { mut v =>
+            let st = v.style(ui.Style { radius: 6.0, bg: .Some(if on { look.on_accent } else { look.soft }) })
+            v.rect("dot", ui.Box { w: .Fixed(12.0), h: .Fixed(12.0), style: st })
+        }
+        v.decorative()
+    }
+}
+
+fn card_style(mut v: ui.View<Msg>, look: Look) -> ui.StyleId {
+    v.style(ui.Style { bg: .Some(look.card), radius: 4.0, border_w: 1.0, border: .Some(look.line), pad: ui.Insets.xy(16.0, 12.0) })
+}
+
+/// A round sign, such as the green check. The icons of Windows have the circle and the sign apart.
+fn badge(mut v: ui.View<Msg>, key: str, icon: str, size: f32, back: ui.Color, ink: ui.Color) {
+    let st = v.style(ui.Style { bg: .Some(back), radius: size / 2.0 })
+    v.row(key, ui.Box { w: .Fixed(size), h: .Fixed(size), align: .Center, justify: .Center, style: st }) { mut v => symbol(mut v, "icon", icon, size * 0.5, ink) }
+}
+
+@derive(Copy, Eq)
+enum Tone { Warning, Error }
+
+/// A box with an icon and a message, above the page. WinUI calls it an InfoBar.
+fn bar(mut v: ui.View<Msg>, look: Look, key: str, tone: Tone, title: str, text: str, action: Option<(str, Msg)>) {
+    let bg = if tone == .Error { look.bad_back } else { look.warn_back }
+    let st = v.style(ui.Style { bg: .Some(bg), radius: 4.0, border_w: 1.0, border: .Some(look.line), pad: ui.Insets.xy(16.0, 8.0) })
+    v.row(key, ui.Box { gap: 12.0, align: .Center, style: st }) { mut v =>
+        if tone == .Error { badge(mut v, "icon", "xmark", 16.0, look.bad, bg) } else { symbol(mut v, "icon", "exclamationmark.triangle.fill", 16.0, look.warn) }
+        v.col("words", ui.Box { pad: ui.Insets.xy(0.0, 5.0) }) { mut v =>
+            say(mut v, "title", title, .Strong, look.text)
+            v.describe_live_polite()
+            if text != "" { say(mut v, "text", text, .Body, look.text) }
+        }
+        if action is .Some(a) { button(mut v, look, "action", a.0, .Standard, true, false, a.1.clone()) }
+    }
+}
+
+fn in_dialog(name: str) -> ui.Id { ui.key("root").child("dialog").child("center").child("middle").child("panel").child("words").child(name) }
+fn button_of(name: str) -> ui.Id { ui.key("root").child("dialog").child("center").child("middle").child("panel").child("buttons").child(name) }
+
+/// A question in front of the whole window. Escape sends `cancel`. The buttons have a darker strip, as in Windows.
+fn dialog(mut v: ui.View<Msg>, look: Look, move cancel: Msg, words: |mut ui.View<Msg>| -> (), buttons: |mut ui.View<Msg>| -> ()) {
+    let smoke = v.style(ui.Style { overlay: true, blocks_input: true, bg: .Some(ui.Color.from_rgb(0x000000, 0.3)) })
+    v.stack("dialog", ui.Box { h: .Fill, style: smoke }) { mut v =>
+        v.col("center", ui.Box { h: .Fill, justify: .Center }) { mut v =>
+            v.row("middle", ui.Box { justify: .Center }) { mut v =>
+                let st = v.style(ui.Style {
+                    overlay: true, blocks_input: true, bg: .Some(look.popup), radius: 8.0, border_w: 1.0, border: .Some(look.edge)
+                    shadow_blur: 32.0, shadow_dy: 16.0, shadow_alpha: 0.25, clip_children: true
+                })
+                v.col("panel", ui.Box { w: .Fixed(440.0), style: st }) { mut v =>
+                    v.describe_dialog()
+                    v.key(.Escape, ui.Mods {}, move cancel)
+                    let inside = v.style(ui.Style { pad: ui.Insets.all(24.0) })
+                    v.col("words", ui.Box { gap: 12.0, style: inside }) { mut v => words(mut v) }
+                    let strip = v.style(ui.Style { pad: ui.Insets.all(24.0), bg: .Some(look.strip), border_w: 1.0, border: .Some(look.line) })
+                    v.row("buttons", ui.Box { gap: 8.0, style: strip }) { mut v => buttons(mut v) }
+                }
+            }
+        }
+    }
+}
