@@ -9,9 +9,9 @@ partition. Deleting a Windows and loading a driver wait for that program.
 
 **Recover is not.** `stick.exe --demo` shows those pages, and the whole design, with made-up disks.
 
-To put it on a stick, copy `stick.exe`, its two fonts and `start.cmd` to the `wob` folder.
+To put it on a stick, copy `stick.exe`, its two fonts, `start.cmd` and the folder `licences` to the `wob` folder.
 
-- `build.sh OUTDIR` builds `stick.exe` and puts its two fonts beside it.
+- `build.sh OUTDIR` builds `stick.exe`, and puts its two fonts and the licence texts beside it.
 - `stick.exe --check` lists the computer's real disks, for reading only, and times the drawing.
 - `icons.py FOLDER` writes `src/icons.blood` from Microsoft's Fluent System Icons (MIT license).
 
