@@ -27,7 +27,7 @@ cat >"$TMP/docker/docker" <<'SH'
 [ "$1" = run ] || exit 0
 echo built >>"$LAB/builds"
 sleep 0.3
-out="$LAB/cache/cargo/target/x86_64-unknown-linux-gnu/debug"
+out="target/docker/x86_64-unknown-linux-gnu/debug"
 mkdir -p "$out"
 { echo '#!/bin/sh'; echo "echo \${0##*/} $(cat "$SOURCE") in \$PWD: \"\$@\""; } >"$out/wob"
 chmod +x "$out/wob"

@@ -15,7 +15,7 @@ build_wob() {
     # Static, because the Linux in Docker is newer than some computers.
     RUSTFLAGS='-C target-feature=+crt-static -C strip=symbols' "$ROOT/tools/cargo.sh" build --quiet --locked --package wob \
         --target x86_64-unknown-linux-gnu >&2
-    cp "$LAB/cache/cargo/target/x86_64-unknown-linux-gnu/debug/wob" "$program.new"
+    cp "$ROOT/target/docker/x86_64-unknown-linux-gnu/debug/wob" "$program.new"
     mv "$program.new" "$program"
 }
 [ -x "$program" ] || one_at_a_time wob build_wob

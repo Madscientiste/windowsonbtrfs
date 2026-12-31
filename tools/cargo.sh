@@ -21,12 +21,12 @@ D
 }
 one_at_a_time wob-cargo make_image
 
-# Each checkout keeps its own path in there. Cargo would otherwise take the build of another one for its own.
-cache="$LAB/cache/cargo"
-mkdir -p "$cache"/{home,target}
+# All checkouts share the downloads. Each has its own builds, because cargo only compares the dates of the files, and
+# would take the older code of another checkout for this one.
+mkdir -p "$LAB/cache/cargo" target/docker
 git="$(git rev-parse --path-format=absolute --git-common-dir)"
 cpus="$(nproc)"
 [ "$cpus" -le 6 ] || cpus=6
 exec docker run --rm --init --cpus "$cpus" --memory 6g --user "$(id -u):$(id -g)" \
-    -e HOME=/tmp -e CARGO_HOME=/cargo -e CARGO_TARGET_DIR=/target -e RUSTFLAGS="${RUSTFLAGS:-}" \
-    -v "$cache/home:/cargo" -v "$cache/target:/target" -v "$git:$git" -v "$ROOT:$ROOT" -w "$ROOT" "$image" cargo "$@"
+    -e HOME=/tmp -e CARGO_HOME=/cargo -e CARGO_TARGET_DIR="$ROOT/target/docker" -e RUSTFLAGS="${RUSTFLAGS:-}" \
+    -v "$LAB/cache/cargo:/cargo" -v "$git:$git" -v "$ROOT:$ROOT" -w "$ROOT" "$image" cargo "$@"
