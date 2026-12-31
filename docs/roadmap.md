@@ -48,7 +48,7 @@ means that I have not seen it there.
 | Packaged desktop apps, such as Windows Terminal | yes | no | They work in a new installation. On my laptop they don't start yet |
 | Optional features of Windows, such as Telnet | yes | not yet | |
 | Windows Defender finds a virus | yes | not yet | It is slower than on NTFS, see below |
-| Windows Update | yes | not yet | The update of December 2026, KB5143899 |
+| Windows Update | yes | yes | The update of December 2026, KB5143899. My laptop also got 50 driver updates |
 | WSL 2 and Docker Desktop | yes | not yet | Their files are whole after two restarts |
 | Work with too little memory | yes | not yet | Windows works through a long shortage, with its page file on btrfs |
 | Resize `C:` | yes | not yet | With [`wob-resize`](../apps/resize/README.md), not with Windows' own tools |

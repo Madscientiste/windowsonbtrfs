@@ -21,6 +21,13 @@ Windows can't start from btrfs by itself, so the project comes with its own inst
 | <img src="docs/images/boot-menu.png" width="400" alt="The boot menu, with a line for Windows and a line for the snapshots"> | <img src="docs/images/snapshot-list.png" width="400" alt="The list of snapshots, each with its date and its label"> | <img src="docs/images/installer-done.png" width="400" alt="The last page of the installer says that Windows is installed"> |
 | Choose Windows or one of its snapshots | Start Windows as it was on that day | Install Windows from a USB stick |
 
+Other screenshots, from my laptop:
+
+| Everyday use | Windows Update |
+| :---: | :---: |
+| <img src="docs/images/laptop-desktop.png" width="400" alt="The Windows desktop. The properties of drive C: say that its file system is Btrfs, while Intel's Wi-Fi driver installs"> | <img src="docs/images/laptop-updates.png" width="400" alt="The update history says that the update of December 2026 was installed, and lists 50 driver updates"> |
+| `C:` is btrfs, and Intel's Wi-Fi driver installs on it | The update of December 2026 and 50 driver updates |
+
 ## Why I made this
 
 I built this to recover more easily when Windows breaks, and to share storage better with Linux.
@@ -52,25 +59,29 @@ can do. Who knows, we might end up with more control over our devices.
 
 **So far, all the apps I use every day work on my laptop,** such as Chrome, Discord, Voicemeeter and Notepad. Others
 may work just as well, but there are many I haven't tried yet. If one doesn't work for you,
-[tell me](CONTRIBUTING.md#report-a-bug-or-suggest-an-idea).
+[tell me](CONTRIBUTING.md#report-a-bug-or-suggest-an-idea). One kind doesn't start on my laptop yet: Windows Terminal, and
+apps packaged like it.
 
 | State | What |
 | --- | --- |
-| **Works on my laptop** | My everyday apps, installing from a USB stick beside Linux and another Windows, starting from btrfs, Secure Boot with my own keys, reading my Linux disks |
-| **Works in virtual machines** | Snapshots in the boot menu, Windows Update, WSL 2 and Docker Desktop, hibernation, resizing `C:`, one drive that Windows and Linux both write |
-| **Doesn't work yet** | Crash dumps, installing over an old Windows, Windows' own recovery screen, BitLocker, OneDrive. On my laptop, Windows Terminal and apps packaged like it don't start |
+| **Works on my laptop** | My everyday apps, Windows Update, installing from a USB stick beside Linux and another Windows, starting from btrfs, Secure Boot with my own keys, reading my Linux disks |
+| **Works in virtual machines** | Snapshots in the boot menu, WSL 2 and Docker Desktop, hibernation, resizing `C:`, one drive that Windows and Linux both write |
+| **Doesn't work yet** | Crash dumps, installing over an old Windows, Windows' own recovery screen, Windows Terminal on my laptop. I skip BitLocker and OneDrive for now |
 | **Known bugs** | A few rare cases can lose new files, crash Windows, or make `C:` read-only until a restart. [Here they are](docs/roadmap.md#what-doesnt-work-yet) |
-| **Not tested yet** | Games, a yearly Windows upgrade, a power cut on a real disk, and any app that isn't in the [roadmap](docs/roadmap.md#every-day) |
+| **Not tested yet** | Games, a yearly Windows upgrade, a power cut on a real disk, my music programs on the laptop, and many other apps. The [roadmap](docs/roadmap.md#every-day) names the ones I tried |
 
 ### Speed
 
-I compared the same Windows on NTFS and on btrfs, in a virtual machine:
+I compared the same Windows on NTFS and on btrfs, in a virtual machine. The numbers are a rough guide:
 
-- **Faster than NTFS:** copying the `Fonts` folder took 0.2 seconds instead of 1.7. Listing `System32` took half the time.
-- **Slower than NTFS:** creating or reading thousands of small files, writing big files, and small safe writes. A safe
-  write is one where the program waits until the disk has it. Those are about ten times slower.
-- **Better than before:** the driver used to save its whole index after each safe write. Now it only saves what changed.
-- **Next:** faster small writes are planned, together with [my own btrfs core](docs/roadmap.md#what-i-plan).
+- **Faster than NTFS:** copying the `Fonts` folder to the same drive took 0.2 seconds instead of 1.7. Listing `System32`
+  took half the time.
+- **Slower than NTFS:** small safe writes are about ten times slower. A safe write is one where the program waits until
+  the disk has it. Creating or reading thousands of small files is about ten times slower too. Writing a big file is
+  two to three times slower, and Windows starts in 38 seconds instead of 33.
+- **Better than before:** the driver used to save its whole index, the map of all files, after each safe write. Now it
+  only saves what changed. The numbers above already count this.
+- **Next:** faster small writes are planned, after [my own btrfs core](docs/roadmap.md#what-i-plan).
 
 [All the numbers](tests/benchmark/README.md) are on their own page. The [roadmap](docs/roadmap.md) has the full list of
 what works, what I plan, and what I skip and why.
