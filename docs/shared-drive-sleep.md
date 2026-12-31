@@ -55,9 +55,9 @@ flowchart TD
   saves on the drive with its memory, and refuses to write when they differ.
 - **Did it change?** The script freezes the drive before the computer sleeps, and keeps a copy of its superblock, the block
   that every save changes. After waking up, it compares them while the drive is still frozen, so no program can write first.
-- **Windows lost power:** a file that Windows had just saved can be in the drive's log only. The number of saves is then the
+- **Another Linux lost power:** a file that it had just saved can be in the drive's log only. The number of saves is then the
   same, so the kernel sees no change. The script does, and cuts the old memory off: programs get an error until the
-  drive opens again.
+  drive opens again. Our Windows driver always raises that number with its first save.
 - **Which programs?** Those with an open file or their working folder on the drive. A path that looks the same is not enough.
 - **Your session is safe:** the script never closes the desktop, the login shell, or a system service. If one of them uses
   the drive, it closes nothing. The drive stays visible and read-only until they let go of it. The script looks again every

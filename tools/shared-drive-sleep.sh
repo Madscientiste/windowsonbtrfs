@@ -137,7 +137,7 @@ after_sleep() {
     read -ra before <"$STATE.super"
     read -ra now < <(superblock)
     if [ "${before[*]}" != "${now[*]}" ]; then
-        # The kernel makes the drive read-only when the number of saves is another one. A system that lost power can leave
+        # The kernel makes the drive read-only when the number of saves is another one. A Linux that lost power can leave
         # files in the log only, with the same number.
         if [ ${#now[@]} = 0 ] || [ "${before[9]:-}" = "${now[9]}" ]; then
             cut_off "$at" || die "the drive changed, and this Linux can't let go of it. It stays frozen until a restart."
@@ -206,7 +206,7 @@ end_programs() {
         return
     fi
     echo "The drive changed, so the programs that used it are closed: $(names "${pids[@]}")."
-    kill "${pids[@]}"
+    kill "${pids[@]}" 2>/dev/null
     for _ in {1..25}; do
         sleep 0.2
         # Only those of the first list: a program that came later was not checked.
@@ -214,7 +214,7 @@ end_programs() {
         [ ${#pids[@]} != 0 ] || return
     done
     echo "By force, because they did not end: $(names "${pids[@]}")."
-    kill -9 "${pids[@]}"
+    kill -9 "${pids[@]}" 2>/dev/null
 }
 
 # mount_again PATH FOLDER OPTIONS
