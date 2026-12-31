@@ -1,6 +1,7 @@
 // Runs our boot loader's own start of Windows on Linux, up to the point where it needs the real processor.
-// main FOLDER GARBAGE [PLACE]: FOLDER holds Windows/System32 with the registry file and the drivers. GARBAGE is a byte.
+// main FOLDER GARBAGE [PLACE [cut]]: FOLDER holds Windows/System32 with the registry file and the drivers. GARBAGE is a byte.
 // PLACE is where each large block still holds a piece of another kernel, which reads the Secure Boot state at 0x88.
+// With "cut", the firmware's table about the computer is damaged.
 // Each block the loader asks for is separate and full of garbage, so the sanitizers see every wrong access.
 #include <setjmp.h>
 #include <stdio.h>
@@ -75,11 +76,23 @@ static EFI_STATUS EFIAPI get_time(EFI_TIME* now, EFI_TIME_CAPABILITIES*) {
 }
 static EFI_STATUS EFIAPI stall(UINTN) { return EFI_SUCCESS; }
 
+// The firmware's table about the computer, at the very end of its memory.
+alignas(4096) static char smbios_page[4096];
+static const char smbios[] = "\x00\x06\0\0\x01\x01Test1.23\0\0\x7f\x04\x01\0\0"; // the compiler adds the last 0
+static EFI_CONFIGURATION_TABLE smbios_entry(bool cut) {
+    const uint32_t size = sizeof(smbios) - cut;
+    static SMBIOS3_TABLE_HEADER entry = { { '_', 'S', 'M', '3', '_' }, 0, 24, 3, 4, 0, 1, 0, size, (uint64_t)smbios_page + 4096 - size };
+    memcpy(smbios_page + 4096 - size, smbios, size);
+    for (size_t i = 0; i < sizeof(entry); i++)
+        entry.Checksum -= i == 5 ? 0 : ((uint8_t*)&entry)[i];
+    return { SMBIOS3_TABLE_GUID, &entry };
+}
+
 // The laptop's memory, as its Linux shows it.
 static EFI_STATUS EFIAPI memory_map(UINTN* size, EFI_MEMORY_DESCRIPTOR* map, UINTN* key, UINTN* step, UINT32* version) {
     static const UINT64 parts[][2] = {{0x100000, 0x59f9b000}, {0x5a89b000, 0x5c6bf000}, {0x100000000, 0x880000000}};
     UINTN had = *size;
-    *size = sizeof(parts) / sizeof(*parts) * sizeof(*map);
+    *size = (1 + sizeof(parts) / sizeof(*parts)) * sizeof(*map);
     *step = sizeof(*map);
     *key = 1;
     *version = 1;
@@ -88,6 +101,7 @@ static EFI_STATUS EFIAPI memory_map(UINTN* size, EFI_MEMORY_DESCRIPTOR* map, UIN
     memset(map, 0, *size);
     for (auto& part : parts)
         *map++ = {EfiConventionalMemory, 0, part[0], 0, (part[1] - part[0]) / 4096, EFI_MEMORY_WB};
+    *map = { EfiReservedMemoryType, 0, (UINT64)smbios_page, 0, 1, 0 };
     return EFI_SUCCESS;
 }
 
@@ -243,6 +257,10 @@ int main(int argc, char** argv) {
     rt.GetTime = get_time;
     st.BootServices = &bs;
     st.RuntimeServices = &rt;
+    static RSDP_DESCRIPTOR acpi = { .revision = 1, .rsdt_physical_address = 0x111000, .xsdt_physical_address = 0x222000 };
+    EFI_CONFIGURATION_TABLE about[] = { smbios_entry(argc > 4), { ACPI_20_TABLE_GUID, &acpi } };
+    st.ConfigurationTable = about;
+    st.NumberOfTableEntries = 2;
     if (!setjmp(finished))
         test_boot(&st, new_file(argv[1], {}), malloc((size_t)width * height * 4), width, height,
                   34, &reg, &pe);
