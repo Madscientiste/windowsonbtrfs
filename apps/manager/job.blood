@@ -42,6 +42,8 @@ extern service Win {
     fn own_path(module: u64, @ptr mut to: [u16], size: u32) -> u32 = "GetModuleFileNameW"
     fn exit_code(process: u64, mut code: u32) -> i32 = "GetExitCodeProcess"
     fn system_colour(part: i32) -> u32 = "GetSysColor"
+    fn read_setting(root: u64, @ptr key: [u16], @ptr name: [u16], kinds: u32, kind: u64, mut value: u32, mut size: u32) -> i32 = "RegGetValueW"
+    fn save_setting(root: u64, @ptr key: [u16], @ptr name: [u16], kind: u32, mut value: u32, size: u32) -> i32 = "RegSetKeyValueW"
 }
 
 /// Windows text: UTF-16, ended by a zero.

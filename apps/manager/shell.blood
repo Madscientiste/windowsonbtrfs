@@ -8,8 +8,16 @@ const NAME: str = "WoB Manager"
 @derive(Copy, Eq)
 enum Page { Snapshots, Settings }
 
+/// What a menu is about.
+@derive(Copy, Eq)
+enum MenuOf { None, Theme }
+
 @derive(Eq)
-enum Msg { Open(Page), CloseNote, Start, Listen, Follow, Snapshots(SnapshotsMsg), Settings(SettingsMsg) }
+enum Msg {
+    Open(Page), CloseNote, Start, Listen, Follow, Theme(Theme)
+    OpenMenu(MenuOf, ui.Id), MoveInMenu(bool), CloseMenu
+    Snapshots(SnapshotsMsg), Settings(SettingsMsg)
+}
 
 struct App {
     look: Look
@@ -21,6 +29,13 @@ struct App {
     /// What a program did last. Only a screen reader gets it: the page shows it by itself.
     told: str = ""
     job: Job = Job {}
+    menu: MenuOf = .None
+    /// The button that opened the menu, and where it is now.
+    opener: ui.Id = ui.key("root")
+    anchor: ui.Rect = ui.Rect { x: 0.0, y: 0.0, w: 0.0, h: 0.0 }
+    /// Which line of the menu has the focus.
+    line: u64 = 0
+    theme: Theme = .Windows
     snapshots: SnapshotsPage = SnapshotsPage {}
     settings: SettingsPage = SettingsPage {}
 }
@@ -39,14 +54,22 @@ fn App.idle(a: App) -> bool { a.work is .None }
 fn first_read() -> Work { Work { options: "list", doing: "Reading the snapshots...", failed: "We couldn't read the snapshots", quiet: true } }
 
 fn on(mut a: App, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> needs { Win } {
-    if msg == .Listen { a.listen(mut cmds) }
-    if msg == .Follow {
-        // The colours can change while the window is open.
-        a.look = Look.of_windows()
-        cmds.after(std.time.millis(1000), .Follow)
+    match msg {
+        .Listen => a.listen(mut cmds)
+        .Follow => {
+            a.follow()
+            cmds.after(std.time.millis(1000), .Follow)
+        }
+        .Theme(theme) => { theme.save(); a.theme = theme; a.follow() }
+        _ => {}
     }
     if a.act(move msg, mut cmds) { a.start(mut cmds) }
     cmds
+}
+
+/// The colours can change while the window is open.
+fn App.follow(mut a: App) needs { Win } {
+    a.look = Look.of_windows(a.theme)
 }
 
 /// Does what does not need Windows. Gives back true when the program in `work` has to start.
@@ -56,7 +79,26 @@ fn App.act(mut a: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) -> bool {
         .CloseNote => { a.note = .None; .None }
         .Listen => .None
         .Follow => .None
+        .Theme(theme) => { a.theme = theme; a.close_menu(mut cmds); .None }
         .Start => .Some(first_read())
+        .OpenMenu(menu, opener) => {
+            a.menu = menu
+            a.opener = opener
+            a.line = 0
+            let items = a.menu_items()
+            for i in 0..items.len() { if items[i].chosen { a.line = i } }
+            cmds.focus(menu_line(a.line))
+            .None
+        }
+        .MoveInMenu(down) => {
+            let count = a.menu_items().len()
+            if count > 0 {
+                a.line = (a.line + if down { 1 } else { count - 1 }) % count
+                cmds.focus(menu_line(a.line))
+            }
+            .None
+        }
+        .CloseMenu => { a.close_menu(mut cmds); .None }
         .Snapshots(m) => a.snapshots.act(move m, a.idle(), mut cmds)
         .Settings(m) => a.settings.act(move m, a.idle())
     }
@@ -66,6 +108,24 @@ fn App.act(mut a: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) -> bool {
     a.progress = ""
     a.work = move work
     true
+}
+
+/// The focus goes back to the button that opened it.
+priv fn App.close_menu(mut a: App, mut cmds: ui.Cmds<Msg>) {
+    if a.menu != .None { cmds.focus(a.opener) }
+    a.menu = .None
+}
+
+fn App.menu_items(a: App) -> Vec<MenuItem> {
+    let items: Vec<MenuItem> = []
+    match a.menu {
+        .None => {}
+        .Theme => {
+            let all: [Theme; 3] = [.Windows, .Light, .Dark]
+            for t in all { items.push(MenuItem { icon: "", label: t.name(), chosen: t == a.theme, msg: .Theme(t) }) }
+        }
+    }
+    items
 }
 
 fn App.start(mut a: App, mut cmds: ui.Cmds<Msg>) needs { Win } {
@@ -135,6 +195,7 @@ fn draw(a: App, mut v: ui.View<Msg>) {
             }
         }
         a.snapshots.draw_dialog(look, mut v)
+        if a.menu != .None { draw_menu(mut v, look, a.menu_items(), a.anchor) }
     }
 }
 

@@ -27,6 +27,14 @@ fn SettingsPage.draw(p: SettingsPage, a: App, mut v: ui.View<Msg>) {
     let look = a.look
     v.col("cards", ui.Box { gap: 4.0 }) { mut v =>
         let card = card_style(mut v, look)
+        v.row("theme", ui.Box { gap: 16.0, align: .Center, style: card }) { mut v =>
+            symbol(mut v, "icon", "paintpalette", 20.0, look.text)
+            v.col("words", ui.Box {}) { mut v =>
+                say(mut v, "title", "App theme", .Body, look.text)
+                say(mut v, "about", "Contrast themes of Windows always count", .Caption, look.soft)
+            }
+            choice(mut v, look, "choice", "App theme", a.theme.name(), true, .Theme)
+        }
         v.row("daily", ui.Box { gap: 16.0, align: .Center, style: card }) { mut v =>
             symbol(mut v, "icon", "calendar", 20.0, look.text)
             v.col("words", ui.Box {}) { mut v =>

@@ -9,7 +9,7 @@ and shows the JSON lines that they print.
 - **`build.sh OUTDIR`** runs the tests of the window, and builds only that.
 - **`icon.ico`** comes from `icon.svg`: make a picture of each size with `rsvg-convert`, then join them with ImageMagick.
 - **`wob-manager.exe --demo`** shows made-up data and changes nothing. Add `empty`, `copy`, `settings`, `take`, `delete`,
-  `deleting` or `error` to open that page.
+  `deleting` or `error` to open that page, and then `light` or `dark`.
 - **The names** are in one place each: the one that people see is in `shell.blood`, and the one of the file in `build.sh`.
 
 ## The design
@@ -19,7 +19,7 @@ the model.
 
 - **`look.blood`:** the colours and the sizes of text. They follow Windows' theme, accent colour and contrast themes, also
   when these change while the window is open.
-- **`controls.blood`:** the buttons, switches, messages and dialogs.
+- **`controls.blood`:** the buttons, switches, menus, messages and dialogs.
 - **The background:** Windows draws Mica behind the window, where the window itself is clear. Without a graphics card, or
   with transparency off, Windows draws one colour.
 - **No message after a success:** the page shows the change. A screen reader still says it. An error stays in a bar until

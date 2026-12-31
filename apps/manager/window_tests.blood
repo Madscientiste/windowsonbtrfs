@@ -87,6 +87,26 @@ test "a second change waits for the first one" {
     assert second.options == "take -- \"Before\""
 }
 
+test "the arrows go through a menu, and closing it gives the focus back" {
+    let a = App.demo(Look.new(false, 0x005fb8), "settings")
+    let w = ui.Scene.open<Msg>(1024, 1040.0, 700.0)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(a, mut sh, ui.OutlineText {}, draw)
+    let theme = page("settings").child("cards").child("theme").child("choice").child("hit")
+    w.input_with(mut a, .Activate(theme), draw, click)
+    let _ = w.step_with(a, mut sh, ui.OutlineText {}, draw)
+    assert a.line == 0 && w.focused() == menu_line(0)
+    let cmds = ui.Cmds.new<Msg>()
+    let _ = a.act(.MoveInMenu(false), mut cmds)
+    assert a.line == 2
+    let _ = a.act(.MoveInMenu(true), mut cmds)
+    assert a.line == 0
+    w.input_with(mut a, .Activate(menu_line(2)), draw, click)
+    assert a.theme == .Dark && a.menu == .None
+    let _ = w.step_with(a, mut sh, ui.OutlineText {}, draw)
+    assert w.focused() == theme
+}
+
 test "a page is centred, never wider than 1000, and shows only icons beside it in a narrow window" {
     let a = App.demo(Look.new(false, 0x005fb8), "list")
     let sh = ui.FakeShell {}

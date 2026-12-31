@@ -161,6 +161,11 @@ try {
         Check 'the settings are saved' ($settings.daily -and $settings.keep -eq 8)
         Tool settings --daily off | Out-Null
         Shot 'settings'
+        Click 'App theme, *'
+        Press '{UP}{ENTER}'
+        Start-Sleep 2
+        Check 'the theme is saved' ((Get-ItemProperty HKCU:\Software\WindowsOnBtrfs).Theme -eq 2)
+        Shot 'dark'
         Click 'Snapshots'
         Check 'the navigation goes back to the snapshots' ((Find 'Take a snapshot').Count -eq 1)
         Tool take 'To start' | Out-Null
