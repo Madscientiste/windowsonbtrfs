@@ -23,9 +23,9 @@ pub fn run(project: &Project, ui: &dyn Ui) -> Result<bool> {
         message: &message,
     });
     let next = if failed == 0 {
-        "cargo wob test --layer quick"
+        "tools/wob test --layer quick"
     } else {
-        "cargo wob setup"
+        "tools/wob setup"
     };
     ui.emit(&Event::Hint { text: next });
     Ok(failed == 0)

@@ -1,6 +1,6 @@
 # Tests
 
-Each folder is one test. `cargo wob test` lists them, and `cargo wob test NAME` runs one. A test works on
+Each folder is one test. `tools/wob test` lists them, and `tools/wob test NAME` runs one. A test works on
 a throwaway copy of a VM, so nothing it breaks stays broken.
 
 A test has three parts:
@@ -17,14 +17,14 @@ passes one day, the test fails too, so the list stays true.
 For a quick try, no test is needed. This runs one line in a throwaway Windows and prints the answer:
 
 ```sh
-cargo wob try -c 'Get-Volume -DriveLetter C'
+tools/wob try -c 'Get-Volume -DriveLetter C'
 ```
 
 Ideas for faster and smaller tests are on [their own page](planned-tools.md).
 
 ## The layers
 
-`cargo wob test --layer NAME` runs all the tests of a layer, one after the other. With `--jobs 3`,
+`tools/wob test --layer NAME` runs all the tests of a layer, one after the other. With `--jobs 3`,
 up to 3 run side by side.
 
 `--changed` runs only the tests that your changes can break. When a new test or a new source file arrives, give it a line
@@ -74,8 +74,8 @@ A test that starts Windows more than once, or that checks the disk from Linux, k
 ## Several tests in one Windows
 
 ```sh
-cargo wob test same-name new-nodes link-list --together
-cargo wob prove same-name new-nodes --together
+tools/wob test same-name new-nodes link-list --together
+tools/wob prove same-name new-nodes --together
 ```
 
 Only a test in one file can do this. Windows starts once and runs them one after the other, in your order. A test with

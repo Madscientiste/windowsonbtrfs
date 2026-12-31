@@ -433,7 +433,7 @@ echo 'FAIL: real reason'; exit 1"#;
     let (code, text) = repo.wob(&["test", "lost"]);
     assert_eq!(code, Some(2), "{text}");
     assert!(
-        text.contains("FAIL: real reason") && text.contains("again: cargo wob test lost"),
+        text.contains("FAIL: real reason") && text.contains("again: tools/wob test lost"),
         "{text}"
     );
     for e in fs::read_dir(repo.path().join(".lab/runs")).unwrap() {
@@ -443,7 +443,7 @@ echo 'FAIL: real reason'; exit 1"#;
     let (code, text) = repo.wob(&["test", "fix", "--", "two words", "$(x)"]);
     assert_eq!(code, Some(1), "{text}");
     assert!(
-        text.contains("again: cargo wob test fix -- 'two words' '$(x)'"),
+        text.contains("again: tools/wob test fix -- 'two words' '$(x)'"),
         "{text}"
     );
 }
@@ -474,7 +474,7 @@ fn tty_shows_output_without_stderr_and_falls_back_on_dumb_term() {
         live.contains("test col") && live.contains("                    0s"),
         "{live:?}"
     );
-    assert!(live.contains(&format!("cargo wob {args}")), "{live:?}");
+    assert!(live.contains(&format!("tools/wob {args}")), "{live:?}");
     let dumb = run("dumb", "test col");
     assert!(dumb.contains("test col: started (log:") && dumb.contains("FAIL: bad"));
     assert!(!dumb.contains('\x1b') && !dumb.contains('\x07'), "{dumb:?}");
