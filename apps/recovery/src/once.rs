@@ -17,8 +17,12 @@ pub fn choice(disk: &[u8; 16], snapshot: u64) -> [u8; 32] {
 pub struct Loader {
     /// Its commit and the date.
     pub build: String,
-    pub can_start_once: bool,
+    /// One bit for each thing that a boot loader learned after the first ones.
+    pub can: u32,
 }
+
+/// It starts a snapshot once, without a choice in its menu.
+pub const START_ONCE: u32 = 1;
 
 impl Loader {
     /// `loader_mark`: the version, what it can do, and the text of its build.
@@ -28,9 +32,10 @@ impl Loader {
         let good = mark.len() == 64
             && number(0)? == 1
             && build.iter().all(|b| b.is_ascii_graphic() || *b == b' ');
+        let can = number(4)?;
         good.then(|| Self {
             build: String::from_utf8_lossy(build).into_owned(),
-            can_start_once: number(4).is_some_and(|can| can & 1 != 0),
+            can,
         })
     }
 }
@@ -68,9 +73,9 @@ mod tests {
         mark[4] = 1;
         mark[8..26].copy_from_slice(b"1234567 2026-12-31");
         let loader = Loader::read(&mark).unwrap();
-        assert!(loader.can_start_once && loader.build == "1234567 2026-12-31");
+        assert!(loader.can & START_ONCE != 0 && loader.build == "1234567 2026-12-31");
         mark[4] = 2;
-        assert!(!Loader::read(&mark).unwrap().can_start_once);
+        assert_eq!(Loader::read(&mark).unwrap().can, 2);
         assert_eq!(Loader::read(&mark[..63]), None);
         assert_eq!(Loader::read(&[]), None);
         mark[9] = b'\n';
