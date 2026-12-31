@@ -103,7 +103,7 @@ static const uint8_t* find_fadt() {
     if (!stays_in_memory(list, 36) || memcmp(xsdt, "XSDT", 4))
         return nullptr;
     memcpy(&length, xsdt + 4, sizeof(length));
-    if (!stays_in_memory(list, length) || byte_sum(xsdt, length))
+    if (length > 0x10000 || !stays_in_memory(list, length) || byte_sum(xsdt, length)) // 64 KB holds 8000 tables
         return nullptr;
 
     for (size_t at = 36; at + sizeof(table) <= length; at += sizeof(table)) {
