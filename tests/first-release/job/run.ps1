@@ -28,6 +28,7 @@ function First {
     Wait-For 'The first version with updates.' | Out-Null
     Shot 'update'
     Check 'the old boot loader runs' (!(New-Loader))
+    Say "Windows knows about Secure Boot: $(Test-Path HKLM:\SYSTEM\CurrentControlSet\Control\SecureBoot\State)"
     Click 'Import key'
     Wait-For 'Version 1.0.0 is not in use completely' 120 | Out-Null
     Click 'Install'

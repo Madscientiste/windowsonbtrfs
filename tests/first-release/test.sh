@@ -6,6 +6,8 @@
 # Passes when the setup file and the buttons bring the new boot loader and driver, they take a snapshot and hibernate,
 # and the snapshot from before the update runs the old driver, which gets the same offer again.
 # Usage: tests/first-release/test.sh VM      (with the driver and the boot loader that people have now, from tools/lab/secure-boot.sh)
+# OLD_LOADER=NAME first gives it the boot loader that was built with BUILD=NAME. With one from before 0.2.0, Windows doesn't
+# know that Secure Boot is on.
 # Needs tools/lab/btrfs-progs/build.sh once.
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -22,6 +24,7 @@ PC="$LAB/vms/$VM-with-key"
 mkdir "$PC"
 trap 'rm -rf "$TMP" "$PC" "$RUN/linux.img" "$RUN/linux"' EXIT
 pc_with_key "$VM" "$VM-with-key" "$RUN"
+[ -z "${OLD_LOADER:-}" ] || BUILD="$OLD_LOADER" "$ROOT/tools/lab/update-bootloader.sh" "$VM-with-key"
 export EXTRA_DISK="$RUN/linux.img"
 cp "$HERE/job/run.ps1" "$HERE/../update/job/server.ps1" "$HERE/../snapshot-attack/job/tool.ps1" "$HERE/../manager/job/window.ps1" \
     "$RUN/job/"
