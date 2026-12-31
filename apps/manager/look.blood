@@ -155,3 +155,27 @@ fn bar(mut v: ui.View<Msg>, look: Look, key: str, tone: Tone, warn: bool, title:
 fn card_style(mut v: ui.View<Msg>, look: Look) -> ui.StyleId {
     v.style(ui.Style { bg: .Some(look.card), radius: 4.0, border_w: 1.0, border: .Some(look.line), pad: ui.Insets.xy(16.0, 12.0) })
 }
+
+/// A question in front of the whole window. Escape sends `cancel`.
+fn dialog(mut v: ui.View<Msg>, look: Look, move cancel: Msg, words: |mut ui.View<Msg>| -> ()) {
+    let smoke = v.style(ui.Style { overlay: true, blocks_input: true, bg: .Some(ui.Color.from_rgb(0x000000, 0.3)) })
+    v.stack("dialog", ui.Box { h: .Fill, style: smoke }) { mut v =>
+        v.col("center", ui.Box.fill()) { mut v =>
+            v.spacer("top", .Fixed(0.0), .Fill)
+            v.row("middle", ui.Box {}) { mut v =>
+                v.spacer("left", .Fill, .Fixed(0.0))
+                let st = v.style(ui.Style {
+                    overlay: true, blocks_input: true, bg: .Some(look.dialog), radius: 8.0, border_w: 1.0, border: .Some(look.edge)
+                    pad: ui.Insets.all(24.0), shadow_blur: 32.0, shadow_dy: 16.0, shadow_alpha: 0.25
+                })
+                v.col("panel", ui.Box { w: .Fixed(440.0), gap: 12.0, style: st }) { mut v =>
+                    v.describe_dialog()
+                    v.key(.Escape, ui.Mods {}, move cancel)
+                    words(mut v)
+                }
+                v.spacer("right", .Fill, .Fixed(0.0))
+            }
+            v.spacer("bottom", .Fixed(0.0), .Fill)
+        }
+    }
+}
