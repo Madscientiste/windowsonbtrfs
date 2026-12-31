@@ -7,7 +7,7 @@ pub const SCRIPTS: &[(&str, &str)] = &[
         // For a test with a `test.ps1`, `says.txt` has what it sends. The word STOP ends Windows, and LOSE loses a line.
         r#"mkdir -p "$RUN_DIR/out"; touch "$RUN_DIR/disk.qcow2"
 [ -f "$3/plan.txt" ] || cp "$3/results.txt" "$RUN_DIR/out/"
-n=0
+n=0; echo "limit $RUN_TIMEOUT" >>"$RUN_DIR/serial.log"
 while read -r name _; do
     while read -r line; do
         [ "$line" != STOP ] || { echo "error: Windows crashed"; exit 1; }
@@ -22,7 +22,10 @@ done < <(cat "$3/plan.txt" 2>/dev/null)"#,
 #[test]
 fn a_test_in_one_file_must_reach_its_end() {
     let repository = Repository::new();
-    repository.write("tests/a/test.toml", "summary = 'x'\nlayer = 'features'\n");
+    repository.write(
+        "tests/a/test.toml",
+        "summary = 'x'\nlayer = 'features'\nseconds = 20\n",
+    );
     repository.write("tests/a/test.ps1", "");
     for (says, code, told) in [
         ("START A\nPASS one\nEND A 1 0\nDONE\n", 0, "PASS one"),
@@ -45,6 +48,24 @@ fn a_test_in_one_file_must_reach_its_end() {
         let timeline = fs::read_to_string(run.join("timeline.jsonl")).unwrap();
         assert!(timeline.contains("tests: a"), "{timeline}");
         assert!(timeline.contains(told), "{timeline}");
+        assert!(timeline.contains("limit 620s"), "{timeline}");
         assert!(!run.join("vm/disk.qcow2").exists());
+    }
+}
+
+#[test]
+fn prove_says_why_a_test_in_one_file_is_unclear() {
+    let repository = Repository::new();
+    repository.write("tests/a/test.toml", "summary = 'x'\nlayer = 'features'\n");
+    repository.write("tests/a/test.ps1", "");
+    repository.write("tests/a/says.txt", "START A\nEND A 0 0\nDONE\n");
+    repository.write("system/driver/driver.c", "good\n");
+    let (code, text) = repository.wob(&["prove", "a"]);
+    assert_eq!(code, Some(1), "{text}");
+    assert!(text.contains("a: unclear: it checked nothing"), "{text}");
+    for command in ["test", "prove"] {
+        let (code, text) = repository.wob(&[command, "a", "--", "7", "9"]);
+        assert_eq!(code, Some(2), "{text}");
+        assert!(text.contains("a takes one number after --"), "{text}");
     }
 }

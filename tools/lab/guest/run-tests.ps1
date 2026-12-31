@@ -27,9 +27,10 @@ if (Test-Path "$Out\driver.txt") { Say '-' "NOTE driver $(Get-Content "$Out\driv
 $plan = @(Get-Content "$job\plan.txt" | ForEach-Object { , ($_ -split ' ') })
 foreach ($test in $plan) {
     $name = $test[0]
-    $text = Get-Content -Raw "$job\$name\test.ps1"
+    $code = [Management.Automation.Language.Parser]::ParseInput((Get-Content -Raw "$job\$name\test.ps1"), [ref]$null, [ref]$null)
+    $functions = $code.FindAll({ $args[0] -is [Management.Automation.Language.FunctionDefinitionAst] }, $true).Name
     foreach ($part in 'Change', 'Check', 'Clean') {
-        if ($text -match "(?m)^function $part\b") { Start-Part $name $part $test[1] }
+        if ($functions -contains $part) { Start-Part $name $part $test[1] }
     }
     Say $name 'DONE'
 }
