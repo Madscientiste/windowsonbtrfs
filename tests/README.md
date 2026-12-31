@@ -267,7 +267,8 @@ A run before a release still gives each test its own Windows.
   snapshot in the boot menu. The old state must be back.
 - **`snapshot-manager/test.sh VM`:** takes, lists and deletes snapshots with `wob-snapshot.exe`, and keeps one that was
   started. It moves the clock through eight days: the daily run must delete the oldest daily one, and nothing else.
-- **`manager/test.sh VM`:** does the same in WoB Manager, by its controls and by keyboard.
+- **`manager/test.sh VM`:** installs, repairs and removes WoB Manager with its setup file. Then it does the same as
+  `snapshot-manager` in the window, by its controls and by keyboard.
   The window must answer within a second during a deletion.
 - **`snapshot-attack/test.sh VM`:** a normal user plants links and own subvolumes in the folder of the snapshots. The
   snapshot program, which has all rights, must change nothing outside a snapshot.

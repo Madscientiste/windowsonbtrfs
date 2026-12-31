@@ -1,0 +1,19 @@
+[package]
+name = "wob-setup"
+version = "0.1.0"
+edition = "2024"
+description = "Puts WoB Manager on a Windows on btrfs, and removes it again"
+license = "LGPL-3.0-or-later"
+publish = false
+
+[target.'cfg(windows)'.dependencies]
+anyhow = "1"
+windows = { version = "0.62", features = [
+    "Win32_Security",
+    "Win32_Storage_FileSystem",
+    "Win32_System_Com",
+    "Win32_System_Registry",
+    "Win32_System_SystemInformation",
+    "Win32_UI_Shell",
+    "Win32_UI_WindowsAndMessaging",
+] }

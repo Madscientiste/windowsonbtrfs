@@ -10,6 +10,8 @@ $children = [Windows.Automation.TreeScope]::Descendants
 function Say($text) { $text | Out-File -Append -Encoding ascii "$Out\results.txt" }
 function Check($what, $ok) { Say "$(if ($ok) { 'ok' } else { 'FAIL' }): $what" }
 function Tool { @(& "$folder\wob-snapshot.exe" --json @args)[-1] | ConvertFrom-Json }
+# Gives back how it ended.
+function Setup($exe) { (Start-Process $exe (@('--quiet') + $args) -Wait -PassThru).ExitCode }
 function Labels { @((Tool list).snapshots | ForEach-Object label) }
 
 # The controls whose name is like this, that can be used now.
@@ -43,7 +45,7 @@ function Shot($name) {
     $b.Save("$Out\$name.png")
 }
 function Open-Window {
-    $exe = Get-ChildItem "$folder\*.exe" | Where-Object Name -NE 'wob-snapshot.exe'
+    $exe = Get-ChildItem "$folder\*.exe" | Where-Object Name -NotIn 'wob-snapshot.exe', 'wob-setup.exe'
     $script:program = Start-Process $exe.FullName -PassThru
     foreach ($i in 1..60) {
         Start-Sleep -Milliseconds 500
@@ -58,7 +60,10 @@ function Open-Window {
 try {
     if (!(Test-Path "$job\first.txt")) {
         'x' | Set-Content "$job\first.txt"
-        & "$job\files\setup.ps1"
+        # A program looks for its libraries beside itself first, and anybody can put a file in the folder of downloads.
+        $setup = "$job\WoB-Manager-Setup.exe"
+        foreach ($name in Get-Content "$job\libraries.txt") { 'not a DLL' | Set-Content "$job\$name" }
+        Check 'the setup works beside libraries of somebody else' ((Setup $setup) -eq 0)
         Check 'the setup turns the daily snapshots on' (Tool settings).daily
         $link = (New-Object -ComObject WScript.Shell).CreateShortcut('C:\ProgramData\Microsoft\Windows\Start Menu\Programs\WoB Manager.lnk')
         Check 'the line in the Start menu opens the window' (Test-Path $link.TargetPath)
@@ -68,10 +73,28 @@ try {
             Check "only administrators can change $at" (!((icacls $at) -match '(Users|Everyone):.*[MFW]'))
         }
         Tool settings --daily off | Out-Null
-        'old' | Set-Content "$folder\setup.ps1"
-        & "$job\files\setup.ps1"
-        $same = (Get-FileHash "$folder\setup.ps1").Hash -eq (Get-FileHash "$job\files\setup.ps1").Hash
+        $whole = (Get-FileHash "$folder\licences\README.md").Hash
+        'old' | Set-Content "$folder\licences\README.md"
+        Setup $setup | Out-Null
+        $same = (Get-FileHash "$folder\licences\README.md").Hash -eq $whole
         Check 'the setup again brings new files and leaves the settings' ($same -and !(Tool settings).daily)
+        Check 'no half file is left' (!(Get-ChildItem $folder -Recurse -Filter *.new))
+
+        $app = Get-ItemProperty HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\WindowsOnBtrfsManager
+        Check 'Windows lists it as an installed app' ($app.DisplayName -eq 'WoB Manager' -and $app.UninstallString -eq "`"$folder\wob-setup.exe`" --remove")
+        Check 'the list has its version' ($app.DisplayVersion -eq '1.0.0')
+        Set-ItemProperty $app.PSPath DisplayVersion '1.0.1'
+        Check 'an older setup changes nothing' ((Setup $setup) -eq 1)
+        Tool settings --daily on | Out-Null
+        Tool take 'Stays' | Out-Null
+        Check 'removing it works' ((Setup "$folder\wob-setup.exe" --remove) -eq 0)
+        $left = @($folder, $link.FullName, $app.PSPath, 'HKLM:\SOFTWARE\WindowsOnBtrfs') | Where-Object { Test-Path $_ }
+        $task = Get-ScheduledTask 'Windows on btrfs daily snapshot' -ErrorAction SilentlyContinue
+        Check "nothing of it is left: $left $task" (!$left -and !$task)
+        Check 'the snapshots stay' ([bool](Get-ChildItem C:\Snapshots -Filter '* Stays'))
+        Check 'the setup works after that' ((Setup $setup) -eq 0 -and (Tool settings).daily)
+        Tool settings --daily off | Out-Null
+        Tool delete ((Tool list).snapshots | Where-Object label -EQ 'Stays').id | Out-Null
         # The window must take this one from System32, or it does not start.
         'not a DLL' | Set-Content "$folder\dxgi.dll"
         Open-Window

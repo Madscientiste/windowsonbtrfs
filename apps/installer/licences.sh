@@ -14,7 +14,7 @@ cp "$ROOT/LICENSES/README.md" "$ROOT/LICENSES/GPL-3.0.txt" "$OUT/"
 use_blood "$LAB/cache"
 for text in LICENSE THIRD-PARTY-NOTICES.md UNICODE-LICENSE.txt; do cp "$BLOOD_DIR/$text" "$OUT/blood-$text"; done
 
-packages=(-p wob-snapshot)
+packages=(-p wob-snapshot -p wob-setup)
 if [ "${2:-}" != programs ]; then
     packages+=(-p wob-install)
     # The comment at the top of a file, for code that has its licence only there.

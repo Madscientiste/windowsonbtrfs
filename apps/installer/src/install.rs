@@ -24,7 +24,7 @@ const BOOT: &str = "S:";
 const WINDOWS: &str = "W:";
 const LOG: &str = r"X:\wob-install.log";
 const NAME: &str = "Windows on btrfs";
-/// The folder of WoB Manager on the new C:. Its setup.ps1 has this path too.
+/// The folder of WoB Manager on the new C:. apps/setup has this path too.
 const PROGRAMS: &str = r"Program Files\Windows on btrfs";
 /// Where a registry file of the new Windows is while we change it.
 const HIVE: &str = r"HKLM\WOB";
@@ -98,7 +98,7 @@ impl Job<'_> {
         for file in [
             self.files.join(r"driver\btrfs.sys"),
             self.files.join(r"system32\ubtrfs.dll"),
-            self.files.join(r"programs\setup.ps1"),
+            self.files.join(r"programs\wob-setup.exe"),
             self.files.join(r"programs\wob-manager.exe"),
             self.files.join(r"programs\wob-snapshot.exe"),
             loader.join("quibble.efi"),
@@ -206,7 +206,7 @@ impl Job<'_> {
             writeln!(self.log, "WoB Manager is missing: {error:#}").ok();
             // Half of it would look as if it works.
             fs::remove_dir_all(format!(r"{WINDOWS}\{PROGRAMS}")).ok();
-            "Windows works, but WoB Manager is missing: a file could not be copied. The file wob-install.log on the stick says why."
+            "Windows works, but WoB Manager is missing. The file wob-install.log on the stick says why."
         });
         let answers = self.file("unattend.xml");
         if answers.is_file() {
@@ -350,7 +350,7 @@ impl Job<'_> {
 
     /// The first person who signs in gets the files of Linux's first user, and Linux gets theirs. Their account does
     /// not exist yet, so Windows does this at that first sign-in. Only a running Windows can make a scheduled task, so
-    /// the setup of WoB Manager runs then too.
+    /// the setup of WoB Manager runs then too. The "!" keeps its line until it is done, also through a power cut.
     fn prepare_first_sign_in(&mut self, system32: &str) -> Result<()> {
         let key = format!(r"{HIVE}\Microsoft\Windows\CurrentVersion\RunOnce");
         let command = format!(
@@ -358,14 +358,12 @@ impl Job<'_> {
              HKLM:\\SYSTEM\\CurrentControlSet\\Services\\btrfs\\Mappings \
              ([Security.Principal.WindowsIdentity]::GetCurrent().User.Value) {FIRST_LINUX_USER} -Type DWord"
         );
-        let setup = format!(
-            "powershell.exe -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File \"C:\\{PROGRAMS}\\setup.ps1\""
-        );
+        let setup = format!("\"C:\\{PROGRAMS}\\wob-setup.exe\" --register");
         self.set_values(
             &format!(r"{system32}\config\SOFTWARE"),
             &[
                 (&key, "WindowsOnBtrfsAccount", "REG_SZ", &command),
-                (&key, "WindowsOnBtrfsManager", "REG_SZ", &setup),
+                (&key, "!WindowsOnBtrfsManager", "REG_SZ", &setup),
             ],
         )
     }
