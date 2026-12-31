@@ -255,7 +255,7 @@ fn run_group(
         }
         let (outcome, log) = run_test(project, ui, test, side, same)?;
         Ok(match (answer, outcome) {
-            (Answer::Failed(why), Outcome::Passed) => {
+            (Answer::Failed(why) | Answer::Unclear(why), Outcome::Passed) => {
                 let why = format!("it only fails beside other tests: {why}");
                 (Outcome::Unclear(why), record.log())
             }
