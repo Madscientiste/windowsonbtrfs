@@ -26,9 +26,8 @@ RUN_DIR="$RUN/vm" "$ROOT/tools/lab/vm.sh" run "$VM" "$RUN/job" >"$RUN/vm.log" 2>
 serial >"$RUN/first.txt" # the second run starts a new serial log
 grep -aq '^STORE done' "$RUN/first.txt" || die "FAIL: the first run did not finish"
 
-mdel -i "$RUN/vm/job.img@@1M" ::/job/done # or Windows skips the job
 echo check | mcopy -o -i "$RUN/vm/job.img@@1M" - ::/job/check.txt
-"$ROOT/tools/lab/vm.sh" again "$RUN/vm" >>"$RUN/vm.log" 2>&1 || die "FAIL: the second run broke, see $RUN/vm.log"
+NEW_JOB=1 "$ROOT/tools/lab/vm.sh" again "$RUN/vm" >>"$RUN/vm.log" 2>&1 || die "FAIL: the second run broke, see $RUN/vm.log"
 serial | grep -aq '^STORE done' || die "FAIL: the second run did not finish"
 
 { cat "$RUN/first.txt"; serial; } | grep -a '^STORE \(PASS\|FAIL\|NOTE\)' | tee "$RUN/results.txt"

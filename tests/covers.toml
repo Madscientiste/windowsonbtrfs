@@ -204,6 +204,7 @@ files = [
 ]
 "tests/transactions/" = ["transactions-cut"]
 "tools/check/push.py" = ["before-push"]
+"tools/lab/files.sh" = ["lab-files"]
 # Only a try uses it. Try it by hand: no test starts a try.
 "tools/lab/guest/try.ps1" = ["unit"]
 "tools/lab/lose-writes.py" = ["boot-log-disk", "hard-cut"]
