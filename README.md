@@ -33,7 +33,8 @@ it only sends what changed.
 
 I also want both systems to work better together. I still use Ableton, Traktor, and FL Studio, and not having them
 on Linux is a pain. Running Windows on btrfs is a first step toward making that split easier. Linux can already
-read that disk, and Windows now shows Linux's btrfs disks too, read-only for now.
+read that disk, and Windows now shows Linux's btrfs disks too. They are read-only by default. I'm working on [a drive that
+both systems can read and write](docs/features/shared-drive.md), and it already works in virtual machines.
 
 ### Bigger ideas
 
@@ -47,18 +48,32 @@ There are limits, of course. Most companies will not take on the extra work to s
 support could change a lot. Still, I believe both can coexist. We need to try crazy things and push what software
 can do. Who knows, we might end up with more control over our devices.
 
-## What works today
+## What works, and what doesn't
+
+**So far, all the apps I use every day work on my laptop,** such as Chrome, Discord, Voicemeeter and Notepad. Others
+may work just as well, but there are many I haven't tried yet. If one doesn't work for you,
+[tell me](CONTRIBUTING.md#report-a-bug-or-suggest-an-idea).
 
 | State | What |
 | --- | --- |
-| **Works on my laptop** | Installing from a USB stick beside Linux and another Windows, starting from btrfs, Secure Boot with my own keys, programs such as Chrome, Discord and Notepad, reading my Linux disks |
+| **Works on my laptop** | My everyday apps, installing from a USB stick beside Linux and another Windows, starting from btrfs, Secure Boot with my own keys, reading my Linux disks |
 | **Works in virtual machines** | Snapshots in the boot menu, Windows Update, WSL 2 and Docker Desktop, hibernation, resizing `C:`, one drive that Windows and Linux both write |
+| **Doesn't work yet** | Crash dumps, installing over an old Windows, Windows' own recovery screen, BitLocker, OneDrive. On my laptop, Windows Terminal and apps packaged like it don't start |
 | **Known bugs** | A few rare cases can lose new files, crash Windows, or make `C:` read-only until a restart. [Here they are](docs/roadmap.md#what-doesnt-work-yet) |
-| **Doesn't work yet** | Crash dumps, installing over an old Windows, Windows' own recovery screen |
-| **Not tested yet** | Games, a yearly Windows upgrade, a power cut on a real disk |
+| **Not tested yet** | Games, a yearly Windows upgrade, a power cut on a real disk, and any app that isn't in the [roadmap](docs/roadmap.md#every-day) |
 
-Small safe writes are about ten times slower than on NTFS. The [roadmap](docs/roadmap.md) has the full list, with the
-known bugs, what I plan, and what I skip and why.
+### Speed
+
+I compared the same Windows on NTFS and on btrfs, in a virtual machine:
+
+- **Faster than NTFS:** copying the `Fonts` folder took 0.2 seconds instead of 1.7. Listing `System32` took half the time.
+- **Slower than NTFS:** creating or reading thousands of small files, writing big files, and small safe writes. A safe
+  write is one where the program waits until the disk has it. Those are about ten times slower.
+- **Better than before:** the driver used to save its whole index after each safe write. Now it only saves what changed.
+- **Next:** faster small writes are planned, together with [my own btrfs core](docs/roadmap.md#what-i-plan).
+
+[All the numbers](tests/benchmark/README.md) are on their own page. The [roadmap](docs/roadmap.md) has the full list of
+what works, what I plan, and what I skip and why.
 
 ## How it works
 

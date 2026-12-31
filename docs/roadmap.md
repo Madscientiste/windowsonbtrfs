@@ -42,7 +42,7 @@ means that I have not seen it there.
 
 | Feature | VM | Laptop | Good to know |
 | --- | --- | --- | --- |
-| Programs | Chrome, VS Code, VLC, FL Studio | Edge, Chrome, Discord, T3 Code | |
+| Programs | Chrome, VS Code, VLC, FL Studio | Edge, Chrome, Discord, Voicemeeter, T3 Code | All the apps I use every day work so far. Many others are not tested |
 | Search in the taskbar | yes | yes | |
 | Notepad, Calculator and the Store | yes | Notepad | |
 | Packaged desktop apps, such as Windows Terminal | yes | no | They work in a new installation. On my laptop they don't start yet |
@@ -105,7 +105,8 @@ means that I have not seen it there.
 - **Files that were open during hibernation:** if Linux changed one, open it again. A program that maps such a file
   into its memory after waking up can still see old parts of it.
 
-**Speed:** small safe writes are about ten times slower than on NTFS. [The numbers](../tests/benchmark/README.md).
+**Speed:** small safe writes are about ten times slower than on NTFS. Big writes and thousands of small files are slower
+too. Copying a folder and listing one were faster. [The numbers](../tests/benchmark/README.md).
 
 ## What I plan
 
