@@ -3,7 +3,7 @@
 param([Parameter(Mandatory)][string]$Old, [Parameter(Mandatory)][string]$New)
 $ErrorActionPreference = 'Stop'
 $a, $b = $Old, $New | ForEach-Object { Get-Content -Raw -LiteralPath $_ -Encoding UTF8 | ConvertFrom-Json }
-$line = '{0,-26} {1,-26} {2,-26} {3}'
+$line = '{0,-34} {1,-26} {2,-26} {3}'
 $line -f '', 'OLD', 'NEW', ''
 foreach ($what in 'system', 'date', 'windows', 'plugged_in', 'memory_integrity') { ($line -f $what, $a.$what, $b.$what, '').TrimEnd() }
 ''

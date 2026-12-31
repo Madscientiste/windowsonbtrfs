@@ -18,6 +18,24 @@ $report=[ordered]@{
  results=[ordered]@{}
 }
 $results=$report.results
+# Reads a file past the memory of Windows. That needs a buffer at a round address, which .NET doesn't promise.
+Add-Type @'
+using System; using System.ComponentModel; using System.IO; using System.Runtime.InteropServices; using Microsoft.Win32.SafeHandles;
+public static class DiskRead {
+ [DllImport("kernel32",SetLastError=true,CharSet=CharSet.Unicode)] static extern SafeFileHandle CreateFile(string name,uint access,uint share,IntPtr security,uint how,uint flags,IntPtr template);
+ [DllImport("kernel32",SetLastError=true)] static extern bool ReadFile(SafeFileHandle file,IntPtr buffer,int length,out int got,IntPtr overlapped);
+ [DllImport("kernel32")] static extern IntPtr VirtualAlloc(IntPtr address,IntPtr size,uint type,uint protect);
+ static readonly IntPtr buffer=VirtualAlloc(IntPtr.Zero,(IntPtr)1048576,0x3000,4);
+ public static long All(string name) {
+  long all=0; int got;
+  using(var file=CreateFile(name,0x80000000,1,IntPtr.Zero,3,0x20000000,IntPtr.Zero)) {
+   if(file.IsInvalid) throw new Win32Exception();
+   do { if(!ReadFile(file,buffer,1048576,out got,IntPtr.Zero)) throw new Win32Exception(); all+=got; } while(got>0);
+  }
+  return all;
+ }
+}
+'@
 $root=Join-Path $PSScriptRoot 'speedtest_tmp'
 New-Item -ItemType Directory $root | Out-Null
 function Med($v){ $s=@($v|Sort-Object); $n=$s.Count; if($n%2){$s[($n-1)/2]}else{($s[$n/2-1]+$s[$n/2])/2} }
@@ -35,9 +53,10 @@ foreach($i in 1..3){
  $w.Restart(); $fs=New-Object IO.FileStream($big,[IO.FileMode]::CreateNew,[IO.FileAccess]::Write,[IO.FileShare]::None,4096)
  for($k=0;$k -lt 512;$k++){$fs.Write($mb,0,1048576)}; $noflush=$w.Elapsed.TotalSeconds; $fs.Flush($true); $fs.Dispose(); $wr=512/$w.Elapsed.TotalSeconds
  $w.Restart(); $fs=[IO.File]::OpenRead($big); while($fs.Read($mb,0,1048576) -gt 0){}; $fs.Dispose(); $rd=512/$w.Elapsed.TotalSeconds
+ $w.Restart(); if([DiskRead]::All($big) -ne 512MB){throw 'the file is not whole'}; $disk=512/$w.Elapsed.TotalSeconds
  (New-Object Random 2).NextBytes($mb)
  [IO.File]::Delete($big)
- $r+=[pscustomobject]@{round=$i;create_fps=[int]$create;list_ms=[math]::Round($list,1);read_fps=[int]$read;delete_fps=[int]$del;write_MBs=[int]$wr;write_before_flush_s=[math]::Round($noflush,2);read_MBs=[int]$rd}
+ $r+=[pscustomobject]@{round=$i;create_fps=[int]$create;list_ms=[math]::Round($list,1);read_fps=[int]$read;delete_fps=[int]$del;write_MBs=[int]$wr;write_before_flush_s=[math]::Round($noflush,2);read_MBs=[int]$rd;read_disk_MBs=[int]$disk}
 }
 $r|Format-Table -AutoSize
 $results['create files (per s)']=Med $r.create_fps
@@ -46,7 +65,8 @@ $results['read files (per s)']=Med $r.read_fps
 $results['delete files (per s)']=Med $r.delete_fps
 $results['write 512 MB (MB/s)']=Med $r.write_MBs
 $results['read 512 MB (MB/s)']=Med $r.read_MBs
-"MEDIANS create $(Med $r.create_fps)/s list $(Med $r.list_ms) ms read $(Med $r.read_fps)/s delete $(Med $r.delete_fps)/s write512 $(Med $r.write_MBs) MB/s read512 $(Med $r.read_MBs) MB/s"
+$results['read 512 MB from the disk (MB/s)']=Med $r.read_disk_MBs
+"MEDIANS create $(Med $r.create_fps)/s list $(Med $r.list_ms) ms read $(Med $r.read_fps)/s delete $(Med $r.delete_fps)/s write512 $(Med $r.write_MBs) MB/s read512 $(Med $r.read_MBs) MB/s from the disk $(Med $r.read_disk_MBs) MB/s"
 # Each small write waits until the disk has it.
 $safe=foreach($i in 1..3){
  $fs=New-Object IO.FileStream("$root\safe.bin",[IO.FileMode]::Create,[IO.FileAccess]::Write,[IO.FileShare]::None,1)

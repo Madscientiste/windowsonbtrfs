@@ -20,6 +20,8 @@ and keep the files. Then compare an old one with a new one:
 powershell -ExecutionPolicy Bypass -File compare.ps1 "speed 2026-12-31 21.14.05.json" "speed 2027-01-20 18.30.12.json"
 ```
 
+- **Two numbers for reading a big file:** `read 512 MB` may come from the memory of Windows, because the file was just
+  written. `read 512 MB from the disk` goes past that memory. Files from before 2027 have only the first one.
 - **It marks** each number that is more than 10 percent slower with `SLOWER`. Two runs without any change can differ too,
   so run the new one once more before you believe it.
 - **It warns** when only one of the two was plugged in, or had memory integrity on. Both change the speed a lot.
