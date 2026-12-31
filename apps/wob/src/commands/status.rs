@@ -1,7 +1,5 @@
 use std::{
-    collections::HashSet,
-    fs::{self, File},
-    io::{Read, Seek, SeekFrom},
+    fs,
     path::Path,
     time::{SystemTime, UNIX_EPOCH},
 };
@@ -27,7 +25,6 @@ pub struct StatusReport {
     pub disk: DiskStatus,
     pub vms: Vec<Entry>,
     pub builds: Vec<Entry>,
-    pub runs: Vec<RunEntry>,
 }
 
 #[derive(Serialize)]
@@ -46,24 +43,6 @@ pub struct Entry {
     pub size_mb: u64,
     pub age_secs: u64,
     pub detail: String,
-}
-
-#[derive(Clone, Copy, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "snake_case")]
-pub enum RunState {
-    Pass,
-    Fail,
-    Running,
-    Unknown,
-}
-
-#[derive(Serialize)]
-pub struct RunEntry {
-    pub task: String,
-    pub state: RunState,
-    pub seconds: u64,
-    pub age_secs: u64,
-    pub log: String,
 }
 
 pub fn run(project: &Project, ui: &dyn Ui) -> Result<bool> {
@@ -95,7 +74,6 @@ pub fn collect(project: &Project) -> Result<StatusReport> {
         free_gb: host::free_gb(&project.lab),
         folders,
     };
-    let runs = collect_runs(project, now);
     Ok(StatusReport {
         lanes_used: lanes.used,
         lanes_limit: lanes.limit,
@@ -104,7 +82,6 @@ pub fn collect(project: &Project) -> Result<StatusReport> {
         disk,
         vms,
         builds,
-        runs,
     })
 }
 
@@ -164,95 +141,6 @@ fn collect_builds(project: &Project, now: SystemTime) -> Vec<Entry> {
         .collect();
     out.sort_by_key(|e| e.age_secs);
     out
-}
-
-fn collect_runs(project: &Project, now: SystemTime) -> Vec<RunEntry> {
-    let mut files: Vec<_> = fs::read_dir(project.lab.join("logs"))
-        .ok()
-        .into_iter()
-        .flatten()
-        .flatten()
-        .filter(|e| e.path().extension().is_some_and(|x| x == "log"))
-        .filter_map(|e| Some((e.metadata().ok()?.modified().ok()?, e.path())))
-        .collect();
-    files.sort_by_key(|a| std::cmp::Reverse(a.0));
-    files.truncate(10);
-
-    let (locks, mut live) = (project.lab.join("locks"), HashSet::new());
-    let epoch = |t: SystemTime| t.duration_since(UNIX_EPOCH).unwrap_or_default().as_secs();
-    let now_s = epoch(now);
-    files
-        .into_iter()
-        .map(|(mtime, path)| {
-            let stem = path.file_stem().unwrap_or_default().to_string_lossy();
-            let (start_s, screen, task) = parse_log_name(&stem);
-            let age_secs = now.duration_since(mtime).unwrap_or_default().as_secs();
-            let (state, seconds) = read_result_marker(&path).unwrap_or_else(|| {
-                let locked = |n| {
-                    File::open(locks.join(format!("screen-{n}")))
-                        .is_ok_and(|f| f.try_lock().is_err())
-                };
-                if let Some(n) = screen
-                    && live.insert(n)
-                    && locked(n)
-                {
-                    (
-                        RunState::Running,
-                        start_s.map_or(0, |s| now_s.saturating_sub(s)),
-                    )
-                } else {
-                    (
-                        RunState::Unknown,
-                        start_s.map_or(0, |s| epoch(mtime).saturating_sub(s)),
-                    )
-                }
-            });
-            RunEntry {
-                task,
-                state,
-                seconds,
-                age_secs,
-                log: path.to_string_lossy().into_owned(),
-            }
-        })
-        .collect()
-}
-
-fn parse_log_name(stem: &str) -> (Option<u64>, Option<u16>, String) {
-    let parts: Vec<&str> = stem.split('-').collect();
-    let Some(epoch) = parts.first().and_then(|s| s.parse().ok()) else {
-        return (None, None, stem.to_owned());
-    };
-    let screen = parts.get(1).and_then(|s| s.parse().ok());
-    let rest = &parts[1 + usize::from(screen.is_some())..];
-    let mut task = match rest {
-        [p @ ("test" | "build"), tail @ ..] if !tail.is_empty() => {
-            format!("{p} {}", tail.join("-"))
-        }
-        [] => stem.to_owned(),
-        _ => rest.join("-"),
-    };
-    if let Some(base) = task.strip_suffix("-again") {
-        task = format!("{base} again");
-    }
-    (Some(epoch), screen, task)
-}
-
-/// Reads the runner's final `wob: passed (Ns)` or `wob: failed (Ns)` line without guessing from test output.
-fn read_result_marker(path: &Path) -> Option<(RunState, u64)> {
-    let mut file = File::open(path).ok()?;
-    let start = file.metadata().ok()?.len().saturating_sub(512);
-    file.seek(SeekFrom::Start(start)).ok()?;
-    let mut buf = Vec::new();
-    file.read_to_end(&mut buf).ok()?;
-    let text = String::from_utf8_lossy(&buf);
-    let last = text.lines().rev().find(|l| !l.trim().is_empty())?.trim();
-    let rest = last.strip_prefix("wob: ")?;
-    let (state, secs) = match rest.strip_prefix("passed (") {
-        Some(s) => (RunState::Pass, s),
-        None => (RunState::Fail, rest.strip_prefix("failed (")?),
-    };
-    Some((state, secs.strip_suffix("s)")?.parse().ok()?))
 }
 
 /// Fast allocated size in MB up to `depth` levels deep (avoids slow recursive `du`).

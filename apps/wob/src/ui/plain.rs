@@ -142,11 +142,10 @@ impl Ui for Plain {
                 Self::write_stdout(&format!("{}\n", lines.join("\n")));
             }
             Event::Status(r) => Self::write_stdout(&format!(
-                "lanes: {} of {} used, {} waiting, {} runs\n",
+                "lanes: {} of {} used, {} waiting\n",
                 r.lanes_used,
                 r.lanes_limit,
-                r.waiting.len(),
-                r.runs.len()
+                r.waiting.len()
             )),
             Event::Summary { ok, message } => Self::write_stdout(&format!(
                 "{}  {message}\n",

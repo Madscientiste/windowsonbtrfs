@@ -51,3 +51,17 @@ fn a_large_worktree_counts_in_every_command() {
         assert!(text.contains("over the limit of 1 GB"), "{text}");
     }
 }
+
+#[test]
+fn status_shows_the_limit_and_the_last_size() {
+    let repository = Repository::new();
+    repository.write(".lab/disk-used", "2048\n");
+    for (limit, shown) in [("120\n", Some(120)), (" \n", None)] {
+        repository.write(".lab/disk-limit", limit);
+        let (code, status) = repository.wob(&["status", "--json"]);
+        assert_eq!(code, Some(0), "{status}");
+        let status: serde_json::Value = serde_json::from_str(&status).unwrap();
+        assert_eq!(status["disk"]["limit_gb"].as_u64(), shown, "{status}");
+        assert_eq!(status["disk"]["used_mb"], 2048, "{status}");
+    }
+}
