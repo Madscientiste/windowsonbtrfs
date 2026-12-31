@@ -20,7 +20,8 @@ Then read only what your task needs:
 
 ## Tests
 
-- **Virtual disks only:** never write to a real disk.
+- **Virtual disks only:** never write to a real disk. No new driver or loader goes on the maintainer's laptop without
+  their go, also when all tests pass.
 - **Test your own build:** `cargo wob test` uses the VM `win11-btrfs`, which holds an older driver and boot loader. Add
   `--mine` to test your files: `cargo wob test boot --mine`. It builds both parts, and makes a VM only when they changed.
 - **A script of your own** needs a build with a name, and the three commands of [Your builds](#the-shared-lab) below.
@@ -61,6 +62,10 @@ All worktrees and all agents on a computer use the same `.lab` folder, in the ma
 
 - **Pull requests:** fill in the template, and get a fresh review of the last commit. At most 700 changed lines: see
   [the rule and its two exceptions](CONTRIBUTING.md#keep-it-small).
+- **Draft first:** keep a branch on your computer until it has something to show. Open a draft pull request right after
+  the first push, and mark it ready once it is tested. No pushed branch stays without a pull request.
+- **Branches:** start from `origin/dev`, and open the pull request to `dev`. Nothing goes to `main` but a
+  [release](CONTRIBUTING.md#releases), and only the maintainer makes one. Never push a tag.
 - **Merging:** only the maintainer merges. When yours is ready, say so and stop.
 - **Commits:** never list an AI as an author, and add no `Co-Authored-By` line for one.
 - **Style:** simple code, short sentences, plain ASCII. Follow [the rule for comments](CONTRIBUTING.md#comments).
