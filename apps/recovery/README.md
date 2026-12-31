@@ -42,5 +42,6 @@ Other users can work in a snapshot that was started, also during the deletion. S
 folder, checks that it is still in the snapshot, and deletes it through that same handle. It never follows a link. When
 another subvolume is inside, it names that one and deletes nothing.
 
-After a deletion, an empty folder with the snapshot's name stays in `Snapshots`. The driver keeps a hidden folder of its
-own in each snapshot, `$Txf`, and no program may delete that one. It uses a few KB, and no list shows it.
+After a deletion, an empty folder with the snapshot's name stays in `Snapshots`. Only administrators can open it. The
+driver keeps a hidden folder of its own in each snapshot, `$Txf`, and no program may delete that one. It uses a few KB,
+and no list shows it.

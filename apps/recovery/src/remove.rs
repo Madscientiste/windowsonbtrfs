@@ -9,11 +9,12 @@ use std::{
 
 use anyhow::{Context, Result, bail, ensure};
 use windows_sys::Win32::Storage::FileSystem::{
-    DELETE, FILE_ADD_FILE, FILE_LIST_DIRECTORY, FILE_WRITE_ATTRIBUTES,
+    DELETE, FILE_ADD_FILE, FILE_LIST_DIRECTORY, FILE_WRITE_ATTRIBUTES, WRITE_DAC, WRITE_OWNER,
 };
 
 use crate::{
     node::{Entry, Node},
+    rights::{self, Descriptor, ONLY_ADMINISTRATORS},
     rules::Snapshot,
 };
 
@@ -36,7 +37,11 @@ struct Open {
 
 impl Open {
     fn new(name: &str, node: Node) -> Result<Self> {
-        let entries = node.entries().with_context(|| format!("read {name}"))?;
+        let entries = match node.entries() {
+            // A link made by Linux has no files of its own to read.
+            Err(_) if node.is_link() => vec![],
+            other => other.with_context(|| format!("read {name}"))?,
+        };
         Ok(Self {
             name: name.to_owned(),
             node,
@@ -72,7 +77,8 @@ pub fn remove(snapshot: &Snapshot, progress: &mut dyn FnMut(u64)) -> Result<()> 
         last: Instant::now(),
         progress,
     };
-    let top = open(DELETE | FILE_LIST_DIRECTORY | FILE_WRITE_ATTRIBUTES | FILE_ADD_FILE)
+    let change = FILE_WRITE_ATTRIBUTES | FILE_ADD_FILE | WRITE_DAC | WRITE_OWNER;
+    let top = open(DELETE | FILE_LIST_DIRECTORY | change)
         .and_then(|top| begin(&top, &mut count).map(|()| top));
     let top = match top {
         Err(error) if was_read_only => {
@@ -96,10 +102,12 @@ fn refuse_others_inside(top: Open) -> Result<()> {
             folders.pop();
             continue;
         };
-        if !entry.is_folder() {
+        if !entry.can_hold_files() {
             continue;
         }
         let name = String::from_utf16_lossy(&entry.name);
+        // The driver shows most snapshots inside a snapshot as an empty folder. But when it is the Windows that runs now,
+        // opening that folder gives the real one.
         let node = if entry.is_snapshot() {
             None
         } else {
@@ -110,7 +118,7 @@ fn refuse_others_inside(top: Open) -> Result<()> {
         };
         match node {
             Some(node) if node.belongs_to(snapshot) => {
-                if node.is_folder() {
+                if node.can_hold_files() {
                     folders.push(Open::new(&name, node)?);
                 }
             }
@@ -119,7 +127,7 @@ fn refuse_others_inside(top: Open) -> Result<()> {
     }
     if !others.is_empty() {
         bail!(
-            "other subvolumes are inside this snapshot. Move or delete them first: {}",
+            "other subvolumes are inside this snapshot. Move or delete them first, or start another Windows if one of them runs now: {}",
             others.join(", ")
         );
     }
@@ -140,7 +148,7 @@ fn begin(top: &Node, count: &mut Count) -> Result<()> {
             let Some(node) = open_to_delete(top, &entry)? else {
                 continue;
             };
-            let node = if node.is_folder() {
+            let node = if node.can_hold_files() {
                 empty(Open::new(MARK, node)?, count)?
             } else {
                 node
@@ -160,6 +168,8 @@ fn begin(top: &Node, count: &mut Count) -> Result<()> {
 }
 
 fn finish(name: &str, top: Node, count: &mut Count) -> Result<()> {
+    // What is left at the end keeps these rights, so nobody can put another Windows in it.
+    rights::set(top.file(), &Descriptor::new(ONLY_ADMINISTRATORS)?).context("protect it")?;
     crate::windows::save()?;
     let mut entries = top.entries().context("read the snapshot")?;
     entries.retain(|entry| !is_mark(entry));
@@ -177,6 +187,8 @@ fn finish(name: &str, top: Node, count: &mut Count) -> Result<()> {
     if let Err(error) = top.delete()
         && (error.kind() != ErrorKind::DirectoryNotEmpty || !top.entries()?.is_empty())
     {
+        // Without the mark, no list would show what is left.
+        top.new_file(MARK, 0).context("mark the snapshot again")?;
         return Err(error).context("delete the empty snapshot");
     }
     crate::windows::save()
@@ -219,7 +231,7 @@ fn empty(top: Open, count: &mut Count) -> Result<Node> {
                 node.belongs_to(snapshot),
                 "{name} moved to another subvolume"
             );
-            if node.is_folder() {
+            if node.can_hold_files() {
                 folders.push(folder);
                 folder = Open::new(&name, node)?;
                 continue;
