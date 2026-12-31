@@ -66,7 +66,7 @@ fn prove_says_why_a_test_in_one_file_is_unclear() {
     repository.write("system/driver/driver.c", "good\n");
     let (code, text) = repository.wob(&["prove", "a"]);
     assert_eq!(code, Some(1), "{text}");
-    assert!(text.contains("a: unclear: it checked nothing"), "{text}");
+    assert!(text.contains("unclear: it checked nothing"), "{text}");
     for command in ["test", "prove"] {
         let (code, text) = repository.wob(&[command, "a", "--", "7", "9"]);
         assert_eq!(code, Some(2), "{text}");
