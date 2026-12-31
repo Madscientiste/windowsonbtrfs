@@ -251,7 +251,7 @@ A run before a release still gives each test its own Windows.
 - **`safe-write-cut/test.sh VM [CUTS]`:** three programs overwrite parts of their files, and
   Windows confirms each write as safe. The power is cut, and every confirmed write must still be there.
   When a cut leaves the driver's log on the disk, a real Linux kernel replays that log on a copy. It has
-  to find the same writes.
+  to find the same writes. When no cut leaves a log, the answer is "unclear".
 - **`linux-log/test.sh VM`:** the other way round. Linux writes to a file on the Windows disk
   and crashes, so the change is only in Linux's log. Windows must find it.
 - **`low-memory/test.sh VM [SECONDS]`:** a VM with 3 GB of memory runs a program that wants 4 GB,
