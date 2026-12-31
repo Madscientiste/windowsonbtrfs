@@ -4,13 +4,14 @@ use super::*;
 pub const SCRIPTS: &[(&str, &str)] = &[
     (
         "tools/lab/vm.sh",
-        // For a test with a `test.ps1`, `says.txt` has what it sends. The word STOP ends Windows.
+        // For a test with a `test.ps1`, `says.txt` has what it sends. The word STOP ends Windows, and LOSE loses a line.
         r#"mkdir -p "$RUN_DIR/out"; touch "$RUN_DIR/disk.qcow2"
 [ -f "$3/plan.txt" ] || cp "$3/results.txt" "$RUN_DIR/out/"
 n=0
 while read -r name _; do
     while read -r line; do
         [ "$line" != STOP ] || { echo "error: Windows crashed"; exit 1; }
+        [ "$line" != LOSE ] || { n=$((n + 1)); continue; }
         n=$((n + 1)); echo "WOB $n $name $line" >>"$RUN_DIR/serial.log"
     done <"$3/$name/says.txt"
 done < <(cat "$3/plan.txt" 2>/dev/null)"#,
@@ -27,6 +28,11 @@ fn a_test_in_one_file_must_reach_its_end() {
         ("START A\nPASS one\nEND A 1 0\nDONE\n", 0, "PASS one"),
         ("START A\nFAIL two\nEND A 0 1\nDONE\n", 1, "FAIL two"),
         ("START A\nPASS one\nSTOP\n", 1, "Windows crashed"),
+        (
+            "START A\nLOSE\nPASS one\nEND A 1 0\nDONE\n",
+            1,
+            "a: unclear: a line",
+        ),
     ] {
         repository.write("tests/a/says.txt", says);
         let _ = fs::remove_dir_all(repository.path().join(".lab/runs"));

@@ -14,8 +14,6 @@ Some checks fail on btrfs on purpose, such as `chkdsk`. `test.toml` names them u
 and the page in `docs` that explains it. The same check with another error is a new failure. When such a check
 passes one day, the test fails too, so the list stays true.
 
-A newer shape is [one file](#one-file-for-a-test).
-
 For a quick try, no test is needed. This runs one line in a throwaway Windows and prints the answer:
 
 ```sh

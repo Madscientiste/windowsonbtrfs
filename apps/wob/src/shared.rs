@@ -72,11 +72,16 @@ impl Shared<'_> {
         let trouble = trouble?;
         told.host("end")?;
 
-        let judge = |name| match (told.timeline.answer(name), &trouble) {
+        let judge = |name: &&str| match (told.timeline.answer(name), &trouble) {
             (Answer::Passed, Some(why)) => Answer::Failed(why.clone()),
             (answer, _) => answer,
         };
-        let answers: Vec<_> = names.into_iter().map(judge).collect();
+        let answers: Vec<_> = names.iter().map(judge).collect();
+        for (name, answer) in names.iter().zip(&answers) {
+            if let Answer::Failed(why) | Answer::Unclear(why) = answer {
+                told.host(format!("{name}: {why}"))?;
+            }
+        }
         ui.emit(&Event::Finished {
             task: &self.task,
             ok: answers.iter().all(|answer| *answer == Answer::Passed),
@@ -180,7 +185,7 @@ impl Told<'_> {
             });
             loop {
                 let done = script.is_finished();
-                for line in port.lines(done)? {
+                for line in port.lines()? {
                     if let Some(moment) = self.timeline.serial(&line)? {
                         let line = moment.line();
                         self.show(&line)?;
@@ -213,14 +218,11 @@ struct Port {
 }
 
 impl Port {
-    /// The new whole lines, and also half a line at the end of everything.
-    fn lines(&mut self, end: bool) -> Result<Vec<String>> {
+    /// The new whole lines.
+    fn lines(&mut self) -> Result<Vec<String>> {
         if let Ok(mut file) = File::open(&self.path) {
             file.seek(SeekFrom::Start(self.at))?;
             self.at += file.read_to_end(&mut self.rest)? as u64;
-        }
-        if end && !self.rest.is_empty() {
-            self.rest.push(b'\n');
         }
         let whole = self.rest.iter().rposition(|byte| *byte == b'\n');
         let lines = self.rest.drain(..whole.map_or(0, |last| last + 1));

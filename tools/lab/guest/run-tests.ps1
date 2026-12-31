@@ -19,7 +19,7 @@ function Start-Part($name, $part, $seconds) {
     Say $name "START $part"
     $program = [Diagnostics.Process]::Start($info)
     while ($null -ne ($line = $program.StandardOutput.ReadLine())) {
-        if ($line -cmatch '^(PASS|FAIL|SAFE|NOTE|END) ') { Say $name $line } elseif ($line.Trim()) { Say $name "NOTE $line" }
+        if ($line -cmatch '^\s*(FAIL|(PASS|NOTE|END)\b)') { Say $name $line.Trim() } elseif ($line.Trim()) { Say $name "NOTE $line" }
     }
 }
 
