@@ -309,10 +309,10 @@ driver that failed.
 > **A crash dump can hold personal data,** such as the ID of your account, web addresses, and the names and folders of
 > your programs. Send it only to somebody you trust, and never put it in a public issue.
 
-- **To keep more memory:** press Windows + R, open `sysdm.cpl`, then **Advanced**, **Startup and Recovery**, **Settings**.
-  The larger kinds go to `C:\Windows\MEMORY.DMP`, and can take more than 1 GB. The installer only makes the first choice.
-- **No dump?** After a snapshot, Windows can't write one until it has a new page file.
-  [The roadmap](roadmap.md#what-doesnt-work-yet) says how to get dumps back.
+To keep more memory, press Windows + R, open `sysdm.cpl`, then **Advanced**, **Startup and Recovery**, **Settings**.
+The larger kinds go to `C:\Windows\MEMORY.DMP`, and can take more than 1 GB. The installer only makes the first choice.
+
+The screen can stay at "100% complete". The dump is finished then, so turn the computer off and on.
 
 ### Get your files out
 
