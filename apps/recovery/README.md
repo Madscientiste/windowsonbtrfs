@@ -1,21 +1,32 @@
 # Snapshots
 
-`snapshot.exe` takes, lists and keeps the snapshots of `C:`, from the running Windows. The boot menu lists them too, so
-a broken Windows can start again from one. Run it as administrator:
+`snapshot.exe` takes, lists, keeps and deletes the snapshots of `C:`, from the running Windows. The boot menu lists
+them too, so a broken Windows can start again from one. Run it as administrator:
 
 ```bat
 snapshot take "Before the update"
 snapshot list
+snapshot delete 258
 snapshot keep
 ```
 
 `keep` is for after a start from a snapshot. It makes the Windows that runs now the one that starts by default.
 
 - **`--json`** makes it print one JSON object per line, for other programs. The names are in `src/event.rs`.
-- **`src/rules.rs`** says what each snapshot is. It is pure code, tested on Linux.
+- **The rules** are in `src/rules.rs`: what each snapshot is, and what may be deleted. They are pure code, tested on
+  Linux.
 - **`build.sh OUT.exe`** builds it.
 
 ## Where the snapshots are
 
 They are all in `Snapshots`, at the top of the disk. The driver shows this top as the hidden folder `C:\$Root` when
-Windows runs from a copy of a snapshot. The list leaves out everything without a Windows kernel, as the boot menu does.
+Windows runs from a copy of a snapshot.
+
+## Why a deletion takes minutes
+
+The driver only deletes a snapshot that is empty. So the program first deletes each file in it. It starts with the
+Windows kernel, and from then on the boot menu no longer offers this snapshot. When the deletion stops halfway,
+`snapshot list` says so, and you can delete it again to finish.
+
+After a deletion, an empty folder with the snapshot's name stays in `Snapshots`. The driver keeps a hidden folder of its
+own in each snapshot, `$Txf`, and no program may delete that one. It uses a few KB, and no list shows it.

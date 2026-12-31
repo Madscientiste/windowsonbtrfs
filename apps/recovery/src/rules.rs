@@ -1,6 +1,6 @@
-//! What a snapshot is. Pure code, tested on Linux.
+//! What a snapshot is, and which ones may go. Pure code, tested on Linux.
 
-use std::fmt;
+use std::{fmt, path::PathBuf};
 
 use serde::{Serialize, Serializer};
 
@@ -83,6 +83,8 @@ pub enum Kind {
     Copy,
     Daily,
     ByHand,
+    /// Its deletion stopped halfway.
+    HalfDeleted,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -94,14 +96,20 @@ pub struct Snapshot {
     pub label: String,
     pub running: bool,
     pub read_only: bool,
+    /// Why it can't be deleted, or nothing when it can.
+    pub locked: Option<&'static str>,
+    #[serde(skip)]
+    pub path: PathBuf,
 }
 
 /// What Windows says about a folder that holds a snapshot.
 pub struct Found {
     pub id: u64,
     pub name: String,
+    pub path: PathBuf,
     pub read_only: bool,
     pub in_daily: bool,
+    pub half_deleted: bool,
 }
 
 impl Snapshot {
@@ -109,8 +117,10 @@ impl Snapshot {
         let Found {
             id,
             name,
+            path,
             read_only,
             in_daily,
+            half_deleted,
         } = found;
         let (taken, label) = match parse_name(&name) {
             Some((stamp, label)) => (Some(stamp), label.to_owned()),
@@ -118,6 +128,8 @@ impl Snapshot {
         };
         let kind = if id == TOP {
             Kind::First
+        } else if half_deleted {
+            Kind::HalfDeleted
         } else if !read_only {
             Kind::Copy
         } else if in_daily && taken.is_some() {
@@ -133,7 +145,30 @@ impl Snapshot {
             label,
             running: id == running,
             read_only,
+            locked: None,
+            path,
         }
+    }
+}
+
+/// Fills in which ones can't be deleted. `runs_normal`: the Windows that runs now is the one that starts by default.
+/// The driver can't say which one that is. But a snapshot never is: only a Windows that ran can become it.
+pub fn lock(all: &mut [Snapshot], runs_normal: bool) {
+    let paths: Vec<_> = all.iter().map(|s| s.path.clone()).collect();
+    for s in all {
+        s.locked = if s.running {
+            Some("It is the Windows that runs now.")
+        } else if s.id == TOP {
+            Some("The snapshots are inside this Windows, so it has to stay.")
+        } else if paths.iter().any(|p| *p != s.path && p.starts_with(&s.path)) {
+            Some("Other snapshots are inside it. Delete those first.")
+        } else if !s.read_only && s.kind != Kind::HalfDeleted && !runs_normal {
+            Some(
+                "It may be the Windows that starts by default. Keep the one that runs now first, or restart without a snapshot.",
+            )
+        } else {
+            None
+        };
     }
 }
 

@@ -93,6 +93,7 @@ pub fn snapshot_id(path: &Path) -> Result<Option<u64>> {
 pub struct Place {
     /// The Windows that runs now.
     pub running: u64,
+    pub top: PathBuf,
     /// It is the same folder for every Windows on this disk.
     pub folder: PathBuf,
 }
@@ -116,7 +117,11 @@ impl Place {
             drive.join("$Root")
         };
         let folder = top.join("Snapshots");
-        Ok(Self { running, folder })
+        Ok(Self {
+            running,
+            top,
+            folder,
+        })
     }
 
     /// Takes a snapshot of the Windows that runs now. Returns its folder.
@@ -176,4 +181,10 @@ pub fn free_space() -> Result<u64> {
         unsafe { GetDiskFreeSpaceExW(wide(DRIVE).as_ptr(), null_mut(), null_mut(), &mut free) };
     ensure!(ok != 0, "Windows did not say how much space is free");
     Ok(free)
+}
+
+/// Makes the driver write all it holds.
+pub fn save() -> Result<()> {
+    let volume = OpenOptions::new().read(true).write(true).open(r"\\.\C:")?;
+    volume.sync_all().context("save C:")
 }

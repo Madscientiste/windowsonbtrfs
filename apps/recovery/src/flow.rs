@@ -8,12 +8,13 @@ use std::{
     time::Duration,
 };
 
-use anyhow::{Context, Result, anyhow};
+use anyhow::{Context, Result, anyhow, bail};
 
 use crate::{
     event::{Event, Reporter},
     list::Disk,
-    rules,
+    remove,
+    rules::{self, Snapshot},
     windows::{self, Place},
 };
 
@@ -55,6 +56,41 @@ pub fn take(label: Option<String>, name: Option<String>, reporter: &Reporter) ->
     let path = Place::find()?.take(&name)?;
     reporter.say(&Event::Taken {
         path: windows::show(&path),
+    });
+    Ok(())
+}
+
+pub fn delete(which: &str, reporter: &Reporter) -> Result<()> {
+    let _turn = wait_for_turn()?;
+    let disk = Disk::read()?;
+    let mut matching = disk
+        .snapshots
+        .iter()
+        .filter(|s| s.id.to_string() == which || s.name == which);
+    let snapshot = matching.next().with_context(|| {
+        format!("there is no snapshot \"{which}\". \"snapshot list\" shows them")
+    })?;
+    if matching.next().is_some() {
+        bail!(
+            "two snapshots are named \"{which}\". Give the number from \"snapshot list\" instead"
+        );
+    }
+    if let Some(why) = snapshot.locked {
+        bail!("this one can't be deleted. {why}");
+    }
+    remove(snapshot, reporter)
+}
+
+fn remove(snapshot: &Snapshot, reporter: &Reporter) -> Result<()> {
+    let before = windows::free_space()?;
+    remove::remove(&snapshot.path, &mut |files| {
+        reporter.say(&Event::Progress { files })
+    })
+    .context("the snapshot is only half deleted. Delete it again to finish")?;
+    let freed = windows::free_space()?.saturating_sub(before);
+    reporter.say(&Event::Deleted {
+        name: &snapshot.name,
+        freed,
     });
     Ok(())
 }

@@ -13,6 +13,7 @@ use windows_sys::Win32::{
 use wob_disk::windows::wide;
 
 use crate::{
+    remove::MARK,
     rules::{self, Found, Snapshot, TOP},
     windows::{DRIVE, KEPT, Place, show, snapshot_id},
 };
@@ -34,14 +35,17 @@ impl Disk {
         found.push(Found {
             id: TOP,
             name: String::new(),
+            path: place.top.clone(),
             read_only: false,
             in_daily: false,
+            half_deleted: false,
         });
         let mut snapshots: Vec<_> = found
             .into_iter()
             .map(|f| Snapshot::new(f, place.running))
             .collect();
         let runs_normal = runs_normal();
+        rules::lock(&mut snapshots, runs_normal);
         rules::sort(&mut snapshots);
         Ok(Self {
             snapshots,
@@ -70,8 +74,9 @@ fn collect(folder: &Path, in_daily: bool, found: &mut Vec<Found>) -> Result<()> 
             }
             continue;
         };
+        let half_deleted = path.join(MARK).exists();
         // The boot menu looks for this file too. Without it, this is no Windows, and none of our business.
-        if !path.join(r"Windows\System32\ntoskrnl.exe").exists() {
+        if !half_deleted && !path.join(r"Windows\System32\ntoskrnl.exe").exists() {
             continue;
         }
         let read_only = entry.metadata()?.permissions().readonly();
@@ -81,8 +86,10 @@ fn collect(folder: &Path, in_daily: bool, found: &mut Vec<Found>) -> Result<()> 
         found.push(Found {
             id,
             name,
+            path,
             read_only,
             in_daily,
+            half_deleted,
         });
     }
     Ok(())

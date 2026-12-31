@@ -12,8 +12,16 @@ pub enum Event<'a> {
         free: u64,
         snapshots: &'a [Snapshot],
     },
+    /// The files that are deleted so far.
+    Progress {
+        files: u64,
+    },
     Taken {
         path: String,
+    },
+    Deleted {
+        name: &'a str,
+        freed: u64,
     },
     Kept,
     Error {
@@ -31,6 +39,7 @@ fn describe(s: &Snapshot) -> String {
         Kind::Copy => "copy that was started",
         Kind::Daily => "daily",
         Kind::ByHand => "by hand",
+        Kind::HalfDeleted => "half deleted",
     };
     let time = s.taken.map_or_else(|| "-".repeat(16), |t| t.to_string());
     let running = if s.running { "  (runs now)" } else { "" };
@@ -66,7 +75,11 @@ impl Reporter {
                     *free as f64 / 1e9
                 );
             }
+            Event::Progress { files } => println!("  {files} files deleted"),
             Event::Taken { path } => println!("{path}"),
+            Event::Deleted { name, freed } => {
+                println!("deleted {name}: {:.1} GB more free", *freed as f64 / 1e9)
+            }
             Event::Kept => println!("kept"),
             Event::Error { message } => eprintln!("error: {message}"),
         }
