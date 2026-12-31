@@ -19,7 +19,8 @@ Harmstone, and my fixes from December 2026 are on top.
 - `btrfs.c`: starts the driver, mounts a disk, and passes each request on.
 - `boot.c`: finds the disk and the snapshot that Windows starts from.
 - `registry.c`: reads the driver's settings.
-- `sleep.c`: protects the disk around a hibernation. `sleepnote.c` tells the boot loader how the disk was before it.
+- `sleep.c`: protects the disk around a hibernation. `sleepnote.c` tells the boot loader how the disk was before it,
+  and says if Windows may write [crash dumps](../../tools/lab/README.md#crash-dumps).
 
 **`src/files/`:** what programs do with files.
 

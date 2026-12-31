@@ -32,6 +32,13 @@ function Report($step) {
     } else { Say "$step no-dump refused $refused" }
 }
 
+function SetPageFile($files) {
+    $key = 'HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager\Memory Management'
+    Set-ItemProperty $key PagingFiles ([string[]]$files)
+    Restart-Computer -Force
+    Start-Sleep 600
+}
+
 function Crash {
     Add-Type -Namespace Lab -Name Native -MemberDefinition @'
 [DllImport("ntdll.dll")] public static extern int RtlAdjustPrivilege(int privilege, bool on, bool thread, out bool old);
@@ -64,6 +71,8 @@ for (; $i -lt $plan.Count; $i++) {
     Say "$i begin $($plan[$i])"
     switch -Wildcard ($plan[$i]) {
         'crash' { Crash }
+        'page-file-off' { SetPageFile @() }
+        'page-file-on' { SetPageFile '?:\pagefile.sys' }
         'sleep*' {
             $before = Get-Date
             shutdown /h
