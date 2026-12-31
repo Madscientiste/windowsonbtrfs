@@ -19,7 +19,7 @@ const FILE: &str = "tests/covers.toml";
 pub struct Covers {
     whole: Vec<String>,
     nothing: Vec<String>,
-    weak: Vec<String>,
+    unsure: Vec<String>,
     core: Core,
     tests: BTreeMap<String, Vec<String>>,
 }
@@ -54,7 +54,6 @@ impl Covers {
                 why: "no test reads it".into(),
             });
         }
-        let weak = any(&self.weak, file);
         let own = all.iter().map(|test| &test.name);
         let mut names: Vec<_> = own
             .filter(|name| file.starts_with(&format!("tests/{name}/")))
@@ -64,17 +63,18 @@ impl Covers {
         if core {
             names.extend(&self.core.tests);
         }
-        let known = !weak && !names.is_empty();
+        let known = !names.is_empty() && !any(&self.unsure, file);
         if !known {
             names.extend(&self.whole);
         }
         let mut tests = expand(&names, all)?;
         let list = || tests.iter().cloned().collect::<Vec<_>>().join(", ");
-        let layers = self.whole.join(", ");
-        let why = match (weak, known, core) {
-            (true, ..) => format!("only a guess in {FILE}, so all of {layers}"),
-            (_, false, _) => format!("not in {FILE}, so all of {layers}"),
-            (.., true) => format!("everything goes through it: {}", list()),
+        let why = match (known, core) {
+            (false, _) => format!(
+                "no sure line in {FILE}, so all of {}",
+                self.whole.join(", ")
+            ),
+            (_, true) => format!("everything goes through it: {}", list()),
             _ => list(),
         };
         // They take seconds, and need no line.
@@ -130,7 +130,8 @@ mod tests {
         let all = project.tests().unwrap();
         let covers = Covers::read(&project).unwrap();
         let paths = covers.tests.keys().chain(&covers.core.files);
-        for path in paths.chain(&covers.weak) {
+        let unsure = covers.unsure.iter().filter(|path| !path.starts_with('*'));
+        for path in paths.chain(unsure) {
             assert!(project.root.join(path).exists(), "{path} is gone");
             covers.pick(path, &all).unwrap();
         }
@@ -157,17 +158,22 @@ mod tests {
                 .filter(wanted)
                 .all(|test| pick.tests.contains(&test.name))
         };
-        let new = covers.pick("system/driver/src/new.c", &all).unwrap();
-        assert!(whole(&new) && new.why.starts_with("not in"), "{}", new.why);
+        for file in ["new.c", "btrfs_drv.h", "files/txf.h"] {
+            let file = format!("system/driver/src/{file}");
+            let pick = covers.pick(&file, &all).unwrap();
+            assert!(
+                whole(&pick) && pick.why.starts_with("no sure line"),
+                "{file}"
+            );
+        }
 
-        let known = "tools/share-drive.ps1";
+        let known = "tools/lab/secure-boot.sh";
         assert_eq!(
             names(&covers.pick(known, &all).unwrap(), &all),
-            ["shared-drive"]
+            ["secure-boot"]
         );
-        covers.weak.push(known.into());
-        let weak = covers.pick(known, &all).unwrap();
-        assert!(whole(&weak) && weak.why.starts_with("only a guess"));
+        covers.unsure.push(known.into());
+        assert!(whole(&covers.pick(known, &all).unwrap()));
     }
 
     #[test]
@@ -231,8 +237,7 @@ mod tests {
         let all = project.tests().unwrap();
         let covers = Covers::read(&project).unwrap();
         let mut missing = BTreeSet::new();
-        let layers = [Layer::Quick, Layer::Features, Layer::Damage];
-        for test in all.iter().filter(|test| layers.contains(&test.about.layer)) {
+        for test in all.iter().filter(|test| test.about.layer != Layer::Speed) {
             for page in test.about.known.iter().map(|known| &known.page) {
                 let pick = covers.pick(page, &all).unwrap();
                 assert!(pick.tests.contains("unit"), "{page} can go in silence");
@@ -246,7 +251,9 @@ mod tests {
                 .filter(|line| !line.trim_start().starts_with('#'));
             for file in lines.flat_map(|line| named(&project.root, line)) {
                 let pick = covers.pick(&file, &all).unwrap();
-                if !file.ends_with(".md") && !pick.tests.contains(&test.name) {
+                // Without a line it runs three whole layers, and says so.
+                let sure = !file.ends_with(".md") && !pick.why.starts_with("no sure line");
+                if sure && !pick.tests.contains(&test.name) {
                     missing.insert(format!("{file}: {}", test.name));
                 }
             }

@@ -93,7 +93,7 @@ fn a_test_holds_a_place_for_each_of_its_vms() {
 #[test]
 fn only_the_tests_of_my_changes_run() {
     let repository = Repository::new();
-    let covers = "whole = [\"features\", \"damage\"]\nnothing = [\"docs/\"]\nweak = []\n\
+    let covers = "whole = [\"features\", \"damage\"]\nnothing = [\"docs/\"]\nunsure = []\n\
                   [core]\ntests = []\nfiles = []\n[tests]\n\"system/driver/driver.c\" = [\"fix\", \"last\"]\n";
     repository.write("tests/covers.toml", covers);
     passes_at(&repository, "last", 2);
@@ -123,7 +123,7 @@ fn only_the_tests_of_my_changes_run() {
     repository.write("system/driver/new.c", "new\n");
     let (code, text) = repository.wob(&["test", "--changed", "--dry-run"]);
     assert_eq!(code, Some(0), "{text}");
-    let why = "not in tests/covers.toml, so all of features, damage";
+    let why = "no sure line in tests/covers.toml, so all of features, damage";
     assert!(text.contains(why), "{text}");
     assert!(text.contains("last") && !text.contains("passed"), "{text}");
     let (code, text) = repository.wob(&["test", "--changed", "--layer", "damage"]);
@@ -135,7 +135,7 @@ fn only_the_tests_of_my_changes_run() {
 #[test]
 fn a_moved_file_counts_and_a_skipped_test_is_no_pass() {
     let repository = Repository::new();
-    let covers = "whole = []\nnothing = [\"*.md\"]\nweak = []\n[core]\ntests = []\nfiles = []\n\
+    let covers = "whole = []\nnothing = [\"*.md\"]\nunsure = []\n[core]\ntests = []\nfiles = []\n\
                   [tests]\n\"tools/used.sh\" = [\"far\"]\n";
     repository.write("tests/covers.toml", covers);
     let about = "summary = \"A test\"\nlayer = \"damage\"\nneeds = \"a stick\"\n";

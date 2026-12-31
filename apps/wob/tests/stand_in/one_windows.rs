@@ -22,7 +22,7 @@ while read -r name _; do
         case "$line" in
             "") ;;
             STOP) echo "error: Windows crashed"; exit 1 ;;
-            FREEZE) until [ -e "$RUN_DIR/quit" ]; do sleep 0.1; done; exit 1 ;;
+            FREEZE) timeout 20 sh -c 'until [ -e "$1" ]; do sleep 0.1; done' - "$RUN_DIR/quit"; exit 1 ;;
             LOSE) n=$((n + 1)) ;;
             AGAIN) n=0 ;;
             *) n=$((n + 1)); echo "WOB $n $name $line" >>"$RUN_DIR/serial.log" ;;

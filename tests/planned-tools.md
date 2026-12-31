@@ -67,7 +67,7 @@ that every start of Windows needs adds a fixed core: `quick`, `boot`, `features`
 
 - **Gain:** a change in one file of the driver needs about 35 minutes instead of 105, before tool 2 helps too.
 - **Risk:** the highest here, because a wrong list hides a bug. A file without a line in that list picks everything, and
-  so does a line that is only a guess. The full layers still run before a merge.
+  so does a header, or a line that is only a guess. The full layers still run before a merge.
 
 ### 5. `wob vm save`: VMs with programs inside
 
