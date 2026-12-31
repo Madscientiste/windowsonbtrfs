@@ -7,7 +7,7 @@
 # VENTOY=1 starts our ISO from a Ventoy stick, instead of our own stick.
 # SECURE_BOOT=1 turns Secure Boot on after the installation, with the lab's own keys. Windows then starts for the
 # first time with our driver policy in place, without test mode.
-# UNREADABLE=1 damages one program of WoB Manager on our own stick. Windows must work without WoB Manager then.
+# UNREADABLE=1 gives a read error in one program of WoB Manager on our own stick. Windows must work without WoB Manager then.
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 . "$HERE/../../tools/lab/env.sh"
@@ -113,9 +113,12 @@ else
     cp --reflink=auto "$STICK" "$stick"
     mcopy -o -s -i "$stick@@1M" "$wob" ::/
 fi
+stick_drive="if=none,id=stick,file=$stick,format=raw"
 if [ -n "${UNREADABLE:-}" ]; then
-    first="$(mshowfat -i "$stick@@1M" ::/wob/programs/wob-snapshot.exe | sed 's/.*<\([0-9]*\).*/\1/')"
-    python3 -I "$HERE/unreadable.py" "$stick" "$MIB" "$first"
+    read -r first last < <(mshowfat -i "$stick@@1M" ::/wob/programs/wob-snapshot.exe | sed 's/.*<\([0-9]*\)-\([0-9]*\)>.*/\1 \2/')
+    bad="$(python3 -I "$HERE/unreadable.py" "$stick" "$MIB" "$first" "$last")"
+    stick_drive="if=none,id=stick,driver=raw,file.driver=blkdebug,file.image.driver=file,file.image.filename=$stick"
+    stick_drive+=",file.inject-error.0.event=none,file.inject-error.0.iotype=read,file.inject-error.0.errno=5,file.inject-error.0.sector=$bad"
 fi
 
 echo "Installing. Watch: VNC 127.0.0.1:$((5900 + ${VNC:-1}))"
@@ -128,7 +131,7 @@ start=$SECONDS
     -drive "if=pflash,format=raw,readonly=on,file=$OVMF_CODE" -drive "if=pflash,format=raw,file=$RUN/vm/vars.fd" \
     -drive "if=none,id=disk,file=$disk,format=qcow2,discard=unmap,detect-zeroes=unmap" \
     -device ide-hd,drive=disk,bus=ide.0 \
-    -device qemu-xhci -drive "if=none,id=stick,file=$stick,format=raw" \
+    -device qemu-xhci -drive "$stick_drive" \
     -device usb-storage,drive=stick,removable=on,bootindex=1 -device usb-tablet \
     -display none -vnc "127.0.0.1:${VNC:-1}" -nic none -serial "file:$RUN/serial.log" \
     -qmp "unix:$RUN/vm/qmp.sock,server=on,wait=off" || die "FAIL: the stick did not finish"
