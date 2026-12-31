@@ -272,6 +272,21 @@ Windows may have refused the policy file. That happens when the file was missing
 at its first start. The
 backup start doesn't need the policy. For the normal start, install again in the order above.
 
+### Find out why it crashed
+
+After a blue screen, Windows restarts and keeps a small crash dump: a file of a few MB with a part of the memory. You
+find it in `C:\Windows\Minidump`, with the date in its name. Microsoft's free program WinDbg opens it, and often names the
+driver that failed.
+
+> [!WARNING]
+> **A crash dump can hold personal data,** such as the ID of your account, web addresses, and the names and folders of
+> your programs. Send it only to somebody you trust, and never put it in a public issue.
+
+- **To keep more memory:** press Windows + R, open `sysdm.cpl`, then **Advanced**, **Startup and Recovery**, **Settings**.
+  The larger kinds go to `C:\Windows\MEMORY.DMP`, and can take more than 1 GB. The installer only makes the first choice.
+- **No dump?** After a snapshot, Windows can't write one until it has a new page file.
+  [The roadmap](roadmap.md#what-doesnt-work-yet) says how to get dumps back.
+
 ### Get your files out
 
 Linux can read the disk, even when Windows doesn't start. In the lab, a small Linux copies the files for you.
