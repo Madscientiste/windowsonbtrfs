@@ -60,6 +60,7 @@ pub fn list(reporter: &Reporter) -> Result<()> {
     let disk = Disk::read()?;
     let ((free, size), settings) = (windows::space()?, task::settings()?);
     let loader = restart::loader();
+    let can = loader.as_ref().map_or(0, |l| l.can);
     reporter.say(&Event::List {
         version: option_env!("WOB_VERSION"),
         runs_normal: disk.runs_normal,
@@ -67,7 +68,8 @@ pub fn list(reporter: &Reporter) -> Result<()> {
         size,
         paused: settings.daily && free < rules::ROOM,
         settings,
-        can_start_once: loader.as_ref().is_some_and(|l| l.can_start_once),
+        loader_can: can,
+        can_start_once: can & once::START_ONCE != 0,
         loader: loader.map(|l| l.build),
         restart_waits: restart::waits_for_restart(),
         snapshots: &disk.snapshots,
@@ -146,7 +148,7 @@ pub fn start(which: &str, wait: u64, reporter: &Reporter) -> Result<()> {
         bail!("this one can't start. {why}");
     }
     ensure!(
-        restart::loader().is_some_and(|l| l.can_start_once),
+        restart::loader().is_some_and(|l| l.can & once::START_ONCE != 0),
         "the boot loader is too old for this. Restart, and choose the snapshot in the boot menu"
     );
     let id = Node::open(Path::new(windows::DRIVE), 0)

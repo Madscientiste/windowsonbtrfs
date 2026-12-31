@@ -21,6 +21,8 @@ pub enum Event<'a> {
         paused: bool,
         /// The build of the boot loader that started this Windows. An older one doesn't say it.
         loader: Option<String>,
+        /// What that boot loader can do, one bit each. See `once.rs`.
+        loader_can: u32,
         can_start_once: bool,
         /// An update or a program waits for a restart.
         restart_waits: bool,
