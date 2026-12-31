@@ -73,7 +73,10 @@ fn UpdatesPage.hear(mut p: UpdatesPage, event: str, line: [u8]) -> Heard fails {
             "snapshot" => "Taking the snapshot \"Before the update\"..."
             _ => "Installing the update..."
         })
-        "installed" => .Done("Version ${said.str_or("version", "")?} is installed")
+        "installed" => {
+            p.restart = true
+            .Done("Version ${said.str_or("version", "")?} is installed")
+        }
         _ => .Nothing
     }
 }

@@ -292,6 +292,9 @@ test "an update asks first, and only the newest one is offered" {
     w.input_with(mut a, .Activate(button_of("do")), draw, click)
     let .Some(work) = a.work else { assert false; return }
     assert a.updates.ask == "" && work.program == UPDATER && work.options == "install 0.3.0"
+    a.hear_or_say(std.bytes.of_str("{\"event\":\"installed\",\"version\":\"0.3.0\"}").view_of())
+    let _ = a.ended(false)
+    assert a.updates.restart && !a.updates.waiting()
 }
 
 test "looking for updates never stops the other pages" {
