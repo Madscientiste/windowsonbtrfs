@@ -20,8 +20,8 @@ inside your Windows. So you make your own, in a few minutes.
   computer can ask for that key. Without it, the files of that Windows are lost. In each Windows, run
   `manage-bde -protectors -get C:` as administrator to see it. Write it down on paper, or keep it on another device.
 - **Your Linux must be signed too.** With Secure Boot on, a Linux whose boot loader is not signed no longer starts.
-- **I tried this in virtual machines,** also with memory integrity on. On my laptop, Secure Boot is on too, but Windows
-  starts there through my own loader, without this policy.
+- **I tried this in virtual machines,** also with memory integrity on. On my laptop, `wob-update hypervisor on` made
+  the policy file, and memory integrity runs there too.
 - **It counts for every Windows on the computer.** The firmware remembers the policy. As long as Secure Boot is on,
   another Windows also refuses drivers that neither Microsoft nor you signed.
 - **Don't delete the policy file while Secure Boot is on.** In my tests, another Windows on the same computer no longer
