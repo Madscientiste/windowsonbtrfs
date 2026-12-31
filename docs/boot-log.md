@@ -118,19 +118,6 @@ uses the same `freeldr.ini` and `drivers` folder. The installer does not make th
 **With Secure Boot on**, the firmware checks the signature of the older loader, as for any program it starts. When it
 refuses, the loader says so and restarts the computer after a key.
 
-## Was the start good?
-
-"Handed over to Windows" does not prove that the desktop came. After that line, Microsoft's loader or the Windows
-kernel does the work, and our loader can't write any more.
-
-**The simple proof is Windows itself.** A program that reads the log inside Windows knows that the newest start was
-good, because it runs. For the older ones, it can ask the event log of Windows. Each start of the Windows kernel is
-there, as event 12 of `Kernel-General`. A start in the boot log without such an event just after it never got that far:
-
-```powershell
-Get-WinEvent -FilterHashtable @{LogName='System'; ProviderName='Microsoft-Windows-Kernel-General'; Id=12}
-```
-
 ## Why the log can't harm the boot partition
 
 **Later starts only write over the log's own bytes.** The file gets its full size when it is made. After that, no space
@@ -151,6 +138,3 @@ and the loader says nothing. When all writes together take over 0.2 seconds, the
 **The file name of a freeze** costs nothing in a good start. A timer of the firmware runs while the loader links files,
 which takes less than a second. Only when it takes over 3 seconds, the timer writes the current file. This catches an
 endless loop. A processor fault also writes its place and file. When the whole processor hangs, only the step is there.
-
-**The ideas:** [systemd-boot](https://systemd.io/AUTOMATIC_BOOT_ASSESSMENT/) counts a try before it starts. Linux's
-[pstore](https://docs.kernel.org/admin-guide/ramoops.html) keeps the last messages in one fixed place.
