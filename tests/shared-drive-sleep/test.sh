@@ -12,26 +12,32 @@ mkdir -p "$RUN"
 TMP="$(mktemp -d -p "$RUN" sleep-XXXXXX)"
 trap 'rm -rf "$TMP"' EXIT
 CASES=("$@")
-[ $# != 0 ] || CASES=(idle-fstab idle-udisks idle-auto busy-changed busy-session busy-same busy-unprotected absent busy-log busy-outside busy-container)
+[ $# != 0 ] || CASES=(idle-fstab idle-udisks idle-auto busy-changed busy-session busy-same busy-unprotected absent busy-log busy-outside busy-container
+    busy-trim busy-covered busy-killed busy-missing refuse)
 
 PKG="$LAB/cache/arch-kernel/linux-7.3.11.arch1-2-x86_64.pkg.tar.zst"
 fetch https://archive.archlinux.org/packages/l/linux/linux-7.3.11.arch1-2-x86_64.pkg.tar.zst \
     a26197d0d41e819ac89554e80f9383137c5e7e8441145ac5bd81e28d14beec82 "$PKG"
-tar --zstd -xOf "$PKG" usr/lib/modules/7.3.11-arch1-2/vmlinuz >"$TMP/vmlinuz"
+MODULES=usr/lib/modules/7.3.11-arch1-2
+tar --zstd -xf "$PKG" -C "$TMP" --transform 's,.*/,,' $MODULES/vmlinuz $MODULES/kernel/drivers/block/loop.ko.zst \
+    $MODULES/kernel/drivers/usb/storage/usb-storage.ko.zst
 IMAGE="$LAB/cache/arch-sleep-$(sha256sum "$HERE/image.sh" | cut -c1-8)"
 if [ ! -f "$IMAGE/arch.raw" ]; then
     mkdir -p "$IMAGE"
     docker run --rm --cpus 2 -v "$IMAGE:/out" -v "$HERE/image.sh:/image.sh:ro" \
         archlinux@sha256:2ae190ae22928877ca9c8c3b6f4843db3462597fea2c376958402e05715f731c /image.sh "$(id -u):$(id -g)"
 fi
-tar -cf "$TMP/job.tar" -C "$HERE/guest" . -C "$ROOT/tools" shared-drive-sleep.sh
+tar -cf "$TMP/job.tar" -C "$HERE/guest" . -C "$ROOT/tools" shared-drive-sleep.sh -C "$TMP" loop.ko.zst usb-storage.ko.zst
 
 boot() { # boot CASE KERNEL-ARGUMENTS [DISK-OPTION]
+    local drive=",discard=unmap" usb=()
+    [ "$1" != busy-killed ] || drive+=",throttling.bps-write=30000000"
+    [ "$1" != refuse ] || usb=(-device qemu-xhci -drive "if=none,id=usb,file=$TMP/usb.raw,format=raw" -device "usb-storage,drive=usb")
     timeout 90 qemu-system-x86_64 -name lab-sleep -machine q35,accel=kvm -cpu host -smp 2 -m 2G -display none -no-reboot -nic none \
         -kernel "$TMP/vmlinuz" -append "console=ttyS0 root=/dev/vda rw init=/usr/lib/systemd/systemd systemd.mask=serial-getty@ttyS0.service panic=-1 $2" -monitor none \
         -chardev "file,id=log,append=on,path=$RUN/$1.log" -serial chardev:log \
         -drive "file=$TMP/root.qcow2,if=virtio,format=qcow2${3:-}" -drive "file=$TMP/swap.raw,if=virtio,format=raw" \
-        -drive "file=$TMP/shared.raw,if=virtio,format=raw" -drive "file=$TMP/job.tar,if=virtio,format=raw,readonly=on" \
+        -drive "file=$TMP/shared.raw,if=virtio,format=raw$drive" -drive "file=$TMP/job.tar,if=virtio,format=raw,readonly=on" "${usb[@]}" \
         </dev/null || true
     # The rest of the script looks for whole lines.
     sed -i 's/\r$//' "$RUN/$1.log"
@@ -66,7 +72,7 @@ run_case() {
     local uuid sectors=2097152
     rm -f "$TMP"/*.raw "$TMP/root.qcow2"
     qemu-img create -q -f qcow2 -F raw -b "$IMAGE/arch.raw" "$TMP/root.qcow2"
-    truncate -s 2G "$TMP/swap.raw"
+    truncate -s 2G "$TMP/swap.raw" "$TMP/usb.raw"
     mkswap "$TMP/swap.raw" >/dev/null 2>&1
     truncate -s $((sectors * 512)) "$TMP/part.raw"
     mkfs.btrfs -q -L shared "$TMP/part.raw"
@@ -75,9 +81,9 @@ run_case() {
     echo "start=2048, size=$sectors, type=L" | sfdisk -q --label gpt "$TMP/shared.raw"
     dd if="$TMP/part.raw" of="$TMP/shared.raw" bs=1M seek=1 conv=notrunc,sparse status=none
     boot "$1" "resume=/dev/vdb lab.case=$1"
-    if [ "$1" != busy-unprotected ]; then
+    case "$1" in busy-unprotected | busy-covered | refuse) ;; *)
         ! grep -aq '^STEP AWAKE' "$RUN/$1.log" || echo "FAIL: $1 did not hibernate"
-        case "$1" in busy-same | absent) ;; *)
+        case "$1" in busy-same | busy-missing | absent) ;; *)
             saves before >>"$RUN/$1.log"
             change "$1" "$uuid"
             saves after >>"$RUN/$1.log"
@@ -85,7 +91,8 @@ run_case() {
         esac
         boot "$1" "resume=/dev/vdb lab.case=$1"
         [ "$(grep -ac '^STEP HIBERNATING' "$RUN/$1.log")" = 1 ] || echo "FAIL: $1 started again instead of waking up"
-    fi
+        ;;
+    esac
     dd if="$TMP/shared.raw" of="$TMP/part.raw" bs=1M skip=1 count=$((sectors / 2048)) conv=sparse status=none
     btrfs check --readonly --check-data-csum "$TMP/part.raw" >"$RUN/$1-check.txt" 2>&1 && echo "STEP CHECK clean" >>"$RUN/$1.log" ||
         echo "STEP CHECK errors" >>"$RUN/$1.log"
@@ -100,9 +107,13 @@ journal() { grep -aq "^JOURNAL .*$2" "$RUN/$1.log" || echo "FAIL: the journal of
 
 for case in "${CASES[@]}"; do
     run_case "$case"
+    if [ "$case" = refuse ]; then
+        want refuse 'REFUSES usb' 'REFUSES several' 'REFUSES second' 'REFUSES old-kernel'
+        continue
+    fi
     want "$case" 'CHECK clean' 'BYSTANDER runs' 'REMOVE clean'
-    [ "$case" = absent ] || want "$case" 'DRIVE writable' 'LINUX-FILES right' 'NEW-WRITE ok'
-    case "$case" in idle* | busy-changed | busy-session | busy-outside | busy-container) want "$case" 'OTHER-FILES right' ;; esac
+    [[ "$case" = absent || "$case" = busy-missing ]] || want "$case" 'DRIVE writable' 'TRIMS allowed again' 'LINUX-FILES right' 'NEW-WRITE ok'
+    case "$case" in idle* | busy-changed | busy-session | busy-outside | busy-container | busy-trim | busy-killed) want "$case" 'OTHER-FILES right' ;; esac
     case "$case" in
     idle-udisks) want "$case" 'EJECT ok' ;;
     busy-changed)
@@ -110,7 +121,7 @@ for case in "${CASES[@]}"; do
         journal "$case" 'are closed: music-player ([0-9]*), music-player'
         journal "$case" 'By force, because they did not end: music-player ([0-9]*)\.'
         ;;
-    busy-session) want "$case" 'SPARED a desktop service' 'SPARED a login shell and a screen' 'PROGRAM-WRITES refused' 'PLAYER ended' ;;
+    busy-session) want "$case" 'BACKGROUND-TRIMS started' 'BACKGROUND-TRIMS stopped' 'SPARED a desktop service' 'SPARED a login shell and a screen' 'PROGRAM-WRITES refused' 'PLAYER ended' ;;
     busy-log)
         want "$case" 'OTHER-WROTE one file' 'PLAYER ended'
         # The first save of our Windows driver is always a full one, so the kernel itself notices it.
@@ -119,9 +130,11 @@ for case in "${CASES[@]}"; do
     busy-outside) want "$case" 'SPARED programs' ;;
     busy-container) want "$case" 'VISIBLE and read-only' 'CLOSED the last program' ;;
     busy-same) want "$case" 'PLAYER runs' 'PROGRAM-WRITES ok' ;;
-    busy-unprotected)
+    busy-killed) want "$case" 'PLAYER ended' ;;
+    busy-missing) want "$case" 'MISSING in the journal' 'PLAYER runs' ;;
+    busy-unprotected | busy-covered)
         want "$case" 'PLAYER runs' 'PROGRAM-WRITES ok'
-        journal "$case" 'No hibernation: this Linux'
+        journal "$case" 'No hibernation: th'
         ! grep -aq '^JOURNAL .*Performing sleep' "$RUN/$case.log" || echo "FAIL: $case hibernated without protection"
         ;;
     absent) want "$case" 'DRIVE closed' ;;

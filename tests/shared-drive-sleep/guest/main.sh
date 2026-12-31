@@ -39,12 +39,44 @@ fi
 
 uuid="$(blkid -s UUID -o value /dev/vdc1)"
 at=/data
+if [ "$case" = refuse ]; then
+    exec 2>/dev/ttyS0
+    insmod loop.ko.zst
+    insmod usb-storage.ko.zst
+    truncate -s 300M /tmp/{one,two,three}
+    for i in one two three; do losetup -f /tmp/$i; done
+    within 20 test -b /dev/sda
+    refuses() { # refuses NAME DEVICE TEXT
+        udevadm settle
+        ./shared-drive-sleep.sh install "$(blkid -s UUID -o value "$2")" >/tmp/refused 2>&1
+        cat /tmp/refused >/dev/ttyS0
+        either REFUSES "$1" "not $1" grep "$3" /tmp/refused
+    }
+    lsblk -o NAME,FSTYPE,HOTPLUG,TRAN >/dev/ttyS0
+    mkfs.btrfs -qf /dev/sda
+    refuses usb /dev/sda 'USB or removable'
+    mkfs.btrfs -qf -d single -m raid1 /dev/loop0 /dev/loop1
+    refuses several /dev/loop0 'more than one partition'
+    ./shared-drive-sleep.sh install "$uuid" >/dev/ttyS0 2>&1
+    mkfs.btrfs -qf /dev/loop2
+    refuses second /dev/loop2 'only one drive'
+    printf '#!/bin/sh\necho 7.0.14-arch1-1\n' >/usr/local/bin/uname
+    chmod 755 /usr/local/bin/uname
+    refuses old-kernel /dev/vdc1 'needs Linux 7.1'
+    systemctl poweroff
+    exit
+fi
+[ "$case" != busy-covered ] || at=/srv/data
+# How btrfs trims by itself, and whether fstrim works.
+trims() { echo "$(findmnt -rn -M "$at" -o FS-OPTIONS | grep -o 'discard[^,]*')" "$(fstrim -v "$at" | grep -c trimmed)"; }
+# How much of the disk was trimmed until now.
+trimmed() { awk '{ print $14 }' "${1:-/sys/block/vdc/stat}"; }
 swapon /dev/vdb
 as_ada() { systemd-run -q --user -M ada@ "$@"; }
 runs() { pgrep -f "$1" >/dev/null; }
 is_rw() { findmnt -rn -t btrfs -M "$at" -o OPTIONS | grep -q '^rw'; }
 journal() { journalctl -b -o cat -u 'shared-drive-*' | grep -q "$1"; }
-mkdir -p /data
+mkdir -p /data /srv/data
 case "$case" in
 *udisks*)
     at="$(busctl call org.freedesktop.UDisks2 /org/freedesktop/UDisks2/block_devices/vdc1 org.freedesktop.UDisks2.Filesystem \
@@ -56,9 +88,9 @@ case "$case" in
     systemctl start data.automount
     ;;
 *)
-    echo "UUID=$uuid /data btrfs nofail 0 0" >>/etc/fstab
+    echo "UUID=$uuid $at btrfs nofail 0 0" >>/etc/fstab
     systemctl daemon-reload
-    mount /data
+    mount "$at"
     ;;
 esac
 mkdir "$at/linux" "$at/other"
@@ -66,6 +98,8 @@ chmod 777 "$at/linux" "$at/other"
 dd if=/dev/urandom of="$at/linux/big" bs=1M count=50
 sync
 sums "$at" linux/big >/tmp/linux.sums
+may_trim="$(trims)"
+echo "trims: $may_trim" >/dev/ttyS0
 ./shared-drive-sleep.sh install "$uuid" >/dev/ttyS0 2>&1
 as_ada --unit=bystander sleep 7777
 case "$case" in
@@ -80,6 +114,26 @@ busy*)
         systemd-run -q --unit=box unshare -m sh -c "mount --bind $at/linux /mnt && umount $at && cd / && exec sleep 6003"
         within 5 grep -q /mnt "/proc/$(systemctl show -P MainPID box)/mounts"
     fi
+    [ "$case" != busy-trim ] || systemd-run -q --unit=trimmer bash -c "while sleep 0.1; do fstrim $at; done"
+    if [ "$case" = busy-session ]; then
+        # btrfs trims the place of this file, in many small steps. That starts 10 seconds later, and takes more than a minute.
+        echo 32768 >"/sys/fs/btrfs/$uuid/discard/max_discard_size"
+        echo 100 >"/sys/fs/btrfs/$uuid/discard/iops_limit"
+        dd if=/dev/urandom of="$at/linux/gone" bs=1M count=300
+        sync
+        rm "$at/linux/gone"
+        sync
+        before="$(trimmed)"
+        trims_more() { [ "$(trimmed)" -gt $((before + 1000)) ]; }
+        within 30 trims_more && say BACKGROUND-TRIMS started
+        cp counter /usr/lib/systemd/system-sleep/
+    fi
+    if [ "$case" = busy-killed ]; then
+        # Fills the drive faster than the disk writes, so the freeze is slow. Then "pre" is killed, and "post" can't start.
+        systemd-run -q --unit=filler bash -c "while :; do dd if=/dev/urandom of=$at/linux/fill bs=1M count=200 conv=notrunc; done"
+        cp killer /usr/lib/systemd/system-sleep/
+    fi
+    [ "$case" != busy-missing ] || cp remover /usr/lib/systemd/system-sleep/
     if [ "$case" = busy-outside ]; then
         mkdir "$at/inner"
         mount -t tmpfs none "$at/inner"
@@ -89,16 +143,17 @@ busy*)
     fi
     [ "$case" != busy-session ] || as_ada --unit=desktop --slice=session.slice --working-directory="$at/linux" sleep 6001
     within 10 test -s "$at/linux/open.txt"
+    [ "$case" != busy-covered ] || mount --bind /srv /srv
     ;;
 absent)
     umount /data
     echo 1 >"$(readlink -f /sys/block/vdc/device/..)/remove"
     ;;
 esac
-# Looks like Linux before 6.16.
-[ "$case" != busy-unprotected ] || mount --bind /dev/null /sys/power/freeze_filesystems
+# Looks like a Linux that can't cut the drive off.
+[ "$case" != busy-unprotected ] || { printf '#!/bin/sh\necho 7.0.14-arch1-1\n' >/usr/local/bin/uname && chmod 755 /usr/local/bin/uname; }
 # Not saved yet, so that closing has something to do.
-[ "$case" = absent ] || dd if=/dev/urandom of="$at/linux/late" bs=1M count=50
+[[ "$case" = absent || "$case" = busy-covered ]] || dd if=/dev/urandom of="$at/linux/late" bs=1M count=50
 
 say HIBERNATING
 systemctl hibernate
@@ -123,6 +178,9 @@ case "$case" in
 idle-auto) ls /data ;;
 busy-session)
     spares 'sleep ([0-9]*)\.' "a desktop service" 'sleep 6001'
+    sleep 3
+    echo "trimmed: $(trimmed /tmp/stat), then $(trimmed)" >/dev/ttyS0
+    either BACKGROUND-TRIMS stopped "went on" test "$(trimmed)" = "$(trimmed /tmp/stat)"
     # A terminal session, whose login shell has its working folder on the drive.
     systemd-run -q --unit=terminal -p User=ada -p PAMName=login -p WorkingDirectory="$at/linux" \
         bash -c 'exec -a -bash bash -c "while sleep 1; do : 6002; done"'
@@ -156,6 +214,15 @@ busy-container)
     sleep 4
     runs 'sleep 6007' && ! is_rw && systemctl stop rootjob && within 15 is_rw && ! runs 'sleep 6007' && say CLOSED the last program
     ;;
+busy-covered)
+    umount /srv
+    program_writes
+    ;;
+busy-killed)
+    cat /tmp/killed >/dev/ttyS0
+    systemctl kill -s KILL filler
+    ;;
+busy-missing) within 45 journal 'the drive is missing' && say MISSING in the journal ;;
 busy-same | busy-unprotected)
     sleep 5
     program_writes
@@ -169,7 +236,8 @@ absent)
     sleep 5
     either DRIVE open closed findmnt -M /data
     ;;
-busy-same | busy-unprotected) either DRIVE writable read-only is_rw ;;
+busy-missing) ;;
+busy-same | busy-unprotected | busy-covered) either DRIVE writable read-only is_rw ;;
 *)
     either DRIVE writable "$(findmnt -rn -M "$at" -o OPTIONS)" within 20 fresh
     [ "$case" = busy-log ] || either OTHER-FILES right wrong same other/sums
@@ -178,7 +246,8 @@ esac
 # Before the script writes again, because a drive that stayed frozen would stop it here.
 journalctl -b -o short-monotonic -u 'shared-drive-*' -u systemd-hibernate --no-pager | sed 's/^/JOURNAL /' >/dev/ttyS0
 dmesg | grep -i btrfs | tail -20 | sed "s/^/DMESG /" >/dev/ttyS0
-if [ "$case" != absent ]; then
+if [[ "$case" != absent && "$case" != busy-missing ]]; then
+    either TRIMS "allowed again" "still off" test "$(trims)" = "$may_trim"
     either LINUX-FILES right wrong same /tmp/linux.sums
     either NEW-WRITE ok refused dd if=/dev/urandom of="$at/linux/after" bs=1M count=20 conv=fsync
 fi
