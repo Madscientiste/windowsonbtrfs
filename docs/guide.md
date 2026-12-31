@@ -75,7 +75,7 @@ only waits.
    ```sh
    mkdir -p .lab/session
    echo 'Start-Sleep 86400' > .lab/session/run.ps1
-   apps/recovery/build.sh .lab/session/snapshot.exe
+   apps/recovery/build.sh .lab/session/wob-snapshot.exe
    apps/resize/build.sh
    cp target/x86_64-pc-windows-gnu/release/wob-resize.exe .lab/session/
    ```
@@ -89,7 +89,7 @@ only waits.
 
 3. Open a VNC viewer on `127.0.0.1:5901`. It shows the screen of the VM.
 
-4. In Windows, open the disk named `LABJOB`. Its `job` folder holds `snapshot.exe` and `wob-resize.exe`.
+4. In Windows, open the disk named `LABJOB`. Its `job` folder holds `wob-snapshot.exe` and `wob-resize.exe`.
    Copy both to `C:\`.
 
 To stop, shut Windows down from its Start menu. The script then says that "the job never finished". That is
@@ -116,11 +116,21 @@ A snapshot is a saved state of `C:`. Take one before a risky change, such as an 
 Open a terminal as administrator in Windows, and give the snapshot a label:
 
 ```bat
-C:\snapshot.exe "Before the update"
+C:\wob-snapshot.exe "Before the update"
 ```
 
-It prints the new folder, such as `C:\Snapshots\2026-12-28 20.45 Before the update`. Nothing takes snapshots
-by itself yet.
+It prints the new folder, such as `C:\Snapshots\2026-12-28 20.45 Before the update`. To get one each day
+too, switch it on. This runs as Windows itself, so the tool must be in `C:\Program Files`, where other programs
+can't change it:
+
+```bat
+mkdir "C:\Program Files\Windows on btrfs"
+cd "C:\Program Files\Windows on btrfs"
+copy C:\wob-snapshot.exe .
+.\wob-snapshot.exe settings --daily on
+```
+
+The newest 7 daily ones stay. The ones you take yourself always stay.
 
 ## Go back to a snapshot
 
@@ -135,7 +145,7 @@ is in the menu too, with "Copy of" in its name.
 this as administrator:
 
 ```bat
-C:\snapshot.exe --keep
+C:\wob-snapshot.exe --keep
 ```
 
 **To undo that:** the Windows you replaced stays in the menu. The first one is called "Previous Windows".
@@ -144,8 +154,9 @@ Start it, and run `--keep` there. No test covers this step yet.
 Good to know:
 
 - **Your files go back too.** A document made after the snapshot is only in the Windows you replaced.
-- **Copies stay on the disk.** Nothing deletes them, and they grow as you use them.
-- **The tool must be in the snapshot.** Copy `snapshot.exe` to `C:\` before you take the first one.
+- **Copies stay on the disk,** and they grow as you use them. `C:\wob-snapshot.exe list` shows the number of each one, and
+  `C:\wob-snapshot.exe delete 258` deletes number 258. This takes some minutes.
+- **The tool must be in the snapshot.** Copy `wob-snapshot.exe` to `C:\` before you take the first one.
 
 ## Update
 
@@ -270,7 +281,7 @@ so use it to repair, not every day.
 ### 2. Go back to a snapshot
 
 If the backup start fails too, Windows itself is probably broken. [Start a snapshot](#go-back-to-a-snapshot). If
-it works, run `snapshot.exe --keep` in it.
+it works, run `wob-snapshot.exe --keep` in it.
 
 ### 3. No boot menu at all
 

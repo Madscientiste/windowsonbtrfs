@@ -29,6 +29,8 @@ sleeping_disk judge_sleeping_disk(const sleep_note* note, const uint8_t* superbl
 sleeping_disk look_at_sleeping_disk(EFI_HANDLE disk);
 // Windows starts without a saved session, so what the note says is over.
 void begin_sleep_note(EFI_HANDLE disk);
+// A session may still be there that nobody can judge now. It must not wake later.
+void doubt_sleep_note(EFI_HANDLE disk);
 void remove_sleep_note(EFI_HANDLE disk);
 // Says on the screen why Windows starts fresh, and returns the word for the boot log.
 const char* tell_disk_changed(sleeping_disk verdict);

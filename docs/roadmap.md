@@ -31,6 +31,7 @@ means that I have not seen it there.
 | Feature | VM | Laptop | Good to know |
 | --- | --- | --- | --- |
 | Go back to a snapshot | yes | not yet | A broken Windows starts again from an older state |
+| Take, delete and keep snapshots in a window | yes | not yet | [WoB Manager](../apps/manager/README.md). The installer doesn't put it on `C:` yet |
 | Keep saved files after a power cut | yes | not yet | Nothing that Windows had called safe was lost in 20 cuts, and in 36 harder ones |
 | Survive a disk that stops answering | yes | not yet | Programs wait for up to a minute, then `C:` becomes read-only. That happens at once when the disk can't confirm what it kept |
 | Start with a damaged index | yes | not yet | btrfs keeps two copies of its index, but only one on a SATA SSD. Your files have one copy |
@@ -68,13 +69,6 @@ means that I have not seen it there.
 
 **Bugs that can hurt**
 
-- **Many names with the same hash:** btrfs turns each file name into a number, its hash. When too many names in one
-  folder share one, `C:` becomes read-only until a restart. This almost never happens by accident. See [issue
-  31](../../../issues/31).
-- **Many hard links:** a hard link is a second name for one file. When one file has more than about 430 of
-  them in the same folder, other new files can get lost. A fix is in progress.
-- **A rename to a place inside a file,** such as `plain.txt\x`: Windows crashes. Normal programs almost never do that.
-  A fix is in progress.
 - **No warning when `C:` becomes read-only:** programs get an error, but Windows shows no message.
 
 **Install and start**
@@ -116,7 +110,8 @@ The [requirements](requirements.md) say what must work before I call this ready,
   written four times. The [architecture](architecture.md) has the plan.
 - **A small background program:** it warns you when `C:` becomes read-only or when a drive gets worse. The driver
   already counts the errors of each drive, but [a driver can't show a message](architecture.md#what-i-chose-and-why).
-- **Automatic snapshots:** one each day, and one before a new driver. The last 7 daily ones stay.
+- **Automatic snapshots:** one before a new driver. A daily one works in a virtual machine, but you must
+  [switch it on](guide.md#take-a-snapshot) yourself.
 - **Faster small writes:** after the core, because every speed trick in the old code would be written twice.
 - **Snapshots on another disk or in the cloud:** snapshots on the same disk are lost with it. This needs its own
   design first.

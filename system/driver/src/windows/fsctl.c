@@ -1025,6 +1025,11 @@ static NTSTATUS create_snapshot(device_extension* Vcb, PFILE_OBJECT FileObject, 
         goto end3;
     }
 
+    if (!name_fits(fcb, &utf8, NULL, NULL)) {
+        Status = STATUS_FILE_SYSTEM_LIMITATION;
+        goto end3;
+    }
+
     Status = ObReferenceObjectByHandle(subvolh, 0, *IoFileObjectType, Irp->RequestorMode, (void**)&subvol_obj, NULL);
     if (!NT_SUCCESS(Status)) {
         ERR("ObReferenceObjectByHandle returned %08lx\n", Status);
@@ -1278,6 +1283,12 @@ static NTSTATUS create_subvol(device_extension* Vcb, PFILE_OBJECT FileObject, vo
         goto end2;
     }
 
+    if (!name_fits(fcb, &utf8, NULL, NULL)) {
+        ExReleaseResourceLite(&Vcb->tree_lock);
+        Status = STATUS_FILE_SYSTEM_LIMITATION;
+        goto end2;
+    }
+
     // The rules too, as a failure from here on sets C: read-only.
     ExAcquireResourceSharedLite(fcb->Header.Resource, true);
 
@@ -1483,7 +1494,7 @@ static NTSTATUS create_subvol(device_extension* Vcb, PFILE_OBJECT FileObject, vo
     fr->dc = dc;
     dc->fileref = fr;
 
-    fr->fcb->hash_ptrs = ExAllocatePoolWithTag(PagedPool, sizeof(LIST_ENTRY*) * 256, ALLOC_TAG);
+    fr->fcb->hash_ptrs = ExAllocatePoolWithTag(PagedPool, sizeof(LIST_ENTRY*) * 512, ALLOC_TAG);
     if (!fr->fcb->hash_ptrs) {
         ERR("out of memory\n");
         free_fileref(fr);
@@ -1491,7 +1502,7 @@ static NTSTATUS create_subvol(device_extension* Vcb, PFILE_OBJECT FileObject, vo
         goto end;
     }
 
-    RtlZeroMemory(fr->fcb->hash_ptrs, sizeof(LIST_ENTRY*) * 256);
+    RtlZeroMemory(fr->fcb->hash_ptrs, sizeof(LIST_ENTRY*) * 512);
 
     fr->fcb->hash_ptrs_uc = ExAllocatePoolWithTag(PagedPool, sizeof(LIST_ENTRY*) * 256, ALLOC_TAG);
     if (!fr->fcb->hash_ptrs_uc) {
@@ -4754,7 +4765,7 @@ static NTSTATUS mknod(device_extension* Vcb, PFILE_OBJECT FileObject, void* data
     }
 
     if (fcb->type == BTRFS_FT_DIR) {
-        fcb->hash_ptrs = ExAllocatePoolWithTag(PagedPool, sizeof(LIST_ENTRY*) * 256, ALLOC_TAG);
+        fcb->hash_ptrs = ExAllocatePoolWithTag(PagedPool, sizeof(LIST_ENTRY*) * 512, ALLOC_TAG);
         if (!fcb->hash_ptrs) {
             release_fcb_lock(Vcb);
 
@@ -4764,7 +4775,7 @@ static NTSTATUS mknod(device_extension* Vcb, PFILE_OBJECT FileObject, void* data
             goto end;
         }
 
-        RtlZeroMemory(fcb->hash_ptrs, sizeof(LIST_ENTRY*) * 256);
+        RtlZeroMemory(fcb->hash_ptrs, sizeof(LIST_ENTRY*) * 512);
 
         fcb->hash_ptrs_uc = ExAllocatePoolWithTag(PagedPool, sizeof(LIST_ENTRY*) * 256, ALLOC_TAG);
         if (!fcb->hash_ptrs_uc) {
@@ -5320,6 +5331,12 @@ static NTSTATUS fsctl_set_xattr(device_extension* Vcb, PFILE_OBJECT FileObject, 
         le = le->Flink;
     }
 
+    if (le == &fcb->xattrs && !xattr_hash_free(fcb, calc_crc32c(0xfffffffe, (uint8_t*)bsxa->data, bsxa->namelen), NULL, NULL)) {
+        ExFreePool(xa);
+        Status = STATUS_FILE_SYSTEM_LIMITATION;
+        goto end;
+    }
+
     xa->namelen = bsxa->namelen;
     xa->valuelen = bsxa->valuelen;
     xa->dirty = true;
@@ -5866,6 +5883,27 @@ static NTSTATUS fsctl_oplock(device_extension* Vcb, PIRP* Pirp) {
     return Status;
 }
 
+#ifdef CRASH_ON_SHARED // for tests/crash-dump/test.sh
+static void __stdcall crash_now(PKDPC dpc, PVOID con, PVOID arg1, PVOID arg2) {
+    UNUSED(dpc);
+    UNUSED(con);
+    UNUSED(arg1);
+    UNUSED(arg2);
+    KeBugCheckEx(0xE2, 0, 0, 0, 0);
+}
+
+// A second later, Windows has the answer and is ready to write a dump.
+static void crash_soon(void) {
+    static KTIMER timer;
+    static KDPC dpc;
+    LARGE_INTEGER second = { .QuadPart = -10000000 };
+
+    KeInitializeTimer(&timer);
+    KeInitializeDpc(&dpc, crash_now, NULL);
+    KeSetTimer(&timer, second, &dpc);
+}
+#endif
+
 // Tells the kernel where the hibernation file or the page file is on the disk. The kernel then writes the image or a
 // crash dump there itself, without the driver. So the answer is in bytes from the start of the partition, and the file
 // is refused unless every byte of it has one fixed place.
@@ -5951,8 +5989,12 @@ static NTSTATUS query_retrieval_pointers(device_extension* Vcb, PIRP Irp) {
             continue;
 
         // A dump leaves the blocks of others alone, such as those of a snapshot.
-        if (for_dump && !ext->unique)
+        if (for_dump && !ext->unique) {
+#ifdef CRASH_ON_SHARED
+            crash_soon();
+#endif
             break;
+        }
 
         // A hole, or data that is inline, compressed or not yet written. A snapshot may share the blocks of the
         // hibernation file: its copy of this file is worth nothing.

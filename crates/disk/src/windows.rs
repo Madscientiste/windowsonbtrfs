@@ -281,6 +281,51 @@ pub fn update(file: &File) -> Result<()> {
     .map(drop)
 }
 
+#[repr(C)]
+struct IoStatus {
+    status: isize,
+    information: usize,
+}
+
+#[link(name = "ntdll")]
+unsafe extern "system" {
+    fn NtFsControlFile(
+        file: *mut c_void,
+        event: *mut c_void,
+        apc: *mut c_void,
+        apc_context: *mut c_void,
+        io_status: *mut IoStatus,
+        code: u32,
+        input: *const c_void,
+        input_size: u32,
+        output: *mut c_void,
+        output_size: u32,
+    ) -> i32;
+}
+
+/// Sends a request to the driver of a file system. Returns its status, and how many bytes came back.
+pub fn fs_control(file: &File, code: u32, input: &[u8], output: &mut [u8]) -> (i32, usize) {
+    let mut io = IoStatus {
+        status: 0,
+        information: 0,
+    };
+    let status = unsafe {
+        NtFsControlFile(
+            file.as_raw_handle(),
+            null_mut(),
+            null_mut(),
+            null_mut(),
+            &mut io,
+            code,
+            input.as_ptr().cast(),
+            input.len() as u32,
+            output.as_mut_ptr().cast(),
+            output.len() as u32,
+        )
+    };
+    (status, io.information)
+}
+
 /// Turns on one of the rights an administrator has but must ask for, such as `SeManageVolumePrivilege`.
 pub fn enable_privilege(name: &str, what: &str) -> Result<()> {
     unsafe {
