@@ -109,6 +109,9 @@ pack_winbtrfs() {
 # on_btrfs VM: whether this base VM starts from btrfs. Only those have a freeldr.ini.
 on_btrfs() { [ -f "$LAB/vms/$1/freeldr.ini" ]; }
 
+# loader_of VM: the folder of its boot loader. A VM of `cargo wob` names it, and another VM has the build of BUILD.
+loader_of() { cat "$LAB/vms/$1/loader-dir" 2>/dev/null || echo "$LAB/bootloader${BUILD:+-$BUILD}"; }
+
 # can_replace VM: stops if the base VM exists, except when the same BUILD made it and no other VM is made from it.
 can_replace() {
     local dir="$LAB/vms/$1" disk backing
@@ -168,4 +171,59 @@ put_quibble() {
         mcopy -o -i "$esp" "$ini" "$dir/freeldr.ini"
         mcopy -o -i "$esp" "$build/btrfs.efi" "$dir/drivers/btrfs.efi"
     done
+    dir=::/EFI/WindowsOnBtrfs
+    if [ -f "$build/boot.log" ] && mdir -i "$esp" "$dir" >/dev/null 2>&1 && ! mdir -i "$esp" "$dir/boot.log" >/dev/null 2>&1 &&
+        has_room "$esp" 131072; then
+        mcopy -i "$esp" "$build/boot.log" "$dir/boot.log"
+    fi
+}
+
+# has_room ESP BYTES: whether a file of this size still leaves 2 MB on ESP, a FAT partition for mtools.
+has_room() {
+    local free
+    free="$(mdir -i "$1" ::/ | sed -n 's/ bytes free$//p' | tr -d ' ')"
+    [ $((free - $2)) -ge $((2 << 20)) ]
+}
+
+# same_loader UNSIGNED FILE: whether FILE is this loader, signed or not. A signature is at the end, and changes the first KB.
+same_loader() { cmp -s -i 1024 -n $(($(stat -c %s "$1") - 1024)) "$1" "$2"; }
+
+# loader_version: what the boot log calls this build. It gets a "+" when a file is changed or DEFINE is set, because two
+# different builds can then have the same version. A build with another DRIVER_CERT gets no "+".
+# `cargo wob` builds a copy without git: there, the name of the build takes the place of the commit.
+loader_version() {
+    local version
+    version="$(git -C "$ROOT" log -1 --format='%h %cs' 2>/dev/null)" || version="${BUILD:-unknown} $(date +%F)"
+    version="${version#wob-}"
+    { [ -z "${DEFINE:-}" ] && git -C "$ROOT" diff --quiet HEAD -- system/bootloader 2>/dev/null; } || version="${version/ /+ }"
+    echo "$version"
+}
+
+# worked ESP LOADER: whether the boot log on ESP has a start of this loader that ended with "handed over to Windows".
+# The version in the log is also in the loader's file. A version with "+" or without a commit is no proof.
+worked() {
+    local version
+    while read -r version; do
+        ! grep -aqF -- "$version" "$2" || return 0
+    done < <(mtype -i "$1" ::/EFI/WindowsOnBtrfs/boot.log 2>/dev/null | awk '
+        function finish() {
+            if (step == "handed over to Windows" && version ~ /^[0-9a-f]+ /) print version
+            version = step = ""
+        }
+        /^=== start / || /^ *$/ { finish() }
+        /^loader: / { version = substr($0, 9) }
+        / s  / && sub(/^ +[0-9]+[.][0-9][0-9] s  /, "") { step = $0 }
+        END { finish() }' | sort -u)
+    return 1
+}
+
+# keep_older ESP FILE: FILE becomes the only older loader that the menu can offer (docs/boot-log.md), if there is room.
+keep_older() {
+    local older=::/EFI/WindowsOnBtrfs/loader-old.efi before
+    before="$(mtype -i "$1" "$older" 2>/dev/null | wc -c)" || before=0
+    if has_room "$1" $(($(stat -c %s "$2") - before)); then
+        mcopy -o -i "$1" "$2" "$older"
+    else
+        echo "No room to keep the loader from before" >&2
+    fi
 }

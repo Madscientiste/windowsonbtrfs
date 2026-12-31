@@ -67,7 +67,7 @@ cp "$3/results.txt" "$RUN_DIR/out/""#;
     repository.write("docs/why.md", "");
     repository.git(&["add", "."]);
     repository.git(COMMIT);
-    repository.git(&["update-ref", "refs/remotes/origin/main", "HEAD"]);
+    repository.git(&["update-ref", "refs/remotes/origin/dev", "HEAD"]);
     repository.write("system/driver/driver.c", "good\n");
     let (code, text) = repository.wob(&["prove", "job"]);
     assert_eq!(code, Some(1), "{text}");

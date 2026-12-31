@@ -98,7 +98,7 @@ impl Repository {
         new.git(&["init", "-q"]);
         new.git(&["add", "."]);
         new.git(COMMIT);
-        new.git(&["update-ref", "refs/remotes/origin/main", "HEAD"]);
+        new.git(&["update-ref", "refs/remotes/origin/dev", "HEAD"]);
         new
     }
 

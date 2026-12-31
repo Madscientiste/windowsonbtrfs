@@ -16,7 +16,7 @@ function Get-State([string[]]$names) {
     Add 'file' ($top | Where-Object PSIsContainer | Get-ChildItem -Force -Recurse).FullName
     Add 'file' (Get-ChildItem -Force -Recurse "$HOME\Desktop", "$HOME\Documents", "$HOME\Downloads").FullName
     Add 'user' (Get-LocalUser).Name
-    Add 'service' ((Get-ChildItem HKLM:\SYSTEM\CurrentControlSet\Services).PSChildName -notmatch '_[0-9a-f]{4,}$') # each sign-in has its own
+    Add 'service' ((Get-ChildItem HKLM:\SYSTEM\CurrentControlSet\Services).PSChildName | Where-Object { $_ -notmatch '_[0-9a-f]{4,}$' }) # each sign-in has its own
     Add 'task' (Get-ChildItem -Force "$env:SystemRoot\System32\Tasks" | Where-Object Name -ne 'Microsoft' | Get-ChildItem -Force -Recurse).FullName
     Add 'program' (Get-ChildItem HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall, HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall).PSChildName
     Add 'app' (Get-AppxPackage).PackageFullName
@@ -26,6 +26,7 @@ function Get-State([string[]]$names) {
             if ($line -match '^HKEY') { $path = $line } elseif ($line.Trim()) { Add 'setting' "$path $($line.Trim())" }
         }
     }
+    if (-not $state.Count) { $ErrorActionPreference = 'Stop'; throw 'the state of Windows is empty' }
     , $state
 }
 function Compare-State($before, $after) {

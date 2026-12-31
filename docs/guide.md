@@ -4,8 +4,17 @@ How to install Windows on btrfs, update it, go back to a snapshot, change the si
 Boot. The last part says what to do [when Windows doesn't start](#when-windows-doesnt-start).
 
 > [!WARNING]
-> **Virtual machines only.** One real laptop runs it, but don't try it on a computer you need. This guide uses the project's test
-> lab, which runs Windows in a virtual machine (VM) on your Linux computer.
+> **Be careful with your data.** This is experimental, and it may lose files. I test it heavily so that things don't go
+> wrong, but with data you can never be safe enough. Before you install it on the computer you use every day, back up your
+> important files on another disk, and check that you can restore them.
+
+Since 29 December 2026, I use it every day on my laptop, a Lenovo Yoga Pro 7 (14IMH9). It has an Intel Core Ultra 7
+155H, 32 GB of memory and two NVMe disks. It starts three systems: Arch Linux, a Windows 11 on NTFS, and a Windows 11
+on btrfs.
+
+This guide uses a virtual machine (VM) on a Linux computer, so you can try everything without a risk for your disks.
+For a real computer, [the installer's page](../apps/installer/README.md) says how to make the USB stick and what it
+does.
 
 ## Install
 
@@ -223,16 +232,28 @@ The order matters:
 3. Turn it **on** before Windows starts for the first time. Windows decides at that start whether it accepts
    the policy.
 
+Windows then knows that Secure Boot is on. Its own update task can change the lists of trusted and blocked keys in
+the firmware, as on any PC. Those lists count for every system on the computer. So prepare this first:
+
+- **Another Windows with BitLocker:** save its recovery key. BitLocker can ask for it after such a change.
+- **Linux that starts with shim,** the small loader that Microsoft signed: update it. Windows can block old versions.
+- **A way back:** make sure that you can open the firmware's settings and turn Secure Boot off.
+
+With your own platform key, [event 1803](https://support.microsoft.com/en-au/topic/understanding-secure-boot-events-1802-and-1803-29a045f3-54bd-464b-bd16-d5989f82885d)
+in Windows' System log is normal. Windows can only add Microsoft's newest update key when the owner of the platform
+key signed it, and that owner is you.
+
 In the lab, two commands do all of this. The first one makes the policy's first half in the VM `win11`, once. Install
-`xxd` before, which often comes with the editor Vim. Without it, the second command stops, and the error does not say why.
+`xxd` before, which often comes with the editor Vim. Without it, the second command stops, and the error does not say
+why.
 
 ```sh
 tools/lab/policy-template.sh win11
 SECURE_BOOT=1 tests/install/test.sh win11-btrfs-sb
 ```
 
-These keys are for test VMs only. [The installer's page](../apps/installer/README.md#secure-boot-and-the-first-start) says which
-files go on a stick.
+These keys are for test VMs only. [The installer's page](../apps/installer/README.md#secure-boot-and-the-first-start)
+says which files go on a stick.
 
 ## When Windows doesn't start
 
@@ -261,6 +282,22 @@ lab, press Esc as soon as the VM starts to open that list.
 Windows may have refused the policy file. That happens when the file was missing, or Secure Boot was still off,
 at its first start. The
 backup start doesn't need the policy. For the normal start, install again in the order above.
+
+### Windows says that Secure Boot is unsupported
+
+There are five causes:
+
+- **The computer has no Secure Boot at all.** Its firmware is too old, or starts Windows in the old BIOS way. Windows then says
+  this with every loader.
+- **Windows only ever started with the backup start.** Start it once with the normal entry. Check first that the policy
+  file is in place. Keep Secure Boot on: with it off, Windows could decide for good to refuse the btrfs driver in a normal
+  start. If Windows stops on an error screen, restart and choose the backup start.
+- **An older Windows.** Run `winver`: the number after the dot must be 8521 or more. If not, update Windows. The boot
+  loader prints "this loader does not know its kernel" here too, but a newer loader doesn't help.
+- **An update of Windows that the boot loader doesn't know yet.** The loader prints the same line, and the number is 8521 or
+  more. Everything else works. Update the boot loader.
+- **A Windows with another kernel than build 26100.** The loader prints nothing about it. Everything else works. Windows 11
+  25H2 is not one of them: `winver` shows 26200, but its kernel is build 26100.
 
 ### Get your files out
 

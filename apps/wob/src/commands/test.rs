@@ -1,8 +1,8 @@
 use std::{
+    collections::BTreeSet,
     fs::File,
     path::PathBuf,
     sync::atomic::{AtomicBool, Ordering},
-    time::{SystemTime, UNIX_EPOCH},
 };
 
 use anyhow::{Context, Result, bail};
@@ -11,11 +11,13 @@ use clap::ValueEnum;
 use crate::{
     builds,
     cli::{self, TestArgs},
+    covers::Covers,
     event::Event,
     lanes::{self, Lane},
     project::{DEFAULT_VM, Layer, Project, Test},
     runner::Script,
     shared::Shared,
+    source::Source,
     stop,
     timeline::Answer,
     ui::Ui,
@@ -31,20 +33,30 @@ enum Shown {
 }
 
 pub fn run(project: &Project, ui: &dyn Ui, args: &TestArgs) -> Result<bool> {
-    let all = project.tests()?;
-    if args.names.is_empty() && args.layer.is_empty() {
+    let mut all = project.tests()?;
+    if args.names.is_empty() && args.layer.is_empty() && !args.changed {
         list(ui, &all);
         return Ok(true);
     }
     if args.jobs > 1 && args.layer.contains(&Layer::Speed) {
         bail!("a benchmark runs alone, so leave out --jobs");
     }
-    let named = choose(&all, args)?;
-    let (vm, _lock) = choose_vm(project, ui, &args.vm, args.mine)?;
-    if !named.is_empty() {
-        return run_all(project, ui, &named, &vm, args, "");
-    }
     let mut layers = args.layer.clone();
+    let mut args = args.clone();
+    if args.changed {
+        all = changed(project, ui, all, &layers)?;
+        if args.dry_run || all.is_empty() {
+            list(ui, &all);
+            return Ok(true);
+        }
+        layers = all.iter().map(|test| test.about.layer).collect();
+        args.mine |= all.iter().any(Test::uses_vm);
+    }
+    let named = choose(&all, &args)?;
+    let (vm, _lock) = choose_vm(project, ui, &args)?;
+    if !named.is_empty() {
+        return run_all(project, ui, &named, &vm, &args, "");
+    }
     layers.sort();
     layers.dedup();
     let mut ok = true;
@@ -58,9 +70,63 @@ pub fn run(project: &Project, ui: &dyn Ui, args: &TestArgs) -> Result<bool> {
             continue;
         }
         let tests = of_layer(ui, &all, layer);
-        ok &= run_all(project, ui, &tests, &vm, args, &format!("{name}: "))?;
+        ok &= run_all(project, ui, &tests, &vm, &args, &format!("{name}: "))?;
     }
     Ok(ok)
+}
+
+/// The tests that the changes can break. It says for each file which ones and why, and which tests it leaves out.
+fn changed(project: &Project, ui: &dyn Ui, all: Vec<Test>, layers: &[Layer]) -> Result<Vec<Test>> {
+    let covers = Covers::read(project)?;
+    let old = Source::before(&project.root)?;
+    let files = Source::now(&project.root)?.changed_since(&project.root, &old)?;
+    ui.emit(&Event::Group {
+        name: "changed",
+        summary: &format!("files since {}, and the tests they need", old.name),
+    });
+    let mut picked = BTreeSet::new();
+    for file in &files {
+        let pick = covers.pick(file, &all)?;
+        ui.emit(&Event::Item {
+            kind: "file",
+            name: file,
+            summary: &pick.why,
+        });
+        picked.extend(pick.tests);
+    }
+    let mut tests = Vec::new();
+    let mut skipped = 0;
+    for test in all.into_iter().filter(|test| picked.contains(&test.name)) {
+        let needs = test.about.needs.as_ref();
+        let needs = needs.map(|needs| format!("it needs {needs}"));
+        let reason = if let Some(needs) = &needs {
+            needs
+        } else if test.about.layer == Layer::Speed {
+            "a benchmark runs alone. Run it by its name"
+        } else if !layers.is_empty() && !layers.contains(&test.about.layer) {
+            "its layer is not in --layer"
+        } else {
+            tests.push(test);
+            continue;
+        };
+        skipped += 1;
+        ui.emit(&Event::Skipped {
+            task: &test.name,
+            reason,
+        });
+    }
+    if tests.is_empty() {
+        let message = match skipped {
+            0 => "nothing to test in these changes".into(),
+            1 => "nothing ran, 1 test skipped".into(),
+            _ => format!("nothing ran, {skipped} tests skipped"),
+        };
+        ui.emit(&Event::Summary {
+            ok: true,
+            message: &message,
+        });
+    }
+    Ok(tests)
 }
 
 fn run_all(
@@ -78,11 +144,8 @@ fn run_all(
     let (cut, running): (Vec<_>, Vec<_>) =
         sharing.iter().partition(|test| test.about.cuts.is_some());
     let mut groups: Vec<_> = alone.chunks(1).collect();
-    groups.extend(
-        [&running[..], &cut[..]]
-            .into_iter()
-            .filter(|group| !group.is_empty()),
-    );
+    let shared = [&running[..], &cut[..]].into_iter();
+    groups.extend(shared.filter(|group| !group.is_empty()));
     let shown = if args.jobs > 1 {
         side_by_side(project, ui, &groups, vm, args)?
     } else {
@@ -131,15 +194,20 @@ fn of_layer<'a>(ui: &dyn Ui, all: &'a [Test], layer: Layer) -> Vec<&'a Test> {
 }
 
 /// The VM of the tests, and the lock that keeps it.
-pub fn choose_vm(project: &Project, ui: &dyn Ui, vm: &str, mine: bool) -> Result<(String, File)> {
-    if mine {
-        return builds::mine(project, ui, vm);
+fn choose_vm(project: &Project, ui: &dyn Ui, args: &TestArgs) -> Result<(String, File)> {
+    if args.mine {
+        return builds::mine(project, ui, &args.vm);
     }
-    Ok((vm.to_owned(), builds::keep(project, vm)?))
+    Ok((args.vm.clone(), builds::keep(project, &args.vm)?))
 }
 
 fn list(ui: &dyn Ui, tests: &[Test]) {
     for layer in Layer::value_variants() {
+        let of_it = |test: &&Test| test.about.layer == *layer;
+        let mut tests = tests.iter().filter(of_it).peekable();
+        if tests.peek().is_none() {
+            continue;
+        }
         let about = layer.to_possible_value().expect("no layer is hidden");
         let summary = about
             .get_help()
@@ -149,7 +217,7 @@ fn list(ui: &dyn Ui, tests: &[Test]) {
             name: about.get_name(),
             summary: &summary,
         });
-        for test in tests.iter().filter(|test| test.about.layer == *layer) {
+        for test in tests {
             ui.emit(&Event::Item {
                 kind: "test",
                 name: &test.name,
@@ -233,12 +301,11 @@ fn run_group(
         tests: group.to_vec(),
         vm: vm.into(),
         number: None,
-        seed: seed(args.seed),
         rerun: Some(rerun_command(group, args)),
     };
-    let found = {
+    let answers = {
         let _lane = Lane::wait(project, ui, 1)?;
-        together.run(project, ui)?
+        together.run(project, ui)?.0
     };
     let alone = |(test, answer): (&&Test, Answer)| {
         if stop::requested() {
@@ -247,39 +314,25 @@ fn run_group(
         match answer {
             Answer::Passed => Ok(Shown::Passed),
             // It has no result yet, so this is its first try.
-            Answer::DidNotRun | Answer::Unclear(_) => run_one(project, ui, test, vm, args),
-            Answer::Failed(_) if args.once => Ok(Shown::Failed),
-            Answer::Failed(_) => {
+            Answer::DidNotRun => run_one(project, ui, test, vm, args),
+            _ if args.once => Ok(Shown::Failed),
+            _ => {
                 let task = format!("test {} alone", test.name);
                 let _lane = Lane::wait(project, ui, 1)?;
                 let run = Alone {
                     task,
                     vm,
                     extra: &args.extra,
-                    seed: together.seed,
                     rerun: Some(rerun_command(&[test], args)),
                 };
                 match start(project, ui, test, run)?.0 {
-                    true => Ok(Shown::SecondTry),
-                    false => Ok(Shown::Failed),
+                    Answer::Passed => Ok(Shown::SecondTry),
+                    _ => Ok(Shown::Failed),
                 }
             }
         }
     };
-    let failed = |answer: &Answer| matches!(answer, Answer::Failed(_));
-    let failed: Vec<_> = found.answers.iter().map(failed).collect();
-    let shown: Vec<_> = group
-        .iter()
-        .zip(found.answers)
-        .map(alone)
-        .collect::<Result<_>>()?;
-    let only_together = |(failed, shown): (&bool, &Shown)| *failed && *shown == Shown::SecondTry;
-    if failed.iter().zip(&shown).any(only_together) {
-        let run = found.run.file_name().unwrap_or_default().to_string_lossy();
-        let line = format!("Failed only beside other tests. Find out which: wob replay {run}");
-        ui.emit(&Event::Result { text: &line });
-    }
-    Ok(shown)
+    group.iter().zip(answers).map(alone).collect()
 }
 
 fn run_one(
@@ -292,7 +345,6 @@ fn run_one(
     if test.uses_vm() {
         project.check_vm(vm)?;
     }
-    let seed = seed(args.seed);
     let try_it = |task: String| {
         // The quick tests start no VM.
         let _lane = match test.about.layer {
@@ -303,14 +355,13 @@ fn run_one(
             task,
             vm,
             extra: &args.extra,
-            seed,
             rerun: Some(rerun_command(&[test], args)),
         };
-        let (ok, _) = start(project, ui, test, run)?;
+        let (answer, _) = start(project, ui, test, run)?;
         if stop::requested() {
             bail!("stopped");
         }
-        Ok(ok)
+        Ok(answer == Answer::Passed)
     };
     if try_it(format!("test {}", test.name))? {
         return Ok(Shown::Passed);
@@ -325,26 +376,16 @@ fn run_one(
     })
 }
 
-/// The given number, or another one each time.
-pub fn seed(given: Option<u32>) -> u32 {
-    given.unwrap_or_else(|| {
-        let now = SystemTime::now().duration_since(UNIX_EPOCH);
-        now.unwrap_or_default().subsec_nanos() % 100_000
-    })
-}
-
 /// One run of one test.
 pub struct Alone<'a> {
     pub task: String,
     pub vm: &'a str,
     pub extra: &'a [String],
-    pub seed: u32,
-    /// What the user types to run it again.
     pub rerun: Option<String>,
 }
 
-/// Runs one test alone, whatever its shape. Returns whether it passed, and the folder of the run.
-pub fn start(project: &Project, ui: &dyn Ui, test: &Test, run: Alone) -> Result<(bool, PathBuf)> {
+/// Runs one test alone, whatever its shape. Returns its answer, and the folder of the run.
+pub fn start(project: &Project, ui: &dyn Ui, test: &Test, run: Alone) -> Result<(Answer, PathBuf)> {
     if test.can_share() {
         let number = run.extra.first().map(|word| word.parse());
         let alone = Shared {
@@ -354,17 +395,18 @@ pub fn start(project: &Project, ui: &dyn Ui, test: &Test, run: Alone) -> Result<
             number: number
                 .transpose()
                 .context("after -- goes a number of seconds, or of power cuts")?,
-            seed: run.seed,
             rerun: run.rerun,
         };
-        let found = alone.run(project, ui)?;
-        return Ok((found.answers == [Answer::Passed], found.run));
+        let (mut answers, run) = alone.run(project, ui)?;
+        return Ok((answers.remove(0), run));
     }
     let mut script = script(project, test, run.vm, run.extra)?;
     script.task = run.task;
     script.rerun = run.rerun;
     script.show_output = test.about.layer == Layer::Speed;
-    script.run_in(project, ui)
+    let (ok, run) = script.run_in(project, ui)?;
+    let failed = Answer::Failed("FAIL its script".into());
+    Ok((if ok { Answer::Passed } else { failed }, run))
 }
 
 fn rerun_command(tests: &[&Test], args: &TestArgs) -> String {
@@ -373,14 +415,10 @@ fn rerun_command(tests: &[&Test], args: &TestArgs) -> String {
     if tests.len() > 1 {
         sub.push("--together");
     }
-    let seed = args.seed.map(|seed| seed.to_string());
-    if let Some(seed) = &seed {
-        sub.extend(["--seed", seed]);
-    }
     if args.vm != DEFAULT_VM {
         sub.extend(["--vm", args.vm.as_str()]);
     }
-    if args.mine {
+    if args.mine && tests.iter().any(|test| test.uses_vm()) {
         sub.push("--mine");
     }
     cli::rerun(&sub, &args.extra, false)
