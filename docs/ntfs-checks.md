@@ -187,7 +187,8 @@ flowchart LR
   query["a program asks for the name"] --> policy
 ```
 
-When Windows changes, I change the data file. No file name is written by hand in the driver.
+All names come from the data file, and none is written by hand in the driver. So a new version of Windows only needs a
+new data file.
 
 ### Which name a program gets
 

@@ -1,8 +1,8 @@
 # Architecture: the details
 
-For whoever builds a part of [the architecture](architecture.md). Read that page first. This one says who owns what,
-how the parts talk, and which rules the code follows. [Another page](homes.md) gives each job its home. Names in the
-sketches may change, but not who asks whom.
+This page continues [the architecture](architecture.md), for people who want to read or change the code. It says who
+owns what, how the parts talk, and which rules the code follows. [Another page](homes.md) gives each job its home.
+Names in the sketches may change, but not who asks whom.
 
 Some plain words stand for btrfs terms here. The index is the trees of btrfs, and a save is a commit. A piece is an
 extent of a file, an area is a block group, and the log is the tree log. An address is a place in btrfs' own numbering,
@@ -99,8 +99,9 @@ small trait, `Short`. The driver gives it a Windows lock, and the tests a plain 
 5. **The border asks Windows how `tree_lock` is held,** before each call that needs it. Rust checks this for its own
    code, but not for C.
 
-**Places that miss a lock today:** `set_basic_information`, `drv_set_ea`, `set_file_security` and `set_inode_info` take
-only the file's lock. That is safe with the old save, which takes it too. Step 5 fixes them, before the switch.
+**Places that miss a lock today:** `set_basic_information`, `drv_set_ea`, `set_file_security` and `set_inode_info`
+take only the file's lock. That is safe with the old save, which takes it too. The cleaning of the C code fixes them,
+in step 5.
 
 ## How the parts talk
 
@@ -183,7 +184,7 @@ impl Save {
 - **Moved pieces are told before anyone else runs.** The data is already on its new place then. If a file heard it
   later, the next save would store the old place again.
 - **After `told`,** `tree_lock` can change from alone to shared until `finish`. The first version keeps it alone while
-  it writes the index, as today. Step 9 changes that, because it is new behaviour.
+  it writes the index, as today. A later version changes that, so that programs wait less (step 9).
 - **`Extra`** is work that must be in the same save, such as a new snapshot. Nobody starts a save inside other work.
 
 **The waiting list** holds each freed place and each removed area, with the number of its save. Nobody uses them
@@ -250,7 +251,7 @@ one exception.
 - **That mark is its only write.** It overwrites the first page of `hiberfil.sys` in every copy, then flushes. It
   refuses a file with checksums, compression or holes, and a copy on another disk.
 - **It starts Quibble** for the backup start. First it takes its own file interface away, because Quibble brings the
-  same one. A test must show that this works.
+  same one. This isn't tested yet.
 
 ## The simulated disk
 
@@ -285,13 +286,14 @@ The core runs inside the kernel of Windows, where a panic stops the whole comput
 
 ## More about the steps
 
-These notes add to [the order of work](architecture.md#the-order-of-work). `tests/resize` and `tests/resize-cut` pass
-after each step. Nothing is deleted while a later step needs it.
+The [order of work](architecture.md#the-order-of-work) lists all nine steps. These five have more to say. After each
+step, `tests/resize` and `tests/resize-cut` show that `C:` can still change its size.
 
-- **Step 1:** the core checks each index block beside the C code, and reports a difference.
-- **Step 4:** one changed file, one save, one log entry. It settles the header that step 5 builds, and counts the
-  writes and flushes of a safe write.
-- **Step 5,** in this order:
+- **Step 1, a small piece of Rust in the driver:** the core checks each index block beside the C code, and reports a
+  difference.
+- **Step 4, the core writes a little:** one changed file, one save, one log entry. This shows what the header between C
+  and the core needs, and how many writes and flushes a safe write takes.
+- **Step 5, the C code is cleaned,** in this order:
   1. The list of words from [the homes page](homes.md#how-it-stays-that-way), in `wob check`. One header for each
      folder.
   2. The small homes that all others need: the folder `base`, disk requests, health, save.
@@ -299,17 +301,19 @@ after each step. Nothing is deleted while a later step needs it.
   4. The missing locks from above. Then changes, sizes, streams, attributes and new files.
   5. The header of the core as the only door. A thin C file answers it for the old engine. The old btrfs code moves
      behind that door once, unchanged.
-- **Step 6:** the same changes also go to the C driver in a virtual machine, and both disks must match.
-- **Step 7,** on my laptop only when I say so: RAID5 and RAID6 become read-only, and requests that the new driver
-  leaves out answer "not supported". `FSCTL_BTRFS_QUERY_BALANCE` stays, because `wob-resize` follows a shrink with it.
-  Two tests come first. In one, the new driver writes, the power is cut, and a snapshot with the old driver starts.
-  The other one puts the old file back from Linux.
+- **Step 6, the core can do everything:** the same changes also go to the C driver in a virtual machine, and the two
+  disks are compared.
+- **Step 7, the switch:** RAID5 and RAID6 become read-only, and requests that the new driver leaves out answer "not
+  supported". `FSCTL_BTRFS_QUERY_BALANCE` stays, because `wob-resize` follows a shrink with it. Two tests check the
+  way back. In one, the new driver writes, the power is cut, and a snapshot with the old driver starts. The other one
+  puts the old file back from Linux.
 
-**Stop and ask me when:**
+**What would change this plan:**
 
-- Windows refuses the driver with Rust inside, and two attempts don't fix it.
-- A speed test leaves [the limit](architecture.md#limits-i-set), and the design is the cause.
-- `btrfs check` finds an error that the simulated disk missed. Then the simulation is wrong, and comes first.
-- After step 5, C code outside `disk` still uses the index or the free space at more than about 50 places. Then the
-  switch can't happen in one piece.
-- The first 20 requests of step 5 don't get shorter.
+- **Windows refuses a driver with Rust inside.** Then the core can't run in the driver at all.
+- **The design makes the driver too slow,** past [the limit](architecture.md#limits-i-set).
+- **`btrfs check` finds an error that the simulated disk missed.** Then the simulation is wrong, and its results can't
+  be trusted until it is repaired.
+- **The old btrfs code can't be separated.** If the rest of the C code still uses the index or the free space at more
+  than about 50 places after step 5, the switch can't happen in one piece.
+- **The cleaned code isn't simpler.** The first 20 requests show it: they should get shorter.

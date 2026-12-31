@@ -1,7 +1,8 @@
 # One home for each job
 
-Every job of the driver has one place in the code. This page says which place, and how it stays that way. It is the
-plan for [step 5](architecture.md#the-order-of-work), and most of these files don't exist yet. Paths start in
+This is the plan for cleaning the C code of the driver, which is [step 5](architecture.md#the-order-of-work) of the
+architecture. Every job gets one place in the code. This page says which place, and how it stays that way. Most of these
+files don't exist yet. Paths start in
 `system/driver/src`.
 
 ## The problem, in one example
@@ -96,10 +97,10 @@ go in it.
 Every way into the driver goes through `request/request.c`. It has four small steps, always in this order:
 
 1. **`check`:** the disk is mounted and healthy, and the program may do this. The driver holds no lock yet.
-2. **`prepare`:** what must wait before the locks of the driver. A transaction keeps the old state. For a write, Windows' cache must
-   have room: with the driver's lock held, the save that makes room could never start.
-3. **`take`:** the driver's locks, in [the one order](architecture-details.md#who-owns-what-in-the-driver). It takes only what
-   this thread doesn't hold yet.
+2. **`prepare`:** what must wait before the locks of the driver. A transaction keeps the old state. For a write,
+   Windows' cache must have room: with the driver's lock held, the save that makes room could never start.
+3. **`take`:** the driver's locks, in [the one order](architecture-details.md#who-owns-what-in-the-driver). It takes
+   only what this thread doesn't hold yet.
 4. **`finish`:** gives the locks back, sends the messages to other programs, then ends the request.
 
 A request can end in three ways. Mixing them up completes a request twice, and that crashes Windows.
@@ -209,7 +210,7 @@ here.
    first part of an open file, so that part stays visible.
 2. **The build:** each folder may only include the headers that the diagram allows. After the switch, C has no header
    with the layouts of btrfs.
-3. **A list of words in `wob check`,** a command that comes with step 5: each home owns some words, and no other file
+3. **A list of words in `wob check`,** a command that doesn't exist yet: each home owns some words, and no other file
    may use them.
 
 ```toml
