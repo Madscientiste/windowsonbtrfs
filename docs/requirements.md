@@ -62,7 +62,8 @@ test shows it yet.
 
 12. **A snapshot exists before anything risky happens.** You install a bad update, pick yesterday in the boot menu,
     and work again. There is one snapshot each day, and one before each new driver. The last 7 daily ones stay.
-    *Proof:* `snapshot`, for going back. *Missing:* the automatic snapshots.
+    *Proof:* `snapshot`, for going back. `snapshot-manager`, for the daily ones. *Missing:* the installer doesn't
+    switch them on yet, and nothing takes one before a new driver.
 13. **You can repair Windows and keep today's work.**
     *Missing:* everything.
 14. **The USB stick can rescue a Windows that no longer starts.**
