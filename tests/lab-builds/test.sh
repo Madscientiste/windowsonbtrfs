@@ -99,6 +99,10 @@ loaders 0 "it wrote the same boot loader again"
 echo new >"$LAB/bootloader-five/btrfs.efi"
 swap five || fail "a second swap did not replace its own VM: $(cat "$TMP/log")"
 loaders 1 "it kept the old boot loader"
+# shellcheck source=/dev/null
+loader_of() { (. "$TMP/root/tools/lab/env.sh" && loader_of "$1"); }
+[ "$(loader_of base-five) $(loader_of base)" = "$LAB/bootloader-five $LAB/bootloader" ] ||
+    fail "a test would take another boot loader than the one of its VM"
 build -six sixth
 ! DAMAGE=x swap six || fail "it took a disk with another driver on it"
 [ ! -e "$LAB/vms/base-six" ] || fail "it left a VM with another driver"

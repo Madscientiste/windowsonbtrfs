@@ -14,8 +14,6 @@ Some checks fail on btrfs on purpose, such as `chkdsk`. `test.toml` names them u
 and the page in `docs` that explains it. The same check with another error is a new failure. When such a check
 passes one day, the test fails too, so the list stays true.
 
-A newer shape is [one file](#one-file-for-a-test).
-
 For a quick try, no test is needed. This runs one line in a throwaway Windows and prints the answer:
 
 ```sh
@@ -28,6 +26,10 @@ Ideas for faster and smaller tests are on [their own page](planned-tools.md).
 
 `cargo wob test --layer NAME` runs all the tests of a layer, one after the other. With `--jobs 3`,
 up to 3 run side by side.
+
+`--changed` runs only the tests that your changes can break. When a new test or a new source file arrives, give it a line
+in [covers.toml](covers.toml). Without one, a change there runs almost every test. The test `unit` fails when a test
+uses a file of another test and the list doesn't say so.
 
 `--layer quick,features,damage` runs three layers, the quickest first. When a test of one layer fails, the
 next layer doesn't start, unless you add `--keep-going`.
@@ -57,8 +59,9 @@ function Change { Pass "$([SameName]::Run($Dir, $Seconds)) created once" }
 It has up to three functions, and each one runs in a new PowerShell. `Change` changes files. `Check` looks at the
 result, also when `Change` failed or died. `Clean` always runs, and takes back what lies outside the test's own folder.
 
-They get `$Dir` (that folder), `$Seconds` (from `test.toml`, or the number after `--`) and `$Seed` for random choices.
+They get `$Dir` (that folder) and `$Seconds` (from `test.toml`, or the number after `--`).
 They answer with `Pass TEXT`, `Fail TEXT` and `Note TEXT`. `Must TEXT { ... }` passes when its block throws no error.
+A program that ends with an error code throws nothing, and `$false` is no error either: check those with `Pass` and `Fail`.
 
 What has to be made on Linux first comes from `prepare.sh FOLDER`, in the same place.
 
@@ -89,12 +92,6 @@ be checked, and the disk check comes after the last test.
 
 With `prove`, a test that only fails beside others is "unclear", and never a proof.
 
-**Which tests does a failure need?** `cargo wob replay RUN` finds out. It repeats the failed test alone, then the whole
-group. When only the group fails, it leaves out tests until no smaller group fails. The order, the seed and the seconds
-stay the same. The timing never does, so each try runs twice. `--times 5` tries more.
-
-A run before a release still gives each test its own Windows.
-
 ## Several tests in one power cut
 
 A test with `cuts = 3` in its `test.toml` wants 3 power cuts. `Change` then writes until the power goes, and `Check` looks
@@ -111,6 +108,8 @@ The disk is checked after every cut. What a test leaves behind is not compared h
 
 `transactions-cut` stays alone. It saves the whole drive all the time, which empties the driver's log. The other tests need
 that log on the disk when the power goes.
+
+A run before a release still gives each test its own Windows.
 
 ## What each test does
 
@@ -185,21 +184,36 @@ that log on the disk when the power goes.
   copy must be refused. It takes about 2 minutes.
 - **`loader-rules/test.sh`:** checks the boot loader's rules that need no Windows disk, on Linux. Test
   mode must not pass in any spelling. A signer without the code signing use must be refused. A second
-  signature inside the first must count. A 250-letter name must stay inside its message. It takes about
-  15 seconds, and needs the boot loader's sources from one build.
+  signature inside the first must count. A 250-letter name must stay inside its message. Windows is only told about
+  Secure Boot when its build, its kernel's own code and its registry fit. A damaged firmware table about the computer
+  is never passed on. It takes about 15 seconds, and needs the boot loader's sources from one build.
 - **`loader-damage/test.sh`:** runs the boot loader's btrfs reader on Linux, on two small disks that it damages in
   memory. With one bad copy of the index, every file must still be right. With no good copy left, the reader must
   give an error, never wrong data. It then reads disks with made-up contents, to catch crashes. It takes about
   20 seconds, and needs the boot loader's sources from one build.
 - **`loader-memory/test.sh DISK`:** runs the boot loader's own start on Linux, with the boot files of a VM's disk. The
   compiler watches each memory access, and the loader must never read or write outside its own memory. It must also
-  print the same when the memory first holds other garbage. It stops before the page tables, which need the real
+  print the same when the memory first holds other garbage. At the end, it must take back the services that it gave to
+  the firmware, or another loader would use them. It stops before the page tables, which need the real
   processor. `FILES=FOLDER` takes the files of another Windows. It takes about 20 seconds, and needs the boot
   loader's sources from one build.
 - **`loader-fault/test.sh VM`:** builds a boot loader with `DEFINE=TEST_FAULT=20`. It reads an address that does not
   exist while it links file 20. The serial port must say where that happened, and in which step. The screen shows the
   same, but only a person can check that picture. With a Windows folder that does not exist, a key at the error must
   bring back the firmware's menu. About 1 minute.
+- **`boot-log/test.sh VM`:** starts Windows with Microsoft's loader, also from the older loader in the menu with Secure
+  Boot on. Then my loader starts it itself, with Secure Boot off. A build with
+  `DEFINE=TEST_FREEZE=20` then hangs while it links file 20. Its menu must start my normal loader as the older one, and
+  Windows must come. In a build with `DEFINE=TEST_EXIT`, the firmware refuses to end. The log must have the right last
+  step for each start. About 6 minutes.
+- **`boot-log-disk/test.sh VM [PART]`:** starts the loader of this VM in a small VM without Windows, about 25 times. The
+  log must keep its size, and a full or read-only partition must not stop a start. The power is cut after each write,
+  and `fsck.fat` must find no damage. After a failed start, the menu must say so and offer the older loader. With Secure
+  Boot on, one without a signature must be refused. It takes about 3 minutes.
+- **`older-loader/test.sh`:** updates the boot loader on a small boot partition, with made-up loaders. The one from before
+  must stay as the only older one when it worked. When the boot log says that it froze or came back, the one before it
+  must stay. A test build never counts as one that worked. The older one has a signature when Secure Boot is on. The
+  same loader again, or a full partition, must change nothing else. A few seconds, without a VM.
 - **`failing-disk/test.sh VM`:** an NVMe disk refuses every write. When it comes back after 15 seconds, no save may
   have failed. When it stays away, or when one sector stays bad, the program must get an error. The same holds when the
   disk only once refuses to confirm what it kept. After such an error, Windows must not call any file safe. Linux must
@@ -212,8 +226,9 @@ that log on the disk when the power goes.
   find its files as they were.
 - **`secure-boot/test.sh VM`:** needs a VM with Secure Boot on, and tests my own loader. A good Windows must start. Then
   Windows asks for test mode, and the loader must ignore that. Windows also makes a driver without a
-  signature inside a boot driver, and the loader must find it in a catalog. Last, Linux changes one
-  byte of a boot driver, and the loader must refuse to start.
+  signature inside a boot driver, and the loader must find it in a catalog. Windows must say that Secure Boot is on,
+  and say that it is off after the firmware turned it off. Last, Linux changes one byte of a boot driver, and the
+  loader must refuse to start.
 - **`full-disk/job`:** fills the disk. Windows must say that there is no space, keep the
   older files, and work again after a delete.
 - **`snapshot/test.sh VM`:** takes snapshots, breaks Windows on purpose, then picks a
@@ -221,6 +236,7 @@ that log on the disk when the power goes.
 - **`boot-manager-update/test.sh VM`:** Windows writes a new boot manager on the boot partition, as it does for
   Secure Boot. My loader must still be there, and Windows must start twice more.
 - **`backup-start/test.sh VM`:** picks "backup start" in the boot menu. My own loader must start Windows alone.
+  Windows must then know the maker, the model and the BIOS version of the computer.
 - **`snapshot-asleep/test.sh VM`:** hibernates a snapshot, then writes 500 MB from the normal Windows. The snapshot
   must then start fresh. Its old session would write with an old idea of the disk.
 - **`snapshot-after-cut/test.sh VM`:** cuts the power while Windows writes safely, then starts
@@ -282,8 +298,12 @@ that log on the disk when the power goes.
   the functions that use it, and compare them with an inventory. A new file must never get "NTFS".
 - **`lab-builds/test.sh`:** checks that `tools/lab/update-driver.sh` gives each named build its own VM, and only
   replaces a VM that the same name made, and that a swap only writes another boot loader when it changed. A small stand-in takes the place of Windows.
+- **`release/test.sh`:** makes releases in a small repository of its own, with `tools/release.sh`. `main` and the tag must
+  move together or not at all, and the list of changes must be right.
 - **`lab-trouble/test.sh`:** kills the programs that the lab scripts use, such as QEMU and `btrfs check`. Each script must
   say so in words that `wob prove` knows. Small stand-ins take their place.
+- **`one-file/test.sh`:** runs small tests in PowerShell on Linux, such as one that prints `FAIL: two`. Each must tell
+  the host exactly what it found.
 - **`sysmain/job`:** lists volumes the way SysMain does, and C: must be in the list. Windows must show C:
   once, as a started device. SysMain must run after two boots and after 5 restarts. It fails without
   former patch 41, which makes the boot volume a device that Windows knows.

@@ -2,7 +2,8 @@
 
 Where the code is going. Most of it isn't built yet: the [roadmap](roadmap.md) says what works today.
 
-If you build a part, you also need [the details](architecture-details.md) and [the home of each job](homes.md).
+Two other pages go deeper: [the details](architecture-details.md) of each part, and [the home of each job](homes.md) in
+the code.
 
 ## The idea
 
@@ -41,35 +42,36 @@ You save `notes.txt` in Notepad.
 
 ## The order of work
 
-Each step is useful or can be undone, and `C:` can still shrink after each one.
+The work has nine steps. Each one is useful alone or can be undone, and resizing `C:` keeps working all the way.
 
-| Step | What happens | How I see that it works |
+| Step | What happens | What shows that it works |
 | --- | --- | --- |
 | 1 | A small piece of Rust runs inside today's driver. It only checks blocks | Windows starts, and nothing is slower |
 | 2 | The core can read btrfs, in my tools on Linux | It reads the same as Linux, also on damaged disks |
 | 3 | The new boot loader uses it | All start tests pass. The old loader stays in the firmware's list |
 | 4 | The core can write a little, on Linux only | It shows what the driver must ask the core |
-| 5 | The C code is cleaned: one home for each job, one door to btrfs | Every test passes, because nothing may change |
-| 6 | The core can do everything I keep, on Linux only | Each possible power cut is tried, and Linux checks the disk |
-| 7 | **The switch:** the driver gets the core instead of the old C code | First a data disk, then `C:` in a virtual machine, then my laptop, only when I say so |
+| 5 | The C code is cleaned: one home for each job, one door to btrfs | Every test still passes, because Windows behaves the same |
+| 6 | The core can do everything that the driver needs, on Linux only | Each possible power cut is tried, and Linux checks the disk |
+| 7 | **The switch:** the driver gets the core instead of the old C code | It runs on a data disk first, then as `C:` in a virtual machine, then on my laptop |
 | 8 | The old C code is deleted | `C:` ran four weeks on my laptop without a problem |
 | 9 | Programs wait less during a save | The speed test, and all power cut tests again |
 
 **A driver holds one engine,** the old C code or the core. There is no setting for it, and no line in the boot menu.
 
-**My laptop, only when I say so.** This holds for each step and each new driver or loader, also when all tests pass.
+**Virtual machines come first.** A new driver or loader passes all tests there before it runs on a real computer.
 
 ## Limits I set
 
 - **The new driver leaves some things out.** It reads RAID5 and RAID6 when all disks are there, and never writes them,
   because [btrfs itself](https://btrfs.readthedocs.io/en/latest/Status.html) calls them unstable. It can't send a
   snapshot, run a full balance, or add and remove disks. Linux can do all of these.
-- **Until the core is in, today's driver gets fixes for two kinds of bugs:** those that can lose files, and those that
-  turn `C:` read-only. Other bugs in it wait.
-- **No new features in the old save code from step 5 on.** Each one would be written twice. This also stops faster
-  safe writes until the core has them. Features everywhere else go on.
-- **No step makes the driver more than 10 percent slower.** Five runs of `tests/benchmark` on the driver from before
-  step 1 give the fixed numbers. If those five differ more by themselves, that difference is the limit.
+- **Today's driver only gets the important fixes:** for bugs that can lose files, and for bugs that turn `C:` read-only.
+  Its other bugs wait until the core is in. The core solves those in the btrfs code. The rest get their fix after it.
+- **The old save code gets no new features** once the cleaning of the C code starts, in step 5. Each one would be
+  written twice. So faster small writes come with the core. The rest of the driver still gets new features.
+- **The driver never gets more than 10 percent slower than it was before step 1.** Each step is compared with that same
+  driver, measured with five runs of `tests/benchmark`. If those five differ more by themselves, that difference is the
+  limit.
 
 ## What I chose, and why
 
@@ -106,7 +108,7 @@ The build picks the engine. Both engines in one driver, with a setting for each 
 That needs the setting, a second note from the boot loader, and a line in the boot menu. I left it out, because there
 is one laptop and one tester.
 
-Everything that I keep moves before the switch, also the scrub and the shrink of `C:`.
+The core has every feature that stays before the switch happens, also the scrub and the shrink of `C:`.
 
 ### A small Rust loader, with Quibble as the backup
 
@@ -125,7 +127,8 @@ Quibble's reader limits `C:`. It refuses a disk with a feature that it doesn't k
 as long as Quibble may have to start it. Quibble can go when both starts have another way, and nobody needed it for
 six months.
 
-For the snapshot, I can try to hide its `hiberfil.sys`, so that Microsoft's loader starts it fresh.
+One idea for the snapshot is to hide its `hiberfil.sys`. Microsoft's loader would then start it fresh. This isn't
+tried yet.
 
 ### A simulated disk, with Linux as the judge
 
@@ -179,19 +182,19 @@ All 32-bit programs hear "NTFS" today without such proof, and that is an open ri
 | The new loader doesn't start | Pick the old one in the firmware's list |
 | The new core wrote wrong data | Nothing here helps. See below |
 
-- **The old driver must be able to read what the new one wrote.** So the new driver adds nothing to the disk that the
-  last C driver doesn't know. A test proves it, with a power cut.
-- **An update takes the snapshot itself,** or it stops. This must exist before the core reaches my laptop, at least as
-  a script.
-- **Wrong data is a known risk, and I accept it.** A snapshot doesn't help, because all snapshots share one disk and
-  one index. Only a full copy on another disk would. So step 7 doesn't wait for such a copy.
+- **The old driver can still read what the new one wrote.** The new driver adds nothing to the disk that the last C
+  driver doesn't know. A test will check this, with a power cut.
+- **An update will take that snapshot by itself.** If the snapshot fails, nothing is installed. This isn't built yet,
+  and the new core only comes to a real computer once it is.
+- **Wrong data is the one risk without a way back.** A snapshot doesn't help, because all snapshots share one disk and
+  one index. Only a full copy on another disk does, and the project doesn't make one for you. So keep a real backup.
 
 ## The largest risks
 
-- **Step 5 changes old code that works,** and nobody sees anything new. It starts with the smallest part. If that
-  doesn't get simpler, I stop.
-- **On a computer, all btrfs disks switch at the same moment.** That is why the virtual machines run the new driver
-  first.
+- **Cleaning the C code can break what works today** (step 5). You won't notice any difference when it goes well, only
+  when it goes wrong. So it happens in small parts, and the tests run after each one.
+- **All btrfs disks of a computer get the new core at the same moment** (step 7). One bad mistake could reach all of
+  them. That is why virtual machines run it first.
 - **Windows may refuse Rust in the driver.** A Rust library already links into `btrfs.sys`, but Windows has not loaded
-  that file yet. Step 1 finds it out, for little work.
-- **It takes long.** Steps 1 to 3 already give a smaller loader and faster tests, even if I stop there.
+  that file yet. Step 1 is small, and answers this question early.
+- **It takes long.** The first three steps are already useful alone: they give a smaller loader and faster tests.

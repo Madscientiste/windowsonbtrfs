@@ -4,24 +4,32 @@ use super::*;
 pub const SCRIPTS: &[(&str, &str)] = &[
     (
         "tools/lab/vm.sh",
-        // For a test with a `test.ps1`, `says.txt` has what it sends. The word STOP ends Windows.
+        // For a test with a `test.ps1`, `says.txt` has what it sends. When it shares, `shared.txt` comes first.
+        // STOP ends Windows, FREEZE makes it silent, LOSE loses a line, and AGAIN counts from 1.
         // `says-after-a.txt` takes its place when the test "a" ran before it, on the bad driver only.
         r#"mkdir -p "$RUN_DIR/out"; touch "$RUN_DIR/disk.qcow2"
 if [ "$1" = again ]; then RUN_DIR="$2"; else cp -rT "$3" "$RUN_DIR/job"; fi
 set -- "$1" "$2" "$RUN_DIR/job"
+! grep -qs ' .* ' "$3/plan.txt" || exec "$(dirname "$0")/cuts.sh" "$3"
+[ -e "$LAB/silent" ] || echo "sha256 $(sha256sum <"$LAB/vms/$2/btrfs.sys")" >"$RUN_DIR/out/driver.txt"
 [ -f "$3/plan.txt" ] || { cp "$3/results.txt" "$RUN_DIR/out/"; exit; }
-! grep -q ' .* .* ' "$3/plan.txt" || exec "$(dirname "$0")/cuts.sh" "$3"
-echo "sha256 $(sha256sum <"$LAB/vms/$2/btrfs.sys")" >"$RUN_DIR/out/driver.txt"
 bad=; ! grep -q bad "$LAB/vms/$2/btrfs.sys" || bad=yes
 sed 's/ .*//' "$3/plan.txt" | tr '\n' ' ' >>"$LAB/shared"; echo >>"$LAB/shared"
 n=0; ran=
 while read -r name _; do
-    says="$3/$name/says.txt"
+    says="$3/$name/shared.txt"
+    [ -e "$says" ] && [ "$(wc -l <"$3/plan.txt")" != 1 ] || says="$3/$name/says.txt"
     [ -z "$bad" ] || for one in $ran alone; do [ ! -f "$3/$name/says-after-$one.txt" ] || says="$3/$name/says-after-$one.txt"; done
     ran="$ran $name"
     while read -r line; do
-        [ "$line" != STOP ] || { echo "error: Windows crashed"; exit 1; }
-        n=$((n + 1)); echo "WOB $n $name $line" >>"$RUN_DIR/serial.log"
+        case "$line" in
+            "") ;;
+            STOP) echo "error: Windows crashed"; exit 1 ;;
+            FREEZE) until [ -e "$RUN_DIR/quit" ]; do sleep 0.1; done; exit 1 ;;
+            LOSE) n=$((n + 1)) ;;
+            AGAIN) n=0 ;;
+            *) n=$((n + 1)); echo "WOB $n $name $line" >>"$RUN_DIR/serial.log" ;;
+        esac
     done <"$says"
 done <"$3/plan.txt""#,
     ),
@@ -30,14 +38,14 @@ done <"$3/plan.txt""#,
         "tools/lab/cuts.sh",
         r#"vm="$(dirname "$1")"; n=0; writes=
 say() { n=$((n + 1)); echo "WOB $n $*" >>"$vm/serial.log"; }
-while read -r name cuts _ round; do
+while read -r name cuts round; do
     round="${round%$'\r'}"
     if [ "$round" != 0 ]; then
         say "$name" START Check; safe="$(tail -n 1 "$1/$name/safe.txt")"
         if [ "$safe" = "$(cat "$vm/saved-$name")" ]; then say "$name" PASS "$safe"; say "$name" END Check 1 0
         else say "$name" FAIL "$safe is gone"; say "$name" END Check 0 1; fi
     fi
-    if [ "$round" = "$cuts" ]; then say "$name" DONE; continue; fi
+    if [ "$round" = "$cuts" ]; then say "$name" DONE 0; continue; fi
     writes=yes; say "$name" START Change
     [ -e "$LAB/disk-lies" ] && [ "$round" = 1 ] || echo "change $round" >"$vm/saved-$name"
     say "$name" SAFE "change $round"; say "$name" READY
@@ -46,7 +54,6 @@ done <"$1/plan.txt"
 until [ -e "$vm/quit" ]; do sleep 0.02; done
 rm "$vm/quit"; printf 'WOB 99 half a li' >>"$vm/serial.log"; exit 1"#,
     ),
-    ("tools/lab/qmp.py", r#"touch "$(dirname "$1")/quit""#),
     (
         "bin/mcopy",
         r#"to="${5#::/}"; cp "$4" "${3%/job.img@@1M}/$to""#,
@@ -54,8 +61,10 @@ rm "$vm/quit"; printf 'WOB 99 half a li' >>"$vm/serial.log"; exit 1"#,
     ("tools/lab/guest/run-tests.ps1", ""),
     (
         "tools/lab/check-disk.sh",
-        r#"[ ! -e "$LAB/broken-disk" ] || { echo "error: a bad block"; exit 1; }"#,
+        r#"[ ! -e "$LAB/broken-disk" ] || { echo "error: a bad block"; exit 1; }
+[ ! -e "$LAB/broken-once" ] || { mv "$LAB/broken-once" "$LAB/broken-before"; echo "error: a bad block"; exit 1; }"#,
     ),
+    ("tools/lab/qmp.py", r#"touch "$(dirname "$1")/quit""#),
 ];
 
 /// The programs in "bin" take the place of the real ones, such as `mcopy`.
@@ -68,8 +77,8 @@ pub fn env(root: &Path) -> [(&'static str, String); 3] {
     ]
 }
 
-const GOOD: &str = "START Change\nPASS one\nEND Change 1 0\nDONE";
-const BAD: &str = "START Change\nFAIL two\nEND Change 0 1\nDONE";
+const GOOD: &str = "START Change\nPASS one\nEND Change 1 0\nDONE 0";
+const BAD: &str = "START Change\nFAIL two\nEND Change 0 1\nDONE 0";
 
 #[test]
 fn a_test_in_one_file_must_reach_its_end() {
@@ -78,20 +87,28 @@ fn a_test_in_one_file_must_reach_its_end() {
         (GOOD, 0, "PASS one"),
         (BAD, 1, "FAIL two"),
         ("START Change\nPASS one\nSTOP", 1, "Windows crashed"),
+        (
+            "START Change\nLOSE\nPASS one\nEND Change 1 0\nDONE 0",
+            1,
+            "a: unclear: a line",
+        ),
     ] {
         sharing(&repository, "a", says);
         let _ = fs::remove_dir_all(repository.path().join(".lab/runs"));
-        let (given, text) = repository.wob(&["test", "a", "--once", "--seed", "7"]);
+        let (given, text) = repository.wob(&["test", "a", "--once"]);
         assert_eq!(given, Some(code), "{text}");
-        // The screen keeps quiet about a test that passed.
         assert_eq!(text.contains(told), code == 1, "{text}");
         let runs = fs::read_dir(repository.path().join(".lab/runs")).unwrap();
         let run = runs.last().unwrap().unwrap().path();
         let timeline = fs::read_to_string(run.join("timeline.jsonl")).unwrap();
-        assert!(timeline.contains("seed 7, tests: a"), "{timeline}");
         assert!(timeline.contains(told), "{timeline}");
         assert!(!run.join("vm/disk.qcow2").exists());
     }
+    let lost = "START A\nLOSE\nPASS no FAIL here\nNOTE a FAIL there\nEND A 1 0\nDONE 0\n";
+    repository.write("tests/a/says.txt", lost);
+    repository.write("system/driver/driver.c", "good\n");
+    let (_, text) = repository.wob(&["prove", "a"]);
+    assert!(text.contains("a: UNCLEAR"), "{text}");
 }
 
 fn sharing(repository: &Repository, name: &str, says: &str) {
@@ -154,38 +171,6 @@ fn tests_share_a_windows_and_the_right_one_is_blamed() {
 }
 
 #[test]
-fn a_replay_finds_the_tests_that_a_failure_needs() {
-    let repository = Repository::new();
-    let names = ["a", "b", "c", "d", "e"];
-    for name in names {
-        sharing(&repository, name, GOOD);
-    }
-    repository.write("tests/d/says-after-b.txt", &format!("{BAD}\n"));
-    let (_, text) = repository.wob(&[&["test", "--together"], &names[..]].concat());
-    assert!(text.contains("passed only at the second try: d"), "{text}");
-    let run = text.split("wob replay ").nth(1).unwrap();
-    let run = run.split_whitespace().next().unwrap();
-    shared(&repository);
-
-    let (code, text) = repository.wob(&["replay", run, "--times", "1"]);
-    assert_eq!(code, Some(0), "{text}");
-    assert!(
-        text.contains("the smallest group that still fails: b, d"),
-        "{text}"
-    );
-    assert!(shared(&repository).starts_with("d; a b c d e; "));
-
-    repository.write("tests/d/says-after-b.txt", &format!("{GOOD}\n"));
-    let (code, text) = repository.wob(&["replay", run]);
-    assert_eq!(code, Some(1), "{text}");
-    assert!(text.contains("nothing failed again"), "{text}");
-    assert_eq!(shared(&repository), "d; d; a b c d e; a b c d e; ");
-
-    let (code, text) = repository.wob(&["replay", "nothing-like-it"]);
-    assert_eq!(code, Some(2), "{text}");
-}
-
-#[test]
 fn tests_that_share_a_windows_prove_a_fix_without_wrong_blame() {
     let repository = Repository::new();
     for name in ["a", "b", "c", "d"] {
@@ -202,12 +187,136 @@ fn tests_that_share_a_windows_prove_a_fix_without_wrong_blame() {
     assert!(text.contains("a: proven"), "{text}");
     assert!(text.contains("b: PROVES NOTHING"), "{text}");
     assert!(text.contains("c: UNCLEAR"), "{text}");
-    assert!(text.contains("d FAIL three"), "{text}");
+    assert!(
+        text.contains(r#"d: proven. before: "FAIL three""#),
+        "{text}"
+    );
     assert!(
         text.contains("it only fails beside other tests: FAIL two"),
         "{text}"
     );
     assert_eq!(shared(&repository), "a b c d; a; c; d; a b c d; ");
+}
+
+/// Each of these three tests is fine alone, and something went wrong when they ran together.
+#[test]
+fn trouble_of_a_shared_run_is_never_a_pass() {
+    let again = format!("{GOOD}\nAGAIN\n{GOOD}");
+    for (name, says, disk, told) in [
+        (
+            "b",
+            BAD,
+            false,
+            "2 passed, 1 passed only at the second try: b",
+        ),
+        (
+            "b",
+            &GOOD.replace("PASS", "LOSE\nPASS"),
+            false,
+            "0 passed, 3 ",
+        ),
+        (
+            "b",
+            &GOOD.replace("PASS", "LOSE\nPASS"),
+            true,
+            "b: FAIL disk check: ",
+        ),
+        (
+            "b",
+            "START Change\nLOSE\nEND Change 0 1\nDONE 0",
+            false,
+            "0 passed, 3 ",
+        ),
+        ("a", "STOP", false, "0 passed, 3 "),
+        ("c", &again, false, "Windows started again"),
+        (
+            "c",
+            "",
+            false,
+            "2 passed, 1 passed only at the second try: c",
+        ),
+    ] {
+        let repository = Repository::new();
+        repository.write(".lab/vms/win11-btrfs/freeldr.ini", "");
+        for name in ["a", "b", "c"] {
+            sharing(&repository, name, GOOD);
+        }
+        repository.write(&format!("tests/{name}/shared.txt"), &format!("{says}\n"));
+        if disk {
+            repository.write(".lab/broken-once", "");
+        }
+        let (code, text) = repository.wob(&["test", "a", "b", "c", "--together"]);
+        assert_eq!(code, Some(1), "{says}: {text}");
+        assert!(text.contains(told), "{says}: {text}");
+    }
+}
+
+#[test]
+fn a_silent_windows_is_stopped() {
+    let repository = Repository::new();
+    sharing(&repository, "a", "START Change\nFREEZE");
+    let silent = [("WOB_SILENCE", "1")];
+    let (code, text) = repository.start(&["test", "a", "--once"], &silent);
+    assert_eq!(code, Some(1), "{text}");
+    let why = "unclear: Windows said nothing for 1 s.";
+    assert!(text.contains(why), "{text}");
+    // It is no proof of a bug either, and neither is what Windows left behind.
+    repository.write("system/driver/driver.c", "good\n");
+    let (_, text) = repository.start(&["prove", "a"], &silent);
+    assert!(text.contains(why) && text.contains("a: UNCLEAR"), "{text}");
+    for left in ["FAIL left behind: app X is new\nDONE 1", "DONE 1"] {
+        sharing(&repository, "a", &GOOD.replace("DONE 0", left));
+        assert_eq!(repository.wob(&["test", "a"]).0, Some(1));
+        let (_, text) = repository.wob(&["prove", "a"]);
+        assert!(text.contains("a: UNCLEAR"), "{text}");
+    }
+}
+
+#[test]
+fn prove_says_why_a_test_in_one_file_is_unclear() {
+    let repository = Repository::new();
+    sharing(&repository, "a", "START Change\nEND Change 0 0\nDONE 0");
+    repository.write("system/driver/driver.c", "good\n");
+    let (code, text) = repository.wob(&["prove", "a"]);
+    assert_eq!(code, Some(1), "{text}");
+    assert!(text.contains("unclear: it checked nothing"), "{text}");
+    for command in ["test", "prove"] {
+        let (code, text) = repository.wob(&[command, "a", "--", "7", "9"]);
+        assert_eq!(code, Some(2), "{text}");
+        assert!(text.contains("a takes one number after --"), "{text}");
+    }
+}
+
+#[test]
+fn prove_takes_no_answer_from_an_unclear_shared_run() {
+    let repository = Repository::new();
+    for name in ["a", "b"] {
+        sharing(&repository, name, GOOD);
+    }
+    repository.write("tests/a/says-after-alone.txt", &format!("{BAD}\n"));
+    let lost = format!("{}\n", GOOD.replace("PASS", "LOSE\nPASS"));
+    repository.write("tests/b/says-after-a.txt", &lost);
+    repository.write("system/driver/driver.c", "good\n");
+    let (code, text) = repository.wob(&["prove", "a", "b", "--together", "--jobs", "1"]);
+    assert_eq!(code, Some(1), "{text}");
+    assert!(text.contains("a: proven"), "{text}");
+    assert!(text.contains("b: UNCLEAR"), "{text}");
+
+    // `last` goes after the others, and those keep my order.
+    shared(&repository);
+    let last = "summary = 'x'\nlayer = 'features'\nlast = 'why'\n";
+    repository.write("tests/a/test.toml", last);
+    sharing(&repository, "c", GOOD);
+    let all = ["prove", "c", "a", "b", "--together", "--jobs", "1"];
+    repository.wob(&all);
+    let order = shared(&repository);
+    assert!(order.starts_with("c b a; "), "{order}");
+    assert!(order.ends_with("c b a; "), "{order}");
+
+    // Without the name of its driver, a shared run is no answer either.
+    repository.write(".lab/silent", "");
+    let (_, text) = repository.wob(&all);
+    assert!(text.contains("c: UNCLEAR"), "{text}");
 }
 
 /// The screen keeps quiet about a test that passed, but names its log.

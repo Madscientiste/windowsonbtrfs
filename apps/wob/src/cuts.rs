@@ -1,6 +1,12 @@
 //! Tests that share power cuts. In each round Windows starts, checks the last cut, writes, and loses its power.
 
-use std::{collections::HashSet, env, fs, path::Path, process::Command, time::Duration};
+use std::{
+    collections::HashSet,
+    env, fs,
+    path::Path,
+    process::Command,
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
+};
 
 use anyhow::{Result, ensure};
 
@@ -15,15 +21,15 @@ use crate::{
 pub struct Cut {
     waiting: HashSet<String>,
     delay: Duration,
-    at: Option<Duration>,
+    at: Option<Instant>,
     pub done: bool,
 }
 
 impl Cut {
-    fn new<'a>(tests: impl Iterator<Item = &'a str>, delay: Duration) -> Self {
+    fn new<'a>(tests: impl Iterator<Item = &'a str>) -> Self {
         Self {
             waiting: tests.map(Into::into).collect(),
-            delay,
+            delay: delay(),
             at: None,
             done: false,
         }
@@ -38,25 +44,25 @@ impl Cut {
     }
 
     /// Whether it is time to cut.
-    pub fn now(&mut self, elapsed: Duration) -> bool {
+    pub fn now(&mut self) -> bool {
         if self.done || !self.waiting.is_empty() {
             return false;
         }
-        self.done = elapsed >= *self.at.get_or_insert(elapsed + self.delay);
+        self.done = Instant::now() >= *self.at.get_or_insert_with(|| Instant::now() + self.delay);
         self.done
     }
 }
 
-/// From 3 to 23 seconds, another one for each round, and the same ones again with the same seed.
-fn delay(seed: u32, round: u64) -> Duration {
+/// From 3 to 23 seconds.
+fn delay() -> Duration {
     // Only for the tests of `wob` itself.
     if env::var_os("WOB_FAST_CUTS").is_some() {
         return Duration::from_millis(100);
     }
-    let mut mixed = (u64::from(seed) << 8 | round).wrapping_mul(0x9e37_79b9_7f4a_7c15);
-    mixed ^= mixed >> 32;
+    let now = SystemTime::now().duration_since(UNIX_EPOCH);
+    let random = u64::from(now.unwrap_or_default().subsec_micros() % 20_000);
     let more = env::var("WAIT").ok().and_then(|text| text.parse().ok());
-    Duration::from_millis(3000 + mixed % 20_000) + Duration::from_secs(more.unwrap_or(0))
+    Duration::from_millis(3000 + random) + Duration::from_secs(more.unwrap_or(0))
 }
 
 impl Shared<'_> {
@@ -73,14 +79,11 @@ impl Shared<'_> {
             // A test with fewer cuts than another one has ended by then.
             let tests = || self.tests.iter().filter(|test| round <= cuts(test));
             let writing = tests().filter(|test| round < cuts(test));
-            let mut cut = Cut::new(
-                writing.map(|test| test.name.as_str()),
-                delay(self.seed, round),
-            );
+            let mut cut = Cut::new(writing.map(|test| test.name.as_str()));
             let mut plan = String::new();
             for test in tests() {
                 let (name, cuts) = (&test.name, cuts(test));
-                plan += &format!("{name} {cuts} {} {round}\r\n", self.seed);
+                plan += &format!("{name} {cuts} {round}\r\n");
                 let safe = told.timeline.safe(name).join("\r\n");
                 fs::write(job.join(name).join("safe.txt"), safe)?;
             }
@@ -99,11 +102,9 @@ impl Shared<'_> {
             };
             told.timeline.new_start();
             let wanted = (round < last).then_some(&mut cut);
-            if let Some(why) = told.follow(project, &windows, &vm, self.silence(), wanted)? {
-                return Ok(Some(Trouble::Windows(why)));
-            }
-            if let Some(why) = self.check_disk(project, run, told)? {
-                return Ok(Some(Trouble::Disk(why)));
+            let trouble = self.windows_and_disk(project, run, &windows, told, wanted)?;
+            if trouble.is_some() {
+                return Ok(trouble);
             }
             for test in tests().filter(|test| round < cuts(test)) {
                 after_cut(project, test, run, round, told)?;

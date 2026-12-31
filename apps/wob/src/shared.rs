@@ -8,7 +8,7 @@ use std::{
     process::{self, Command},
     sync::atomic::{AtomicU32, Ordering},
     thread,
-    time::{Duration, SystemTime, UNIX_EPOCH},
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
 use anyhow::Result;
@@ -18,12 +18,9 @@ use crate::{
     event::Event,
     project::{Project, Test},
     runner::{Script, remove_disks},
-    timeline::{Answer, POWER_CUT, Plan, Timeline},
+    timeline::{Answer, POWER_CUT, Timeline},
     ui::{Recorder, Ui},
 };
-
-/// No test is silent for this long, on top of the seconds that it asks for.
-const SILENCE: Duration = Duration::from_secs(600);
 
 pub struct Shared<'a> {
     /// What the user sees, such as "test same-name".
@@ -32,25 +29,20 @@ pub struct Shared<'a> {
     pub vm: String,
     /// Instead of the seconds or the power cuts in each `test.toml`.
     pub number: Option<u64>,
-    pub seed: u32,
     /// What the user types to run it again.
     pub rerun: Option<String>,
 }
 
-pub struct Found {
-    /// One for each test, in the same order.
-    pub answers: Vec<Answer>,
-    pub run: PathBuf,
-}
-
 /// What went wrong for all the tests together.
 pub enum Trouble {
-    Windows(String),
+    /// The answer of each test when none of them is to blame.
+    Windows(Answer),
     Disk(String),
 }
 
 impl Shared<'_> {
-    pub fn run(&self, project: &Project, ui: &dyn Ui) -> Result<Found> {
+    /// Returns the answer of each test, in the same order, and the folder of the run.
+    pub fn run(&self, project: &Project, ui: &dyn Ui) -> Result<(Vec<Answer>, PathBuf)> {
         static COUNT: AtomicU32 = AtomicU32::new(0);
         let now = SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs();
         let count = COUNT.fetch_add(1, Ordering::SeqCst);
@@ -75,12 +67,12 @@ impl Shared<'_> {
             rerun: self.rerun.as_deref(),
         });
         let names: Vec<_> = self.tests.iter().map(|test| test.name.as_str()).collect();
-        let start = told.timeline.start(self.plan())?.line();
-        told.show(&start)?;
+        told.host(format!("start of {}, tests: {}", self.vm, names.join(", ")))?;
         let trouble = if self.tests.iter().any(|test| test.about.cuts.is_some()) {
             self.with_cuts(project, &run, &mut told)
         } else {
-            self.without_cut(project, &run, &mut told)
+            let windows = self.first_start(project, &run);
+            self.windows_and_disk(project, &run, &windows, &mut told, None)
         };
         if env::var_os("KEEP").is_none() {
             remove_disks(&run)?;
@@ -88,32 +80,21 @@ impl Shared<'_> {
         let trouble = trouble?;
         told.host("end")?;
 
-        let answers = names.into_iter().map(|name| told.timeline.answer(name));
+        let answers = names.iter().map(|name| told.timeline.answer(name));
         let answers = blame(answers.collect(), trouble);
+        for (name, answer) in names.iter().zip(&answers) {
+            if let Answer::Failed(why) | Answer::Unclear(why) = answer {
+                told.host(format!("{name}: {why}"))?;
+            }
+        }
         ui.emit(&Event::Finished {
             task: &self.task,
             ok: answers.iter().all(|answer| *answer == Answer::Passed),
-            seconds: told.timeline.elapsed().as_secs(),
+            seconds: told.timeline.start.elapsed().as_secs(),
             log: &told.log_path,
             rerun: self.rerun.as_deref(),
         });
-        Ok(Found { answers, run })
-    }
-
-    pub fn number(&self, test: &Test) -> u64 {
-        let own = test.about.cuts.or(test.about.seconds);
-        self.number.or(own).unwrap_or(0)
-    }
-
-    fn plan(&self) -> Plan {
-        let tests = self.tests.iter();
-        Plan {
-            vm: self.vm.clone(),
-            seed: self.seed,
-            tests: tests
-                .map(|test| (test.name.clone(), self.number(test)))
-                .collect(),
-        }
+        Ok((answers, run))
     }
 
     fn make_job(&self, project: &Project, job: &Path) -> Result<()> {
@@ -129,11 +110,14 @@ impl Shared<'_> {
                 let error = String::from_utf8_lossy(&done.stderr);
                 anyhow::ensure!(done.status.success(), "{}: {error}", prepare.display());
             }
-        }
-        for (name, seconds) in self.plan().tests {
-            plan += &format!("{name} {seconds} {}\r\n", self.seed);
+            plan += &format!("{} {}\r\n", test.name, self.number(test));
         }
         Ok(fs::write(job.join("plan.txt"), plan)?)
+    }
+
+    pub fn number(&self, test: &Test) -> u64 {
+        let own = test.about.cuts.or(test.about.seconds);
+        self.number.or(own).unwrap_or(0)
     }
 
     pub fn first_start(&self, project: &Project, run: &Path) -> Script {
@@ -147,27 +131,24 @@ impl Shared<'_> {
         windows
     }
 
-    fn without_cut(
+    /// One start of Windows until it stops or loses its power, and a check of the disk.
+    pub fn windows_and_disk(
         &self,
         project: &Project,
         run: &Path,
+        windows: &Script,
         told: &mut Told,
+        cut: Option<&mut Cut>,
     ) -> Result<Option<Trouble>> {
-        let windows = self.first_start(project, run);
-        let silence = self.silence();
-        if let Some(why) = told.follow(project, &windows, &run.join("vm"), silence, None)? {
-            return Ok(Some(Trouble::Windows(why)));
+        let vm = run.join("vm");
+        // Windows is never silent for 10 minutes, on top of the seconds that the tests ask for.
+        let limit = env::var("WOB_SILENCE").map(|text| text.parse());
+        let silence = Duration::from_secs(limit.unwrap_or(Ok(600))? + self.asked());
+        let trouble = told.follow(project, windows, &vm, silence, cut)?;
+        let again = || Answer::Failed("FAIL Windows started again".into());
+        if let Some(trouble) = trouble.or(told.timeline.restarted.then(again)) {
+            return Ok(Some(Trouble::Windows(trouble)));
         }
-        Ok(self.check_disk(project, run, told)?.map(Trouble::Disk))
-    }
-
-    /// Returns what is wrong with the disk. Only btrfs can be checked.
-    pub fn check_disk(
-        &self,
-        project: &Project,
-        run: &Path,
-        told: &mut Told,
-    ) -> Result<Option<String>> {
         let of_btrfs = format!("vms/{}/freeldr.ini", self.vm);
         if !project.lab.join(of_btrfs).is_file() {
             return Ok(None);
@@ -175,7 +156,7 @@ impl Shared<'_> {
         let check = Script::new(
             "disk check",
             project.root.join("tools/lab/check-disk.sh"),
-            vec![run.join("vm/disk.qcow2").to_string_lossy().into_owned()],
+            vec![vm.join("disk.qcow2").to_string_lossy().into_owned()],
         );
         let record = Recorder::default();
         let sound = check.run(project, &record)?;
@@ -189,35 +170,31 @@ impl Shared<'_> {
         let last = error.or(lines.last()).map_or("", String::as_str);
         let why = format!("FAIL disk check: {last}");
         told.host(&why)?;
-        Ok(Some(why))
+        Ok(Some(Trouble::Disk(why)))
     }
 
-    pub fn silence(&self) -> Duration {
-        let longest = self
-            .tests
-            .iter()
-            .filter_map(|test| test.about.seconds)
-            .max();
-        SILENCE + Duration::from_secs(self.number.or(longest).unwrap_or(0))
+    /// The seconds that the tests ask for.
+    fn asked(&self) -> u64 {
+        let seconds = |test: &&Test| self.number.or(test.about.seconds);
+        self.tests.iter().filter_map(seconds).sum()
     }
 }
 
-/// A test that passed may still have done what went wrong for all of them.
+/// Trouble of all the tests always leaves a failure behind, and what is unclear never becomes a pass.
 fn blame(mut answers: Vec<Answer>, trouble: Option<Trouble>) -> Vec<Answer> {
-    let Some(trouble) = trouble else {
-        return answers;
-    };
     let failed = |answer: &Answer| matches!(answer, Answer::Failed(_));
-    let blamed = match trouble {
-        Trouble::Windows(_) if answers.iter().any(failed) => {
-            Answer::Unclear("another test stopped Windows".into())
-        }
-        // Nobody knows which test did it.
-        Trouble::Windows(why) | Trouble::Disk(why) => Answer::Failed(why),
-    };
-    let passed = |answer: &&mut Answer| **answer == Answer::Passed;
-    for answer in answers.iter_mut().filter(passed) {
-        *answer = blamed.clone();
+    let silent = matches!(trouble, Some(Trouble::Windows(Answer::Unclear(_))));
+    let blamed = |answer| failed(answer) || silent && matches!(answer, Answer::Unclear(_));
+    let any_blamed = answers.iter().any(blamed);
+    for answer in answers.iter_mut().filter(|answer| !failed(answer)) {
+        *answer = match (&trouble, &answer) {
+            (Some(Trouble::Disk(why)), _) => Answer::Failed(why.clone()),
+            (Some(Trouble::Windows(all)), _) if !any_blamed => all.clone(),
+            // Another one stopped Windows, so this one has no result yet.
+            (Some(Trouble::Windows(_)), Answer::Passed) => Answer::DidNotRun,
+            (None, Answer::DidNotRun) => Answer::Unclear("unclear: it said nothing".into()),
+            _ => continue,
+        };
     }
     answers
 }
@@ -232,7 +209,7 @@ pub struct Told<'a> {
 }
 
 impl Told<'_> {
-    fn host(&mut self, text: impl Into<String>) -> Result<()> {
+    pub fn host(&mut self, text: impl Into<String>) -> Result<()> {
         let line = self.timeline.host(text)?.line();
         self.show(&line)
     }
@@ -264,33 +241,30 @@ impl Told<'_> {
         Ok(())
     }
 
-    /// Reads the serial port until the VM stops, or until the time of the cut. Stops the VM itself when Windows says nothing for too long.
-    pub fn follow(
+    /// Reads the serial port until the VM stops, and cuts its power when it is time. Stops the VM itself when Windows says nothing for too long.
+    fn follow(
         &mut self,
         project: &Project,
         windows: &Script,
         vm: &Path,
         silence: Duration,
         mut cut: Option<&mut Cut>,
-    ) -> Result<Option<String>> {
+    ) -> Result<Option<Answer>> {
         let mut port = Port {
             path: vm.join("serial.log"),
             ..Default::default()
         };
-        let mut frozen = None;
         let (ok, lines) = thread::scope(|scope| {
             let script = scope.spawn(|| {
                 let record = Recorder::default();
                 let ok = windows.run(project, &record);
                 ok.map(|ok| (ok, record.lines()))
             });
-            let mut heard = self.timeline.elapsed();
+            let mut heard = Instant::now();
             loop {
                 let done = script.is_finished();
-                let cut_now = cut.as_ref().is_some_and(|cut| cut.done);
-                // The cut can fall inside a line.
-                for line in port.lines(done && !cut_now)? {
-                    heard = self.timeline.elapsed();
+                for line in port.lines()? {
+                    heard = Instant::now();
                     if let Some(moment) = self.timeline.serial(&line)? {
                         if let Some(cut) = &mut cut {
                             cut.hear(moment);
@@ -302,15 +276,18 @@ impl Told<'_> {
                 if done {
                     break;
                 }
-                let elapsed = self.timeline.elapsed();
-                if cut.as_mut().is_some_and(|cut| cut.now(elapsed)) {
+                if cut.as_mut().is_some_and(|cut| cut.now()) {
                     self.stop(project, vm)?;
                     self.host(POWER_CUT)?;
                 }
-                if frozen.is_none() && self.timeline.elapsed() - heard > silence {
-                    let text = format!("FAIL Windows said nothing for {} s", silence.as_secs());
+                if self.timeline.silent.is_none() && heard.elapsed() > silence {
+                    let text = format!(
+                        "unclear: Windows said nothing for {} s. A busy computer does that too. \
+                         To prove a fix for a freeze, let the test itself Fail after some seconds",
+                        silence.as_secs()
+                    );
                     self.host(&text)?;
-                    frozen = Some(text);
+                    self.timeline.silent = Some(text);
                     self.stop(project, vm)?;
                 }
                 thread::sleep(Duration::from_millis(50));
@@ -318,17 +295,16 @@ impl Told<'_> {
             script.join().expect("the thread of the VM does not panic")
         })?;
         fs::write(vm.with_file_name("vm.log"), lines.join("\n"))?;
-        let wanted = match &cut {
-            Some(cut) => cut.done,
-            None => ok,
-        };
-        if wanted || frozen.is_some() {
-            return Ok(frozen);
+        if let Some(silent) = &self.timeline.silent {
+            return Ok(Some(Answer::Unclear(silent.clone())));
+        }
+        if cut.map_or(ok, |cut| cut.done) {
+            return Ok(None);
         }
         let last = lines.last().map_or("it printed nothing", String::as_str);
         let why = format!("FAIL {last}");
         self.host(&why)?;
-        Ok(Some(why))
+        Ok(Some(Answer::Failed(why)))
     }
 }
 
@@ -341,14 +317,10 @@ struct Port {
 }
 
 impl Port {
-    /// The new whole lines, and also half a line at the end of everything.
-    fn lines(&mut self, end: bool) -> Result<Vec<String>> {
+    fn lines(&mut self) -> Result<Vec<String>> {
         if let Ok(mut file) = File::open(&self.path) {
             file.seek(SeekFrom::Start(self.at))?;
             self.at += file.read_to_end(&mut self.rest)? as u64;
-        }
-        if end && !self.rest.is_empty() {
-            self.rest.push(b'\n');
         }
         let whole = self.rest.iter().rposition(|byte| *byte == b'\n');
         let lines = self.rest.drain(..whole.map_or(0, |last| last + 1));

@@ -115,11 +115,8 @@ pub fn run(project: &Project, ui: &dyn Ui, args: &ProveArgs) -> Result<bool> {
     let (cut, running): (Vec<_>, Vec<_>) = sharing
         .iter()
         .partition(|test| tests[**test].about.cuts.is_some());
-    groups.extend(
-        [&running[..], &cut[..]]
-            .into_iter()
-            .filter(|group| !group.is_empty()),
-    );
+    let shared = [&running[..], &cut[..]].into_iter();
+    groups.extend(shared.filter(|group| !group.is_empty()));
     for _ in 0..args.times {
         for group in &groups {
             let run = |side| Step::Run {
@@ -134,11 +131,7 @@ pub fn run(project: &Project, ui: &dyn Ui, args: &ProveArgs) -> Result<bool> {
     let mut proven = 0;
     let mut error = None;
     let broken = AtomicBool::new(false);
-    let same = Same {
-        extra: &args.extra,
-        seed: test::seed(None),
-    };
-    let work = |step| do_step(&copy, ui, &tests, &all, &same, &broken, step);
+    let work = |step| do_step(&copy, ui, &tests, &all, &args.extra, &broken, step);
     lanes::each(args.jobs, steps, work, |done| match done {
         Ok(done) => {
             for (test, side, run) in done {
@@ -172,6 +165,9 @@ fn choose(project: &Project, args: &ProveArgs) -> Result<Vec<Test>> {
         bail!("there is no test named {name}. `wob test` lists them");
     }
     tests.retain(|test| args.names.contains(&test.name));
+    // The order of `wob test`: as named, and `last` after the others.
+    let place = |test: &Test| args.names.iter().position(|name| *name == test.name);
+    tests.sort_by_key(|test| (test.about.last.is_some(), place(test)));
     for test in &tests {
         if test.about.layer == Layer::Speed || !test.uses_vm() {
             bail!("{} can't compare two drivers side by side", test.name);
@@ -181,19 +177,13 @@ fn choose(project: &Project, args: &ProveArgs) -> Result<Vec<Test>> {
     Ok(tests)
 }
 
-/// What both sides get.
-struct Same<'a> {
-    extra: &'a [String],
-    seed: u32,
-}
-
 /// Does nothing more once `broken` is set, and sets it when the step fails.
 fn do_step(
     project: &Project,
     ui: &dyn Ui,
     tests: &[Test],
     sides: &[&Side],
-    same: &Same,
+    extra: &[String],
     broken: &AtomicBool,
     step: Step,
 ) -> Result<Vec<(usize, usize, Run)>> {
@@ -209,8 +199,8 @@ fn do_step(
         Step::Run { tests: group, side } => {
             let chosen: Vec<_> = group.iter().map(|test| &tests[*test]).collect();
             let runs = match chosen[..] {
-                [test] => run_test(project, ui, test, sides[side], same).map(|run| vec![run]),
-                _ => run_group(project, ui, chosen, sides[side], same),
+                [test] => run_test(project, ui, test, sides[side], extra).map(|run| vec![run]),
+                _ => run_group(project, ui, chosen, sides[side], extra),
             };
             let pairs = |runs| group.into_iter().zip(runs);
             runs.map(|runs| pairs(runs).map(|(test, run)| (test, side, run)).collect())
@@ -235,7 +225,7 @@ fn run_group(
     ui: &dyn Ui,
     tests: Vec<&Test>,
     side: &Side,
-    same: &Same,
+    extra: &[String],
 ) -> Result<Vec<Run>> {
     let vm = side.vm()?;
     let record = Recorder::default();
@@ -244,25 +234,24 @@ fn run_group(
         tests,
         vm: vm.into(),
         number: None,
-        seed: same.seed,
         rerun: None,
     };
-    let found = {
+    let (answers, run) = {
         let _lane = Lane::wait(project, ui, 1)?;
         together.run(project, &record)?
     };
     if stop::requested() {
         bail!("stopped");
     }
-    let known = side.knows_driver(&found.run)?;
-    let pairs = together.tests.iter().zip(found.answers);
+    let known = side.knows_driver(&run)?;
+    let pairs = together.tests.iter().zip(answers);
     let judge = |(test, answer): (&&Test, Answer)| {
         if known && answer == Answer::Passed {
             return Ok((Outcome::Passed, record.log()));
         }
-        let (outcome, log) = run_test(project, ui, test, side, same)?;
+        let (outcome, log) = run_test(project, ui, test, side, extra)?;
         Ok(match (answer, outcome) {
-            (Answer::Failed(why), Outcome::Passed) => {
+            (Answer::Failed(why) | Answer::Unclear(why), Outcome::Passed) => {
                 let why = format!("it only fails beside other tests: {why}");
                 (Outcome::Unclear(why), record.log())
             }
@@ -272,18 +261,23 @@ fn run_group(
     pairs.map(judge).collect()
 }
 
-fn run_test(project: &Project, ui: &dyn Ui, test: &Test, side: &Side, same: &Same) -> Result<Run> {
+fn run_test(
+    project: &Project,
+    ui: &dyn Ui,
+    test: &Test,
+    side: &Side,
+    extra: &[String],
+) -> Result<Run> {
     let vm = side.vm()?;
     let record = Recorder::default();
     let _lane = Lane::wait(project, ui, test.about.vms)?;
     let alone = Alone {
         task: format!("test {} {}", test.name, side.name),
         vm,
-        extra: same.extra,
-        seed: same.seed,
+        extra,
         rerun: None,
     };
-    let (ok, run) = test::start(project, &record, test, alone)?;
+    let (answer, run) = test::start(project, &record, test, alone)?;
     if stop::requested() {
         bail!("stopped");
     }
@@ -291,10 +285,15 @@ fn run_test(project: &Project, ui: &dyn Ui, test: &Test, side: &Side, same: &Sam
     // Most tests send the output of `tools/lab/vm.sh` there.
     let vm_log = read_text(&run.join("vm.log")).unwrap_or_default();
     let mut files = Vec::new();
+    let ok = answer == Answer::Passed;
     if !ok && run.is_dir() {
         read_files(&run, &mut files)?;
     }
-    let outcome = Outcome::read(ok, &record.lines(), &vm_log, &files);
+    let outcome = match (answer, Outcome::read(ok, &record.lines(), &vm_log, &files)) {
+        (Answer::Unclear(why), _) => Outcome::Unclear(why),
+        (Answer::Failed(why), Outcome::Failed(_)) if test.can_share() => Outcome::Failed(why),
+        (_, read) => read,
+    };
     let known = side.knows_driver(&run)?;
     Ok((
         if known {
@@ -340,12 +339,8 @@ mod tests {
         };
         let broken = AtomicBool::new(true);
         let step = Step::MakeVm(&side);
-        let same = Same {
-            extra: &[],
-            seed: 1,
-        };
         let record = Recorder::default();
-        let done = do_step(&project, &record, &[], &[], &same, &broken, step);
+        let done = do_step(&project, &record, &[], &[], &[], &broken, step);
         assert!(done.unwrap().is_empty());
         assert!(side.vm.get().is_some_and(Result::is_err));
     }
