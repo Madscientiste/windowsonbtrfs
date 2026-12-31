@@ -69,6 +69,18 @@ fn a_label_that_says_daily_is_still_by_hand() {
     );
 }
 
+#[test]
+fn the_first_windows_always_stays() {
+    // Its folder is not the reason here: nothing is inside it.
+    let mut all = [
+        found(TOP, "top", false),
+        found(301, "elsewhere/Copy of a", false),
+    ]
+    .map(|f| Snapshot::new(f, 301));
+    lock(&mut all, true);
+    assert!(all[0].locked.is_some());
+}
+
 /// The ids that can be deleted, while `running` runs.
 fn free(running: u64, runs_normal: bool) -> Vec<u64> {
     let mut all: Vec<_> = [
