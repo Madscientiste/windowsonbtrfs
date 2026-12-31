@@ -53,12 +53,38 @@ try {
     $real = Tool take 'Real'
     Check 'a real snapshot is taken' ($real.event -eq 'taken')
     Bob-Now 'locked' $real.path
+    $held = [IO.File]::Open('C:\Windows\wob-snapshots.lock', 'Open', 'Read', 'None')
+    Check 'a second change gives up after a minute' ((Tool take 'Waits').event -eq 'error')
+    $held.Close()
     $all = (Tool list).snapshots
     Check 'none of the fakes counts as a daily or a half deleted one' (@($all | Where-Object kind -In 'daily', 'half_deleted').Count -eq 0)
     $names = $all.name
     Check 'the list has the real one' (@($names) -match 'Real$')
     Check 'the list has nothing that leads out through a link' ($names -notcontains 'Planted')
     Check 'it is whole, also with a folder that has the name of our mark' ((Kind $real) -eq 'by_hand')
+
+    # Nine fakes of 2031 are there.
+    $day = Get-Date
+    Tool settings --keep 2 | Out-Null
+    foreach ($n in 1..3) { Set-Date $day.AddDays($n) | Out-Null; $last = Tool daily }
+    $all = (Tool list).snapshots
+    Check 'the daily run deletes its own oldest one' ($last.event -eq 'deleted' -and @($all | Where-Object kind -EQ 'daily').Count -eq 2)
+    Check 'it leaves the fakes' (@($all.name -like '2031-*').Count -eq 9)
+    Check 'the kernel behind the planted link is there' (Test-Path C:\Windows\System32\ntoskrnl.exe)
+
+    # A program that someone moved here keeps the rights of where it was.
+    Copy-Item "$job\snapshot.exe" C:\bob\snapshot.exe
+    Remove-Item $tool
+    [IO.File]::Move('C:\bob\snapshot.exe', $tool)
+    icacls $tool /grant 'Users:M' | Out-Null
+    Check 'no daily task for a program that others can change' ((Tool settings --daily on).event -eq 'error')
+    Remove-Item $tool
+    Copy-Item "$job\snapshot.exe" $tool
+    icacls $folder /grant 'Users:(OI)(CI)M' | Out-Null
+    Check 'and none in a folder that others can change' ((Tool settings --daily on).event -eq 'error')
+    icacls $folder /remove:g Users | Out-Null
+    $small = & $tool.ToLower() --json settings --daily on | ConvertFrom-Json
+    Check 'the task is made when only administrators can, also with a path in small letters' $small.daily
 
     $held = [IO.File]::Open("$($real.path)\Windows\System32\ntoskrnl.exe", 'Open', 'Read', 'Read')
     Check 'a deletion that can not start says so' ((Tool delete (Id $real)).event -eq 'error')
