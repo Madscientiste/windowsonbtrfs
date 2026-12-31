@@ -33,7 +33,8 @@ esp="$TMP/disk.raw@@1M"
 mmd -i "$esp" ::/EFI ::/EFI/Boot ::/EFI/WindowsOnBtrfs
 
 version() { echo "$(sha1sum <<<"$1" | cut -c 1-7) 2026-12-30"; } # as in the file of a real loader
-build() {                                                        # build NAME: a loader of 2 MB that only holds its name and its version
+# build NAME: a loader of 2 MB that only holds its name and its version
+build() {
     mkdir -p "$LAB/bootloader-$1"
     { yes "$1" 2>/dev/null || true; } | head -c 2097000 >"$LAB/bootloader-$1/quibble.efi"
     printf '%152s' "$(version "$1")" >>"$LAB/bootloader-$1/quibble.efi"

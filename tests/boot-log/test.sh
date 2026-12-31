@@ -117,7 +117,7 @@ start_until() {
 }
 BUILD="$name" DEFINE=TEST_FREEZE=20 "$ROOT/system/bootloader/build.sh"
 install "$LAB/bootloader-$name" "$RUN/freeldr.ini" "$LOADER"
-start_until 'still busy'
+start_until 'linking file 20, '
 check 6 "started by: own" "still busy with: linking file 20, "
 
 job_disk
