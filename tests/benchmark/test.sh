@@ -19,6 +19,7 @@ fetch https://github.com/microsoft/diskspd/releases/download/v2.3/DiskSpd.ZIP \
 [ -d "$LAB/cache/diskspd/x" ] || python3 -I -m zipfile -e "$ZIP" "$LAB/cache/diskspd/x"
 mkdir -p "$RUN/job"
 cp "$HERE/job/run.ps1" "$LAB/cache/diskspd/x/amd64/diskspd.exe" "$RUN/job/"
+touch "$RUN/job/no-report"
 
 MEM_DIR="$(mktemp -d -p /dev/shm lab-bench.XXXX)"
 trap 'rm -rf "$MEM_DIR"' EXIT

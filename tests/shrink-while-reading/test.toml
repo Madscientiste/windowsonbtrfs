@@ -1,2 +1,3 @@
 summary = "Shorten files while Windows still reads ahead in them"
 layer = "damage"
+seconds = 40

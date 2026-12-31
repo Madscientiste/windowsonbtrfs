@@ -61,12 +61,13 @@ It refuses to start above the limit or below 25 GB of free space, and shows what
 
 ### 4. `wob test --changed`: pick the tests for a change
 
-Each `test.toml` names the files that it covers. The command picks those tests for a branch, plus a fixed core:
-`quick`, `boot`, `features`, `random-writes`, `hibernate` and `power-cut`.
+This exists. `tests/covers.toml` names the tests of each source file. The command picks those tests for a branch. A file
+that every start of Windows needs adds a fixed core: `quick`, `boot`, `features`, `random-writes`, `hibernate` and
+`power-cut`.
 
 - **Gain:** a change in one file of the driver needs about 35 minutes instead of 105, before tool 2 helps too.
-- **Risk:** the highest here, because a wrong list hides a bug. A file that no test names picks everything, and the
-  full layers still run before a merge.
+- **Risk:** the highest here, because a wrong list hides a bug. A file without a line in that list picks everything, and
+  so does a header, or a line that is only a guess. The full layers still run before a merge.
 
 ### 5. `wob vm save`: VMs with programs inside
 
