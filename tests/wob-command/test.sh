@@ -29,7 +29,7 @@ echo built >>"$LAB/builds"
 sleep 0.3
 out="$LAB/cache/cargo/target/x86_64-unknown-linux-gnu/debug"
 mkdir -p "$out"
-{ echo '#!/bin/sh'; echo "echo $(cat "$SOURCE") in \$PWD: \"\$@\""; } >"$out/wob"
+{ echo '#!/bin/sh'; echo "echo \${0##*/} $(cat "$SOURCE") in \$PWD: \"\$@\""; } >"$out/wob"
 chmod +x "$out/wob"
 SH
 cat >"$TMP/rust/cargo" <<'SH'
@@ -46,7 +46,7 @@ wob() { # wob WANTED PATH: starts it in another folder, and compares what it pri
 builds() { [ "$(wc -l <"$LAB/builds")" = "$1" ] || fail "$2"; }
 only_docker="$TMP/docker:$TMP/bin"
 
-first="one in $TMP/docker: test two words"
+first="wob one in $TMP/docker: test two words"
 wob "$first" "$only_docker" &
 other=$!
 wob "$first" "$only_docker"
@@ -54,7 +54,7 @@ wait "$other" || fail "the second of two starts at once failed"
 wob "$first" "$only_docker"
 builds 1 "it built the same code again"
 echo two >"$SOURCE"
-wob "two in $TMP/docker: test two words" "$only_docker"
+wob "wob two in $TMP/docker: test two words" "$only_docker"
 builds 2 "it did not build the new code"
 echo one >"$SOURCE"
 wob "$first" "$only_docker"
