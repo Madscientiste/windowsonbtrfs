@@ -1,0 +1,55 @@
+/// The one window for the tools of Windows on btrfs. It starts our programs, and shows what they say.
+namespace manager
+
+/// Made-up data, for pictures and for work on the pages: `--demo [list|empty|copy|settings|take|delete|deleting|error]`.
+fn App.demo(look: Look, scene: str) -> App {
+    let copy = scene == "copy"
+    let all: Vec<Snapshot> = []
+    if copy { all.push(Snapshot { id: 290, kind: .Copy, taken: "2026-12-30 09.12", label: "Copy of Before the graphics driver", running: true, locked: "It is the Windows that runs now." }) }
+    all.push(Snapshot {
+        id: 5, kind: .First, taken: "", label: "", running: !copy
+        locked: if copy { "The snapshots are inside this Windows, so it has to stay." } else { "It is the Windows that runs now." }
+    })
+    if scene != "empty" {
+        all.push(Snapshot { id: 281, kind: .Daily, taken: "2026-12-30 00.00", label: "", running: false, locked: "" })
+        all.push(Snapshot { id: 279, kind: .ByHand, taken: "2026-12-29 18.05", label: "Before the graphics driver", running: false, locked: "" })
+        for d in 0..6u64 { all.push(Snapshot { id: 278 - d, kind: .Daily, taken: "2026-12-${29 - d} 00.00", label: "", running: false, locked: "" }) }
+        all.push(Snapshot { id: 260, kind: .ByHand, taken: "2026-12-05 21.05", label: "First start", running: false, locked: "" })
+    }
+    let a = App {
+        look, demo: true, settings: SettingsPage { daily: true }
+        snapshots: SnapshotsPage { loaded: true, runs_normal: !copy, free: 184300000000u64, all: move all }
+    }
+    match scene {
+        "settings" => a.page = .Settings
+        "take" => { a.snapshots.dialog = .Take; a.snapshots.name = "Before the update" }
+        "delete" => a.snapshots.dialog = .Delete { id: 279 }
+        "deleting" => a.work = .Some(Work { options: "", doing: "Deleting the snapshot... 48 210 files are gone. You can keep using the PC.", failed: "" })
+        "error" => {
+            a.snapshots.free = 3200000000u64
+            a.snapshots.paused = true
+            a.note = .Some(Note { tone: .Bad, title: "We couldn't delete the snapshot", text: "The disk is full. Free some space on C:, then delete the snapshot again." })
+        }
+        _ => {}
+    }
+    a
+}
+
+pub fn main() -> u8 {
+    provide { ui.WindowHost, Win, std.sys.SystemEnv } {
+        let args = std.os.args()
+        let look = Look.of_windows()
+        let theme: ui.tokens.Theme = if look.dark { .Dark } else { .Light }
+        let a = if args.len() > 0 && args[0] == "--demo" { App.demo(look, if args.len() > 1 { args[1] } else { "list" }) }
+            else { App { look, demo: false } }
+        let window = ui.Window.open(1040.0, 700.0, NAME, theme, ui.SurfaceMode.Standard {})
+        if !window.is_open() { return 2u8 }
+        defer window.close()
+        let _ = window.set_min_size(560.0, 420.0)
+        let scene = ui.Scene.new<Msg>(1040.0, 700.0)
+        // The loop has no "start" event, so the first read of the list is a timer that has run out.
+        if !a.demo { scene.later.push(ui.engine.Later<Msg> { due_ns: 0, msg: .Start }) }
+        window.run_with(mut scene, mut a, 16, draw, on)
+        0u8
+    }
+}

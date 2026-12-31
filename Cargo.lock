@@ -1148,6 +1148,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "wob-snapshot"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "clap",
+ "serde",
+ "serde_json",
+ "windows-sys 0.61.2",
+ "wob-disk",
+]
+
+[[package]]
 name = "zerocopy"
 version = "0.8.66"
 source = "registry+https://github.com/rust-lang/crates.io-index"
