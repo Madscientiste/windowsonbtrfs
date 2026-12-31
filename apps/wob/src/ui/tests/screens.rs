@@ -230,8 +230,9 @@ fn dump_screens() {
     let dir = std::env::var("WOB_DUMP_DIR").expect("set WOB_DUMP_DIR");
     std::fs::create_dir_all(&dir).unwrap();
     type Screen = (&'static str, fn(Theme) -> String);
-    let screens: [Screen; 6] = [
+    let screens: [Screen; 7] = [
         ("01-welcome", render_welcome),
+        ("02-status", status::render_status),
         ("03-test-list", render_test_list),
         ("04-running-parallel", render_running),
         ("05-failure-and-summary", render_failure_and_summary),

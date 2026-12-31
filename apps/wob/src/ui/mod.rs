@@ -4,6 +4,7 @@ mod plain;
 mod prove;
 mod record;
 mod rich;
+mod status;
 pub mod theme;
 pub mod welcome;
 

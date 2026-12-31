@@ -8,7 +8,7 @@ use console::{Color, measure_text_width, truncate_str};
 use indicatif::{MultiProgress, ProgressBar, ProgressDrawTarget, ProgressState, ProgressStyle};
 
 use super::{
-    Ui, advice, prove,
+    Ui, advice, prove, status,
     theme::{Badge, Theme, duration, sanitize, wrap},
 };
 use crate::{event::Event, verdict};
@@ -296,12 +296,9 @@ impl Ui for Rich {
                 state.saw_verdict = true;
                 self.emit_lines(&prove::render(theme, report));
             }
-            Event::Status(r) => self.emit_lines(&[format!(
-                "  lanes: {} of {} used, {} waiting",
-                r.lanes_used,
-                r.lanes_limit,
-                r.waiting.len()
-            )]),
+            Event::Status(report) => {
+                self.emit_lines(&status::render(theme, report));
+            }
             Event::Summary { ok, message } => {
                 if self.steady_tick
                     && let Some(started) = state.started_at

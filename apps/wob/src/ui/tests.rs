@@ -12,6 +12,7 @@ use crate::{
 };
 
 mod screens;
+mod status;
 
 #[test]
 fn durations_are_short() {

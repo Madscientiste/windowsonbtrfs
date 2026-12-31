@@ -118,6 +118,43 @@ fn status_shows_how_each_run_ended() {
 }
 
 #[test]
+fn ctrl_c_does_not_hide_a_failure_on_tty() {
+    let repo = Repository::new();
+    let mode = fs::Permissions::from_mode(0o755);
+    repo.write(
+        "tests/slowfail/test.toml",
+        "summary = \"x\"\nlayer = \"quick\"\nargs = []\n",
+    );
+    repo.write(
+        "tests/slowfail/test.sh",
+        "#!/usr/bin/env bash\necho 'error: FAIL: real failure before stop'\ntouch \"$LAB/failed\"\nsleep 60\n",
+    );
+    fs::set_permissions(repo.path().join("tests/slowfail/test.sh"), mode).unwrap();
+    let bin = env!("CARGO_BIN_EXE_wob");
+    let cmd = format!(
+        "'{bin}' test slowfail --once & p=$!; until [ -e .lab/failed ]; do sleep 0.1; done; sleep 0.2; kill -INT $p; wait $p"
+    );
+    let out = Command::new("script")
+        .args(["-qec", &cmd, "/dev/null"])
+        .current_dir(repo.path())
+        .env("TERM", "xterm-256color")
+        .env("NO_COLOR", "1")
+        .output()
+        .unwrap();
+    let text = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        text.contains("[FAIL]  test slowfail")
+            && text.contains("real failure before stop")
+            && text.contains("again  cargo wob test slowfail"),
+        "Ctrl+C hid the failure block: {text:?}"
+    );
+    assert!(
+        !text.contains("[SKIP]"),
+        "Ctrl+C turned failure into SKIP: {text:?}"
+    );
+}
+
+#[test]
 fn help_for_a_program_that_reads_no_more_is_no_crash() {
     let (reader, writer) = std::io::pipe().unwrap();
     drop(reader);
