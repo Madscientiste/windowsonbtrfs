@@ -158,6 +158,9 @@ mod tests {
                 .filter(wanted)
                 .all(|test| pick.tests.contains(&test.name))
         };
+        // A line for a header changes nothing.
+        let line = ("system/driver/src/files/txf.h".into(), vec!["boot".into()]);
+        covers.tests.extend([line]);
         for file in ["new.c", "btrfs_drv.h", "files/txf.h"] {
             let file = format!("system/driver/src/{file}");
             let pick = covers.pick(&file, &all).unwrap();
