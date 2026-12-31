@@ -72,7 +72,13 @@ on_drive() {
 }
 
 # Whether another system wrote, and the drive is still open as it was before. A drive that opened again has another number.
-is_old() { [ -e "$STATE.changed" ] && [ "$(stat -c %i "$KERNEL" 2>/dev/null)" = "$(cat "$STATE.changed")" ]; }
+# When one of the two numbers can't be read, it counts as old.
+is_old() {
+    local noted
+    [ -e "$STATE.changed" ] && [ -d "$KERNEL" ] || return 1
+    read -r noted <"$STATE.changed"
+    [ -z "$noted" ] || [ "$(stat -c %i "$KERNEL" 2>/dev/null || echo "$noted")" = "$noted" ]
+}
 
 # Adds the mounts to the note. An older note is of a drive that did not open again yet, so it stays.
 remember() { {
@@ -145,9 +151,10 @@ kernel_files() {
         # A file on btrfs has a device number that starts with 0.
         [[ "$device" != [1-9]* ]] || continue
         file="$(cat "$loop/backing_file")"
-        # A file that can't be found, such as a deleted one, counts as one on the drive.
+        # A file that can't be found, such as a deleted one, counts as one on the drive. So does one that a FUSE program shows.
         [ "$(timeout 5 stat -Lc %i "$file" 2>/dev/null)" = "$inode" ] &&
-            [[ "$(timeout 5 stat -fLc %i "$file")" != "$ID"???????? ]] || echo "$(basename "${loop%/loop}") ($file)"
+            [[ "$(timeout 5 stat -fLc '%i %T' "$file")" != @("$ID"????????\ *|*\ fuse*) ]] ||
+            echo "$(basename "${loop%/loop}") ($file)"
     done
     awk '$2 == "file" { print $1 }' /proc/swaps | while read -r file; do
         [[ "$(stat -fLc %i "$(printf %b "$file")")" != "$ID"???????? ]] || echo "the swap file $file"
@@ -165,8 +172,8 @@ fstrim_program() { readlink -e "$(command -v fstrim)"; }
 stop_trims() {
     local program mode
     mode="$(super_options | sed -n 's/^rw,.*\(discard[^,]*\).*/\1/p')"
-    touch "$STATE.trims" "$STATE.compare"
-    [ -z "$mode" ] || echo "$mode" >"$STATE.trims"
+    touch "$STATE.trims" "$STATE.compare" || return 1
+    [ -z "$mode" ] || echo "$mode" >"$STATE.trims" || return 1
     if program="$(fstrim_program)"; then
         mountpoint -q "$program" || mount --bind /dev/null "$program" || return 1
         pkill -x fstrim
@@ -195,7 +202,7 @@ keep_closed() {
     while read -r unit _; do
         what="$(systemctl show -P What "${unit%.automount}.mount")"
         [ "$(readlink -f "$what")" = "$(readlink -f "$DEVICE")" ] || continue
-        echo "$unit" >>"$STATE.automounts"
+        echo "$unit" >>"$STATE.automounts" || return 1
         # Without the units that need it, such as local-fs.target.
         systemctl --job-mode=ignore-dependencies stop "$unit"
     done < <(systemctl list-units --plain --no-legend --state=active -t automount)
@@ -211,6 +218,7 @@ keep_closed() {
 # Makes a drive that is open ready for the freeze, or says why not.
 protect() {
     local files task
+    [ ! -e "$STATE.changed" ] || [ -s "$STATE.changed" ] || die "No hibernation: the drive may have changed."
     # After a change, the drive is already read-only and without trims, and stays so.
     ! is_old || return 0
     # The drive opened again, but "open" was stopped before its end.
@@ -225,7 +233,7 @@ protect() {
     task="$(cat "$KERNEL/exclusive_operation")"
     [[ "$task" = none || "$task" = *paused ]] || die "No hibernation: btrfs is busy with this task: $task."
     new_kernel && [ "$(cat "$FREEZE" 2>/dev/null)" = 1 ] || die "No hibernation: this needs Linux 7.1 or later."
-    remember
+    remember || die "No hibernation: can't note where the drive is open."
     # First a save, because the freeze gets little time. It changes nothing when no folder shows the drive.
     if [ ! -c /dev/snapshot ] || { [ ! -e "$STATE.compare" ] && ! on_drive sync; } || ! stop_trims; then
         die "No hibernation: the drive can't be protected."
@@ -242,7 +250,7 @@ close_drive() {
     compare
     files="$([ ! -d "$KERNEL" ] || kernel_files)"
     [ -z "$files" ] || die "No hibernation: first unmount or switch off ${files//$'\n'/, }."
-    remember
+    remember || die "No hibernation: can't note where the drive is open."
     # Something can open it again before it is kept closed.
     for _ in 1 2 3; do
         unmount || break
@@ -294,10 +302,10 @@ compare() {
         if [ "${disk[9]:-} ${disk[12]:-}" != "$memory 0" ]; then
             # The kernel makes the drive read-only when the number of saves is another one. A Linux that lost power can
             # leave files in the log only, with the same number.
-            if [ "${disk[9]:-$memory}" = "$memory" ]; then
-                on_drive shutdown || die "the drive changed, and stays frozen until a restart."
+            if { [ "${disk[9]:-$memory}" = "$memory" ] && ! on_drive shutdown; } ||
+                { ! stat -c %i "$KERNEL" >"$STATE.changed" && [ ! -e "$STATE.changed" ]; }; then
+                die "the drive changed, and stays frozen until a restart."
             fi
-            stat -c %i "$KERNEL" >"$STATE.changed"
         fi
         on_drive thaw || die "the drive stays frozen until a restart."
     fi
