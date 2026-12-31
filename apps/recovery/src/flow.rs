@@ -58,10 +58,12 @@ fn wait_for_turn(limit: Duration) -> Result<File> {
 
 pub fn list(reporter: &Reporter) -> Result<()> {
     let disk = Disk::read()?;
-    let (free, settings) = (windows::free_space()?, task::settings()?);
+    let ((free, size), settings) = (windows::space()?, task::settings()?);
     reporter.say(&Event::List {
+        version: option_env!("WOB_VERSION"),
         runs_normal: disk.runs_normal,
         free,
+        size,
         paused: settings.daily && free < rules::ROOM,
         settings,
         snapshots: &disk.snapshots,
@@ -132,7 +134,7 @@ pub fn daily(reporter: &Reporter) -> Result<()> {
     let disk = Disk::read()?;
     let now = windows::now();
     let mut keep = task::settings()?.keep as usize;
-    match rules::daily(&disk.snapshots, now, windows::free_space()?) {
+    match rules::daily(&disk.snapshots, now, windows::space()?.0) {
         Daily::DiskFull => {
             reporter.say(&Event::Skipped {
                 reason: "C: has less than 10 GB free",

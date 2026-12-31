@@ -54,7 +54,7 @@ function Open-Window {
     }
     # Keys go to the window in front.
     (New-Object -ComObject WScript.Shell).AppActivate($program.Id) | Out-Null
-    Wait-For 'Taken by you' | Out-Null
+    Wait-For '* free on C:' | Out-Null
 }
 
 try {
@@ -98,6 +98,7 @@ try {
         # The window must take this one from System32, or it does not start.
         'not a DLL' | Set-Content "$folder\dxgi.dll"
         Open-Window
+        Check 'Home says that there is no way back yet' ((Find "You can't go back yet").Count -eq 1)
 
         Click 'Take a snapshot'
         Check 'the name has the focus' ((Focus) -eq 'Name')
@@ -111,6 +112,9 @@ try {
         Press '{ESC}'
         Check 'Escape closes the dialog' ((Find 'Cancel').Count -eq 0 -and (Labels).Count -eq 2)
 
+        Check 'Home says that there is a way back' ((Find 'You can go back').Count -eq 1)
+
+        Click 'Snapshots'
         Click 'More for From the window*'
         Check 'the menu opens on Delete' ((Focus) -eq 'Delete')
         Press '{ESC}'

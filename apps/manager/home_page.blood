@@ -1,0 +1,65 @@
+/// The first page: can the user go back, and is there anything to do.
+namespace manager
+
+fn draw_home(a: App, mut v: ui.View<Msg>) {
+    let look = a.look
+    if !a.snapshots.loaded { return }
+    let (icon, ink, title, about) = a.state()
+    v.row("state", ui.Box { gap: 16.0, align: .Center }) { mut v =>
+        if icon == "checkmark" { badge(mut v, "icon", icon, 40.0, ink, if look.dark { look.strip } else { look.popup }) } else { symbol(mut v, "icon", icon, 40.0, ink) }
+        v.col("words", ui.Box {}) { mut v =>
+            say(mut v, "title", title, .Subtitle, look.text)
+            say(mut v, "about", about, .Body, look.soft_on_back)
+        }
+        if !a.snapshots.runs_normal { button(mut v, look, "keep", "Keep this Windows", .Accent, a.idle(), false, .Snapshots(.AskKeep)) }
+        button(mut v, look, "take", "Take a snapshot", if a.snapshots.runs_normal { .Accent } else { .Standard }, a.idle(), false, .Snapshots(.AskTake))
+    }
+    if a.snapshots.paused { v.spacer("gap", .Fill, .Fixed(16.0)); a.snapshots.draw_paused(look, mut v) }
+
+    let shown: u64 = 0
+    for i in 0..a.snapshots.all.len() {
+        let s = a.snapshots.all[i]
+        if !s.can_go_back() || shown == 2 { continue }
+        if shown == 0 { section(mut v, look, "latest", "Latest snapshots") }
+        shown += 1
+        snapshot_card(s, s.title(), day_and_hour(s.taken, a.now), a, mut v)
+    }
+    if shown > 0 {
+        let st = v.style(ui.Style { bg: .Some(look.card), radius: 4.0, border_w: 1.0, border: .Some(look.line), pad: ui.Insets.xy(5.0, 6.0) })
+        v.row("all", ui.Box { style: st }) { mut v => button(mut v, look, "open", "See all snapshots", .Link, true, false, .Open(.Snapshots)) }
+    }
+
+    section(mut v, look, "pc", "This PC")
+    let st = card_style(mut v, look)
+    v.row("free", ui.Box { min_h: 68.0, gap: 16.0, align: .Center, style: st }) { mut v =>
+        symbol(mut v, "icon", "display", 20.0, look.text)
+        v.col("words", ui.Box {}) { mut v =>
+            say(mut v, "title", "${size(a.snapshots.free)} free on C:", .Body, look.text)
+            say(mut v, "about", "Daily snapshots pause below 10 GB", .Caption, look.soft)
+            if a.snapshots.size > 0 { v.spacer("gap", .Fill, .Fixed(8.0)); used(a, mut v) }
+        }
+    }
+}
+
+/// How full C: is. The title says it in words.
+priv fn used(a: App, mut v: ui.View<Msg>) {
+    let part = 1.0 - (a.snapshots.free / 1000000u64).to_f32() / (a.snapshots.size / 1000000u64 + 1).to_f32()
+    let back = v.style(ui.Style { bg: .Some(a.look.edge), radius: 2.0 })
+    v.row("used", ui.Box { w: .Fixed(260.0), h: .Fixed(4.0), style: back }) { mut v =>
+        v.decorative()
+        let st = v.style(ui.Style { bg: .Some(a.look.accent), radius: 2.0 })
+        v.rect("part", ui.Box { w: .Fixed(260.0 * part), h: .Fixed(4.0), style: st })
+    }
+}
+
+/// An icon with its colour, and what the user has to know first.
+fn App.state(a: App) -> (str, ui.Color, str, str) {
+    let look = a.look
+    if !a.snapshots.runs_normal {
+        return ("clock.arrow.circlepath", look.accent, "You're using a snapshot", "The next start uses your normal Windows again. If this one works better, keep it.")
+    }
+    for i in 0..a.snapshots.all.len() {
+        if a.snapshots.all[i].can_go_back() { return ("checkmark", look.good, "You can go back", "Last snapshot: ${day_and_hour(a.snapshots.all[i].taken, a.now)}") }
+    }
+    ("exclamationmark.triangle", look.warn, "You can't go back yet", "There is no snapshot. Take one before an update, a driver or a risky change.")
+}
