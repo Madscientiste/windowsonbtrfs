@@ -197,7 +197,8 @@ The driver only answers when the dump can't land in another file:
   shrink leave the page file where it is.
 - **No snapshot shares it:** the driver refuses a page file that shares one block with a snapshot. This only counts for the
   first seconds: Windows makes a new page file at each start, and asks again. A snapshot made later shares that one until
-  the next start. A dump can then change the snapshot's copy, just like normal paging.
+  the next start. A dump can then change the snapshot's copy, just like normal paging. Until Windows has its new page
+  file, it can't write a dump, and it logs event 46. So `wob-snapshot` leaves the page file out of its snapshots.
 - **The disk that Windows started from:** a page file on another disk gets no dumps, because Quibble doesn't look at
   that disk.
 - **A boot loader that looks first:** a blue screen can come right after a wake, before the driver has compared the disk.

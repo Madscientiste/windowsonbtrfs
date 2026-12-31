@@ -35,6 +35,9 @@ They are all in `Snapshots`, at the top of the disk. The driver shows this top a
 Windows runs from a copy of a snapshot. The daily ones are in `Snapshots\Daily`. So a snapshot that you name "Daily"
 yourself is never deleted by the daily run.
 
+A snapshot has no page file. Its copy is worth nothing. While two files share their blocks, Windows also
+[can't write a crash dump](../../tools/lab/README.md#crash-dumps) in the first seconds of its next start.
+
 ## The daily run
 
 `wob-snapshot settings --daily on` makes a scheduled task that runs `wob-snapshot daily` at midnight, or as soon as the computer

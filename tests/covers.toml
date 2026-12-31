@@ -57,8 +57,8 @@ files = [
 "apps/logs/" = ["unit"]
 "apps/manager/" = ["first-release", "manager", "update-install"]
 "apps/recovery/" = [
-    "go-back", "hypervisor", "manager", "snapshot", "snapshot-after-cut", "snapshot-asleep", "snapshot-attack",
-    "snapshot-manager", "unit", "update-install",
+    "crash-dump", "go-back", "hypervisor", "manager", "snapshot", "snapshot-after-cut", "snapshot-asleep",
+    "snapshot-attack", "snapshot-manager", "unit", "update-install",
 ]
 "apps/setup/" = ["first-release", "install", "manager"]
 "apps/updater/" = ["first-release", "hypervisor", "loader-update", "unit", "update", "update-cut", "update-install"]

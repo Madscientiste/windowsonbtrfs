@@ -12,9 +12,14 @@ function Say($line) {
 }
 function Events($filter) { @(Get-WinEvent -FilterHashtable (@{ LogName = 'System' } + $filter) -ErrorAction SilentlyContinue) }
 
+# Event 46 means that Windows could not get ready to write a dump.
+function Refused {
+    $start = (Events @{ ProviderName = 'Microsoft-Windows-Kernel-General'; Id = 12 } | Select-Object -First 1).TimeCreated
+    (Events @{ Id = 46; StartTime = $start }).Count
+}
+
 # After a crash: the code of the blue screen, the small dump, and whether Windows can write one next time.
 function Report($step) {
-    $start = (Events @{ ProviderName = 'Microsoft-Windows-Kernel-General'; Id = 12 } | Select-Object -First 1).TimeCreated
     # Windows copies the dump out of the page file after the start.
     for ($i = 0; $i -lt 45; $i++) {
         $dump = Get-ChildItem C:\Windows\Minidump\*.dmp -ErrorAction SilentlyContinue |
@@ -22,8 +27,7 @@ function Report($step) {
         if ($dump) { break }
         Start-Sleep 1
     }
-    # Event 46 means that Windows could not get ready to write a dump.
-    $refused = (Events @{ Id = 46; StartTime = $start }).Count
+    $refused = Refused
     if ($dump) {
         Start-Sleep 2
         Add-Content $seen $dump.Name
@@ -48,7 +52,7 @@ New-Item -ItemType Directory -Force C:\lab | Out-Null
 if (Test-Path $at) {
     # Windows started again, so the last step is over.
     $i = [int](Get-Content $at)
-    if ($plan[$i] -match 'crash') { Report $i } else { Say "$i fresh" }
+    if ($plan[$i] -match 'crash') { Report $i } elseif ($plan[$i] -eq 'own') { Say "$i refused $(Refused)" } else { Say "$i fresh" }
     $i++
 } else {
     $i = 0
@@ -61,6 +65,12 @@ for (; $i -lt $plan.Count; $i++) {
     switch -Wildcard ($plan[$i]) {
         'crash' { Crash }
         'small' { Set-ItemProperty HKLM:\SYSTEM\CurrentControlSet\Control\CrashControl CrashDumpEnabled 3 }
+        'own' {
+            & "$job\wob-snapshot.exe" take
+            if ($LASTEXITCODE) { throw 'no snapshot' }
+            New-Item "$job\reboot" | Out-Null
+            return
+        }
         'sleep*' {
             # A crash can lose this setting when it is new.
             powercfg /h on
