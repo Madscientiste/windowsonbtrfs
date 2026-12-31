@@ -43,7 +43,7 @@ system/driver/src/disk/flushthread.c	copied-lines=753 lines=8594
 system/driver/src/disk/free-space.c	copied-lines=256 lines=2738
 system/driver/src/disk/scrub.c	copied-lines=258 lines=3456
 system/driver/src/disk/send.c	copied-lines=280 lines=3880
-system/driver/src/disk/treefuncs.c	copied-lines=340 lines=2576
+system/driver/src/disk/treefuncs.c	copied-lines=340 lines=2577
 system/driver/src/disk/treelog.c	lines=1489
 system/driver/src/files/create.c	copied-lines=310 lines=5449
 system/driver/src/files/dirctrl.c	copied-lines=35 lines=1451

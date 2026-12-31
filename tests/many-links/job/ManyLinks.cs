@@ -104,6 +104,15 @@ public static class ManyLinks
             Letters(root + @"\trip", 50);
             Link(one, Copy(Fit + 1));
             Save("with one link more");
+            // Such a link can also be missing in the index only. Windows still shows it then, and btrfs check finds it.
+            for (int i = 1; i <= 5; i++)
+            {
+                string again = NewFolder(root + @"\again-" + i + @"\");
+                for (int j = 1; j <= Fit; j++) Link(again, Copy(j));
+                Save("with full item " + i);
+                Link(again, Copy(Fit + 1));
+                Save("with one link more in it");
+            }
         }
         if (start == 2)
         {
