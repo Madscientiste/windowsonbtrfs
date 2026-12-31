@@ -51,9 +51,9 @@ test shows it yet.
 
 9. **A power cut never loses a file that Windows called saved.**
    *Proof:* every test with `cut` in its name. *Missing:* the same on a real disk.
-10. **`C:` never becomes read-only because of a mistake in the driver.** Three causes are known: [many names with the
-    same hash](../../../issues/31), too little memory during a save, and a Linux log that the driver can't read.
-    *Missing:* a test for each cause.
+10. **`C:` never becomes read-only because of a mistake in the driver.** Two causes are known: too
+    little memory during a save, and a Linux log that the driver can't read.
+    *Proof:* `same-hash-names`, `many-links`. *Missing:* a test for each known cause.
 11. **When `C:` does become read-only, Windows tells you why.** For example: "This drive refused 12 writes. Make a
     backup."
     *Missing:* the message. `failing-disk` already makes the failure.
