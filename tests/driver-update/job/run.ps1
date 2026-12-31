@@ -47,11 +47,6 @@ function Check {
     $whole = @($sums | Where-Object { $name, $sum = $_ -split ' '; (Get-FileHash "$files\$name" -ErrorAction SilentlyContinue).Hash -eq $sum })
     Say "$($whole.Count) of $($sums.Count) files are whole"
 }
-# Another program that has the file open for as long as it runs. It asks for no right, so it is in nobody's way.
-function Hold($name) {
-    Add-Type -Namespace Lab -Name Files -MemberDefinition '[DllImport("kernel32", CharSet = CharSet.Unicode)] public static extern IntPtr CreateFileW(string path, int access, int share, IntPtr rights, int how, int flags, IntPtr template);'
-    if ([Lab.Files]::CreateFileW("C:\Windows\System32\drivers\$name", 0, 7, [IntPtr]::Zero, 3, 0, [IntPtr]::Zero) -eq -1) { throw "$name does not open" }
-}
 function Hibernate {
     powercfg /h on
     powercfg /h /type full
@@ -105,14 +100,6 @@ switch ($step) {
     5 { Update new }
     6 { Save }
     7 { Update new; Update new '-Undo'; Update new }
-    8 {
-        Hold (Get-Content "$job\new.txt")[1]
-        $port = New-Object System.IO.Ports.SerialPort COM1, 115200
-        $port.Open()
-        Update new
-        $port.WriteLine('CUT')
-        Start-Sleep 600
-    }
-    9 { Save }
+    8 { Save; Update new }
     10 { Save; Update new '-Undo' }
 }

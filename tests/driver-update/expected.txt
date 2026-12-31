@@ -37,7 +37,7 @@
 8: 5 of 5 files are whole
 8: new\update.ps1: Done. Old driver: OLD.sys. New driver: NEW.sys. Restart Windows now.
 9: runs the new driver from NEW.sys, the way back is OLD.sys
-9: 5 of 5 files are whole
+9: 6 of 6 files are whole
 10: runs the new driver from NEW.sys, the way back is OLD.sys
 10: 6 of 6 files are whole
 10: new\update.ps1 -Undo: Done. Windows uses OLD.sys again after a restart.

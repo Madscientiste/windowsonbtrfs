@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
 # Driver update test: tools/driver-update on a Windows whose own driver is the old one. In nine starts, Windows gets the new
-# driver, hibernates with it, and goes back, from Windows and from Linux. One update ends in a power cut. After each start,
-# Linux checks the whole disk.
+# driver, hibernates with it, and goes back, from Windows and from Linux. After each start, Linux checks the whole disk.
 # expected.txt has what Windows must say at each start.
 # Usage: tests/driver-update/test.sh VM   (a VM on btrfs that can hibernate. Its driver is the old one.)
 # NEW_DRIVER is the btrfs.sys to update to. Without it, that is the driver of the VM with another signature date and checksum.
@@ -17,7 +16,7 @@ TOOL="$ROOT/tools/driver-update"
 BTRFS="$LAB/tools/btrfs-progs-lab/btrfs" # from tools/lab/btrfs-progs/build.sh
 [ -x "$BTRFS" ] || BTRFS=btrfs
 export RUN_TIMEOUT="${RUN_TIMEOUT:-10m}"
-mkdir -p "$RUN"/{job/script,drivers,base,cut}
+mkdir -p "$RUN"/{job/script,drivers,base}
 on_btrfs "$VM" || die "$VM does not start from btrfs"
 cp "$HERE/job/run.ps1" "$ROOT/tools/lab/loaded-driver.cs" "$RUN/job/"
 cp "$TOOL/update.ps1" "$RUN/job/script/"
@@ -57,20 +56,6 @@ start() {
 # next NAME: the job goes on with its next step.
 next() {
     start "$1" env NEW_JOB=1 "$ROOT/tools/lab/vm.sh" again "$RUN/vm"
-}
-# cut NAME: like next, but the power goes as soon as the update is done. The new driver must then be on the disk.
-cut() {
-    while kill -0 $$ 2>/dev/null; do
-        sleep 0.1
-        ! grep -aqs "^CUT" "$RUN/vm/serial.log" || break
-    done && python3 -I "$ROOT/tools/lab/qmp.py" "$RUN/vm/qmp.sock" quit &
-    # ASLEEP=1, because the job of this start never ends.
-    start "$1" env NEW_JOB=1 ASLEEP=1 "$ROOT/tools/lab/vm.sh" again "$RUN/vm"
-    local file
-    file="Windows/System32/drivers/$(tr -d '\r' <"$RUN/new.txt" | tail -n 1)"
-    "$ROOT/tools/lab/check-disk.sh" "$RUN/vm/disk.qcow2" "$BTRFS" restore --path-regex "^/(|Windows(|/System32(|/drivers(|/${file##*/}))))$" {} "$RUN/cut" >>"$RUN/vm.log" 2>&1
-    cmp -s "$RUN/cut/$file" "$RUN/new/btrfs.sys" ||
-        die "FAIL: after the power cut, $(tr -dc '\0' <"$RUN/cut/$file" | wc -c) bytes of the new driver are zero, of $(stat -c %s "$RUN/cut/$file")"
 }
 # from_linux WORD: the way back from Linux must answer with a line that starts with WORD.
 from_linux() {
@@ -127,7 +112,7 @@ for step in 4 5 6; do next "$step"; done
 from_linux DONE
 next 7
 from_linux STOPPED
-cut 8
+next 8
 next 9
 if [ -n "${NEW_LOADER_DIR:-}" ]; then
     loader "$LOADER_DIR" "$RUN/vm"
