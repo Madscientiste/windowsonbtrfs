@@ -139,6 +139,7 @@ A run before a release still gives each test its own Windows.
   install in the free space, start from its own entry in the firmware's list, and leave the Linux as it was.
   That Linux spans two partitions and has crashed, so its last file is only in its log. Windows must
   show that Linux disk once, read its files, and be refused when it writes.
+  It must also be set to small crash dumps, and keep another choice over a restart.
   With `SECURE_BOOT=1`, Secure Boot is on from the first start of the new Windows. Windows must then accept my
   driver because of the policy on its boot partition, without test mode.
   It needs the first half of that policy: run `tools/lab/policy-template.sh VM` once before.

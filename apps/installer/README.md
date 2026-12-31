@@ -89,6 +89,9 @@ Windows still starts from its file `\EFI\Microsoft\Boot\bootmgfw.efi`, which a m
 The installer turns off Fast Startup. With it, each shutdown is a hibernation: Linux could change the disk under the
 saved session, and a snapshot could come back at the next normal start.
 
+The installer also chooses small crash dumps, of a few MB for each blue screen. Windows' own choice can take over 1 GB. You
+can change it later in Windows. [The guide](../../docs/guide.md#find-out-why-it-crashed) says how, and where the dumps are.
+
 ## The commands
 
 ```sh

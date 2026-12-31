@@ -309,6 +309,7 @@ impl Job<'_> {
         let ours = format!(r"{key}\{btrfs}");
         let pnp = format!(r"{HIVE}\ControlSet001\Control\Pnp");
         let power = format!(r"{HIVE}\ControlSet001\Control\Session Manager\Power");
+        let crash = format!(r"{HIVE}\ControlSet001\Control\CrashControl");
         self.set_values(&format!(r"{system32}\config\SYSTEM"), &[
             (&key, "Type", "REG_DWORD", "1"),
             // Microsoft's loader only loads the drivers with start type 0.
@@ -329,6 +330,8 @@ impl Job<'_> {
             (&pnp, "PollBootPartitionTimeout", "REG_DWORD", "30000"),
             // Fast Startup makes each shutdown a hibernation, and Linux could change the disk under it.
             (&power, "HiberbootEnabled", "REG_DWORD", "0"),
+            // Small crash dumps of a few MB. Windows' own choice can take over 1 GB for each blue screen.
+            (&crash, "CrashDumpEnabled", "REG_DWORD", "3"),
         ])
     }
 

@@ -191,6 +191,7 @@ for log in "$RUN/vm/serial.log" "$RUN/beside/serial.log"; do
     ! grep -aq '^LOADER-START own' "$log" || die "FAIL: Microsoft's loader gave up, and ours took over, see $log"
 done
 grep -q '^fast startup: 0' "$RUN/beside/out/start.txt" || die "FAIL: the installer left Fast Startup on"
+grep -q '^crash dumps: 3, then 2' "$RUN/beside/out/start.txt" || die "FAIL: not small crash dumps, or a later choice was lost"
 grep -qF 'driver object: \FileSystem\CsvFs' "$RUN/beside/out/start.txt" || die "FAIL: the driver has another name, so apps like Windows Terminal don't start"
 grep -q 'writing was refused' "$RUN/beside/out/results.txt" || die "FAIL: Windows and the Linux disk, see $RUN/beside/out"
 grep -q '^linux user 1000: lab' "$RUN/beside/out/start.txt" || die "FAIL: the account is not linked to Linux's first user"

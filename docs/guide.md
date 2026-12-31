@@ -307,6 +307,21 @@ There are five causes:
 - **A Windows with another kernel than build 26100.** The loader prints nothing about it. Everything else works. Windows 11
   25H2 is not one of them: `winver` shows 26200, but its kernel is build 26100.
 
+### Find out why it crashed
+
+After a blue screen, Windows restarts and keeps a small crash dump: a file of a few MB with a part of the memory. You
+find it in `C:\Windows\Minidump`, with the date in its name. Microsoft's free program WinDbg opens it, and often names the
+driver that failed.
+
+> [!WARNING]
+> **A crash dump can hold personal data,** such as the ID of your account, web addresses, and the names and folders of
+> your programs. Send it only to somebody you trust, and never put it in a public issue.
+
+To keep more memory, press Windows + R, open `sysdm.cpl`, then **Advanced**, **Startup and Recovery**, **Settings**.
+The larger kinds go to `C:\Windows\MEMORY.DMP`, and can take more than 1 GB. The installer only makes the first choice.
+
+The screen can stay at "100% complete". The dump is finished then, so turn the computer off and on.
+
 ### Get your files out
 
 Linux can read the disk, even when Windows doesn't start. In the lab, a small Linux copies the files for you.

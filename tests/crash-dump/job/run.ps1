@@ -60,6 +60,7 @@ for (; $i -lt $plan.Count; $i++) {
     Say "$i begin $($plan[$i])"
     switch -Wildcard ($plan[$i]) {
         'crash' { Crash }
+        'small' { Set-ItemProperty HKLM:\SYSTEM\CurrentControlSet\Control\CrashControl CrashDumpEnabled 3 }
         'sleep*' {
             # A crash can lose this setting when it is new.
             powercfg /h on
