@@ -124,7 +124,8 @@ with `KEEP=1` to look at the disks. A test makes small disks on top of a base VM
   20 seconds, and needs the boot loader's sources from one build.
 - **`loader-memory/test.sh DISK`:** runs the boot loader's own start on Linux, with the boot files of a VM's disk. The
   compiler watches each memory access, and the loader must never read or write outside its own memory. It must also
-  print the same when the memory first holds other garbage. It stops before the page tables, which need the real
+  print the same when the memory first holds other garbage. At the end, it must take back the services that it gave to
+  the firmware, or another loader would use them. It stops before the page tables, which need the real
   processor. `FILES=FOLDER` takes the files of another Windows. It takes about 20 seconds, and needs the boot
   loader's sources from one build.
 - **`loader-fault/test.sh VM`:** builds a boot loader with `DEFINE=TEST_FAULT=20`. It reads an address that does not

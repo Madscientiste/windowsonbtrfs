@@ -24,7 +24,7 @@ system/bootloader/src/quibbleproto.h	copied-lines=93
 system/bootloader/src/signatures/keys/check-driver-cert.sh	shellcheck=1 shfmt=1
 system/bootloader/src/signatures/sigcheck.cpp	lines=613
 system/bootloader/src/start/apiset.cpp	copied-lines=165
-system/bootloader/src/start/boot.cpp	copied-lines=73 lines=6146
+system/bootloader/src/start/boot.cpp	copied-lines=73 lines=6150
 system/bootloader/src/start/debug.cpp	copied-lines=34 lines=814
 system/bootloader/src/start/hw.cpp	copied-lines=34 lines=1143
 system/bootloader/src/start/mem.cpp	copied-lines=114 lines=1452
