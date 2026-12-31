@@ -277,3 +277,30 @@ test "Go back restarts the PC when the boot loader can do it, and explains the b
     let .Some(work) = a.work else { assert false; return }
     assert work.options == "start 279"
 }
+
+test "an update asks first, and only the newest one is offered" {
+    let a = demo("updates")
+    let w = ui.Scene.open<Msg>(1024, 1040.0, 700.0)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(a, mut sh, ui.OutlineText {}, draw)
+    let state = page("updates").child("state").child("end")
+    assert w.rect_of(page("updates").child("v0.2.0")) is .Some(_)
+    w.input_with(mut a, .Activate(state.child("install")), draw, click)
+    assert a.updates.ask == "0.3.0" && a.idle()
+    let _ = w.step_with(a, mut sh, ui.OutlineText {}, draw)
+    assert w.focused() == button_of("cancel")
+    w.input_with(mut a, .Activate(button_of("do")), draw, click)
+    let .Some(work) = a.work else { assert false; return }
+    assert a.updates.ask == "" && work.program == UPDATER && work.options == "install 0.3.0"
+}
+
+test "looking for updates never stops the other pages" {
+    let a = demo("home")
+    assert a.updates.look(.Look) == "check --now" && a.updates.look(.Look) == ""
+    assert a.idle()
+    a.updates.hear_answer(std.bytes.of_str("{\"event\":\"error\",\"message\":\"no internet\"}").view_of())
+    assert a.updates.error == "no internet" && a.note is .None
+    a.updates.hear_answer(std.bytes.of_str("{\"event\":\"updates\",\"ready\":true,\"on\":false,\"version\":\"0.1.0\",\"checked\":null,\"new\":[{\"version\":\"0.2.0\",\"changes\":[\"Faster.\",\"Safer.\"],\"size\":4}],\"driver\":null,\"restart\":true}").view_of())
+    assert !a.updates.on && a.updates.restart && a.updates.driver == "" && !a.updates.waiting()
+    assert a.updates.all.len() == 1 && a.updates.all[0].changes[1] == "Safer."
+}

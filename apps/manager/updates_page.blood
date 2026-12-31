@@ -1,0 +1,154 @@
+/// The page with the new versions. Looking for one goes beside everything else, so the window and the other pages never
+/// wait for the internet. Only Install runs like the work of the other pages.
+namespace manager
+
+struct Release { version: str, changes: Vec<str>, size: u64 }
+
+struct UpdatesPage {
+    loaded: bool = false
+    ready: bool = false
+    on: bool = true
+    version: str = ""
+    driver: str = ""
+    restart: bool = false
+    all: Vec<Release> = []
+    /// The version in the question, or empty.
+    ask: str = ""
+    busy: bool = false
+    error: str = ""
+    job: Job = Job {}
+}
+
+@derive(Eq)
+enum UpdatesMsg { Look, Daily(bool), Listen, Ask(str), Cancel, Install(str) }
+
+/// Gives back what wob-update.exe has to look for beside the rest, or an empty text.
+fn UpdatesPage.look(mut p: UpdatesPage, msg: UpdatesMsg) -> str {
+    let options = match msg {
+        _ if p.busy => ""
+        .Look => "check --now"
+        .Daily(on) => "settings --check ${if on { "on" } else { "off" }}"
+        _ => ""
+    }
+    if options != "" { p.busy = true; p.error = "" }
+    options.clone()
+}
+
+fn UpdatesPage.act(mut p: UpdatesPage, move msg: UpdatesMsg, idle: bool, mut cmds: ui.Cmds<Msg>) -> Option<Work> {
+    match move msg {
+        .Ask(version) if idle => { p.ask = version.clone(); cmds.focus(button_of("cancel")) }
+        .Cancel => p.ask = ""
+        .Install(version) if idle => {
+            p.ask = ""
+            return .Some(Work { program: UPDATER, options: "install $version", doing: "Downloading the update...", failed: "We couldn't install the update" })
+        }
+        _ => {}
+    }
+    .None
+}
+
+fn UpdatesPage.hear(mut p: UpdatesPage, event: str, line: [u8]) -> Heard fails { std.json.Bad } {
+    let said = std.json.Cursor.new(line)
+    match event {
+        "updates" => {
+            p.loaded = true
+            p.ready = said.bool_or("ready", false)?
+            p.on = said.bool_or("on", true)?
+            p.version = said.str_or("version", "")?
+            p.driver = said.str_or("driver", "")?
+            p.restart = said.bool_or("restart", false)?
+            let all: Vec<Release> = []
+            let list = said.field("new")?
+            while list.next_elem()? is .Some(r) {
+                let changes: Vec<str> = []
+                let lines = r.field("changes")?
+                while lines.next_elem()? is .Some(c) { changes.push(c.as_str()?) }
+                all.push(Release { version: r.str_or("version", "")?, changes: move changes, size: r.u64_or("size", 0)? })
+            }
+            p.all = move all
+            .Nothing
+        }
+        "step" => .Doing(match said.str_or("name", "")? {
+            "download" => "Downloading the update..."
+            "snapshot" => "Taking the snapshot \"Before the update\"..."
+            _ => "Installing the update..."
+        })
+        "installed" => .Done("Version ${said.str_or("version", "")?} is installed")
+        _ => .Nothing
+    }
+}
+
+/// For the program that only looks. What is wrong with that shows on this page alone.
+fn UpdatesPage.hear_answer(mut p: UpdatesPage, line: [u8]) {
+    p.hear_or_fail(line) catch { _ => p.error = "WoB Manager and its programs have to be of the same version. Install them again." }
+}
+
+priv fn UpdatesPage.hear_or_fail(mut p: UpdatesPage, line: [u8]) fails { std.json.Bad } {
+    let said = std.json.Cursor.new(line)
+    let event = said.str_or("event", "")?
+    if event == "error" { p.error = said.str_or("message", "")? }
+    let _ = p.hear(event, line)?
+}
+
+/// A new version can be installed now.
+fn UpdatesPage.waiting(p: UpdatesPage) -> bool { p.all.len() > 0 && !p.restart }
+
+fn UpdatesPage.draw(p: UpdatesPage, a: App, mut v: ui.View<Msg>) {
+    let look = a.look
+    if p.error != "" { bar(mut v, look, "error", .Error, "We couldn't look for updates", p.error, .None) }
+    if !p.loaded { return }
+    let free = a.idle() && !p.busy
+    let (title, text) = p.state()
+    card(mut v, look, "state", "arrow.triangle.2.circlepath", title, text) { mut v =>
+        if p.busy { ui.kit.spinner(mut v, "ring", 20.0, look.accent) }
+        if p.ready && p.version != "" { button(mut v, look, "look", "Check again", .Standard, free, false, .Updates(.Look)) }
+        if p.waiting() { button(mut v, look, "install", "Install", .Accent, free, false, .Updates(.Ask(p.all[0].version.clone()))) }
+    }
+
+    if p.waiting() {
+        section(mut v, look, "changes", "What changed")
+        for i in 0..p.all.len() {
+            let r = p.all[i]
+            let st = card_style(mut v, look)
+            v.col("v${r.version}", ui.Box { gap: 4.0, style: st }) { mut v =>
+                if p.all.len() > 1 { say(mut v, "title", "Version ${r.version}", .Strong, look.text) }
+                for n in 0..r.changes.len() { say(mut v, "c$n", r.changes[n], .Body, look.text) }
+            }
+        }
+    }
+
+    if !p.ready { return }
+    section(mut v, look, "how", "How it works")
+    card(mut v, look, "first", "camera", "A snapshot comes first", "If the update goes wrong, you can go back") { mut v => }
+    card(mut v, look, "loader", "info.circle", "The boot loader stays as it is", "An update changes the driver and the programs") { mut v => }
+    card(mut v, look, "daily", "calendar", "Look for updates", "Once a day, when you open this app. It only asks GitHub for the list, and never installs by itself") { mut v =>
+        switch(mut v, look, "switch", "Look for updates", p.on, .Updates(.Daily(!p.on)))
+    }
+}
+
+/// The first card of the page: what there is now.
+priv fn UpdatesPage.state(p: UpdatesPage) -> (str, str) {
+    let driver = if p.driver == "" { "" } else { ". The driver that runs is ${p.driver}" }
+    if p.restart { return ("Restart the PC to finish the update", "Until then, everything works as before") }
+    if !p.ready { return ("Updates are not ready yet", "This version can't tell who made an update, so it takes none") }
+    if p.version == "" { return ("No updates for this build", "Only a release has a version, and gets updates") }
+    if p.busy { return ("Looking for updates...", "You have ${p.version}$driver") }
+    if p.waiting() && p.all[0].version == p.version { return ("The driver of version ${p.version} is not in use yet", "An older one runs: ${p.driver}") }
+    if p.waiting() { return ("Version ${p.all[0].version} is available", "You have ${p.version}$driver") }
+    ("Nothing new was found", "You have ${p.version}$driver")
+}
+
+fn UpdatesPage.draw_dialog(p: UpdatesPage, look: Look, mut v: ui.View<Msg>) {
+    if p.ask == "" { return }
+    let what = p.ask.clone()
+    dialog(mut v, look, .Updates(.Cancel), { mut v =>
+        say(mut v, "title", "Install version $what?", .Subtitle, look.text)
+        v.describe_heading()
+        say(mut v, "text", "It first takes the snapshot \"Before the update\". The new version starts when you restart the PC.", .Body, look.text)
+        v.describe_live_polite()
+        say(mut v, "back", "If Windows doesn't start after that, choose Snapshots in the boot menu. A snapshot is no backup, so have one of your files.", .Body, look.text)
+    }, { mut v =>
+        button(mut v, look, "do", "Install", .Accent, true, true, .Updates(.Install(what.clone())))
+        button(mut v, look, "cancel", "Cancel", .Standard, true, true, .Updates(.Cancel))
+    })
+}

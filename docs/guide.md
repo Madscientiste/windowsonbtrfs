@@ -163,7 +163,23 @@ The VM has no internet, so Windows Update can't run in `my-windows`. This test d
 tests/windows-update/test.sh win11-btrfs
 ```
 
-### The driver and boot loader
+### Windows on btrfs itself
+
+WoB Manager looks for a new version once a day, when you open it. It never installs one by itself.
+
+1. Open **WoB Manager**, and choose **Updates**. The page shows what changed.
+2. Choose **Install**. It takes the snapshot "Before the update" first, and goes on only when that worked.
+3. Restart the PC. The page then says which driver runs.
+
+An update changes the driver and the programs. The boot loader stays as it is.
+
+**If Windows doesn't start after that:** [go back](#go-back-to-a-snapshot) to "Before the update".
+
+**No WoB Manager yet, or no "Updates" in it?** Download `WoB-Manager-Setup.exe` from the page of the
+[last release](https://github.com/Madscientiste/windowsonbtrfs/releases), and open it. Windows may warn that it doesn't know
+this file, because it has no paid certificate.
+
+### The driver and boot loader in a VM
 
 A new driver goes into a new VM, `win11-btrfs-patched`. It needs the old VM, so keep both. The new VM also
 gets the boot loader you built last.

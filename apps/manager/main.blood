@@ -29,6 +29,16 @@ fn App.demo(look: Look, scene: str) -> App {
         "others" => a.page = .Snapshots
         "open" => { a.page = .Snapshots; a.snapshots.open = true }
         "settings" => a.page = .Settings
+        "updates" => {
+            a.page = .Updates
+            a.updates = UpdatesPage {
+                loaded: true, ready: true, version: "0.1.0", driver: "btrfs.sys"
+                all: [
+                    Release { version: "0.3.0", changes: ["The window shows updates.", "A snapshot of a full disk no longer stops halfway."], size: 9000000 },
+                    Release { version: "0.2.0", changes: ["Copying small files is faster."], size: 9000000 },
+                ]
+            }
+        }
         "take" => { a.page = .Snapshots; a.snapshots.dialog = .Take; a.snapshots.name = "Before the update" }
         "back" => { a.page = .Snapshots; a.snapshots.dialog = .GoBack { id: 279 } }
         "restart" => { a.page = .Snapshots; a.snapshots.can_start_once = true; a.snapshots.restart_waits = true; a.snapshots.dialog = .GoBack { id: 279 } }

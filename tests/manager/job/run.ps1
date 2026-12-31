@@ -1,15 +1,8 @@
-# Drives the real window through UI Automation, which screen readers use too, and with real keys.
-# wob-snapshot.exe then says whether it happened.
+# Works the real window, with window.ps1. wob-snapshot.exe then says whether it happened.
 param([string]$Out)
-$ErrorActionPreference = 'Stop'
-$job = Split-Path -Parent $MyInvocation.MyCommand.Path
-$folder = 'C:\Program Files\Windows on btrfs'
-Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, System.Windows.Forms, System.Drawing
-$ui = [Windows.Automation.AutomationElement]
-$children = [Windows.Automation.TreeScope]::Descendants
-function Say($text) { $text | Out-File -Append -Encoding ascii "$Out\results.txt" }
-function Check($what, $ok) { Say "$(if ($ok) { 'ok' } else { 'FAIL' }): $what" }
-function Tool { @(& "$folder\wob-snapshot.exe" --json @args)[-1] | ConvertFrom-Json }
+$job = $PSScriptRoot
+. "$job\tool.ps1"
+. "$job\window.ps1"
 # Gives back how it ended.
 function Setup($exe) { (Start-Process $exe (@('--quiet') + $args) -Wait -PassThru).ExitCode }
 
@@ -29,49 +22,6 @@ function Setup-Beside($libraries) {
     @{ Code = $code; All = $loads.Count; Beside = @($loads | Where-Object { $_ -like '*\lab\downloads\*.dll' }) }
 }
 function Labels { @((Tool list).snapshots | ForEach-Object label) }
-
-# The controls whose name is like this, that can be used now.
-# The window is asked for each time: a view of it from its first moments stays empty.
-function Find($name) {
-    $all = $ui::FromHandle($program.MainWindowHandle).FindAll($children, [Windows.Automation.Condition]::TrueCondition)
-    @($all | Where-Object { $_.Current.Name -like $name -and $_.Current.IsEnabled })
-}
-function Wait-For($name, $seconds = 30) {
-    foreach ($i in 1..($seconds * 4)) {
-        $found = Find $name
-        if ($found) { return $found }
-        Start-Sleep -Milliseconds 250
-    }
-    Shot 'missing'
-    Say "shown: $((Find '?*' | ForEach-Object { $_.Current.Name }) -join ' | ')"
-    throw "the window never showed $name"
-}
-function Click($name) {
-    $pattern = [Windows.Automation.InvokePattern]::Pattern
-    $buttons = @(Wait-For $name | Where-Object { $_.GetSupportedPatterns() -contains $pattern })
-    $buttons[0].GetCurrentPattern($pattern).Invoke()
-    Start-Sleep -Milliseconds 700
-}
-function Press($keys) { [Windows.Forms.SendKeys]::SendWait($keys); Start-Sleep -Milliseconds 700 }
-function Focus { $ui::FocusedElement.Current.Name }
-function Shot($name) {
-    $size = [Windows.Forms.SystemInformation]::PrimaryMonitorSize
-    $b = New-Object Drawing.Bitmap $size.Width, $size.Height
-    [Drawing.Graphics]::FromImage($b).CopyFromScreen(0, 0, 0, 0, $b.Size)
-    $b.Save("$Out\$name.png")
-}
-function Open-Window {
-    $exe = Get-ChildItem "$folder\*.exe" | Where-Object Name -NotIn 'wob-snapshot.exe', 'wob-setup.exe'
-    $script:program = Start-Process $exe.FullName -PassThru
-    foreach ($i in 1..60) {
-        Start-Sleep -Milliseconds 500
-        $program.Refresh()
-        if ($program.MainWindowHandle -ne 0) { break }
-    }
-    # Keys go to the window in front.
-    (New-Object -ComObject WScript.Shell).AppActivate($program.Id) | Out-Null
-    Wait-For '* free on C:' | Out-Null
-}
 
 try {
     if (!(Test-Path "$job\first.txt")) {

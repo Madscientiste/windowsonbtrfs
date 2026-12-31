@@ -4,9 +4,10 @@ namespace manager
 
 /// The name that people see. The name of the file is in build.sh.
 const NAME: str = "WoB Manager"
+const UPDATER: str = "wob-update.exe"
 
 @derive(Copy, Eq)
-enum Page { Home, Snapshots, Settings }
+enum Page { Home, Snapshots, Updates, Settings }
 
 /// What a menu is about.
 @derive(Copy, Eq)
@@ -16,7 +17,7 @@ enum MenuOf { None, Snapshot(u64), Keep, Theme }
 enum Msg {
     Open(Page), CloseNote, Start, Listen, Follow, Guide, Theme(Theme)
     OpenMenu(MenuOf, ui.Id), MoveInMenu(bool), CloseMenu
-    Snapshots(SnapshotsMsg)
+    Snapshots(SnapshotsMsg), Updates(UpdatesMsg)
 }
 
 struct App {
@@ -41,6 +42,7 @@ struct App {
     /// The build of the boot loader that started this Windows, when it says so.
     loader: str = ""
     snapshots: SnapshotsPage = SnapshotsPage {}
+    updates: UpdatesPage = UpdatesPage {}
 }
 
 /// A program that a page wants to run, and how to tell the user.
@@ -65,10 +67,33 @@ fn on(mut a: App, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> needs 
         }
         .Theme(theme) => { theme.save(); a.theme = theme; a.follow() }
         .Guide => open_guide()
+        .Start => a.look_for_updates("check", mut cmds)
+        .Updates(.Listen) => a.listen_for_updates(mut cmds)
+        .Updates(m) => a.look_for_updates(a.updates.look(m), mut cmds)
         _ => {}
     }
     if a.act(move msg, mut cmds) { a.start(mut cmds) }
     cmds
+}
+
+/// This program runs beside the others: it can wait for the internet, and the window must not.
+priv fn App.look_for_updates(mut a: App, options: str, mut cmds: ui.Cmds<Msg>) needs { Win } {
+    if options == "" { return }
+    a.updates.busy = !a.demo && a.updates.job.start(UPDATER, options)
+    if a.updates.busy { cmds.after(std.time.millis(200), .Updates(.Listen)) } else if !a.demo { a.updates.error = "$UPDATER has to be in the same folder as this app." }
+}
+
+priv fn App.listen_for_updates(mut a: App, mut cmds: ui.Cmds<Msg>) needs { Win } {
+    let ended = a.updates.job.read()
+    let lines = std.mem.replace(mut a.updates.job.lines, [])
+    for line in lines { a.updates.hear_answer(line) }
+    if !ended {
+        cmds.after(std.time.millis(200), .Updates(.Listen))
+        return
+    }
+    let failed = a.updates.job.close() != 0
+    a.updates.busy = false
+    if failed && a.updates.error == "" { a.updates.error = "The program stopped without a reason. Try again." }
 }
 
 /// The colours and the day can change while the window is open.
@@ -112,6 +137,7 @@ fn App.act(mut a: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) -> bool {
             if from_menu && a.snapshots.dialog == .None { cmds.focus(a.opener) }
             move work
         }
+        .Updates(m) => a.updates.act(move m, a.idle(), mut cmds)
     }
     if work is .None { return false }
     a.note = .None
@@ -196,10 +222,13 @@ fn App.hear(mut a: App, line: [u8]) fails { std.json.Bad } {
     let event = said.str_or("event", "")?
     if event == "error" { a.job.error = said.str_or("message", "")? }
     if event == "list" { a.version = said.str_or("version", "")?; a.loader = said.str_or("loader", "")? }
-    match a.snapshots.hear(event, line)? {
-        .Nothing => {}
-        .Doing(text) => a.progress = text.clone()
-        .Done(text) => a.told = text.clone()
+    let heard: [Heard; 2] = [a.snapshots.hear(event, line)?, a.updates.hear(event, line)?]
+    for h in heard {
+        match h {
+            .Nothing => {}
+            .Doing(text) => a.progress = text.clone()
+            .Done(text) => a.told = text.clone()
+        }
     }
 }
 
@@ -220,6 +249,7 @@ fn draw(a: App, mut v: ui.View<Msg>) {
             }
         }
         a.snapshots.draw_dialog(a, mut v)
+        a.updates.draw_dialog(look, mut v)
         if a.menu != .None { draw_menu(mut v, look, a.menu_items(), a.anchor) }
     }
 }
@@ -229,19 +259,20 @@ priv fn draw_page(a: App, mut v: ui.View<Msg>) {
     let side = ui.Insets { left: 20.0, top: 4.0, right: 20.0, bottom: 12.0, specified: true }
     v.row("head", ui.Box { justify: .Center, pad: side }) { mut v =>
         v.col("column", ui.Box { max_w: PAGE, gap: 12.0 }) { mut v =>
-            say(mut v, "title", match a.page { .Home => "Home", .Snapshots => "Snapshots", .Settings => "Settings" }, .Title, look.text)
+            say(mut v, "title", match a.page { .Home => "Home", .Snapshots => "Snapshots", .Updates => "Updates", .Settings => "Settings" }, .Title, look.text)
             v.describe_heading()
             a.status(mut v)
         }
     }
     // Another key for each page, so that each one starts at its top.
-    let key = match a.page { .Home => "home", .Snapshots => "snapshots", .Settings => "settings" }
+    let key = match a.page { .Home => "home", .Snapshots => "snapshots", .Updates => "updates", .Settings => "settings" }
     v.scroll(key, ui.Box { h: .Fill }) { mut v =>
         v.row("center", ui.Box { justify: .Center, pad: ui.Insets { left: 20.0, top: 0.0, right: 20.0, bottom: 32.0, specified: true } }) { mut v =>
             v.col("column", ui.Box { max_w: PAGE, gap: 2.0 }) { mut v =>
                 match a.page {
                     .Home => draw_home(a, mut v)
                     .Snapshots => a.snapshots.draw(a, mut v)
+                    .Updates => a.updates.draw(a, mut v)
                     .Settings => draw_settings(a, mut v)
                 }
             }
@@ -267,6 +298,7 @@ priv fn navigation(a: App, mut v: ui.View<Msg>) {
     v.col("nav", ui.Box { w: .Fixed(if wide { 200.0 } else { 48.0 }), h: .Fill, gap: 4.0, pad: ui.Insets.all(4.0) }) { mut v =>
         entry(a, .Home, "Home", "house", wide, mut v)
         entry(a, .Snapshots, "Snapshots", "camera", wide, mut v)
+        entry(a, .Updates, "Updates", "arrow.down.circle", wide, mut v)
         v.spacer("rest", .Fill, .Fill)
         entry(a, .Settings, "Settings", "gearshape", wide, mut v)
     }
