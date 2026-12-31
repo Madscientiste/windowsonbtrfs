@@ -3700,6 +3700,10 @@ NTSTATUS truncate_file(fcb* fcb, uint64_t end, PIRP Irp, LIST_ENTRY* rollback) {
     if (!NT_SUCCESS(Status))
         return Status;
 
+    // Else a later write behind the start would show the old content before it.
+    if (end == 0)
+        purge_pages(fcb, 0, fcb->inode_item.size);
+
     fcb->inode_item.size = end;
     fcb->inode_item_changed = true;
     TRACE("setting size to %I64x\n", end);

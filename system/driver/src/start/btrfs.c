@@ -2325,34 +2325,6 @@ NTSTATUS delete_fileref(_In_ file_ref* fileref, _In_ bool make_orphan, _In_opt_ 
     return STATUS_SUCCESS;
 }
 
-// Drops the cache of a file that its last program has closed.
-static void purge_closed_file(fcb* fcb, file_ref* fileref) {
-    IO_STATUS_BLOCK iosb;
-    LARGE_INTEGER offset;
-    int64_t size;
-
-    ExAcquireResourceSharedLite(&fcb->Vcb->tree_lock, true);
-    ExAcquireResourceExclusiveLite(fcb->Header.Resource, true);
-
-    // Another program can have opened it by now, and what that one wrote must not get lost.
-    if (!fileref || fileref->open_count == 0)
-        CcFlushCache(&fcb->nonpaged->segment_object, NULL, 0, &iosb);
-
-    ExReleaseResourceLite(&fcb->Vcb->tree_lock);
-
-    if (!fileref || fileref->open_count == 0) {
-        size = max(fcb->Header.FileSize.QuadPart, fcb->Header.AllocationSize.QuadPart);
-
-        // Never with a length of 0: that waits for ever if the file is still mapped, and makes
-        // CcSetFileSizes do the same later on.
-        for (offset.QuadPart = 0; offset.QuadPart < size; offset.QuadPart += 0x40000000) {
-            CcPurgeCacheSection(&fcb->nonpaged->segment_object, &offset, (ULONG)min(size - offset.QuadPart, 0x40000000), false);
-        }
-    }
-
-    ExReleaseResourceLite(fcb->Header.Resource);
-}
-
 _Dispatch_type_(IRP_MJ_CLEANUP)
 _Function_class_(DRIVER_DISPATCH)
 static NTSTATUS __stdcall drv_cleanup(_In_ PDEVICE_OBJECT DeviceObject, _In_ PIRP Irp) {
@@ -2406,7 +2378,7 @@ static NTSTATUS __stdcall drv_cleanup(_In_ PDEVICE_OBJECT DeviceObject, _In_ PIR
         file_ref* fileref;
         bool locked = true;
         bool uninitialize_cache_map = false;
-        bool flush_and_purge_cache = false;
+        bool flush_cache = false;
         bool is_subvol;
 
         ccb = FileObject->FsContext2;
@@ -2523,7 +2495,7 @@ static NTSTATUS __stdcall drv_cleanup(_In_ PDEVICE_OBJECT DeviceObject, _In_ PIR
 
                         clear_rollback(&rollback);
                     } else if (FileObject->Flags & FO_CACHE_SUPPORTED && FileObject->SectionObjectPointer->DataSectionObject)
-                        flush_and_purge_cache = true;
+                        flush_cache = true;
                 }
 
                 if (fcb->Vcb && fcb != fcb->Vcb->volume_fcb)
@@ -2536,15 +2508,13 @@ static NTSTATUS __stdcall drv_cleanup(_In_ PDEVICE_OBJECT DeviceObject, _In_ PIR
 
         ExReleaseResourceLite(&fcb->Vcb->tree_lock);
 
-        if (flush_and_purge_cache) {
+        if (flush_cache) {
             IO_STATUS_BLOCK iosb;
 
             CcFlushCache(FileObject->SectionObjectPointer, NULL, 0, &iosb);
 
             if (!NT_SUCCESS(iosb.Status))
                 ERR("CcFlushCache returned %08lx\n", iosb.Status);
-
-            purge_closed_file(fcb, fileref);
 
             TRACE("flushed cache on close (FileObject = %p, fcb = %p, AllocationSize = %I64x, FileSize = %I64x, ValidDataLength = %I64x)\n",
                   FileObject, fcb, fcb->Header.AllocationSize.QuadPart, fcb->Header.FileSize.QuadPart, fcb->Header.ValidDataLength.QuadPart);

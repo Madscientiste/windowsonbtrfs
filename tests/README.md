@@ -358,6 +358,8 @@ A run before a release still gives each test its own Windows.
   After the restart, the files must be whole, and the same shrink must work.
 - **`random-writes/test.sh VM [SECONDS]`:** four programs change files at random, and compare
   each file with a copy in memory. Then again after a reboot.
+- **`kept-in-memory`:** reads a closed file of 200 MB again, which must come from memory and not from the disk. Then it
+  replaces, empties, deletes or clones closed files. None of them may show content that it no longer has.
 - **`growing-file`:** two threads make the same file longer at the same moment, over and
   over, while a third one saves it. The file must keep the longer size, and each block must reach the disk. The bad
   moments are so short that only a driver from `DEFINE=SLOW_SIZE=20 system/driver/build.sh` shows them: that one

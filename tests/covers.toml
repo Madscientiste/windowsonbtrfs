@@ -134,12 +134,12 @@ files = [
     "safe-write-cut", "snapshot-after-cut",
 ]
 "system/driver/src/files/cache.c" = [
-    "defender", "features", "growing-file", "low-memory", "random-writes", "shrink-while-reading",
+    "defender", "features", "growing-file", "kept-in-memory", "low-memory", "random-writes", "shrink-while-reading",
 ]
 "system/driver/src/files/create.c" = [
-    "below-a-file", "data-drive", "defender", "driver-requests", "features", "kernel-marks", "link-list", "linux-disks",
-    "linux-permissions", "many-links", "new-nodes", "power-cut", "reserved-space", "same-hash-names", "same-name",
-    "shrink-while-reading", "transactions", "transactions-cut",
+    "below-a-file", "data-drive", "defender", "driver-requests", "features", "kept-in-memory", "kernel-marks",
+    "link-list", "linux-disks", "linux-permissions", "many-links", "new-nodes", "power-cut", "reserved-space",
+    "same-hash-names", "same-name", "shrink-while-reading", "transactions", "transactions-cut",
 ]
 "system/driver/src/files/dirctrl.c" = [
     "driver-requests", "features", "link-list", "linux-disks", "linux-permissions", "list-one-handle",
@@ -148,9 +148,9 @@ files = [
 "system/driver/src/files/fastio.c" = ["features", "growing-file", "transactions"]
 "system/driver/src/files/fileinfo.c" = [
     "below-a-file", "data-drive", "defender", "driver-requests", "features", "full-disk", "growing-file",
-    "kernel-marks", "linux-disks", "linux-permissions", "many-links", "move-to-subvolume", "power-cut",
-    "random-writes", "reserved-space", "same-hash-names", "same-name", "shrink-while-reading", "transactions",
-    "transactions-cut",
+    "kept-in-memory", "kernel-marks", "linux-disks", "linux-permissions", "many-links", "move-to-subvolume",
+    "power-cut", "random-writes", "reserved-space", "same-hash-names", "same-name", "shrink-while-reading",
+    "transactions", "transactions-cut",
 ]
 "system/driver/src/files/fsrtl.c" = ["driver-requests"]
 "system/driver/src/files/kernel-marks.c" = ["kernel-marks", "store-install"]
@@ -171,8 +171,8 @@ files = [
 ]
 "system/driver/src/files/write.c" = [
     "boot", "changing-memory", "data-drive", "defender", "failing-disk", "features", "full-disk", "growing-file",
-    "hard-cut", "kernel-marks", "low-memory", "power-cut", "random-writes", "registry-cut", "reserved-space",
-    "safe-write-cut", "shared-drive", "shrink-while-reading", "transactions", "transactions-cut",
+    "hard-cut", "kept-in-memory", "kernel-marks", "low-memory", "power-cut", "random-writes", "registry-cut",
+    "reserved-space", "safe-write-cut", "shared-drive", "shrink-while-reading", "transactions", "transactions-cut",
 ]
 "system/driver/src/start/registry.c" = [
     "data-drive", "driver-requests", "linux-disk-asleep", "linux-permissions", "shared-drive", "transactions",
@@ -183,12 +183,12 @@ files = [
 "system/driver/src/start/sleepnote.c" = ["changed-while-asleep", "crash-dump", "hibernate"]
 "system/driver/src/windows/devctrl.c" = ["driver-requests", "linux-disk-asleep", "resize"]
 "system/driver/src/windows/fsctl.c" = [
-    "crash-dump", "data-drive", "defender", "driver-requests", "features", "kernel-marks", "link-list",
-    "linux-disk-asleep", "new-nodes", "random-writes", "resize", "resize-cut", "same-hash-names", "shared-drive",
-    "snapshot", "snapshot-after-cut", "snapshot-asleep", "transactions",
+    "crash-dump", "data-drive", "defender", "driver-requests", "features", "kept-in-memory", "kernel-marks",
+    "link-list", "linux-disk-asleep", "new-nodes", "random-writes", "resize", "resize-cut", "same-hash-names",
+    "shared-drive", "snapshot", "snapshot-after-cut", "snapshot-asleep", "transactions",
 ]
 "system/driver/src/windows/name-policy.c" = ["boot", "features", "ntfs-checks", "store-install"]
-"system/driver/src/windows/pnp.c" = ["boot", "linux-disks", "sysmain", "transactions", "unplug"]
+"system/driver/src/windows/pnp.c" = ["boot", "kept-in-memory", "linux-disks", "sysmain", "transactions", "unplug"]
 "system/driver/src/windows/search.c" = ["boot", "data-drive", "linux-disks", "sysmain", "unplug"]
 "system/driver/src/windows/usn.c" = ["kernel-marks", "store-install"]
 "system/driver/src/windows/volume.c" = [

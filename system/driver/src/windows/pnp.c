@@ -67,6 +67,7 @@ static NTSTATUS pnp_remove_device(PDEVICE_OBJECT DeviceObject) {
         if (Vcb->vde)
             Vcb->vde->mounted_device = NULL;
 
+        drop_fcb_caches(Vcb);
         Vcb->removing = true;
         ExReleaseResourceLite(&Vcb->tree_lock);
 
@@ -93,6 +94,7 @@ NTSTATUS pnp_surprise_removal(PDEVICE_OBJECT DeviceObject, PIRP Irp) {
         if (Vcb->vde)
             Vcb->vde->mounted_device = NULL;
 
+        drop_fcb_caches(Vcb);
         Vcb->removing = true;
 
         ExReleaseResourceLite(&Vcb->tree_lock);

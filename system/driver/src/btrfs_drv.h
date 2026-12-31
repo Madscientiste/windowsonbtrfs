@@ -1648,6 +1648,7 @@ NTSTATUS fcb_load_csums(_Requires_lock_held_(_Curr_->tree_lock) device_extension
 
 // in fsctl.c
 NTSTATUS fsctl_request(PDEVICE_OBJECT DeviceObject, PIRP* Pirp, uint32_t type);
+bool purge_pages(fcb* fcb, uint64_t start, uint64_t length);
 bool scan_lets_go(fcb* fcb, uint64_t start, uint64_t length);
 void do_unlock_volume(device_extension* Vcb);
 void trim_whole_device(device* dev);
@@ -1668,6 +1669,7 @@ bool cached_write_counted(fcb* fcb, ccb* ccb);
 NTSTATUS answer_end(PIRP Irp, void* buf, ULONG len, NTSTATUS Status);
 NTSTATUS drop_volume(device_extension* Vcb, PVPB newvpb, PIRP Irp);
 void flush_fcb_caches(device_extension* Vcb);
+void drop_fcb_caches(device_extension* Vcb);
 
 // in flushthread.c
 
