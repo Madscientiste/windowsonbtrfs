@@ -65,6 +65,12 @@ mkdir "$TMP/running"
 cat >"$TMP/bin/qemu-system-x86_64" <<'SH'
 #!/usr/bin/env bash
 touch "$RUNNING/$$"
+# Until 4 ran at once, each one waits for the others. After that, one more would still show up.
+for _ in {1..100}; do
+    [ "$(ls "$RUNNING" | wc -l)" -lt 4 ] || touch "$RUNNING.full"
+    [ ! -e "$RUNNING.full" ] || break
+    sleep 0.1
+done
 sleep 0.3
 ls "$RUNNING" | wc -l >>"$RUNNING.most"
 rm "$RUNNING/$$"
@@ -83,7 +89,8 @@ done
 for start in "${starts[@]}"; do wait "$start" || fail "a VM did not run: $(tail -n 3 "$TMP"/{vm,linux}-*.log)"; done
 [ "$(wc -l <"$RUNNING.most")" = 12 ] || fail "not all 12 VMs ran"
 most="$(sort -n "$RUNNING.most" | tail -n 1)"
-[ "$most" = 4 ] || fail "$most VMs ran at once, not 4"
+[ "$most" -le 4 ] || fail "$most VMs ran at once"
+[ -e "$RUNNING.full" ] || fail "only $most VMs ran at once, and there are 4 places"
 
 echo "== the VMs of a script use the places of that script"
 cat >"$TMP/one-by-one.sh" <<'SH'
@@ -92,8 +99,9 @@ for n in 1 2 3; do "$PLACE" true || exit 1; done
 SH
 cat >"$TMP/two-at-once.sh" <<'SH'
 #!/usr/bin/env bash
-"$PLACE" sleep 30 &
-sleep 0.5
+"$PLACE" bash -c 'touch "$0"; exec sleep 30' "$1.first" &
+until [ -e "$1.first" ]; do sleep 0.05; done
+rm "$1.first"
 "$PLACE" touch "$1"
 code=$?
 kill $!
@@ -101,9 +109,10 @@ exit "$code"
 SH
 chmod +x "$TMP"/*.sh
 export PLACE
-"$PLACE" --vms 3 sleep 60 & # only 1 place is left, so a second one would wait for ever
+# Only 1 place is left, so a second one would wait for ever.
+"$PLACE" --vms 3 bash -c 'touch "$0"; exec sleep 60' "$TMP/three" &
 holder=$!
-sleep 0.5
+until_true test -e "$TMP/three"
 timeout 10 "$PLACE" "$TMP/one-by-one.sh" || fail "a script could not start one VM after the other"
 kill "$holder"
 ! timeout 25 "$PLACE" "$TMP/two-at-once.sh" "$TMP/second" 2>"$TMP/second.log" || fail "a script had 2 VMs in 1 place"
