@@ -178,6 +178,7 @@ static EFI_STATUS EFIAPI file_open(EFI_FILE_HANDLE dir, EFI_FILE_HANDLE* out, CH
 
 void sig_serial(const char*) {}
 bool sig_secure_boot() { return false; }
+bool sig_has_secure_boot() { return true; }
 EFI_STATUS show_menu(EFI_SYSTEM_TABLE*, boot_option**) { return EFI_ABORTED; }
 void sig_filter_options(char*) {}
 void sig_start(EFI_FILE_HANDLE, bool) {}

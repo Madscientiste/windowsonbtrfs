@@ -81,6 +81,24 @@ The loader blanks every other word, and says so on the screen.
   Quibble's own `KERNEL=`, `HAL=` and `DEBUGPORT=` are ignored as well. To allow one more option, add it
   to `safe_options` in `system/bootloader/src/signatures/sigcheck.cpp`.
 
+## What Windows is told about Secure Boot
+
+At each start, the loader reads the state from the firmware and passes it to the Windows kernel. Windows makes
+`HKLM\SYSTEM\CurrentControlSet\Control\SecureBoot\State` from it. Programs that ask the kernel get the same answer.
+
+- **Only the state:** the loader doesn't have Microsoft's Secure Boot policy, and tells Windows that there is none.
+- **Only kernel 26100.8521 and later:** the data moved twice inside build 26100. Kernels 26100.8328 to 26100.8457 look
+  for it 8 bytes earlier and would crash with code 0x145. Older kernels and other builds get nothing, as before.
+- **After an update of Windows:** newer revisions of 26100 get the data too. The newest one we checked is 26100.10248.
+  Each change so far only made the block longer. If that happens again, Windows reads zeros and says "Unsupported".
+  A change of another kind could stop Windows with our loader.
+- **Not in every Windows:** the loader passes nothing when `CustomKernelSignerLockedEnabled` is missing. Windows would
+  then write 0 there, and Microsoft's loader would refuse our driver. The value is missing in a Windows that only
+  ever started with our loader. [The driver policy](../system/driver/policy/README.md) says more about it.
+- **The way out:** start once with the normal entry of the boot menu, with Secure Boot on and the policy file in
+  place. Windows then writes 1, and from the next start our loader passes the state. Without the policy file or with
+  Secure Boot off, don't do this: Windows could write 0 for good.
+
 ## What the screen says after a refusal
 
 The screen names the file and the reason, then gives advice that fits the reason:

@@ -26,6 +26,7 @@
 #include "quibble.h"
 #include "funcoverride.h"
 #include "reg.h"
+#include "securebootstate.h"
 #include "fault.h"
 #include "bootlog.h"
 #include "spare.h"
@@ -106,6 +107,8 @@ typedef struct {
     } system_hive;
     uint8_t system_hive_log1[0x6b38];
     uint8_t system_hive_log2[0x6b38];
+
+    LOADER_PARAMETER_CI_EXTENSION_24H2 code_integrity;
 
     union {
         uint8_t bgc;
@@ -938,6 +941,12 @@ static void fix_extension_block_mapping(T& extblock, LIST_ENTRY* mappings) {
     if constexpr (requires { T::BgContext; }) {
         if (extblock.BgContext)
             extblock.BgContext = find_virtual_address(extblock.BgContext, mappings);
+    }
+
+    if constexpr (requires { T::CodeIntegrityData; }) {
+        if (extblock.CodeIntegrityData)
+            extblock.CodeIntegrityData =
+                (LOADER_PARAMETER_CI_EXTENSION*)find_virtual_address(extblock.CodeIntegrityData, mappings);
     }
 
     if constexpr (requires { T::AttachedHives; })
@@ -2148,6 +2157,8 @@ static EFI_STATUS load_registry(EFI_BOOT_SERVICES* bs, EFI_FILE_HANDLE system32,
     Status = load_errata_inf(bs, hive, ccs, windir, version);
     if (EFI_ERROR(Status))
         print_error("load_errata_inf", Status);
+
+    signer_choice_made = has_signer_choice(hive, rootkey);
 
     Status = hive->StealData(hive, data, size);
     if (EFI_ERROR(Status)) {
@@ -4078,6 +4089,7 @@ static EFI_STATUS boot(EFI_HANDLE image_handle, EFI_BOOT_SERVICES* bs, EFI_FILE_
 
     std::visit([&](auto&& e) {
         Status = initialize_extension_block(store, *e, version, build, revision);
+        report_secure_boot(*e, store->code_integrity, build, revision);
     }, extension_block);
 
     if (EFI_ERROR(Status)) {

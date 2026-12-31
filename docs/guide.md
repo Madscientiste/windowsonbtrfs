@@ -232,6 +232,17 @@ The order matters:
 3. Turn it **on** before Windows starts for the first time. Windows decides at that start whether it accepts
    the policy.
 
+Windows then knows that Secure Boot is on. Its own update task can change the lists of trusted and blocked keys in
+the firmware, as on any PC. Those lists count for every system on the computer. So prepare this first:
+
+- **Another Windows with BitLocker:** save its recovery key. BitLocker can ask for it after such a change.
+- **Linux that starts with shim,** the small loader that Microsoft signed: update it. Windows can block old versions.
+- **A way back:** make sure that you can open the firmware's settings and turn Secure Boot off.
+
+With your own platform key, [event 1803](https://support.microsoft.com/en-au/topic/understanding-secure-boot-events-1802-and-1803-29a045f3-54bd-464b-bd16-d5989f82885d)
+in Windows' System log is normal. Windows can only add Microsoft's newest update key when the owner of the platform
+key signed it, and that owner is you.
+
 In the lab, two commands do all of this. The first one makes the policy's first half in the VM `win11`, once. Install
 `xxd` before, which often comes with the editor Vim. Without it, the second command stops, and the error does not say
 why.
@@ -271,6 +282,13 @@ lab, press Esc as soon as the VM starts to open that list.
 Windows may have refused the policy file. That happens when the file was missing, or Secure Boot was still off,
 at its first start. The
 backup start doesn't need the policy. For the normal start, install again in the order above.
+
+### Windows says that Secure Boot is unsupported
+
+This happens when Secure Boot is on, but Windows only ever started with the backup entry. Start it once with the
+normal entry. Keep Secure Boot on, and check first that the policy file is in place.
+
+The other cause is an older Windows. Run `winver`: the number after the dot must be 8521 or more. If not, update Windows.
 
 ### Get your files out
 
