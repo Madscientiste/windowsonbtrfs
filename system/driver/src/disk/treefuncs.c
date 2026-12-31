@@ -1656,6 +1656,7 @@ static NTSTATUS handle_batch_collision(device_extension* Vcb, batch_item* bi, tr
                             if (keycmp(bi3->key, bi2->key) != -1) {
                                 InsertHeadList(le->Blink, &bi2->list_entry);
                                 inserted = true;
+                                break;
                             }
 
                             le = le->Flink;
@@ -2497,6 +2498,7 @@ static NTSTATUS commit_batch_list_root(_Requires_exclusive_lock_held_(_Curr_->tr
                         if (!ignore) {
                             tp.tree->header.nritems++;
                             tp.tree->size += bi2->datalen + sizeof(struct btrfs_item);
+                            tp.tree->write = true;
 
                             listhead = td;
                         }
