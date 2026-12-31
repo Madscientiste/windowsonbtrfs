@@ -5883,6 +5883,27 @@ static NTSTATUS fsctl_oplock(device_extension* Vcb, PIRP* Pirp) {
     return Status;
 }
 
+#ifdef CRASH_ON_SHARED // for tests/crash-dump/test.sh
+static void __stdcall crash_now(PKDPC dpc, PVOID con, PVOID arg1, PVOID arg2) {
+    UNUSED(dpc);
+    UNUSED(con);
+    UNUSED(arg1);
+    UNUSED(arg2);
+    KeBugCheckEx(0xE2, 0, 0, 0, 0);
+}
+
+// A second later, Windows has the answer and is ready to write a dump.
+static void crash_soon(void) {
+    static KTIMER timer;
+    static KDPC dpc;
+    LARGE_INTEGER second = { .QuadPart = -10000000 };
+
+    KeInitializeTimer(&timer);
+    KeInitializeDpc(&dpc, crash_now, NULL);
+    KeSetTimer(&timer, second, &dpc);
+}
+#endif
+
 // Tells the kernel where the hibernation file or the page file is on the disk. The kernel then writes the image or a
 // crash dump there itself, without the driver. So the answer is in bytes from the start of the partition, and the file
 // is refused unless every byte of it has one fixed place.
@@ -5968,8 +5989,12 @@ static NTSTATUS query_retrieval_pointers(device_extension* Vcb, PIRP Irp) {
             continue;
 
         // A dump leaves the blocks of others alone, such as those of a snapshot.
-        if (for_dump && !ext->unique)
+        if (for_dump && !ext->unique) {
+#ifdef CRASH_ON_SHARED
+            crash_soon();
+#endif
             break;
+        }
 
         // A hole, or data that is inline, compressed or not yet written. A snapshot may share the blocks of the
         // hibernation file: its copy of this file is worth nothing.

@@ -87,7 +87,7 @@ system/driver/src/tests/streams.cpp	copied-lines=392 lines=1074
 system/driver/src/tests/test.cpp	copied-lines=24 lines=754
 system/driver/src/tests/test.h	copied-lines=35 lines=4403
 system/driver/src/ubtrfs/ubtrfs.c	copied-lines=28 lines=1545
-system/driver/src/windows/fsctl.c	copied-lines=212 lines=7232
+system/driver/src/windows/fsctl.c	copied-lines=212 lines=7257
 system/driver/src/windows/pnp.c	lines=669
 system/driver/src/windows/search.c	copied-lines=74 lines=1187
 system/driver/src/windows/volume.c	copied-lines=79 lines=1472

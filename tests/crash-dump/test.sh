@@ -7,20 +7,23 @@
 #     stay whole, also after the next dump.
 #   - after Linux made a snapshot, which shares the page file. The dump must be there, and the page file in the snapshot
 #     must not change.
-# Usage: tests/crash-dump/test.sh VM [wake | taken]
+# Usage: tests/crash-dump/test.sh VM [wake | taken | shared]
 #   wake and taken want a driver from DEFINE=CRASH_ON_WAKE system/driver/build.sh. Windows then crashes right after
 #   waking up, before our driver has looked at the disk. With wake, nothing changed and the dump must be good. With
 #   taken, Linux took the blocks of the page file, and the boot loader must not wake Windows.
+#   shared wants one from DEFINE=CRASH_ON_SHARED. Windows then crashes before it has replaced the page file that a
+#   snapshot shares. There must be no dump, and the snapshot must not change.
 # On an NTFS VM, only the steps without Linux run. They must pass there too.
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 . "$HERE/../../tools/lab/env.sh"
-VM="${1:?usage: test.sh VM [wake | taken]}"
+VM="${1:?usage: test.sh VM [wake | taken | shared]}"
 case "${2:-}" in
 "") plan=(crash crash sleep sleep work crash sleep-take crash sleep-snapshot crash) ;;
 wake) plan=(sleep-crash) ;;
 taken) plan=(sleep-take crash) ;;
-*) die "usage: test.sh VM [wake | taken]" ;;
+shared) plan=(sleep-snapshot-crash) ;;
+*) die "usage: test.sh VM [wake | taken | shared]" ;;
 esac
 if ! on_btrfs "$VM"; then plan=(crash crash sleep sleep work crash); fi
 RUN="${RUN_DIR:-$LAB/runs/$(date +%Y%m%d-%H%M%S)-$VM-crash-dump}"
@@ -68,9 +71,11 @@ for step in "${!plan[@]}"; do
     [ "$(log | tail -1)" = "$step begin ${plan[step]}" ] || die "Windows did not hibernate in step $step: $(log | tail -1)"
     case "${plan[step]}" in
     sleep-take) linux take "$step" && taken+=("$step") ;;
-    sleep-snapshot) linux snapshot "$step" && taken+=("$step") ;;
+    sleep-snapshot*) linux snapshot "$step" && taken+=("$step") ;;
     esac
     cp "$RUN/vm/serial.log" "$RUN/serial-before-$step.txt"
+    # The page file stays shared, so Windows would crash at each start.
+    [ "${2:-}" != shared ] || export QEMU_ARGS=-no-reboot
     "$ROOT/tools/lab/vm.sh" again "$RUN/vm" >>"$RUN/vm.log" 2>&1 || die "Windows did not stop after step $step, see $RUN/vm.log"
 done
 log | tee "$RUN/log.txt"
@@ -87,11 +92,13 @@ for step in "${!plan[@]}"; do
     crash) good_dump "$step" 000000ef ;;
     sleep) grep -q "^$step woken" "$RUN/log.txt" || die "FAIL: Windows did not go on after step $step" ;;
     sleep-crash) good_dump "$step" 000000e2 ;;
+    sleep-snapshot-crash) [ "$(log | tail -1)" = "$step begin ${plan[step]}" ] || die "Windows did not crash, so this shows nothing" ;;
     sleep-*) grep -q "^$step fresh" "$RUN/log.txt" || die "FAIL: Windows woke up on a disk that changed in step $step" ;;
     esac
 done
 for step in "${taken[@]}"; do
-    before="$(sum "${plan[step]#sleep-}-$step")"
+    what="${plan[step]#sleep-}"
+    before="$(sum "${what%-crash}-$step")"
     linux sum "$step"
     [ -n "$before" ] && [ "$before" = "$(sum "sum-$step")" ] || die "FAIL: a crash dump changed what Linux had from step $step"
 done
