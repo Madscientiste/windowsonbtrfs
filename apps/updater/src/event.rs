@@ -7,7 +7,17 @@ use crate::release::{Release, Version};
 #[serde(tag = "event", rename_all = "snake_case")]
 pub enum Event {
     Updates(Updates),
-    Error { message: String },
+    /// What it does now: "download", "snapshot" or "install".
+    Step {
+        name: &'static str,
+    },
+    /// The next start of Windows takes the new version.
+    Installed {
+        version: Version,
+    },
+    Error {
+        message: String,
+    },
 }
 
 #[derive(Serialize)]

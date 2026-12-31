@@ -1,0 +1,2 @@
+summary = "The power goes off during an update: Windows starts with the old driver or the new one"
+layer = "story"

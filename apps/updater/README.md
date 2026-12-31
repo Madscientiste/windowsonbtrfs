@@ -39,3 +39,23 @@ A build without a key asks nothing, and says that updates are not ready. Only th
   hold more. This version leaves those alone.
 - **`driver_needs`** says what the driver needs of the boot loader, one bit each. When the loader of this PC can't do that,
   nothing is installed. No driver needs anything yet, and an update leaves the boot loader as it is.
+
+## How it installs one
+
+1. **Download:** the files go to a folder where only an administrator can write. Each one must have the size and the
+   checksum of the signed text. C: needs 5 GB of free space for this.
+2. **Signature:** the new driver must have the same certificate as the one that runs, because Windows already accepts that
+   one. The signature must also belong to this very file. Another certificate only counts with Secure Boot off and Windows
+   in test mode. When Windows doesn't say, nothing is installed.
+3. **Snapshot:** it takes "Before the update", and goes on only when that snapshot is whole and in the list.
+4. **Driver:** `btrfs-0.2.0.sys` goes beside the driver that runs now. Then one value in the registry names the new one.
+   For the way back by hand, `btrfs-update.sha256` and `PreviousImagePath` name the driver that ran before. Until the
+   restart, the key `HKLM\SOFTWARE\btrfs-driver-update` stops a second driver update, also one by hand.
+5. **Programs:** Windows puts them in their place at its next start.
+
+Each new file is saved by itself before the registry names it. Only the registry decides what starts, and one flush saves
+both of the last steps. So after a power cut, Windows starts with the old driver or with the new one. When only the driver
+is new, the version is offered again.
+
+**When Windows does not start with the new driver:** choose Snapshots in the boot menu, then "Before the update". In WoB
+Manager, "Keep this Windows" makes it the normal one. A snapshot is no backup, so have one of your files.
