@@ -3,16 +3,8 @@ param([string]$Name, [string]$Part, [int]$Seconds)
 $ErrorActionPreference = 'Stop'
 $Dir = "C:\lab\$Name"
 New-Item -ItemType Directory -Force $Dir | Out-Null
-$script:passed = 0
-$script:failed = 0
 function Tell($what, $text) { [Console]::Out.WriteLine("$what " + ("$text" -replace '\s+', ' ').Trim()) }
-function Pass($text) { $script:passed++; Tell PASS $text }
-function Fail($text) { $script:failed++; Tell FAIL $text }
-function Note($text) { Tell NOTE $text }
-function Must($text, [scriptblock]$block) {
-    try { & $block | Out-Null } catch { Fail "$text  $_"; return }
-    Pass $text
-}
+. "$PSScriptRoot\words.ps1"
 # A part can also return its lines, such as those of a C# program. One text can hold several.
 function Read-Line($text) {
     foreach ($line in "$text" -split '\r?\n' -match '\S') {
