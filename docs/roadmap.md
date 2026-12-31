@@ -36,6 +36,7 @@ means that I have not seen it there.
 | Start with a damaged index | yes | not yet | btrfs keeps two copies of its index, but only one on a SATA SSD. Your files have one copy |
 | Survive a full disk | yes | not yet | Windows says so when about 1.3 GB is left, keeps the older files, and works again after a delete |
 | Hibernation | yes | not yet | If Linux changed the disk in between, Windows starts fresh |
+| Crash dumps | yes | not yet | After a blue screen, Windows keeps its memory in a file for later study |
 | [File transactions](../system/driver/transactions.md) | yes | not yet | Groups of file changes that all happen, or none does, also after a power cut. Windows installs its parts with them |
 
 ### Every day
@@ -85,7 +86,8 @@ means that I have not seen it there.
 
 **Windows features**
 
-- **Crash dumps:** when Windows crashes, it can't save its memory for later study.
+- **Crash dumps after a snapshot:** when a snapshot shares the page file, a blue screen leaves no crash dump. The dump
+  would change the snapshot too. Make the page file again to get dumps back: turn it off, restart, and turn it on.
 - **Resizing with Windows' own tools:** use `wob-resize`.
 - **Finding the partition of `C:`:** `Get-Partition -DriveLetter C` finds nothing, so a tool that asks Windows this way
   can't work with that partition. I don't know the cause yet.
