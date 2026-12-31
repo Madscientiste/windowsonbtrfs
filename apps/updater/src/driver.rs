@@ -100,7 +100,7 @@ pub fn can_start(new: &Path, running: &Path) -> Result<()> {
 }
 
 /// The certificate of who signed a program, byte for byte.
-fn signer(file: &Path) -> Result<Vec<u8>> {
+pub fn signer(file: &Path) -> Result<Vec<u8>> {
     let (mut store, mut message) = (null_mut(), null_mut());
     let path = wide(&file.display().to_string());
     let found = check(
@@ -209,13 +209,13 @@ pub fn write_note(old: &Path, new: &Path) -> Result<()> {
         .context("save the note about the old driver")
 }
 
-/// A driver starts next that never started, and this one runs.
-pub fn begin(old: &Path) -> Result<()> {
+/// Makes a key that Windows forgets at a restart.
+pub fn note_until_restart(name: &str) -> Result<()> {
     let mut key = null_mut();
     let error = unsafe {
         RegCreateKeyExW(
             HKEY_LOCAL_MACHINE,
-            wide(WAITS).as_ptr(),
+            wide(name).as_ptr(),
             0,
             null(),
             REG_OPTION_VOLATILE,
@@ -227,25 +227,39 @@ pub fn begin(old: &Path) -> Result<()> {
     };
     ensure!(
         error == 0,
-        "Windows did not note that a driver waits (error {error})"
+        "Windows did not note that it needs a restart (error {error})"
     );
     unsafe { RegCloseKey(key) };
-    let name = old.file_name().context("a driver has no name")?;
-    write_path(PREVIOUS, &format!(r"system32\drivers\{}", name.display()))
+    Ok(())
 }
 
-pub fn waits() -> bool {
+pub fn is_noted(name: &str) -> bool {
     let mut key = null_mut();
-    let there = unsafe { RegOpenKeyW(HKEY_LOCAL_MACHINE, wide(WAITS).as_ptr(), &mut key) } == 0;
+    let there = unsafe { RegOpenKeyW(HKEY_LOCAL_MACHINE, wide(name).as_ptr(), &mut key) } == 0;
     if there {
         unsafe { RegCloseKey(key) };
     }
     there
 }
 
+pub fn remove_note(name: &str) {
+    unsafe { RegDeleteKeyW(HKEY_LOCAL_MACHINE, wide(name).as_ptr()) };
+}
+
+/// A driver starts next that never started, and this one runs.
+pub fn begin(old: &Path) -> Result<()> {
+    note_until_restart(WAITS)?;
+    let name = old.file_name().context("a driver has no name")?;
+    write_path(PREVIOUS, &format!(r"system32\drivers\{}", name.display()))
+}
+
+pub fn waits() -> bool {
+    is_noted(WAITS)
+}
+
 pub fn forget() -> Result<()> {
+    remove_note(WAITS);
     unsafe {
-        RegDeleteKeyW(HKEY_LOCAL_MACHINE, wide(WAITS).as_ptr());
         RegDeleteKeyValueW(
             HKEY_LOCAL_MACHINE,
             wide(SERVICE).as_ptr(),

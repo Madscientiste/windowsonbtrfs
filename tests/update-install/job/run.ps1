@@ -55,7 +55,7 @@ function Second {
         Refused 'with Secure Boot, a driver of someone else' '0.2.3' 'Secure Boot is on'
     } else { Say 'not checked: Secure Boot is off' }
     $held = [IO.File]::Open('C:\Windows\wob-snapshots.lock', 'OpenOrCreate', 'Read', 'None')
-    Refused 'an update without its snapshot' '0.2.0' 'nothing is installed'
+    Refused 'an update without its snapshot' '0.2.0' 'the snapshot failed, so nothing changed'
     $held.Close()
     fsutil file createnew C:\lab\full.bin ((Get-PSDrive C).Free - 4GB) | Out-Null
     Refused 'an update on a full disk' '0.2.0' 'GB free'
