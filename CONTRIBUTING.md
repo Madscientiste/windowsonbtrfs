@@ -30,8 +30,8 @@ The [usage guide](docs/guide.md#install) shows how to install Windows on btrfs i
 2. Write simple code. Follow [the rule for comments](#comments).
 3. Add a test that fails without your fix. The [test page](tests/README.md) shows how a test is made.
 4. `tools/wob` is the one command to build and test. It needs [Rust](https://rustup.rs) or Docker. Run the tests that
-   need no virtual machine, then the ones for the part you changed. The [test page](tests/README.md#the-layers) says
-   which ones to run before a merge.
+   need no virtual machine, then the ones for the part you changed. The
+   [test page](tests/README.md#how-much-testing-is-enough) says which ones to run before a merge.
 
    ```sh
    tools/wob build bootloader      # once: two of the quick tests need it
@@ -104,8 +104,13 @@ Such a pull request holds nothing else, so no fix and no new feature. Its "Why" 
    "Tested" line without its command and result. Taste does not block.
 3. **Fixes:** each finding gets a fix, or the maintainer decides to keep it as it is. The Review part of the pull request
    says which.
-4. **New commits:** a review counts for one commit only. After a new commit, the change gets a new review.
-5. **Merge:** only the maintainer merges, with a merge commit, once the last commit has passed its review.
+4. **New commits:** a review counts for one commit only. After the last review that
+   [its zone allows](tests/README.md#how-much-testing-is-enough), the maintainer only looks at what the fixes changed.
+5. **Red changes:** the first review of a change that can lose files or stop Windows is by Claude Fable or Claude Mythos.
+   The maintainer asks for it. One such review can cover several pull requests of the same part. It names the last
+   commit of each one.
+6. **Merge:** only the maintainer merges, with a merge commit. Its last review has passed by then, and the maintainer
+   has looked at the fixes made after it.
 
 The label `hold` means that a pull request waits for a decision of the maintainer. Nobody merges it until the label is
 gone.
