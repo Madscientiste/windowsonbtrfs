@@ -3,7 +3,6 @@ use std::{
     fs::File,
     path::PathBuf,
     sync::atomic::{AtomicBool, Ordering},
-    time::{SystemTime, UNIX_EPOCH},
 };
 
 use anyhow::{Context, Result, bail};
@@ -292,12 +291,11 @@ fn run_group(
         tests: group.to_vec(),
         vm: vm.into(),
         seconds: None,
-        seed: seed(args.seed),
         rerun: Some(rerun_command(group, args)),
     };
     let answers = {
         let _lane = Lane::wait(project, ui, 1)?;
-        together.run(project, ui)?.answers
+        together.run(project, ui)?.0
     };
     let alone = |(test, answer): (&&Test, Answer)| {
         if stop::requested() {
@@ -315,12 +313,11 @@ fn run_group(
                     task,
                     vm,
                     extra: &args.extra,
-                    seed: together.seed,
                     rerun: Some(rerun_command(&[test], args)),
                 };
                 match start(project, ui, test, run)?.0 {
-                    true => Ok(Shown::SecondTry),
-                    false => Ok(Shown::Failed),
+                    Answer::Passed => Ok(Shown::SecondTry),
+                    _ => Ok(Shown::Failed),
                 }
             }
         }
@@ -338,7 +335,6 @@ fn run_one(
     if test.uses_vm() {
         project.check_vm(vm)?;
     }
-    let seed = seed(args.seed);
     let try_it = |task: String| {
         // The quick tests start no VM.
         let _lane = match test.about.layer {
@@ -349,14 +345,13 @@ fn run_one(
             task,
             vm,
             extra: &args.extra,
-            seed,
             rerun: Some(rerun_command(&[test], args)),
         };
-        let (ok, _) = start(project, ui, test, run)?;
+        let (answer, _) = start(project, ui, test, run)?;
         if stop::requested() {
             bail!("stopped");
         }
-        Ok(ok)
+        Ok(answer == Answer::Passed)
     };
     if try_it(format!("test {}", test.name))? {
         return Ok(Shown::Passed);
@@ -371,26 +366,16 @@ fn run_one(
     })
 }
 
-/// The given number, or another one each time.
-pub fn seed(given: Option<u32>) -> u32 {
-    given.unwrap_or_else(|| {
-        let now = SystemTime::now().duration_since(UNIX_EPOCH);
-        now.unwrap_or_default().subsec_nanos() % 100_000
-    })
-}
-
 /// One run of one test.
 pub struct Alone<'a> {
     pub task: String,
     pub vm: &'a str,
     pub extra: &'a [String],
-    pub seed: u32,
-    /// What the user types to run it again.
     pub rerun: Option<String>,
 }
 
-/// Runs one test alone, whatever its shape. Returns whether it passed, and the folder of the run.
-pub fn start(project: &Project, ui: &dyn Ui, test: &Test, run: Alone) -> Result<(bool, PathBuf)> {
+/// Runs one test alone, whatever its shape. Returns its answer, and the folder of the run.
+pub fn start(project: &Project, ui: &dyn Ui, test: &Test, run: Alone) -> Result<(Answer, PathBuf)> {
     if test.can_share() {
         let seconds = run.extra.first().map(|word| word.parse());
         let alone = Shared {
@@ -400,17 +385,18 @@ pub fn start(project: &Project, ui: &dyn Ui, test: &Test, run: Alone) -> Result<
             seconds: seconds
                 .transpose()
                 .context("after -- goes a number of seconds")?,
-            seed: run.seed,
             rerun: run.rerun,
         };
-        let found = alone.run(project, ui)?;
-        return Ok((found.answers == [Answer::Passed], found.run));
+        let (mut answers, run) = alone.run(project, ui)?;
+        return Ok((answers.remove(0), run));
     }
     let mut script = script(project, test, run.vm, run.extra)?;
     script.task = run.task;
     script.rerun = run.rerun;
     script.show_output = test.about.layer == Layer::Speed;
-    script.run_in(project, ui)
+    let (ok, run) = script.run_in(project, ui)?;
+    let failed = Answer::Failed("FAIL its script".into());
+    Ok((if ok { Answer::Passed } else { failed }, run))
 }
 
 fn rerun_command(tests: &[&Test], args: &TestArgs) -> String {
@@ -418,10 +404,6 @@ fn rerun_command(tests: &[&Test], args: &TestArgs) -> String {
     sub.extend(tests.iter().map(|test| test.name.as_str()));
     if tests.len() > 1 {
         sub.push("--together");
-    }
-    let seed = args.seed.map(|seed| seed.to_string());
-    if let Some(seed) = &seed {
-        sub.extend(["--seed", seed]);
     }
     if args.vm != DEFAULT_VM {
         sub.extend(["--vm", args.vm.as_str()]);

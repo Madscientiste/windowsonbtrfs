@@ -1,5 +1,5 @@
-# Runs one part of one test, in a PowerShell of its own. A test uses these functions, and $Dir, $Seconds and $Seed.
-param([string]$Name, [string]$Part, [int]$Seconds, [int]$Seed)
+# Runs one part of one test, in a PowerShell of its own. A test uses these functions, and $Dir and $Seconds.
+param([string]$Name, [string]$Part, [int]$Seconds)
 $ErrorActionPreference = 'Stop'
 $Dir = "C:\lab\$Name"
 New-Item -ItemType Directory -Force $Dir | Out-Null
@@ -16,7 +16,7 @@ function Must($text, [scriptblock]$block) {
 # A part can also return its lines, such as those of a C# program. One text can hold several.
 function Read-Line($text) {
     foreach ($line in "$text" -split '\r?\n' -match '\S') {
-        if ($line -cmatch '^\s*(PASS|FAIL)\W*(.*)') { & $Matches[1] $Matches[2] } else { Note $line }
+        if ($line -cmatch '^\s*(PASS\b|FAIL)\W*(.*)') { & $Matches[1] $Matches[2] } else { Note $line }
     }
 }
 # An error inside C# comes wrapped in another one.
