@@ -1,3 +1,5 @@
+use std::io::Write;
+
 use serde::Serialize;
 
 use crate::rules::{Kind, Snapshot};
@@ -38,37 +40,44 @@ fn describe(s: &Snapshot) -> String {
 }
 
 impl Reporter {
+    /// Nobody may be reading any more, and that must not stop a deletion halfway.
     pub fn say(&self, event: &Event) {
-        if self.json {
-            println!(
-                "{}",
-                serde_json::to_string(event).expect("events are plain data")
-            );
-            return;
-        }
-        match event {
-            Event::List {
-                runs_normal,
-                free,
-                snapshots,
-            } => {
-                println!("    id  taken             kind                   label");
-                for s in *snapshots {
-                    println!("{}", describe(s).trim_end());
-                }
-                if !runs_normal {
-                    println!(
-                        "A snapshot was started. To make this Windows the normal one: snapshot keep"
-                    );
-                }
-                println!(
-                    "{:.1} GB free. To go back: restart, and choose Snapshots in the boot menu.",
-                    *free as f64 / 1e9
+        let text = if self.json {
+            serde_json::to_string(event).expect("events are plain data")
+        } else {
+            in_words(event)
+        };
+        let _ = match event {
+            Event::Error { .. } if !self.json => writeln!(std::io::stderr(), "{text}"),
+            _ => writeln!(std::io::stdout(), "{text}"),
+        };
+    }
+}
+
+fn in_words(event: &Event) -> String {
+    match event {
+        Event::List {
+            runs_normal,
+            free,
+            snapshots,
+        } => {
+            let mut lines =
+                vec!["    id  taken             kind                   label".to_owned()];
+            lines.extend(snapshots.iter().map(|s| describe(s).trim_end().to_owned()));
+            if !runs_normal {
+                lines.push(
+                    "A snapshot was started. To make this Windows the normal one: snapshot keep"
+                        .into(),
                 );
             }
-            Event::Taken { path } => println!("{path}"),
-            Event::Kept => println!("kept"),
-            Event::Error { message } => eprintln!("error: {message}"),
+            lines.push(format!(
+                "{:.1} GB free. To go back: restart, and choose Snapshots in the boot menu.",
+                *free as f64 / 1e9
+            ));
+            lines.join("\n")
         }
+        Event::Taken { path } => path.clone(),
+        Event::Kept => "kept".into(),
+        Event::Error { message } => format!("error: {message}"),
     }
 }

@@ -8,6 +8,8 @@ mod event;
 mod flow;
 #[cfg(windows)]
 mod list;
+#[cfg(windows)]
+mod node;
 mod rules;
 #[cfg(windows)]
 mod windows;
