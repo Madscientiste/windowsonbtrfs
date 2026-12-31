@@ -28,7 +28,8 @@ fn App.demo(look: Look, scene: str) -> App {
         "snapshots" => a.page = .Snapshots
         "others" => a.page = .Snapshots
         "open" => { a.page = .Snapshots; a.snapshots.open = true }
-        "settings" => a.page = .Settings
+        "settings" => { a.page = .Settings; a.updates.hypervisor.state = "off" }
+        "virtual" => { a.page = .Settings; a.updates.hypervisor = Hypervisor { state: "off", smart_app_control: true, ask: true } }
         "updates" => {
             a.page = .Updates
             a.updates = UpdatesPage {

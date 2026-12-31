@@ -44,10 +44,7 @@ impl Volume {
             .open(format!(r"{drive}\"))
             .with_context(|| format!("open {drive}"))?;
         // The driver asks for it before a resize, and an administrator has to turn it on first.
-        enable_privilege(
-            "SeManageVolumePrivilege",
-            "get the right to change volumes (run as administrator)",
-        )?;
+        enable_privilege("SeManageVolumePrivilege", "get the right to change volumes")?;
         Ok(Self { drive, root })
     }
 

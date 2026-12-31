@@ -10,10 +10,10 @@ use std::{
     ptr::{null, null_mut},
 };
 
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, ensure};
 use windows_sys::{
     Win32::{
-        Foundation::{CloseHandle, HANDLE},
+        Foundation::{CloseHandle, ERROR_NOT_ALL_ASSIGNED, GetLastError, HANDLE},
         Security::{
             AdjustTokenPrivileges, LookupPrivilegeValueW, SE_PRIVILEGE_ENABLED,
             TOKEN_ADJUST_PRIVILEGES, TOKEN_PRIVILEGES,
@@ -340,7 +340,10 @@ pub fn enable_privilege(name: &str, what: &str) -> Result<()> {
         let found =
             LookupPrivilegeValueW(null(), wide(name).as_ptr(), &mut wanted.Privileges[0].Luid);
         let set = AdjustTokenPrivileges(token, 0, &wanted, 0, null_mut(), null_mut());
+        // Windows says "ok" here too when we don't have the right.
+        let refused = set != 0 && GetLastError() == ERROR_NOT_ALL_ASSIGNED;
         CloseHandle(token);
+        ensure!(!refused, "{what}: run this as administrator");
         check(found & set, what)
     }
 }

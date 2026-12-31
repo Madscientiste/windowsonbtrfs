@@ -1,0 +1,73 @@
+/// The card on the Settings page for Docker, WSL 2 and memory integrity. With Secure Boot on, Windows starts what they
+/// need only after a one-time change. wob-update.exe makes it, and also says here whether this PC can do it.
+namespace manager
+
+struct Hypervisor {
+    /// "off", "restart", "on" or "no". Empty until wob-update.exe has said it.
+    state: str = ""
+    /// Why this PC can't do it.
+    why: str = ""
+    smart_app_control: bool = false
+    ask: bool = false
+}
+
+@derive(Copy, Eq)
+enum HypervisorMsg { Ask, Cancel, Turn(bool) }
+
+fn Hypervisor.act(mut h: Hypervisor, msg: HypervisorMsg, idle: bool, mut cmds: ui.Cmds<Msg>) -> Option<Work> {
+    match msg {
+        .Ask if idle => { h.ask = true; cmds.focus(button_of("cancel")) }
+        .Cancel => h.ask = false
+        .Turn(on) if idle => {
+            h.ask = false
+            return .Some(if on {
+                Work { program: UPDATER, options: "hypervisor on", doing: "Taking a snapshot, then changing how Windows starts...", failed: "We couldn't turn this on" }
+            } else {
+                Work { program: UPDATER, options: "hypervisor off", doing: "Changing how Windows starts...", failed: "We couldn't turn this off" }
+            })
+        }
+        _ => {}
+    }
+    .None
+}
+
+fn Hypervisor.read(mut h: Hypervisor, line: [u8]) fails { std.json.Bad } {
+    let said = std.json.Cursor.new(line)
+    h.state = said.str_or("hypervisor", "")?
+    h.why = said.str_or("hypervisor_why", "")?
+    h.smart_app_control = said.bool_or("smart_app_control", false)?
+}
+
+fn Hypervisor.draw(h: Hypervisor, look: Look, free: bool, mut v: ui.View<Msg>) {
+    let text = match h.state {
+        "off" => "Docker, WSL 2 and memory integrity need this"
+        "restart" => "Restart the PC now to finish. Install nothing before that, because Windows can lose it"
+        "on" => "On. You can now use Docker and WSL 2, and turn on memory integrity in Windows"
+        "no" => h.why
+        _ => return
+    }
+    section(mut v, look, "virtual", "Virtual machines")
+    card(mut v, look, "hypervisor", "memorychip", "Virtual machines and memory integrity", text) { mut v =>
+        match h.state {
+            "off" => button(mut v, look, "on", "Turn on", .Accent, free, false, .Hypervisor(.Ask))
+            "restart" => button(mut v, look, "restart", "Restart now", .Accent, free, false, .Updates(.Restart))
+            "on" => button(mut v, look, "off", "Turn off", .Standard, free, false, .Hypervisor(.Turn(false)))
+            _ => {}
+        }
+    }
+}
+
+fn Hypervisor.draw_dialog(h: Hypervisor, look: Look, mut v: ui.View<Msg>) {
+    if !h.ask { return }
+    let smart = if h.smart_app_control { "This turns off Smart App Control, a protection of Windows. It stays off until you turn it on again." } else { "Smart App Control, a protection of Windows, is off and has to stay off." }
+    dialog(mut v, look, .Hypervisor(.Cancel), { mut v =>
+        say(mut v, "title", "Turn this on?", .Subtitle, look.text)
+        v.describe_heading()
+        say(mut v, "text", "We take a snapshot first. Then restart the PC once, before you install anything.", .Body, look.text)
+        v.describe_live_polite()
+        say(mut v, "smart", "$smart If you turn it on later, Windows can stop starting normally.", .Body, look.text)
+    }, { mut v =>
+        button(mut v, look, "do", "Turn on", .Accent, true, true, .Hypervisor(.Turn(true)))
+        button(mut v, look, "cancel", "Cancel", .Standard, true, true, .Hypervisor(.Cancel))
+    })
+}

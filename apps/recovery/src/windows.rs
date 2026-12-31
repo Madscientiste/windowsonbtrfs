@@ -90,7 +90,7 @@ impl Place {
             "SeSystemEnvironmentPrivilege",
             "SeManageVolumePrivilege",
         ] {
-            enable_privilege(name, "get the rights for snapshots (run as administrator)")?;
+            enable_privilege(name, "get the rights for snapshots")?;
         }
         let drive = Path::new(DRIVE);
         let running = Node::open(drive, 0)

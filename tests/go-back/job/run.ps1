@@ -56,7 +56,7 @@ switch ($step) {
         Set-Content C:\bob\try.cmd "@powershell -NoProfile -Command `"$try`" > C:\bob\try.txt 2>&1" -Encoding ascii
         Start-Process cmd.exe '/c C:\bob\try.cmd' -Credential $user -WorkingDirectory C:\bob -WindowStyle Hidden -Wait
         $said = @(Get-Content C:\bob\try.txt)
-        Check "a normal user can't leave a choice: $said" ($said[0] -eq '1314' -and $said[-1] -match '"error"' -and ![Firmware]::Waits())
+        Check "a normal user can't leave a choice: $said" ($said[0] -eq '1314' -and $said[-1] -match 'run this as administrator' -and ![Firmware]::Waits())
 
         Check 'a damaged choice is written' ([Firmware]::Write(9, (Get-Content "$job\good.txt")))
         Restart

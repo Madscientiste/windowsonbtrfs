@@ -9,7 +9,7 @@ and shows the JSON lines that they print.
 - **`build.sh OUTDIR`** runs the tests of the window, and builds only that.
 - **`icon.ico`** comes from `icon.svg`: make a picture of each size with `rsvg-convert`, then join them with ImageMagick.
 - **`wob-manager.exe --demo SCENE light`** shows made-up data and changes nothing. `SCENE` is `home`, `snapshots`, `open`,
-  `others`, `settings`, `updates`, `take`, `back`, `delete`, `keep`, `deleting`, `error`, `empty` or `copy`. The last word is `light` or
+  `others`, `settings`, `virtual`, `updates`, `take`, `back`, `delete`, `keep`, `deleting`, `error`, `empty` or `copy`. The last word is `light` or
   `dark`.
 - **The names** are in one place each: the one that people see is in `shell.blood`, and the one of the file in `build.sh`.
 
