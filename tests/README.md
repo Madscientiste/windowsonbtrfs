@@ -283,11 +283,19 @@ with `KEEP=1` to look at the disks. A test makes small disks on top of a base VM
   at random.
 - **`link-list/job`:** makes 600 links, then compares the volume's hidden list of links with a walk
   through all folders. The setup of a new Windows reads that list.
-- **`below-a-file`:** asks for new names below a plain file, such as `plain.txt\x`: create, rename, link, streams, and
-  in a transaction. It also moves folders into themselves. Each must be refused, most of them with
-  the exact error of NTFS, and the files must stay whole. Run it with `tools/lab/vm.sh run VM tests/below-a-file/job`.
+- **`below-a-file/test.sh VM`:** asks for new names below a plain file, such as `plain.txt\x`: create, rename, link,
+  streams, and in a transaction. It also moves folders into themselves. Each must be refused, most of them with
+  the exact error of NTFS, and the files must stay whole. A second btrfs disk starts in a subvolume, so it shows its top
+  folder twice: as `H:\` and as `H:\$Root\top`. Moving the second one into `H:\deep` must fail too, and `btrfs check`
+  must find both disks sound.
 - **`same-name/test.sh VM [SECONDS]`:** four programs create the same file at once. Exactly one may
   succeed each time.
+- **`list-while-deleting/test.sh VM`:** a normal user lists a folder in four threads for a minute. Other threads make, rename and
+  delete junctions, symbolic links, folders and pipes in it. All of them must keep going. Each list must have the 100
+  junctions that stay, with the right kind of link, and `btrfs check` must find no error.
+- **`move-to-subvolume/test.sh VM`:** moves a folder with 21 files, a stream and hard links into another btrfs subvolume, and
+  back. Windows restarts between the steps, so the driver must open each file itself. The files must keep their content,
+  and `btrfs check` must find no error.
 - **`same-hash-names/test.sh VM`:** btrfs keeps the names of a folder that share a hash in one item of the disk index,
   and an item has a fixed limit. The test makes such names until no more fit: new files, folders, subvolumes and
   snapshots, renames, moves, hard links, deletes, a cancelled transaction, and streams. Each name too many must get an

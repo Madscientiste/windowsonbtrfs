@@ -1,0 +1,2 @@
+summary = "A folder with files moves into another subvolume and back, keeps its files, and never freezes Windows"
+layer = "features"

@@ -46,9 +46,9 @@ system/driver/src/disk/send.c	copied-lines=280 lines=3880
 system/driver/src/disk/treefuncs.c	copied-lines=340 lines=2578
 system/driver/src/disk/treelog.c	lines=1489
 system/driver/src/files/create.c	copied-lines=310 lines=5552
-system/driver/src/files/dirctrl.c	copied-lines=35 lines=1451
+system/driver/src/files/dirctrl.c	copied-lines=35 lines=1500
 system/driver/src/files/fastio.c	copied-lines=14 lines=628
-system/driver/src/files/fileinfo.c	copied-lines=602 lines=6135
+system/driver/src/files/fileinfo.c	copied-lines=602 lines=6130
 system/driver/src/files/linux-rules.c	lines=537
 system/driver/src/files/read.c	copied-lines=740 lines=3660
 system/driver/src/files/reparse.c	copied-lines=11 lines=711
@@ -125,6 +125,7 @@ tests/linux-log/linux.sh	shellcheck=1
 tests/linux-permissions/check.sh	shellcheck=2
 tests/linux-permissions/job/run.ps1	powershell=1
 tests/linux-permissions/linux.sh	shellcheck=1
+tests/list-while-deleting/job/run.ps1	powershell=1
 tests/loader-damage/test.sh	shellcheck=2 shfmt=2
 tests/loader-rules/test.sh	shfmt=2
 tests/loader-signatures/build.sh	shellcheck=1

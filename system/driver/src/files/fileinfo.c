@@ -702,8 +702,7 @@ static NTSTATUS add_children_to_move_list(device_extension* Vcb, move_entry* me,
     NTSTATUS Status;
     LIST_ENTRY* le;
 
-    ExAcquireResourceSharedLite(&me->fileref->fcb->nonpaged->dir_children_lock, true);
-
+    // The rename holds all of fileref_lock, so the list can't change. open_fileref_child takes all of dir_children_lock.
     le = me->fileref->fcb->dir_children_index.Flink;
 
     while (le != &me->fileref->fcb->dir_children_index) {
@@ -715,14 +714,12 @@ static NTSTATUS add_children_to_move_list(device_extension* Vcb, move_entry* me,
 
         if (!NT_SUCCESS(Status)) {
             ERR("open_fileref_child returned %08lx\n", Status);
-            ExReleaseResourceLite(&me->fileref->fcb->nonpaged->dir_children_lock);
             return Status;
         }
 
         me2 = ExAllocatePoolWithTag(PagedPool, sizeof(move_entry), ALLOC_TAG);
         if (!me2) {
             ERR("out of memory\n");
-            ExReleaseResourceLite(&me->fileref->fcb->nonpaged->dir_children_lock);
             return STATUS_INSUFFICIENT_RESOURCES;
         }
 
@@ -735,8 +732,6 @@ static NTSTATUS add_children_to_move_list(device_extension* Vcb, move_entry* me,
 
         le = le->Flink;
     }
-
-    ExReleaseResourceLite(&me->fileref->fcb->nonpaged->dir_children_lock);
 
     return STATUS_SUCCESS;
 }
