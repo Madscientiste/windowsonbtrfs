@@ -19,6 +19,13 @@ fn draw_home(a: App, mut v: ui.View<Msg>) {
     if !a.snapshots.loaded { return }
     if a.snapshots.paused { v.spacer("gap", .Fill, .Fixed(16.0)); a.snapshots.draw_paused(look, mut v) }
 
+    if a.updates.waiting() {
+        v.spacer("room", .Fill, .Fixed(16.0))
+        card(mut v, look, "update", "arrow.down.circle", "An update is ready", "Version ${a.updates.all[0].version}") { mut v =>
+            button(mut v, look, "see", "See the update", .Standard, true, false, .Open(.Updates))
+        }
+    }
+
     let shown: u64 = 0
     for i in 0..a.snapshots.all.len() {
         let s = a.snapshots.all[i]

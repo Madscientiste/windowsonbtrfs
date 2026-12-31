@@ -11,7 +11,7 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 VM="${1:?usage: test.sh VM}"
 RUN="${RUN_DIR:-$LAB/runs/$(date +%Y%m%d-%H%M%S)-$VM-manager}"
 mkdir -p "$RUN/job"
-cp "$HERE/job/run.ps1" "$RUN/job/"
+cp "$HERE/job/"*.ps1 "$HERE/../snapshot-attack/job/tool.ps1" "$RUN/job/"
 WOB_VERSION=1.0.0 "$ROOT/apps/setup/build.sh" "$RUN/job/WoB-Manager-Setup.exe"
 objdump -p "$RUN/job/WoB-Manager-Setup.exe" | sed -n 's/^\tDLL Name: //p' >"$RUN/job/libraries.txt"
 
