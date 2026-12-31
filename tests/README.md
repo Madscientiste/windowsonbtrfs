@@ -20,6 +20,9 @@ For a quick try, no test is needed. This runs one line in a throwaway Windows an
 cargo wob try -c 'Get-Volume -DriveLetter C'
 ```
 
+A script can also restart Windows, hibernate it, or cut its power: see "A quick try" on
+[the page of `wob`](../apps/wob/README.md).
+
 Ideas for faster and smaller tests are on [their own page](planned-tools.md).
 
 ## The layers

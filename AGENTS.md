@@ -29,6 +29,7 @@ Each command below replaces a script of your own, and waits for room when it sta
 | give a test more arguments | `tools/wob test NAME -- ARG...`, never its `test.sh` by hand, except where a page says so |
 | show that a driver fix works | `tools/wob prove NAME --ntfs` |
 | run a few lines in a throwaway Windows | `tools/wob try -c 'Get-Volume'` |
+| restart, hibernate or cut the power in it, or be a normal user | `tools/wob try FILE.ps1`, with [its functions](apps/wob/README.md) |
 | start VMs from a script | `tools/lab/place.py ./script.sh`, or `--vms 2` for 2 at once. The script must not call `tools/wob`, which takes a place by itself |
 | check code, texts and authors before a push | `tools/check/push.py` |
 | check the text of a pull request or an issue | `tools/check/push.py --text body.md` |

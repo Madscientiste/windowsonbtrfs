@@ -1,19 +1,27 @@
-use std::{fs, io, path::Path};
+use std::{
+    fs, io,
+    path::Path,
+    thread::{self, sleep},
+    time::Duration,
+};
 
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, bail, ensure};
 use tempfile::TempDir;
 
 use crate::{
-    builds, cli::TryArgs, event::Event, lanes::Lane, project::Project, runner::Script, ui::Ui,
+    builds,
+    cli::TryArgs,
+    event::Event,
+    lanes::Lane,
+    port::{Port, cut_power},
+    project::Project,
+    runner::Script,
+    shared::copy,
+    ui::Ui,
 };
 
-/// Keeps what the script prints, and still fails when the script fails.
-const WRAPPER: &str = r#"param([string]$Out)
-$ErrorActionPreference = 'Stop'
-$file = "$Out\output.txt"
-try { & "$PSScriptRoot\script.ps1" *>&1 | Out-String -Width 160 -Stream | Out-File -Encoding utf8 $file }
-catch { "error: $_" | Out-File -Append -Encoding utf8 $file; throw }
-"#;
+/// A script that never stops asking for one more start would take a place for ever.
+const MOST_STARTS: u32 = 20;
 
 pub fn run(project: &Project, ui: &dyn Ui, args: &TryArgs) -> Result<bool> {
     let script = match (&args.command, &args.file) {
@@ -23,6 +31,10 @@ pub fn run(project: &Project, ui: &dyn Ui, args: &TryArgs) -> Result<bool> {
         }
         (None, None) => unreachable!("clap asks for one of them"),
     };
+
+    if let Some(out) = &args.out {
+        ensure!(!out.exists(), "{} exists already", out.display());
+    }
 
     let (name, _lock) = match args.mine {
         true => builds::mine(project, ui, &args.vm)?,
@@ -38,9 +50,19 @@ pub fn run(project: &Project, ui: &dyn Ui, args: &TryArgs) -> Result<bool> {
     let disk = disk_dir(project)?;
     let job = dir.path().join("job");
     fs::create_dir(&job)?;
-    fs::write(job.join("run.ps1"), WRAPPER)?;
+    let guest = project.root.join("tools/lab/guest");
+    fs::copy(guest.join("try.ps1"), job.join("run.ps1"))?;
+    fs::copy(guest.join("words.ps1"), job.join("words.ps1"))?;
     // Windows PowerShell only reads UTF-8 when the file starts with this mark.
     fs::write(job.join("script.ps1"), format!("\u{feff}{script}"))?;
+    for path in &args.with {
+        let name = path
+            .file_name()
+            .context("--with needs a file or a folder with a name")?;
+        let to = job.join(name);
+        ensure!(!to.exists(), "wob try has a {} of its own", name.display());
+        copy(path, &to)?;
+    }
 
     let run = dir.path().join("run");
     let mut vm = Script::new(
@@ -51,16 +73,75 @@ pub fn run(project: &Project, ui: &dyn Ui, args: &TryArgs) -> Result<bool> {
     vm.env.push(("RUN_DIR", run.to_string_lossy().into_owned()));
     vm.env
         .push(("DISK_DIR", disk.path().to_string_lossy().into_owned()));
+    // The words on the serial port say if the script ended.
+    vm.env.push(("ASLEEP", "1".into()));
     let _lane = Lane::wait(project, ui, 1)?;
-    let finished = vm.run(project, ui)?;
+    let mut start = 1;
+    let finished = loop {
+        match one_start(project, ui, &vm, &run)? {
+            (_, Some(Asked::OneMoreStart)) if start < MOST_STARTS => start += 1,
+            (_, Some(Asked::OneMoreStart)) => {
+                bail!("the script asked for more than {MOST_STARTS} starts")
+            }
+            (ok, Some(Asked::End)) => break ok,
+            (false, None) => break false,
+            (true, None) => bail!("Windows stopped before the script ended"),
+        }
+        vm.task = format!("try, start {start}");
+        vm.args = vec!["again".into(), run.to_string_lossy().into_owned()];
+    };
 
     let out = run.join("out");
-    if let Ok(output) = fs::read_to_string(out.join("output.txt")) {
-        ui.emit(&Event::Result {
-            text: output.trim_start_matches('\u{feff}').trim(),
-        });
+    let output = fs::read_to_string(out.join("output.txt")).unwrap_or_default();
+    ui.emit(&Event::Result {
+        text: output.trim(),
+    });
+    if let Some(folder) = &args.out {
+        copy(&out, folder)?;
     }
-    Ok(finished && !out.join("error.txt").exists())
+    let failed = output.lines().any(|line| line.starts_with("FAIL "));
+    Ok(finished && !failed && !out.join("error.txt").exists())
+}
+
+/// The last thing that the script told the host before the VM stopped.
+enum Asked {
+    OneMoreStart,
+    End,
+}
+
+/// Returns whether the VM stopped without trouble too.
+fn one_start(
+    project: &Project,
+    ui: &dyn Ui,
+    vm: &Script,
+    run: &Path,
+) -> Result<(bool, Option<Asked>)> {
+    // The words of the start before are in it.
+    let _ = fs::remove_file(run.join("serial.log"));
+    let mut port = Port::of(run);
+    let mut asked = None;
+    thread::scope(|scope| {
+        let vm = scope.spawn(|| vm.run(project, ui));
+        loop {
+            let done = vm.is_finished();
+            for line in port.lines()? {
+                match line.trim().strip_prefix("WOB TRY ") {
+                    Some("CUT-POWER") => {
+                        cut_power(project, run)?;
+                        asked = Some(Asked::OneMoreStart);
+                    }
+                    Some("HIBERNATE") => asked = Some(Asked::OneMoreStart),
+                    Some("END") => asked = Some(Asked::End),
+                    _ => {}
+                }
+            }
+            if done {
+                let ok = vm.join().expect("the thread of the VM does not panic")?;
+                return Ok((ok, asked));
+            }
+            sleep(Duration::from_millis(50));
+        }
+    })
 }
 
 /// In memory when that exists: faster, and it spares the disk.

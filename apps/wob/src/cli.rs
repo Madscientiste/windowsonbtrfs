@@ -135,6 +135,12 @@ pub struct TryArgs {
     /// Build the driver and the boot loader from your files, and use a VM with both
     #[arg(long)]
     pub mine: bool,
+    /// A file or folder for the script. It finds it in $PSScriptRoot
+    #[arg(long, value_name = "PATH")]
+    pub with: Vec<PathBuf>,
+    /// Keep what the script writes in $Out. The folder must not exist yet
+    #[arg(long, value_name = "FOLDER")]
+    pub out: Option<PathBuf>,
 }
 
 #[derive(Subcommand)]

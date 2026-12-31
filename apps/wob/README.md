@@ -31,6 +31,24 @@ For a bug that comes at random, `--times 5` runs each test 5 times on each side.
 one of the build. Without such a report, the run is "unclear". So `prove` can't prove a fix for a freeze before the
 desktop.
 
+**A quick try:** `wob try` runs a PowerShell script in a throwaway Windows, as an administrator. This one cuts the power, and
+looks if a file is still there:
+
+```powershell
+if ($Start -eq 1) { Set-Content C:\lab\a.txt hello; Write-VolumeCache C; Cut-Power }
+if ((Get-Content C:\lab\a.txt) -eq 'hello') { Pass 'the file is there' } else { Fail 'the file is gone' }
+```
+
+- **`Restart` and `Cut-Power`:** the script then runs again from its first line, and `$Start` is one higher.
+- **`Hibernate`:** Windows sleeps, starts again, and goes on with the next line. When it refuses to wake up, the script runs
+  again from its first line.
+- **`As-User { ... }`:** runs the block as a normal user, and returns what it prints. The block doesn't see other variables.
+- **`Pass`, `Fail`, `Note` and `Must`:** the same as in [a test of one file](../../tests/README.md#one-file-for-a-test). After
+  one `Fail`, the try has failed.
+- **Files:** `--with PATH` puts a file or a folder in `$PSScriptRoot`. `--out FOLDER` keeps what the script writes in `$Out`.
+
+A try that is worth keeping becomes a test in `tests/`.
+
 **When a test fails:** it runs a second time, to show whether it always fails. A test that only passes at the second try
 is told as such, and it still counts as a failure. `--once` leaves the second try out.
 
@@ -75,5 +93,6 @@ output is plain text.
 - **`shared.rs`, `timeline.rs`:** tests that share a Windows, and everything they said, with one clock.
 - **`host/`:** what a computer needs, with one file per operating system.
 - **`project.rs`:** finds the repository, its tests and its VMs.
+- **`port.rs`:** hears what Windows says over its serial port, and cuts the power of a VM.
 
 The scripts do the real work, and they also run without `wob`.
