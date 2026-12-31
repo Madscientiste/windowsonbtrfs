@@ -1,4 +1,5 @@
 #pragma once
 
+#define LOADER_VERSION "@LOADER_VERSION@"
 #define PROJECT_VER "@PROJECT_VERSION@"
 #define PROJECT_VERW  L"@PROJECT_VERSION@"

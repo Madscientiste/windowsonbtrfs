@@ -1,0 +1,16 @@
+time: 2026-12-30 22:54:46
+loader: 47a0ab6 2026-12-30
+secure boot: off
+   0.00 s  preparing the screen
+   0.09 s  loading the btrfs reader
+   0.24 s  looking for disks
+   0.25 s  reading the menu
+   0.25 s  waiting for a choice
+choice: Windows
+options: TESTSIGNING
+   3.29 s  opening the disk of Windows
+   3.29 s  looking for a hibernated session
+started by: own
+   3.29 s  loading files
+   4.87 s  linking files
+   7.84 s  still busy with: linking file 20, CI.dll, to ntoskrnl.exe
