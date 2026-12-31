@@ -51,9 +51,10 @@ if (-not (Test-Path $phase)) {
     Say "ENABLE $(Share on $uuids[0])"
     # Shared once, and then the Linux half went away. A drive that is gone can be turned off too.
     foreach ($uuid in $uuids[1], '01234567-89ab-cdef-0123-456789abcdef') {
-        New-Item -Force "HKLM:\SYSTEM\CurrentControlSet\Services\btrfs\$uuid" | Set-ItemProperty -Name Readonly -Value 0 -Type DWord
+        $key = "HKLM:\SYSTEM\CurrentControlSet\Services\btrfs\$uuid"
+        New-Item -Force $key | New-ItemProperty -Name Readonly -Value 0 -PropertyType DWord | Out-Null
         Share off $uuid | Out-Null
-        Say "LOST $((Get-ItemProperty "HKLM:\SYSTEM\CurrentControlSet\Services\btrfs\$uuid").Readonly)"
+        Say "LOST $((Get-ItemProperty $key).Readonly)"
     }
     # Fast Startup would turn a normal shutdown into a hibernation too.
     reg add 'HKLM\SYSTEM\CurrentControlSet\Control\Session Manager\Power' /v HiberbootEnabled /t REG_DWORD /d 0 /f | Out-Null

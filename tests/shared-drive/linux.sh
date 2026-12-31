@@ -39,7 +39,7 @@ seed)
     mount -o nodatacow $DEV $M || exit 1
     mkdir -p $M/work/linux $M/music $M/check
     # As tools/shared-drive-setup.sh leaves it.
-    echo "Linux closes the drive $(blkid $DEV | sed 's/.* UUID="\([^"]*\)".*/\1/') before it hibernates." >$M/.shared-with-windows
+    echo "Linux closes the drive $(btrfs filesystem show $DEV | sed -n 's/.*uuid: //p') before it hibernates." >$M/.shared-with-windows
     dd if=/dev/urandom of=$M/work/linux/nocow.bin bs=1M count=8 2>/dev/null
     umount $M
     mount $DEV $M || exit 1
