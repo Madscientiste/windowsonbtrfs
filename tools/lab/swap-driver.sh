@@ -19,6 +19,7 @@ qemu-img create -q -f qcow2 -b "$READY/disk.qcow2" -F qcow2 "$NEW/disk.qcow2"
 cp -r "$READY"/{vars.fd,tpm,freeldr.ini,os.txt} "$NEW/"
 [ ! -e "$READY/secure-boot" ] || cp "$READY/secure-boot" "$NEW/"
 echo "$BUILD" >"$NEW/build"
+echo "$LOADER_DIR" >"$NEW/loader-dir"
 
 cat >"$TMP/linux.sh" <<'I'
 set -e

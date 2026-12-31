@@ -13,7 +13,8 @@ mod results;
 
 #[path = "stand_in/disk.rs"]
 mod disk;
-
+#[path = "stand_in/one_windows.rs"]
+mod one_windows;
 #[path = "stand_in/side_by_side.rs"]
 mod side_by_side;
 
@@ -77,7 +78,7 @@ struct Repository(tempfile::TempDir);
 impl Repository {
     fn new() -> Self {
         let new = Self(tempfile::tempdir().unwrap());
-        for (path, text) in SCRIPTS {
+        for (path, text) in SCRIPTS.iter().chain(one_windows::SCRIPTS) {
             new.write(path, &format!("#!/usr/bin/env bash\nset -e\n{text}\n"));
             let mode = fs::Permissions::from_mode(0o755);
             fs::set_permissions(new.path().join(path), mode).unwrap();

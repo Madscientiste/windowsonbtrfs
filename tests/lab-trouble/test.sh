@@ -143,4 +143,33 @@ answer "$TMP/shot" io-error
 expect 1 "No space left on device" vm.sh shot "$TMP/shot" "$TMP/shot.png"
 expect 1 "no screenshot" vm.sh shot "$TMP/full" "$TMP/shot.png" # that VM is gone
 ! grep -q "the lab itself failed" "$TMP/log" || fail "a VM that had stopped was called trouble"
+
+# A cut test of the driver's log, where the cut leaves a log or not. Windows is a stand-in here.
+cuts="$TMP/cuts"
+mkdir -p "$cuts/tests" "$cuts/tools/lab"
+cp -R "$HERE/../safe-write-cut" "$cuts/tests/"
+cp "$HERE/../../tools/lab/env.sh" "$cuts/tools/lab/"
+# shellcheck disable=SC2016  # env.sh runs this code later
+echo 'sleep() { command sleep 0.05; }; python3() { touch "$RUN/vm/quit"; }' >>"$cuts/tools/lab/env.sh"
+touch "$LAB/vms/base/freeldr.ini"
+cat >"$cuts/tools/lab/vm.sh" <<'SH'
+#!/usr/bin/env bash
+dir="${RUN_DIR:-$2}"
+[ "$1" = run ] || dir="$2"
+mkdir -p "$dir" && touch "$dir/disk.qcow2" && rm -f "$dir/quit"
+printf '%s\n' CHECK-DONE 'START a 1' 'START b 1' 'START c 1' end >"$dir/serial.log"
+[ "$1" = again ] || until [ -e "$dir/quit" ]; do sleep 0.05; done
+SH
+printf '#!/usr/bin/env bash\necho LOG-REPLAYED\n' >"$cuts/tools/lab/linux-vm.sh"
+# shellcheck disable=SC2016  # the stand-ins read this code later
+{
+    printf '#!/usr/bin/env bash\necho "log_root $LOG_ROOT"\n' >"$cuts/tools/lab/check-disk.sh"
+    printf '#!/usr/bin/env bash\ntouch "${@: -1}"\n' >"$TMP/makers/qemu-img"
+    printf '#!/usr/bin/env bash\n[ "$4" != - ] || cat >/dev/null\n' >"$TMP/makers/mcopy"
+}
+chmod +x "$cuts/tools/lab/"*.sh "$TMP/makers/"*
+cut_once() { LOG_ROOT="$1" RUN_DIR="$TMP/cut-$1" PATH="$TMP/makers:$PATH" bash "$cuts/tests/safe-write-cut/test.sh" base 1 >"$TMP/log" 2>&1; }
+cut_once 4096 || fail "a cut that left a log did not pass: $(cat "$TMP/log")"
+! cut_once 0 || fail "a cut test passed without a log on the disk"
+grep -q "proves nothing" "$TMP/log" || fail "it did not say why: $(cat "$TMP/log")"
 echo "PASS: every dead program is told"
