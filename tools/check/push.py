@@ -25,11 +25,12 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 MOST_LINES = 700
 WORDS = Path(os.environ.get("WOB_PRIVATE") or Path.home() / ".config/wob/private-words")
-AI = r"claude|anthropic|codex|openai|chatgpt|gpt-\d|gemini|copilot|cursor(agent)?\b"
+# Claude is a first name too, such as in Jean-Claude.
+AI = r"(?<![\w.-])(?<!jean )claude|anthropic|codex|openai|chatgpt|gpt-\d|gemini|copilot|cursor(agent)?\b"
 AI_AUTHOR = re.compile(rf"^\s*co-authored-by:.*({AI})|generated (with|by) .{{0,3}}({AI})", re.I)
 # A home folder, and addresses that only work inside somebody's own network.
-HOME = r"/home/[\w.-]+"
-ADDRESS = r"(?<![\w.])(?:10|192\.168|172\.(?:1[6-9]|2\d|3[01])|100\.(?:6[4-9]|[7-9]\d|1[01]\d|12[0-7]))(?:\.\d{1,3}){2,3}(?![\w.]*\w)"
+HOME = r"(?:(?<![\w.-])/(?:home|Users)/|\b[A-Za-z]:\\+Users\\+)(?!(?:Public|Default|Shared)\b)[\w-]+(?:\.[\w-]+)*"
+ADDRESS = r"(?<![\w.])(?:10\.\d{1,3}|192\.168|172\.(?:1[6-9]|2\d|3[01])|100\.(?:6[4-9]|[7-9]\d|1[01]\d|12[0-7]))(?:\.\d{1,3}){2}(?!\.?\w)"
 # Code from other projects stays as it is.
 COPIED = re.compile(r"system/[^/]+/libs/")
 
@@ -69,12 +70,16 @@ class Private:
                 self.rules.append((name, re.compile(rf"(?<!\w){re.escape(word)}(?!\w)", re.I)))
         self.words = []
         self.has_list = WORDS.is_file()
-        for number, line in enumerate(WORDS.read_text().splitlines() if self.has_list else (), 1):
+        try:
+            lines = WORDS.read_text(encoding="utf-8").splitlines() if self.has_list else []
+        except UnicodeDecodeError:
+            raise CannotCheck("your list of private words is not UTF-8") from None
+        for number, line in enumerate(lines, 1):
             if line.strip() and not line.startswith("#"):
                 try:
                     self.words.append((f"line {number} of your list of private words", re.compile(line.strip(), re.I)))
-                except re.error as error:
-                    raise CannotCheck(f"line {number} of {WORDS.name} is no regular expression: {error}") from None
+                except re.error:
+                    raise CannotCheck(f"line {number} of your list of private words is no regular expression") from None
 
     def is_public(self, text):
         """Such as an example that the project already uses, or a computer with the name "server"."""
@@ -85,6 +90,26 @@ class Private:
     def find(self, text):
         found = [name for name, rule in self.words if rule.search(text)]
         return found + [name for name, rule in self.rules if any(not self.is_public(m[0]) for m in rule.finditer(text))]
+
+    def hide(self, text):
+        """The text as it can be shown."""
+        return "\n".join("(a line with private text)" if self.find(line) else line for line in text.splitlines())
+
+    def name(self, file):
+        return "(a file with a private name)" if self.find(file) else file
+
+
+def paths(commit, *how):
+    """The files that a commit changes. For a merge, only those that neither side had."""
+    return [path for path in git("show", "--format=", "--name-only", "--cc", "-z", *how, commit).decode(errors="replace").split("\0") if path]
+
+
+def binaries(commit):
+    changed = set(paths(commit, "--no-renames", "--diff-filter=d"))
+    sizes = git("show", "--format=", "--numstat", "--no-renames", "-m", "--first-parent", "-z", commit).decode(errors="replace")
+    for entry in sizes.split("\0"):
+        if entry.startswith("-\t") and (file := entry.split("\t", 2)[2]) in changed:
+            yield file, git("show", f"{commit}:{file}")
 
 
 def added(commit):
@@ -126,15 +151,15 @@ def check_texts(base, head, private):
             yield from (f"commit {short}, line {number} of its message: {what}" for what in in_line(line, private))
         for file, number, line in added(commit):
             for what in private.find(line):
-                yield f"{file}:{number}: {what} (commit {short})"
+                yield f"{private.name(file)}:{number}: {what} (commit {short})"
             if not line.isascii() and not COPIED.match(file) and ascii_before.setdefault(file, is_ascii(base, file)):
-                yield f"{file}:{number}: a character outside plain ASCII (commit {short})"
-    for line in lines_of("diff", "--numstat", "--no-renames", f"{base}...{head}"):
-        plus, _, file = line.split("\t", 2)
-        if plus == "-" and (data := ask("show", f"{head}:{file}").stdout):
+                yield f"{private.name(file)}:{number}: a character outside plain ASCII (commit {short})"
+        for file in paths(commit, "--no-renames", "--diff-filter=A"):
+            yield from (f"the name of a file: {what} (commit {short})" for what in private.find(file))
+        for file, data in binaries(commit):
             # Windows' programs keep two bytes per character.
             text = data.replace(b"\0", b"").decode("latin-1")
-            yield from (f"{file}: {what}" for what in private.find(text) if "address of a" not in what)
+            yield from (f"{private.name(file)}: {what} (commit {short})" for what in private.find(text) if "address of a" not in what)
 
 
 def in_line(line, private):
@@ -176,7 +201,10 @@ def check_push(head, base):
     with ThreadPoolExecutor() as pool:
         code = pool.submit(check_code, head)
         texts = pool.submit(lambda: list(dict.fromkeys(check_texts(base, head, private))))
-        problems = texts.result() + code.result()
+        try:
+            problems = texts.result() + code.result()
+        except CannotCheck as error:
+            raise CannotCheck(private.hide(str(error))) from None
     numbers = [line.split("\t")[:2] for line in lines_of("diff", "--numstat", f"{base}...{head}")]
     size = sum(int(number) for pair in numbers for number in pair if number != "-")
     if size > MOST_LINES:
@@ -188,7 +216,7 @@ def check_push(head, base):
 
 def tell(problems, private, good):
     for problem in problems:
-        print(problem)
+        print(private.hide(problem))
     if any("private" in problem or "your" in problem or "home folder" in problem for problem in problems):
         print("A push can't be taken back, so remove private text from each commit that holds it, not only from the last one.")
         print("An example can use a value that the project already has, such as /home/me or 192.168.1.20.")
@@ -205,7 +233,7 @@ def check_files(files):
         except OSError as error:
             raise CannotCheck(f"can't read {file}: {error.strerror}") from None
         for number, line in enumerate(text.splitlines(), 1):
-            problems += [f"{Path(file).name}:{number}: {what}" for what in in_line(line, private)]
+            problems += [f"{private.name(Path(file).name)}:{number}: {what}" for what in in_line(line, private)]
     tell(problems, private, f"{len(files)} texts")
     return bool(problems)
 
@@ -214,6 +242,8 @@ def pushed():
     """What git gives the hook: the name and the commit here, then the name and the commit there."""
     for line in sys.stdin:
         name, commit, there, _ = line.split()
+        if there.startswith("refs/tags/") and commit.strip("0"):
+            print("note: this pushes a tag too, and nothing checks it. Only a release makes one.")
         if there.startswith("refs/heads/") and commit.strip("0"):
             yield commit, base_of(there.removeprefix("refs/heads/"))
 

@@ -29,8 +29,8 @@ cp -P "$HERE"/../../.githooks/* .githooks/
 cat >tools/check/check.sh <<'SH'
 #!/bin/sh
 echo "$@" >>"$CHECKED"
-[ ! -e "$BROKEN" ] || { echo "error: no Docker"; exit 1; }
-! git show "$2:code.c" 2>/dev/null | grep -q bad || { echo "code.c: lines is 501"; echo "FAIL: 1 counts are too high."; exit 1; }
+[ ! -e "$BROKEN" ] || { echo "error: no Docker"; echo "for the bluewhale"; exit 1; }
+! git show "$2:code.c" 2>/dev/null | grep -q bad || { echo "code.c: lines is 501"; echo "    the bluewhale: too long"; echo "FAIL: 1 counts are too high."; exit 1; }
 SH
 chmod +x tools/check/check.sh
 export CHECKED="$TMP/checked" BROKEN="$TMP/broken"
@@ -57,7 +57,7 @@ add() { # add FILE TEXT [MESSAGE]
 }
 
 echo "== a good change"
-add new.md "hello from /home/me and 192.168.1.20"
+add new.md "hello from /home/me. And 192.168.1.20, version 10.2.1 and 10.0.3, C:\\\\Users\\\\Public, api/Users/list"
 add accent.md "another \303\251 in a file that had one"
 push 0
 says '^PASS: 2 commits, 2 changed lines'
@@ -69,6 +69,9 @@ echo gone >secret.md && git commit -q -a -m "fix: remove it"
 # In two halves, because this file is pushed too.
 add home.md "see /home/""realname/notes"
 add net.md "at 10.20"".30.40"
+add windows.md "C:\\\\Users\\\\""realname"
+add mac.md "/Users/""realname"
+add mail.md "to ada@""example.com"
 add user.md "ask realuser"
 add x.md x "fix: a thing
 
@@ -79,13 +82,39 @@ says '^secret.md:2: line 3 of your list of private words \(commit '
 says '^home.md:1: a home folder'
 says '^net.md:1: an address of a private network'
 says '^user.md:1: your user name'
+says '^windows.md:1: a home folder'
+says '^mac.md:1: a home folder'
+says '^mail.md:1: your e-mail address'
 says '^commit .*, line 3 of its message: line 3 of your list'
 says '^tool.exe: line 3 of your list'
-says '^FAIL: 6 problems'
+says '^FAIL: 9 problems'
 silent 'blue-?whale'
 silent 'realname'
 silent '10\.20'
 silent 'realuser'
+
+echo "== the name of this computer"
+again
+computer="$(python3 -c 'import socket; print(socket.gethostname().split(".")[0])')"
+if [ "${#computer}" -gt 3 ]; then
+    add host.md "on $computer"
+    push 1
+    says '^host.md:1: the name of this computer'
+fi
+
+echo "== a program that is gone again, the name of a file, and an author"
+again
+printf 'MZ\0b\0l\0u\0e\0w\0h\0a\0l\0e\0' >tool.exe && git add tool.exe && git commit -q -m "feat: a program"
+printf 'MZ\0' >tool.exe && git add tool.exe && git commit -q -m "fix: another one"
+git mv example.md bluewhale.md && git commit -q -m "docs: a better name"
+printf 'x\n\303\251\n/home/%s\n' realname >>bluewhale.md && git add bluewhale.md
+GIT_AUTHOR_NAME="Blue-Whale" git commit -q -m "docs: more"
+push 1
+says '^tool.exe: line 3 of your list'
+says '^the name of a file: line 3 of your list'
+says '^commit .*: its author holds line 3 of your list'
+says '^\(a file with a private name\):4: a home folder'
+silent 'blue-?whale'
 
 echo "== a merge"
 again
@@ -93,10 +122,11 @@ git switch -q -c side && add side.md side && git switch -q dev && add main.md ma
 git merge -q --no-commit side && echo "the blue whale, bluewhale" >>side.md && git add side.md && git commit -q -m "merge side"
 push 1
 says '^side.md:2: line 3 of your list'
+says '^FAIL: 1 problems'
 again
-git switch -q -c next && add old.md bluewhale && git update-ref refs/remotes/origin/next HEAD && git switch -q dev
+git switch -q -c next && printf 'MZ\0bluewhale' >bluewhale.exe && git add bluewhale.exe && add old.md bluewhale && git update-ref refs/remotes/origin/next HEAD && git switch -q dev
 add main.md main && git merge -q --no-edit next
-push 0 origin/next # its line was public before
+push 0 origin/next # its line and its program were public before
 
 echo "== an AI as an author, and other characters"
 again
@@ -111,24 +141,34 @@ says ', line 3 of its message: an AI as an author'
 says '^c.md:1: a character outside plain ASCII'
 says 'an AI is its author'
 again
-add a.md "Claude Opus may write code here" "docs: name Claude Opus"
+GIT_AUTHOR_NAME="Jean-Claude" GIT_COMMITTER_EMAIL="jean.claude@example.org" add a.md \
+    "Claude Opus may write code here" "docs: name Claude Opus
+
+Co-Authored-By: Marie-Claude <marie@example.org>"
 push 0
 
 echo "== bad code, and checks that can't run"
 add code.c bad
 push 1
 says '^code.c: lines is 501'
+says '^\(a line with private text\)'
+silent bluewhale
 touch "$BROKEN"
 push 2
 says 'no Docker'
 says 'nobody knows if this is fine'
+silent bluewhale
 rm "$BROKEN"
 again
 push 2 origin/nowhere
 says 'there is no branch origin/nowhere'
-echo '(' >"$TMP/bad-words"
+echo '(bluewhale' >"$TMP/bad-words"
 WOB_PRIVATE="$TMP/bad-words" push 2
-says 'line 1 of bad-words is no regular expression'
+says 'line 1 of your list of private words is no regular expression'
+silent bluewhale
+printf 'bl\374whale\n' >"$TMP/bad-words"
+WOB_PRIVATE="$TMP/bad-words" push 2
+says 'not UTF-8'
 WOB_PRIVATE="$TMP/none" push 0
 says 'you have no list of private words'
 
@@ -160,4 +200,7 @@ says '^secret.md:1: line 3 of your list'
 [ "$(wc -l <"$TMP/own-hook")" = 2 ] || fail "the person's own hook did not hear what is pushed"
 git push -q origin dev:good >"$TMP/said" 2>&1 || fail "it refused a good branch"
 git push -q origin --delete good >"$TMP/said" 2>&1 || fail "it refused to delete a branch"
+git tag v1
+git push origin v1 >"$TMP/said" 2>&1 || fail "it refused a tag"
+says 'this pushes a tag too, and nothing checks it'
 echo "PASS: what a push makes public is checked first"
