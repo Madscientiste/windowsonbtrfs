@@ -2663,7 +2663,7 @@ static NTSTATUS set_rename_information(device_extension* Vcb, PIRP Irp, PFILE_OB
 
     // A folder inside itself would be a loop. Every move holds fileref_lock, so the folders above can't change here.
     for (file_ref* up = related; up; up = up->parent) {
-        if (up == fileref) {
+        if (up->fcb == fileref->fcb) {
             Status = STATUS_INVALID_PARAMETER;
             goto end;
         }
