@@ -1,4 +1,23 @@
+# Measures the disk of this folder in about a minute, and saves the numbers beside this file for compare.ps1.
+# Usage: powershell -ExecutionPolicy Bypass -File real-computer.ps1
 $ErrorActionPreference='Stop'
+Add-Type -AssemblyName System.Windows.Forms
+$windows=Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion'
+$system=[IO.DriveInfo]::new($PSScriptRoot.Substring(0,1)).DriveFormat
+if($system -eq 'Btrfs'){
+ $app=Get-ItemProperty HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\WindowsOnBtrfsManager -ErrorAction SilentlyContinue
+ $system="btrfs $(if($app){$app.DisplayVersion}else{'without a version'})"
+}
+# Nothing here may say whose computer it is: people put this file in public places.
+$report=[ordered]@{
+ system=$system
+ date=(Get-Date).ToString('yyyy-MM-dd HH:mm',[Globalization.CultureInfo]::InvariantCulture)
+ plugged_in=[Windows.Forms.SystemInformation]::PowerStatus.PowerLineStatus -ne 'Offline'
+ memory_integrity=(Get-CimInstance -Namespace root\Microsoft\Windows\DeviceGuard Win32_DeviceGuard).SecurityServicesRunning -contains 2
+ windows="$($windows.CurrentBuild).$($windows.UBR)"
+ results=[ordered]@{}
+}
+$results=$report.results
 $root=Join-Path $PSScriptRoot 'speedtest_tmp'
 New-Item -ItemType Directory $root | Out-Null
 function Med($v){ $s=@($v|Sort-Object); $n=$s.Count; if($n%2){$s[($n-1)/2]}else{($s[$n/2-1]+$s[$n/2])/2} }
@@ -21,6 +40,12 @@ foreach($i in 1..3){
  $r+=[pscustomobject]@{round=$i;create_fps=[int]$create;list_ms=[math]::Round($list,1);read_fps=[int]$read;delete_fps=[int]$del;write_MBs=[int]$wr;write_before_flush_s=[math]::Round($noflush,2);read_MBs=[int]$rd}
 }
 $r|Format-Table -AutoSize
+$results['create files (per s)']=Med $r.create_fps
+$results['list files (ms)']=Med $r.list_ms
+$results['read files (per s)']=Med $r.read_fps
+$results['delete files (per s)']=Med $r.delete_fps
+$results['write 512 MB (MB/s)']=Med $r.write_MBs
+$results['read 512 MB (MB/s)']=Med $r.read_MBs
 "MEDIANS create $(Med $r.create_fps)/s list $(Med $r.list_ms) ms read $(Med $r.read_fps)/s delete $(Med $r.delete_fps)/s write512 $(Med $r.write_MBs) MB/s read512 $(Med $r.read_MBs) MB/s"
 # Each small write waits until the disk has it.
 $safe=foreach($i in 1..3){
@@ -30,8 +55,13 @@ $safe=foreach($i in 1..3){
  while($w.Elapsed.TotalSeconds -lt 4){ $fs.Position=4096*$at.Next(16384); $fs.Write($buf4,0,4096); $fs.Flush($true); $n++ }
  $fs.Dispose(); [int]($n/$w.Elapsed.TotalSeconds)
 }
+$results['safe 4 KB writes (per s)']=Med $safe
 "safe 4 KB writes median $(Med $safe)/s all: $($safe -join ' ')"
 foreach($t in @(@('cmd.exe','/c exit'),@('powershell.exe','-NoProfile -Command exit'))){
  $v=foreach($i in 1..10){ $si=New-Object Diagnostics.ProcessStartInfo $t[0],$t[1]; $si.UseShellExecute=$false; $si.CreateNoWindow=$true; $w=[Diagnostics.Stopwatch]::StartNew(); $p=[Diagnostics.Process]::Start($si); $p.WaitForExit(); $w.Elapsed.TotalMilliseconds }
+ $results["start $($t[0]) (ms)"]=[math]::Round((Med $v),1)
  "$($t[0]) median $([math]::Round((Med $v),1)) ms all: $(($v|ForEach-Object{[math]::Round($_)}) -join ' ')" }
 } finally { [IO.Directory]::Delete($root,$true); "leftover: $(Test-Path $root)" }
+$file=Join-Path $PSScriptRoot "speed $((Get-Date).ToString('yyyy-MM-dd HH.mm.ss',[Globalization.CultureInfo]::InvariantCulture)).json"
+$report|ConvertTo-Json|Set-Content $file -Encoding UTF8
+"saved: $file"
