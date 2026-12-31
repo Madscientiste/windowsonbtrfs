@@ -29,8 +29,8 @@ The [usage guide](docs/guide.md#install) shows how to install Windows on btrfs i
 1. Make a branch from `dev`. Keep it to one subject. `main` only holds [what is released](#releases).
 2. Write simple code. Follow [the rule for comments](#comments).
 3. Add a test that fails without your fix. The [test page](tests/README.md) shows how a test is made.
-4. `tools/wob` is the one command to build and test. It needs [Rust](https://rustup.rs) or Docker. Run the tests that
-   need no virtual machine, then the ones for the part you changed. The
+4. `tools/wob` is the one command to build and test. It needs [Rust](https://rustup.rs) 1.95 or newer, or Docker. Run the
+   tests that need no virtual machine, then the ones for the part you changed. The
    [test page](tests/README.md#how-much-testing-is-enough) says which ones to run before a merge.
 
    ```sh
