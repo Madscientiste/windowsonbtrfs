@@ -25,7 +25,7 @@ Other screenshots, from my laptop:
 
 | Drive `C:` on btrfs | Windows Update | Windows Security |
 | :---: | :---: | :---: |
-| <img src="docs/images/laptop-desktop.png" width="400" alt="The properties of drive C: say that its file system is Btrfs, while Intel's Wi-Fi driver installs"> | <img src="docs/images/laptop-updates.png" width="400" alt="The update history says that the update of December 2026 was installed, and lists 50 driver updates"> | <img src="docs/images/laptop-security.png" width="400" alt="The page Device security, with a green check for core isolation and for the security processor"> |
+| <img src="docs/images/laptop-desktop.png" width="400" alt="The properties of drive C: say that its file system is Btrfs, while Intel's Wi-Fi driver installs"> | <img src="docs/images/laptop-updates.png" width="400" alt="The update history says that the update of December 2026 was installed, and counts 50 driver updates"> | <img src="docs/images/laptop-security.png" width="400" alt="The page Device security, with a green check for core isolation and for the security processor"> |
 | Windows names the file system, while Intel's Wi-Fi driver installs | The update of December 2026 and 50 driver updates | Core isolation and the security chip (TPM) have a green check |
 
 ## Why I made this
@@ -64,7 +64,7 @@ apps packaged like it.
 
 | State | What |
 | --- | --- |
-| **Works on my laptop** | My everyday apps, Windows Update, installing from a USB stick beside Linux and another Windows, starting from btrfs, Secure Boot with my own keys, reading my Linux disks |
+| **Works on my laptop** | My everyday apps, Windows Update, installing from a USB stick beside Linux and another Windows, starting from btrfs, Secure Boot with my own keys (but Windows doesn't see that it is on), reading my Linux disks |
 | **Works in virtual machines** | Snapshots in the boot menu, WSL 2 and Docker Desktop, hibernation, resizing `C:`, one drive that Windows and Linux both write |
 | **Doesn't work yet** | Crash dumps, installing over an old Windows, Windows' own recovery screen, Windows Terminal on my laptop. I skip BitLocker and OneDrive for now |
 | **Known bugs** | A few rare cases can lose new files, crash Windows, or make `C:` read-only until a restart. [Here they are](docs/roadmap.md#what-doesnt-work-yet) |
@@ -76,14 +76,14 @@ The same Windows on NTFS and on btrfs. These numbers are a rough guide, and I'll
 
 | Test | NTFS | btrfs | On btrfs |
 | --- | --- | --- | --- |
-| Copy the `Fonts` folder to the same drive | 1.7 s | 0.2 s | **7 times faster** |
+| Copy the `Fonts` folder to the same drive | 1.66 s | 0.23 s | **7 times faster** |
 | List `System32` | 0.6 s | 0.3 s | **2 times faster** |
 | Delete 10,000 small files | 0.8 s | 0.6 s | **1.3 times faster** |
 | Power on to desktop | 32.9 s | 38.0 s | 1.2 times slower |
 | Write a big file | 1978 MB/s | 763 MB/s | 2.6 times slower |
 | Create 10,000 small files | 3.2 s | 25.7 s | 8 times slower |
 | Small safe writes, one at a time | 9,752 per s | 957 per s | 10 times slower |
-| Read 10,000 small files | 0.4 s | 5.5 s | 13 times slower |
+| Read 10,000 small files | 0.43 s | 5.5 s | 13 times slower |
 
 - **Safe write:** the program waits until the disk really has the data.
 - **Better than before:** the driver used to save its whole index, the map of all files, after each safe write. Now it
