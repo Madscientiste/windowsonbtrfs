@@ -153,3 +153,26 @@ fn ctrl_c_does_not_hide_a_failure_on_tty() {
         "Ctrl+C turned failure into SKIP: {text:?}"
     );
 }
+
+#[test]
+fn help_for_a_program_that_reads_no_more_is_no_crash() {
+    let (reader, writer) = std::io::pipe().unwrap();
+    drop(reader);
+    let mut wob = Command::new(env!("CARGO_BIN_EXE_wob"));
+    let done = wob.arg("--help").stdout(writer).output().unwrap();
+    let error = String::from_utf8_lossy(&done.stderr);
+    assert_eq!((done.status.code(), &*error), (Some(0), ""));
+}
+
+#[test]
+fn a_word_that_is_not_utf_8_is_refused() {
+    let word = std::os::unix::ffi::OsStrExt::from_bytes(b"\xff");
+    for args in [&["test".as_ref(), word][..], &[word]] {
+        let args: &[&std::ffi::OsStr] = args;
+        let mut wob = Command::new(env!("CARGO_BIN_EXE_wob"));
+        let done = wob.args(args).output().unwrap();
+        let error = String::from_utf8_lossy(&done.stderr);
+        assert_eq!(done.status.code(), Some(2), "{error}");
+        assert!(error.starts_with("error: "), "{error}");
+    }
+}
