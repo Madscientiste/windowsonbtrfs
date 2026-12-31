@@ -38,7 +38,7 @@ are Windows 11 on the same NVMe SSD of 1 TB. The laptop was plugged in, and Wind
 | Delete them | 9,006 and 11,170 per s | 33,731 and 33,447 per s |
 | Write a file of 512 MB, until it is on the disk | 1,535 and 1,687 MB/s | 806 and 821 MB/s |
 | Read it back | 4,959 and 5,329 MB/s | 1,333 and 1,342 MB/s |
-| Safe 4 KB writes, one at a time | 455 and 452 per s | not measured yet |
+| Safe 4 KB writes, one at a time | 455 and 452 per s | 212 and 215 per s |
 | Start `cmd` | 23 and 19 ms | 16 and 16 ms |
 | Start PowerShell | 670 and 560 ms | 175 and 158 ms |
 
