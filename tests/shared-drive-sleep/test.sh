@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# A real Arch, with its systemd and udisks, hibernates with tools/shared-drive-sleep.sh installed. Another system writes
+# A real Arch, with its systemd and udisks, hibernates after tools/shared-drive-setup.sh. Another system writes
 # to the shared drive, then Arch wakes up. tests/README.md lists the cases.
 # Usage: tests/shared-drive-sleep/test.sh [CASE]...
 #        WINDOWS=VM tests/shared-drive-sleep/test.sh idle-fstab   (a Windows with our driver makes the change)
@@ -28,7 +28,7 @@ if [ ! -f "$IMAGE/arch.raw" ]; then
     docker run --rm --cpus 2 -v "$IMAGE:/out" -v "$HERE/image.sh:/image.sh:ro" \
         archlinux@sha256:2ae190ae22928877ca9c8c3b6f4843db3462597fea2c376958402e05715f731c /image.sh "$(id -u):$(id -g)"
 fi
-tar -cf "$TMP/job.tar" -C "$HERE/guest" . -C "$ROOT/tools" shared-drive-sleep.sh -C "$TMP" loop.ko.zst usb-storage.ko.zst
+tar -cf "$TMP/job.tar" -C "$HERE/guest" . -C "$ROOT/tools" shared-drive-setup.sh shared-drive-sleep.sh -C "$TMP" loop.ko.zst usb-storage.ko.zst
 
 boot() { # boot CASE KERNEL-ARGUMENTS [DISK-OPTION]
     local drive=",discard=unmap" root="" usb=()
@@ -110,10 +110,13 @@ journal() { grep -aq "^JOURNAL .*$2" "$RUN/$1.log" || echo "FAIL: the journal of
 for case in "${CASES[@]}"; do
     run_case "$case"
     if [ "$case" = refuse ]; then
-        want refuse 'REFUSES usb' 'REFUSES several' 'REFUSES second' 'REFUSES other-remove' 'REFUSES old-kernel'
+        want refuse 'REFUSES usb' 'REFUSES several' 'REFUSES no-partition' 'REFUSES linux-system' 'REFUSES read-only' 'REFUSES no-unit' \
+            'MARK gone after a failure' 'LIST takes no wrong number' 'LIST installed the drive' 'REFUSES second' 'MARK stays without a yes' 'PROTECTION stays with the file' \
+            'REFUSES old-kernel'
         continue
     fi
-    want "$case" 'CHECK clean' 'BYSTANDER runs' 'REMOVE clean'
+    want "$case" 'CHECK clean' 'MARK written' 'BYSTANDER runs'
+    [ "$case" = busy-missing ] || want "$case" 'REMOVE clean'
     [[ "$case" = absent || "$case" = busy-missing ]] || want "$case" 'DRIVE writable' 'TRIMS allowed again' 'LINUX-FILES right' 'NEW-WRITE ok'
     case "$case" in idle* | busy-changed | busy-session | busy-outside | busy-container | busy-trim | busy-hookless | busy-network | busy-notes) want "$case" 'OTHER-WROTE' 'OTHER-FILES right' ;; esac
     case "$case" in
@@ -135,7 +138,7 @@ for case in "${CASES[@]}"; do
     busy-hookless) want "$case" 'PLAYER ended' ;;
     busy-notes) want "$case" 'REFUSED' 'FAILED the second note' 'PLAYER ended' ;;
     busy-network) want "$case" 'SPARED all programs' 'PLAYER ended' ;;
-    busy-missing) want "$case" 'MISSING in the journal' 'PLAYER runs' ;;
+    busy-missing) want "$case" 'MISSING in the journal' 'PLAYER runs' 'REMOVE waits for the drive' ;;
     busy-killed)
         want "$case" 'PLAYER runs'
         journal "$case" 'Failed to put system to sleep.*busy'

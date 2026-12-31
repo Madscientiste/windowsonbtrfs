@@ -168,10 +168,11 @@ A run before a release still gives each test its own Windows.
 - **`linux-hibernate/test.sh`:** a Linux with Arch's kernel hibernates with a btrfs mounted, and another writes to it.
   With `/sys/power/freeze_filesystems` 1, the drive must turn read-only and lose nothing. About 2 minutes.
 - **`shared-drive-sleep/test.sh [CASE]...`:** an Arch with systemd and udisks hibernates with
-  `tools/shared-drive-sleep.sh` installed, and another Linux writes to the shared drive. The new files must show, the
+  `tools/shared-drive-setup.sh` run before, and another Linux writes to the shared drive. The new files must show, the
   disk check must be clean, and only the programs that use the drive may end. 23 cases: the drive is free, busy,
   absent, or missing after waking up, changed or not, held by a container, or changed just before a power cut. Trims must
-  not touch it. When the script can't protect it, such as with a mounted disk image, Arch must not hibernate. With
+  not touch it. When the script can't protect it, such as with a mounted disk image, Arch must not hibernate. The setup script must refuse each drive that it
+  doesn't support, and never leave its small file on the drive without the protection. With
   `WINDOWS=VM`, a Windows with our driver makes the change. About 19 minutes.
 - **`linux-disk-asleep/test.sh VM`:** Windows hibernates, then a real Linux changes files on its own disk, and Windows
   wakes up. The session must go on, because Windows only reads that disk, and the changes must show. A file that was

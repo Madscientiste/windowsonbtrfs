@@ -1,16 +1,13 @@
 #!/usr/bin/env bash
 # Closes a btrfs drive that Windows shares before Linux hibernates, and opens it again after waking up.
 # docs/features/shared-drive-sleep.md says what the person sees. systemd calls "close", "pre", "post" and "open".
-# Usage, as root: shared-drive-sleep.sh install UUID, or shared-drive-sleep.sh remove UUID
+# tools/shared-drive-setup.sh installs it.
 set -uo pipefail
 uuid="${2:-}"
-[[ "${1:-}" =~ ^(install|remove|close|pre|post|open)$ && "$uuid" =~ ^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$ ]] || {
-    sed -n '4s/^# //p' "$0" >&2
+[[ "${1:-}" =~ ^(close|pre|post|open)$ && "$uuid" =~ ^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$ ]] || {
+    echo "systemd runs this script. To install it, run shared-drive-setup.sh" >&2
     exit 2
 }
-PROGRAM=/usr/local/lib/shared-drive-sleep.sh
-UNIT=/etc/systemd/system/shared-drive-sleep@.service
-HOOK="/usr/lib/systemd/system-sleep/shared-drive-sleep-$uuid"
 OPENER="shared-drive-open-$uuid.service"
 DEVICE="/dev/disk/by-uuid/$uuid"
 # The kernel has this folder as long as anything holds the drive open, also in another mount namespace.
@@ -433,66 +430,7 @@ open_drive() {
     [ -z "$failed" ] || die "the drive did not open again at$failed"
 }
 
-install_unit() {
-    local block other udisks
-    new_kernel || die "this needs Linux 7.1 or later"
-    [ "$(lsblk -dno FSTYPE "$DEVICE" 2>/dev/null)" = btrfs ] || die "no btrfs has the UUID $uuid"
-    # With the disk below it, also when the drive is encrypted.
-    ! grep -q 'usb\|1' < <(lsblk -sno TRAN,HOTPLUG "$DEVICE") ||
-        die "this is a USB or removable drive. Only an internal drive works."
-    read -ra block < <(superblock "$DEVICE")
-    [ "${block[17]:-}" = 1 ] || die "this btrfs has more than one partition"
-    ! grep -q '^/ ' < <(mounts) || die "this is the drive of the running Linux"
-    other="$(compgen -G '/etc/systemd/system/systemd-hibernate.service.requires/shared-drive-sleep@*' | grep -v "$uuid")"
-    [ -z "$other" ] || die "only one drive works. Remove the other one first: ${other##*/}"
-    command -v perl >/dev/null || die "this needs perl"
-    udisks="$(busctl get-property org.freedesktop.UDisks2 /org/freedesktop/UDisks2/Manager org.freedesktop.UDisks2.Manager \
-        Version 2>/dev/null | tr -dc 0-9.)"
-    [ -z "$udisks" ] || printf '%s\n' 2.11 "$udisks" | sort -VC ||
-        echo "warning: udisks $udisks is older than 2.11. After hibernation, a user can't eject a drive that it opened."
-    install -D -m 755 "$0" "$PROGRAM"
-    cat >"$HOOK" <<H || die "can't write $HOOK"
-#!/bin/sh
-# Windows can't start during a normal suspend.
-case "\${SYSTEMD_SLEEP_ACTION:-\$2}" in suspend | suspend-after-failed-hibernate) exit ;; esac
-exec $PROGRAM "\$1" $uuid
-H
-    chmod 755 "$HOOK"
-    cat >"$UNIT" <<U
-[Unit]
-Description=Close the shared drive %i while Linux hibernates
-DefaultDependencies=no
-StopWhenUnneeded=yes
-Before=systemd-hibernate.service systemd-hybrid-sleep.service systemd-suspend-then-hibernate.service
-
-[Service]
-Type=oneshot
-RemainAfterExit=yes
-# When it hangs, the computer does not hibernate, and the drive opens again.
-TimeoutStartSec=2min
-ExecStart=$PROGRAM close %i
-# In a unit of its own, because it can wait for hours, and the next hibernation must not.
-ExecStopPost=systemd-run --collect --unit=shared-drive-open-%i $PROGRAM open %i
-
-[Install]
-RequiredBy=systemd-hibernate.service systemd-hybrid-sleep.service systemd-suspend-then-hibernate.service
-U
-    systemctl daemon-reload
-    systemctl enable -q "shared-drive-sleep@$uuid.service" || die "systemd did not take the unit"
-    echo "Linux now closes the drive $uuid before it hibernates."
-}
-
-remove_unit() {
-    [ -e "$HOOK" ] || die "it is not installed for the drive $uuid"
-    systemctl disable -q "shared-drive-sleep@$uuid.service"
-    rm -f "$HOOK" "$UNIT" "$PROGRAM"
-    systemctl daemon-reload
-    echo "Linux no longer closes the drive $uuid before it hibernates."
-}
-
 case "$1" in
-install) install_unit ;;
-remove) remove_unit ;;
 close) close_drive ;;
 pre) before_sleep ;;
 post) compare ;;
