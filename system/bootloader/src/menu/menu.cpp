@@ -22,6 +22,7 @@
 #include "x86.h"
 #include "print.h"
 #include "quibbleproto.h"
+#include "start/bootlog.h"
 
 typedef struct {
     LIST_ENTRY list_entry;
@@ -1015,11 +1016,14 @@ EFI_STATUS show_menu(EFI_SYSTEM_TABLE* systable, boot_option** ret) {
 
     if (num_options == 0) {
         print_string("No options found in INI file.\n");
+        bootlog_end("stopped: freeldr.ini has no menu entries");
         return EFI_ABORTED;
     }
 
-    if (timer > 0)
+    if (timer > 0) {
         add_snapshots();
+        bootlog_step("waiting for a choice");
+    }
 
     if (timer > 0 && gop_console) {
         Status = run_picker(options, num_options, &selected_option, timer);

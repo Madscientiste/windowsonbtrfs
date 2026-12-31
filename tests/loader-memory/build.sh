@@ -18,6 +18,7 @@ loader=(-std=c++20 -ffreestanding -fshort-wchar -fno-exceptions -w "-D__stdcall=
 
 # print.cpp and boot.cpp have stand-ins for parts of the C library. Here they would clash with the real ones.
 cp -R "$SRC" "$OUT/src"
+echo '#define LOADER_VERSION "test"' >"$OUT/src/config.h"
 sed -i -E 's/\b_setjmp\b/loader_setjmp/; s/\b(getenv|strrchr|strncpy|strtoul|abort)\(/loader\1(/' "$OUT/src/menu/print.cpp"
 sed -i '/^void print_string(/a test_log(s.data(), s.size());' "$OUT/src/menu/print.cpp"
 
@@ -49,7 +50,7 @@ END
 fi
 
 jobs=()
-for f in start/apiset start/debug start/funcoverride start/hw start/hivelog start/mem start/peload start/reg menu/print misc; do
+for f in start/apiset start/bootlog start/debug start/funcoverride start/hw start/hivelog start/mem start/peload start/reg menu/print misc; do
     g++ "${sanitize[@]}" "${loader[@]}" "${efi[@]}" "${fonts[@]}" -c "$OUT/src/$f.cpp" -o "$OUT/q-$(basename "$f").o" &
     jobs+=($!)
 done
