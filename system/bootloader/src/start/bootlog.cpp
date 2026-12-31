@@ -14,7 +14,6 @@
 static constexpr size_t BLOCK = 2048, BLOCKS = 64, SECTOR = 512, ROOM_FOR_END = 400;
 static constexpr uint64_t LAST_NUMBER = 999999999; // the format has no more digits
 static constexpr uint64_t MOST_MS = 200;          // after this, only the last step is written
-static constexpr uint64_t FREE_SPACE = 2 << 20;   // what a new log leaves on the partition, at least
 static constexpr uint64_t WATCH = 3 * 10000000;   // 3 seconds, in units of 100 ns
 
 static char block[BLOCK];
@@ -55,24 +54,6 @@ static EFI_FILE_HANDLE open_dir() {
     return EFI_ERROR(Status) ? nullptr : dir;
 }
 
-static EFI_STATUS open_log(EFI_FILE_HANDLE dir, uint64_t mode) {
-    EFI_STATUS Status = dir->Open(dir, &file, (CHAR16*)L"boot.log", EFI_FILE_MODE_READ | EFI_FILE_MODE_WRITE | mode, 0);
-
-    if (EFI_ERROR(Status))
-        file = nullptr;
-    return Status;
-}
-
-static bool has_room(EFI_FILE_HANDLE dir) {
-    EFI_GUID guid = EFI_FILE_SYSTEM_INFO_ID;
-    alignas(8) uint8_t buf[512];
-    UINTN size = sizeof(buf);
-    auto info = (EFI_FILE_SYSTEM_INFO*)buf;
-
-    return !EFI_ERROR(dir->GetInfo(dir, &guid, &size, buf)) && !info->ReadOnly &&
-           info->FreeSpace >= (BLOCK * BLOCKS) + FREE_SPACE;
-}
-
 static uint64_t file_size() {
     EFI_GUID guid = EFI_FILE_INFO_ID;
     alignas(8) uint8_t buf[1024];
@@ -81,30 +62,26 @@ static uint64_t file_size() {
     return EFI_ERROR(file->GetInfo(file, &guid, &size, buf)) ? 0 : ((EFI_FILE_INFO*)buf)->FileSize;
 }
 
+// A hibernated system can have this partition open, with its own list of free space. So the loader never makes, removes
+// or resizes the file: without one of the right size, there is no log.
+static void open_log() {
+    EFI_FILE_HANDLE dir = open_dir();
+
+    if (!dir)
+        return;
+    if (EFI_ERROR(dir->Open(dir, &file, (CHAR16*)L"boot.log", EFI_FILE_MODE_READ | EFI_FILE_MODE_WRITE, 0)))
+        file = nullptr;
+    dir->Close(dir);
+    if (file && file_size() != BLOCK * BLOCKS) {
+        file->Close(file);
+        file = nullptr;
+    }
+}
+
 static void make_blank(char* all) {
     memset(all, ' ', BLOCK * BLOCKS);
     for (size_t i = 1; i <= BLOCKS; i++)
         all[(i * BLOCK) - 1] = '\n';
-}
-
-// Makes the file with its final size, so that no later start changes the partition's list of used space.
-static bool make_file(EFI_FILE_HANDLE dir, char* all) {
-    EFI_FILE_HANDLE other;
-
-    if (!has_room(dir) || EFI_ERROR(open_log(dir, EFI_FILE_MODE_CREATE)))
-        return false;
-    make_blank(all);
-    if (put_at(0, all, BLOCK * BLOCKS)) {
-        // Closing any file makes the firmware save the list of used space. The file's entry must come after it:
-        // after a power cut, space may be lost, but never used twice.
-        if (!EFI_ERROR(dir->Open(dir, &other, (CHAR16*)L"\\", EFI_FILE_MODE_READ, 0)))
-            other->Close(other);
-        if (!EFI_ERROR(file->Flush(file)))
-            return true;
-    }
-    file->Delete(file); // this closes it too
-    file = nullptr;
-    return false;
 }
 
 // The number in the first line of a block, or 0 when it is not a block of ours.
@@ -132,7 +109,7 @@ static std::string_view last_step(const char* s) {
         }
 
         std::string_view line(s, end - s);
-        size_t at = line.find(" s  ");
+        size_t at = line.find(" s  ", 1);
 
         if (line.starts_with(" ") && at != line.npos && line[at - 1] >= '0' && line[at - 1] <= '9')
             last = { line.data() + at + 4, line.size() - at - 4 };
@@ -301,7 +278,6 @@ static void EFIAPI watch_ended(EFI_EVENT, void*) {
 
 void bootlog_open() {
     EFI_BOOT_SERVICES* bs = systable->BootServices;
-    EFI_FILE_HANDLE dir;
     char* all;
     UINTN size = BLOCK * BLOCKS;
     uint64_t newest = 0, before;
@@ -311,24 +287,11 @@ void bootlog_open() {
     bs->Stall(1000);
     ticks_per_ms = __rdtsc() - began;
     before = __rdtsc();
-    dir = open_dir();
-    if (!dir)
-        return;
     if (EFI_ERROR(bs->AllocatePool(EfiLoaderData, size, (void**)&all)))
         return;
 
-    EFI_STATUS Status = open_log(dir, 0);
-
-    if (!EFI_ERROR(Status) && file_size() != size) { // a power cut while it was made
-        file->Delete(file);
-        file = nullptr;
-        Status = EFI_NOT_FOUND;
-    }
-    if (Status == EFI_NOT_FOUND)
-        good = make_file(dir, all);
-    else
-        good = file && !EFI_ERROR(file->Read(file, &size, all)) && size == BLOCK * BLOCKS;
-    dir->Close(dir);
+    open_log();
+    good = file && !EFI_ERROR(file->Read(file, &size, all)) && size == BLOCK * BLOCKS;
 
     for (size_t i = 0; good && i < BLOCKS; i++) {
         uint64_t n = block_number(&all[i * BLOCK], i);
@@ -362,9 +325,8 @@ void bootlog_step(std::string_view what) {
     if (!number)
         return;
     if (!file) { // Microsoft's loader came back, or the firmware refused to end
-        EFI_FILE_HANDLE dir = open_dir();
-
-        if (!dir || EFI_ERROR(open_log(dir, 0)))
+        open_log();
+        if (!file)
             return;
     }
     if (paused)

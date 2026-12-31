@@ -45,6 +45,20 @@ Another one froze. The loader was busy with one file for three seconds, so it wr
    9.10 s  still busy with: linking file 47, btrfs.sys, to ntoskrnl.exe
 ```
 
+## Empty it, or put it back
+
+Don't delete the file: the loader never makes a new one, and there is no log without it. To empty the log, or to put a
+missing file back, open PowerShell as administrator. No other system may be hibernated on this computer. The second line
+makes the file with its right size:
+
+```powershell
+mountvol S: /S
+[IO.File]::WriteAllText('S:\EFI\WindowsOnBtrfs\boot.log', (' ' * 2047 + "`n") * 64)
+mountvol S: /D
+```
+
+When `S:\EFI\WindowsOnBtrfs` doesn't exist, use the folder of the loader instead. The next start is then in the log.
+
 ## The format, for programs that read it
 
 **The file** is always 131,072 bytes (128 KB). It is plain ASCII, and a line ends with one line feed.
@@ -149,21 +163,23 @@ Get-WinEvent -FilterHashtable @{LogName='System'; ProviderName='Microsoft-Window
 
 ## Why the log can't harm the boot partition
 
-**Later starts only write over the log's own bytes.** The file gets its full size when it is made. After that, no space
-is taken or given back, so the lists of used space stay as they are. The firmware's own code for this kind of partition
+**The loader only writes over the log's own bytes.** It never makes the file, removes it or changes its size. So no space
+is taken or given back, and the lists of used space stay as they are. The firmware's own code for this kind of partition
 (FAT) then saves two things: the block, and the time in the file's entry. It saves whole pieces of up to 64 KB, but all
 other bytes in them are the same as before. So a power cut leaves old bytes or new bytes, and both are valid.
+
+**Why it never makes the file:** Windows or Linux may be hibernated while the loader runs, with this partition still open.
+Such a system wakes with its old list of free space. It could then give the space of a new log to another file, and the
+loader would write into that file.
 
 **A cut in the middle of a new block:** its first line is saved last. Until then, the block still belongs to the oldest
 start. Each step saves the whole block again, with the same text and one more line.
 
-**My installer makes the file**, still empty, so the loader never takes any space. On a computer without it, the first
-start makes it, and that one time it does take space. The loader first lets the firmware save the list of used space,
-then the file's entry. A cut in between can lose 128 KB of free space, which `chkdsk` or `fsck.fat` gives back. The
-loader makes no file when less than 2 MB would stay free.
+**Who makes the file:** my installer, still empty. On the lab's VMs, `tools/lab/update-bootloader.sh` does it.
 
-**When there is no log:** the partition is full or read-only, or the disk gives an error. Windows then starts as usual,
-and the loader says nothing. When all writes together take over 0.2 seconds, the loader only writes its last step.
+**When there is no log:** the file is missing or has another size, it is read-only, or the disk gives an error. Windows
+then starts as usual, and the loader says nothing. When all writes together take over 0.2 seconds, the loader only writes
+its last step.
 
 **The file name of a freeze** costs nothing in a good start. A timer of the firmware runs while the loader links files,
 which takes less than a second. Only when it takes over 3 seconds, the timer writes the current file. This catches an

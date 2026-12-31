@@ -124,16 +124,13 @@ def check(what, good):
         sys.exit(1)
 
 
-def missing():
+def installed():
     disk, esp = new_disk("installed", open(f"{LOADER}/boot.log", "rb").read())
-    boot(disk, lambda n, vm: reached(esp, n + 1), starts=2)
-    check("the empty log of the installer is used", sorted(bootlog.blocks(bootlog.read(esp))) == [1, 2])
-    disk, esp = new_disk("missing")
     boot(disk, lambda n, vm: reached(esp, n + 1), starts=3)
     found = bootlog.blocks(bootlog.read(esp))
     about = facts(found[3])
     print("\n".join(found[3]))
-    check("a missing log is made, and three starts are in it", sorted(found) == [1, 2, 3])
+    check("three starts are in the empty log of the installer", sorted(found) == [1, 2, 3])
     check("the key of the debugger is not in it", "1.2.3.4" not in str(found) and about["options"] == "KEY=hidden SUBVOL=101")
     check("the choice is a number", about["choice"] == "snapshot 257" and about["secure boot"] == "off")
     check("the partition is clean", fsck(disk) == "")
@@ -157,28 +154,29 @@ def many():
 
 
 def no_log():
-    for name in ("read-only", "full"):
-        disk, esp = new_disk(name, old_log(5) if name == "read-only" else None, wait=30)
-        if name == "full":
-            free = int(tool("mdir", "-i", esp, "::/").decode().split("bytes free")[0].split("\n")[-1].replace(" ", ""))
-            tool("mcopy", "-i", esp, "-", "::/full", input=bytes(free - 65536))
-        else:
+    """A hibernated system can have the partition open, so the loader may not make, remove or resize a file."""
+    for name, log in (("read-only", old_log(5)), ("missing", None), ("too short", old_log(5)[:65536]), ("too long", old_log(5) * 2)):
+        disk, esp = new_disk(name.replace(" ", "-"), log, wait=30)
+        if name == "read-only":
             tool("mattrib", "-i", esp, "+r", bootlog.PLACE)
-        before = bootlog.read(esp)
-        boot(disk, lambda n, vm: menu_shows(disk, vm))
-        check(f"{name}: the menu still comes, and nothing was written", bootlog.read(esp) == before and fsck(disk) == "")
+        tool("cp", "--sparse=always", disk, f"{disk}.before")
+        pressed = []
 
+        def done(_, vm):
+            if menu_shows(disk, vm):
+                if not pressed:
+                    qmp.cmd(vm, "send-key", keys=[{"type": "qcode", "data": "ret"}])
+                pressed.append(True)
+                return False
+            return bool(pressed)
 
-def cuts(name, log):
-    """Records one start, then cuts the power after each of its writes."""
-    disk, esp = new_disk(name, log)
-    tool("cp", "--sparse=always", disk, f"{disk}.before")
-    number = 101 if log else 1
-    boot(disk, lambda n, vm: reached(esp, number), record=f"{disk}.writes")
-    return cut_everywhere(disk)
+        boot(disk, done)
+        same = subprocess.run(["cmp", disk, f"{disk}.before"], capture_output=True, text=True)
+        check(f"{name}: the start goes on after the menu, and no byte of the disk changed {same.stdout.strip()}", same.returncode == 0)
 
 
 def cut_everywhere(disk):
+    """Cuts the power after each write of a recorded start."""
     entries = int(tool("python3", "-I", LOSE, "info", f"{disk}.writes").split()[0])
 
     def one(cut):
@@ -198,20 +196,13 @@ def cut_everywhere(disk):
 def cut_later():
     old = bootlog.blocks(old_log(100))
     del old[37]  # start 101 takes the place of this one
-    results = cuts("cut-later", old_log(100))
+    disk, esp = new_disk("cut-later", old_log(100))
+    tool("cp", "--sparse=always", disk, f"{disk}.before")
+    boot(disk, lambda n, vm: reached(esp, 101), record=f"{disk}.writes")
+    results = cut_everywhere(disk)
     bad = [problem for problem, _ in results if problem]
     check(f"after {len(results)} power cuts, the partition is clean {bad[:1]}", len(results) > 40 and not bad)
     check("no cut damaged an older start", all(old.items() <= bootlog.blocks(data).items() for _, data in results))
-
-
-def cut_first():
-    results = cuts("cut-first", None)
-    lost = [problem for problem, _ in results if problem]
-    # fsck.fat's words for space that no file uses. Anything else would be damage.
-    harmless = r"\s*(Reclaimed \d+ unused clusters? \(\d+ bytes\)\.|Free cluster summary wrong .*|Auto-correcting\.|" \
-               r"FATs differ .*|Using first FAT\.|Leaving filesystem unchanged\..*)?"
-    bad = [line for problem in lost for line in problem.split("\n") if not re.fullmatch(harmless, line)]
-    check(f"the first start: {len(results)} cuts, {len(lost)} only lost free space {bad[:3]}", len(results) > 40 and not bad)
 
 
 def version(loader):
@@ -327,5 +318,5 @@ def secure():
                   facts(new[12])["error"] in ("loader-old.efi returned EFI_ACCESS_DENIED", "loader-old.efi returned EFI_SECURITY_VIOLATION"))
 
 
-for part in sys.argv[3:] or ["missing", "many", "no_log", "cut_later", "cut_first", "failed", "remembered", "good", "snapshot", "secure"]:
+for part in sys.argv[3:] or ["installed", "many", "no_log", "cut_later", "failed", "remembered", "good", "snapshot", "secure"]:
     globals()[part]()
