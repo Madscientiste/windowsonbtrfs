@@ -8,28 +8,32 @@
 #   - after Linux made a snapshot, which shares the page file. The dump must be there, and the page file in the snapshot
 #     must not change. Windows is then set to small dumps, as after an installation. The dumps before have the size
 #     that Windows chooses.
-# Usage: tests/crash-dump/test.sh VM [wake | taken | shared]
+#   - after our own snapshot program took one. Windows must be ready for a dump from the start.
+# Usage: tests/crash-dump/test.sh VM [wake | taken | shared | own]
 #   wake and taken want a driver from DEFINE=CRASH_ON_WAKE system/driver/build.sh. Windows then crashes right after
 #   waking up, before our driver has looked at the disk. With wake, nothing changed and the dump must be good. With
 #   taken, Linux took the blocks of the page file, and the boot loader must not wake Windows.
 #   shared wants one from DEFINE=CRASH_ON_SHARED. Windows then crashes before it has replaced the page file that a
 #   snapshot shares. There must be no dump, and the snapshot must not change.
+#   own is only the last step, in about 2 minutes.
 # On an NTFS VM, only the steps without Linux run. They must pass there too.
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 . "$HERE/../../tools/lab/env.sh"
-VM="${1:?usage: test.sh VM [wake | taken | shared]}"
+VM="${1:?usage: test.sh VM [wake | taken | shared | own]}"
 case "${2:-}" in
-"") plan=(crash crash sleep sleep work crash sleep-take crash small sleep-snapshot crash) ;;
+"") plan=(crash crash sleep sleep work crash sleep-take crash small sleep-snapshot crash own) ;;
 wake) plan=(sleep-crash) ;;
 taken) plan=(sleep-take crash) ;;
 shared) plan=(sleep-snapshot-crash) ;;
-*) die "usage: test.sh VM [wake | taken | shared]" ;;
+own) plan=(own) ;;
+*) die "usage: test.sh VM [wake | taken | shared | own]" ;;
 esac
 if ! on_btrfs "$VM"; then plan=(crash crash sleep sleep work crash); fi
 RUN="${RUN_DIR:-$LAB/runs/$(date +%Y%m%d-%H%M%S)-$VM-crash-dump}"
 mkdir -p "$RUN/job"
 cp "$HERE/job/run.ps1" "$RUN/job/"
+[[ " ${plan[*]} " != *" own "* ]] || "$ROOT/apps/recovery/build.sh" "$RUN/job/wob-snapshot.exe"
 printf '%s\n' "${plan[@]}" >"$RUN/job/plan.txt"
 use_btrfs_progs
 DISK="$RUN/vm/disk.qcow2"
@@ -94,6 +98,7 @@ for step in "${!plan[@]}"; do
     sleep) grep -q "^$step woken" "$RUN/log.txt" || die "FAIL: Windows did not go on after step $step" ;;
     sleep-crash) good_dump "$step" 000000e2 ;;
     sleep-snapshot-crash) [ "$(log | tail -1)" = "$step begin ${plan[step]}" ] || die "Windows did not crash, so this shows nothing" ;;
+    own) grep -q "^$step refused 0$" "$RUN/log.txt" || die "FAIL: Windows could not get ready for a dump after our own snapshot" ;;
     sleep-*) grep -q "^$step fresh" "$RUN/log.txt" || die "FAIL: Windows woke up on a disk that changed in step $step" ;;
     esac
 done

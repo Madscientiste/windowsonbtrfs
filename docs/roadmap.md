@@ -21,9 +21,9 @@ means that I have not seen it there.
 | --- | --- | --- | --- |
 | Install from a USB stick, beside a Linux or another Windows | yes | yes | Only into free space. All systems still start. The copy takes about 8 minutes. The [guide](guide.md#install) has the steps |
 | Boot menu, with Windows and its snapshots | yes | Windows only | I have not started a snapshot on the laptop |
-| "Backup start", when the normal start fails | yes | yes | It uses only my boot loader. My laptop starts this way since Secure Boot is on |
+| "Backup start", when the normal start fails | yes | yes | It uses only my boot loader. My laptop started this way with Secure Boot on, before version 0.4.0 |
 | Secure Boot, with your own keys | yes | yes | Off during the installation. [How to switch it on](guide.md#use-secure-boot) |
-| Memory integrity and Hyper-V | yes | yes, but not with Secure Boot on | With Secure Boot on, `wob-update hypervisor on` [turns them on](guide.md#use-secure-boot). I have not run it on the laptop yet |
+| Memory integrity and Hyper-V | yes | yes, memory integrity | With Secure Boot on, `wob-update hypervisor on` [turns them on](guide.md#use-secure-boot). [Small files are 10 to 25 percent slower](../tests/benchmark/README.md#on-a-real-laptop) with memory integrity |
 | NVMe and SATA disks | yes | NVMe | |
 
 ### Keep your files safe

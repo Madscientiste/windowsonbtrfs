@@ -71,6 +71,22 @@ are Windows 11 on the same NVMe SSD of 1 TB. The laptop was plugged in, and Wind
 - **The power cable matters.** On battery, btrfs created 1,166 and 1,509 files per second, and PowerShell took about
   300 ms.
 
+The same btrfs system with memory integrity on, later that day. This is version 0.4.0, and its driver has the same code
+as 0.3.0. Two runs again, plugged in:
+
+| Test | Memory integrity off | Memory integrity on |
+| --- | --- | --- |
+| Create 2,000 files of 4 KB | 1,792 and 1,850 per s | 1,598 and 1,604 per s |
+| Read them back | 6,487 and 6,272 per s | 5,082 and 4,904 per s |
+| Delete them | 33,731 and 33,447 per s | 27,629 and 31,101 per s |
+| Write a file of 512 MB, until it is on the disk | 806 and 821 MB/s | 905 and 867 MB/s |
+| Read it back | 1,333 and 1,342 MB/s | 1,305 and 1,303 MB/s |
+| Safe 4 KB writes, one at a time | 212 and 215 per s | 219 and 219 per s |
+| Start `cmd` | 16 and 16 ms | 19 and 20 ms |
+| Start PowerShell | 175 and 158 ms | 175 and 167 ms |
+
+**With memory integrity, small files are 10 to 25 percent slower.** Big files and safe writes are about the same.
+
 The same laptop with an older driver, on 29 December. Windows was about an hour old, memory integrity was on, and Chrome
 and Discord were open:
 
