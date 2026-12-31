@@ -13,6 +13,7 @@ typedef struct {
 } sleep_note;
 
 #define SLEEP_NOTE_VERSION 1
+#define SLEEP_NOTE_LOADER 0 // this start began with a loader that looks
 #define SLEEP_NOTE_DRIVER 1
 
 #define NOTE_NON_VOLATILE 1
@@ -35,6 +36,58 @@ static NTSTATUS write_note(const uint8_t* csum) {
     RtlCopyMemory(note.csum, csum, sizeof(note.csum));
 
     return set_variable(&name, &disk, &note, sizeof(note), NOTE_NON_VOLATILE | NOTE_BOOT_ACCESS | NOTE_RUNTIME_ACCESS);
+}
+
+static bool loader_looks(void) {
+    NTSTATUS(__stdcall * get_variable)(PUNICODE_STRING, LPGUID, PVOID, PULONG, PULONG);
+    static const uint8_t unknown[32] = { 0 };
+    sleep_note note;
+    ULONG len = sizeof(note);
+    UNICODE_STRING func, name;
+    GUID disk;
+    NTSTATUS Status;
+
+    RtlInitUnicodeString(&func, L"ExGetFirmwareEnvironmentVariable");
+    get_variable = MmGetSystemRoutineAddress(&func);
+    if (!get_variable)
+        return false;
+
+    RtlInitUnicodeString(&name, L"WindowsOnBtrfsSleep");
+    RtlCopyMemory(&disk, boot_uuid, sizeof(disk));
+
+    Status = get_variable(&name, &disk, &note, &len, NULL);
+    if (!NT_SUCCESS(Status) || len != sizeof(note) || note.version != SLEEP_NOTE_VERSION || note.writer != SLEEP_NOTE_LOADER)
+        return false;
+
+    // From here on, the loader must not take us for an older driver. If the note before hibernation then fails, this
+    // one makes Windows start fresh.
+    return NT_SUCCESS(write_note(unknown));
+}
+
+// Windows keeps the place of a crash dump through hibernation, and can write there before check_disks in sleep.c has
+// looked. So only the disk that the boot loader looks at may hold dumps, and only when this start began with a loader
+// that does.
+bool may_write_dumps(device_extension* Vcb) {
+    enum { NOT_ASKED,
+           ASKING,
+           NO,
+           YES };
+    static LONG answer = NOT_ASKED;
+
+    if (RtlCompareMemory(Vcb->superblock.fsid, boot_uuid, BTRFS_UUID_SIZE) != BTRFS_UUID_SIZE)
+        return false;
+
+    // Windows asks more than once, and the first time changes the note.
+    if (InterlockedCompareExchange(&answer, ASKING, NOT_ASKED) == NOT_ASKED) {
+        bool looks = loader_looks();
+
+        if (!looks)
+            WARN("the boot loader does not look at the disk before waking Windows, so there are no crash dumps\n");
+
+        InterlockedExchange(&answer, looks ? YES : NO);
+    }
+
+    return InterlockedCompareExchange(&answer, NO, NO) == YES;
 }
 
 // No write may be on its way any more. If this fails, the note stays an older one. It fits no disk that changed since,

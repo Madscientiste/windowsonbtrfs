@@ -1,0 +1,2 @@
+summary = "Windows keeps the memory of a blue screen, and its dump never lands in a file of Linux"
+layer = "damage"

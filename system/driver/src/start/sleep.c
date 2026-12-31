@@ -319,6 +319,10 @@ static void __stdcall check_disks(PDEVICE_OBJECT DeviceObject, PVOID con) {
     UNUSED(DeviceObject);
     UNUSED(con);
 
+#ifdef CRASH_ON_WAKE // for tests/crash-dump/test.sh
+    KeBugCheckEx(0xE2, 0, 0, 0, 0); // the code of a crash that a person asked for
+#endif
+
     do {
         LONG nap = naps;
         KIRQL irql;

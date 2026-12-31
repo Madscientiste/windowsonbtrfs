@@ -5866,8 +5866,8 @@ static NTSTATUS fsctl_oplock(device_extension* Vcb, PIRP* Pirp) {
     return Status;
 }
 
-// Tells the kernel where the hibernation file is on the disk. The kernel then writes the image there
-// itself, without the driver. So the answer is in bytes from the start of the partition, and the file
+// Tells the kernel where the hibernation file or the page file is on the disk. The kernel then writes the image or a
+// crash dump there itself, without the driver. So the answer is in bytes from the start of the partition, and the file
 // is refused unless every byte of it has one fixed place.
 static NTSTATUS query_retrieval_pointers(device_extension* Vcb, PIRP Irp) {
     PIO_STACK_LOCATION IrpSp = IoGetCurrentIrpStackLocation(Irp);
@@ -5881,9 +5881,8 @@ static NTSTATUS query_retrieval_pointers(device_extension* Vcb, PIRP Irp) {
     ULONG num = 0, max_pairs = 1;
     LIST_ENTRY* le;
     NTSTATUS Status;
-    UNICODE_STRING name;
-
-    static const WCHAR hiberfil[] = L"hiberfil.sys";
+    UNICODE_STRING hiberfil, pagefile;
+    bool for_dump;
 
     if (Irp->RequestorMode != KernelMode || !fcb || !fileref || !(fcb->Header.Flags2 & FSRTL_FLAG2_IS_PAGING_FILE))
         return STATUS_INVALID_PARAMETER;
@@ -5892,11 +5891,15 @@ static NTSTATUS query_retrieval_pointers(device_extension* Vcb, PIRP Irp) {
         IrpSp->Parameters.FileSystemControl.OutputBufferLength != sizeof(LARGE_INTEGER*) || !out)
         return STATUS_INVALID_PARAMETER;
 
-    // The page file asks the same question, for crash dumps. Nobody has tested those on btrfs.
-    name.Buffer = (WCHAR*)hiberfil;
-    name.Length = name.MaximumLength = sizeof(hiberfil) - sizeof(WCHAR);
+    RtlInitUnicodeString(&hiberfil, L"hiberfil.sys");
+    RtlInitUnicodeString(&pagefile, L"pagefile.sys");
 
-    if (fileref->parent != Vcb->root_fileref || !fileref->dc || !RtlEqualUnicodeString(&fileref->dc->name, &name, true))
+    if (fileref->parent != Vcb->root_fileref || !fileref->dc)
+        return STATUS_NOT_SUPPORTED;
+
+    for_dump = RtlEqualUnicodeString(&fileref->dc->name, &pagefile, true);
+
+    if (for_dump ? !may_write_dumps(Vcb) : !RtlEqualUnicodeString(&fileref->dc->name, &hiberfil, true))
         return STATUS_NOT_SUPPORTED;
 
     size = ((LARGE_INTEGER*)IrpSp->Parameters.FileSystemControl.Type3InputBuffer)->QuadPart;
@@ -5947,8 +5950,12 @@ static NTSTATUS query_retrieval_pointers(device_extension* Vcb, PIRP Irp) {
         if (ext->ignore)
             continue;
 
-        // A hole, or data that is inline, compressed or not yet written. A snapshot may share the blocks:
-        // its copy of this file is worth nothing.
+        // A dump leaves the blocks of others alone, such as those of a snapshot.
+        if (for_dump && !ext->unique)
+            break;
+
+        // A hole, or data that is inline, compressed or not yet written. A snapshot may share the blocks of the
+        // hibernation file: its copy of this file is worth nothing.
         if (ext->offset != pos || ed->type != BTRFS_FILE_EXTENT_REG || ed->compression != BTRFS_COMPRESS_NONE ||
             ed->encryption != 0 || ed->other_encoding != 0 || ed->disk_bytenr == 0 || ed->num_bytes == 0)
             break;

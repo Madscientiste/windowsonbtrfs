@@ -1695,6 +1695,7 @@ void end_disk_write(void);
 
 // in sleepnote.c
 void leave_sleep_note(void);
+bool may_write_dumps(device_extension* Vcb);
 
 // in treelog.c
 void init_log(device_extension* Vcb);
