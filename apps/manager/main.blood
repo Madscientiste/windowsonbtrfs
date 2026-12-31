@@ -29,6 +29,15 @@ fn App.demo(look: Look, scene: str) -> App {
         "others" => a.page = .Snapshots
         "open" => { a.page = .Snapshots; a.snapshots.open = true }
         "settings" => { a.page = .Settings; a.updates.hypervisor.state = "off" }
+        "share" => {
+            a.page = .Settings
+            a.updates.shared.all = [
+                SharedDrive { uuid: "1", label: "shared", letter: "D", linux: true, on: false },
+                SharedDrive { uuid: "2", label: "music", letter: "E", linux: true, on: true },
+                SharedDrive { uuid: "3", label: "", letter: "F", linux: false, on: false },
+                SharedDrive { uuid: "4", label: "old", letter: "G", linux: false, on: true },
+            ]
+        }
         "virtual" => { a.page = .Settings; a.updates.hypervisor = Hypervisor { state: "off", smart_app_control: true, ask: true } }
         "updates" => {
             a.page = .Updates
@@ -58,8 +67,8 @@ fn App.demo(look: Look, scene: str) -> App {
 }
 
 /// The guide opens in the user's browser. Explorer starts it, so that it has no administrator rights.
-fn open_guide() needs { Win } {
-    let command = wide("explorer.exe https://github.com/Madscientiste/windowsonbtrfs/blob/main/docs/guide.md#go-back-to-a-snapshot")
+fn open_guide(page: str) needs { Win } {
+    let command = wide("explorer.exe https://github.com/Madscientiste/windowsonbtrfs/blob/main/docs/$page")
     let folder = Vec.filled<u16>(260, 0u16)
     let length = Win.windows_folder(mut folder, 260)
     let program: Vec<u16> = []

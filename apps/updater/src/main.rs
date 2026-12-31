@@ -20,6 +20,8 @@ mod key;
 mod loader;
 mod release;
 #[cfg(windows)]
+mod share;
+#[cfg(windows)]
 mod trust;
 #[cfg(windows)]
 mod web;
@@ -67,6 +69,12 @@ enum Command {
         on: bool,
         /// With PK.key and PK.pem in it, to turn it on. Without one, it looks on all disks
         folder: Option<PathBuf>,
+    },
+    /// Let Windows write to a btrfs drive that Linux shares, or only read it again
+    Share {
+        #[arg(value_name = "on|off", action = clap::ArgAction::Set, value_parser = clap::builder::BoolishValueParser::new())]
+        on: bool,
+        uuid: String,
     },
     /// Restart the PC, which starts an installed version
     Restart,
@@ -125,6 +133,12 @@ fn run(command: &Command) -> anyhow::Result<Event> {
             hypervisor::on(folder.as_deref())
         } else {
             hypervisor::off()
+        }
+        .and_then(|()| check::state()),
+        Command::Share { on, uuid } => if *on {
+            share::on(uuid)
+        } else {
+            share::off(uuid)
         }
         .and_then(|()| check::state()),
         Command::Settings { check } => {

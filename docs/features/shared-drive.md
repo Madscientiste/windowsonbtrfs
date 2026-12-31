@@ -16,22 +16,24 @@ Windows shows every btrfs of Linux read-only. One drive can be shared for writin
 
    It shows your btrfs drives, and asks which one you share. It needs systemd and Linux 7.1 or later.
    [Its page](shared-drive-sleep.md) says which drives it takes, and what you see when Linux hibernates.
-2. **In Linux too:** note the label and the UUID of that drive, with `lsblk -f`.
-3. **In Windows:** link your account to your Linux user, as [this page](../permissions.md#linked-accounts) says.
-4. **In Windows, as administrator:** run `tools\share-drive.ps1 -Label shared -Uuid 0b1c...`.
+2. **In Windows:** open WoB Manager, then **Settings**. Below "Drives of Linux", click **Turn on** beside the drive.
 
-The script refuses a drive whose label and UUID don't both match. It also refuses the drive of Windows, a btrfs on
-several partitions, and a drive with a Linux system. `tests/shared-drive` checks the refusal of a Linux system and of a
-wrong label, but not the other refusals.
+**Example:** the card "shared (D:)" says "Windows can only read it. Linux is ready to share it". After "Turn on", it says
+"Windows and Linux can both write here".
 
-`tools\share-drive.ps1 -Uuid 0b1c... -Off` makes the drive read-only again. It checks the UUID and two more things:
-the drive is not the Windows drive, and the script shared it before.
+Your new files belong to your Linux user when your account [is linked to it](../permissions.md#linked-accounts). The
+installer does that for the first account.
 
-**To undo it all,** start in Windows, with `-Off`. Then run `sudo ./shared-drive-setup.sh remove` in Linux.
+**To undo it,** click **Turn off** in Windows first. Then run `sudo ./shared-drive-setup.sh remove` in Linux.
 
-`install` leaves a small file at the top of the drive, `.shared-with-windows`. It says that Linux protects the drive. It is
-only there while the protection is, and it only knows the Linux that made it. With a second Linux on this
-computer that also opens the drive, set that one up too.
+**In a terminal as administrator,** `wob-update share on UUID` and `wob-update share off UUID` do the same. `lsblk -f` in Linux
+shows the UUID. "Turn off" always works, also when the drive or its small file is gone.
+
+WoB Manager only shows a btrfs on one partition of an internal disk, with a drive letter. A USB drive never shows there.
+
+`install` leaves a small file at the top of the drive, `.shared-with-windows`. It says that Linux protects the
+drive, and WoB Manager refuses to turn writing on without it. It is only there while the protection is. It only knows the
+Linux that made it: with a second Linux on this computer that also opens the drive, set that one up too.
 
 ## When Windows sleeps or hibernates
 
@@ -50,7 +52,8 @@ Without systemd, set `/sys/power/freeze_filesystems` to `1` at each start. This 
 wakes up, btrfs then makes a changed drive read-only, with "super block on devid 1 got modified unexpectedly".
 Unmount it and mount it again, or restart. Do that before you run `fstrim`: a trim would still follow the old memory, and
 wipe what Windows wrote. The same goes for the `discard` option of btrfs, so mount the drive with `nodiscard`.
-`tests/linux-hibernate` shows what happens with and without this setting.
+`tests/linux-hibernate` shows what happens with and without this setting. WoB Manager can't see this protection. So once it
+works, make the file `.shared-with-windows` at the top of the drive yourself, with the UUID of the drive in it.
 
 ## Limits
 

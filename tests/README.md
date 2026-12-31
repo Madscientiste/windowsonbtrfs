@@ -164,6 +164,7 @@ A run before a release still gives each test its own Windows.
   the files, refuse 12 kinds of writes, and keep private files private. The disk must be the same byte for byte afterwards, and
   Linux must still replay its log.
 - **`shared-drive/test.sh VM`:** Linux and Windows take turns on one btrfs drive, also while Windows hibernates.
+  Before that, `wob-update share` must refuse a drive that Linux doesn't protect, and turn off one that is gone.
   Each Linux turn runs `btrfs check`, a scrub, and compares every file's hash and owner.
 - **`linux-hibernate/test.sh`:** a Linux with Arch's kernel hibernates with a btrfs mounted, and another writes to it.
   With `/sys/power/freeze_filesystems` 1, the drive must turn read-only and lose nothing. About 2 minutes.

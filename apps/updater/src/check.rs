@@ -30,7 +30,7 @@ use crate::{
     key::{KEY, VERSION},
     loader,
     release::{self, NOTE, PROGRAMS, Release, SIGNATURE, Version},
-    web,
+    share, web,
 };
 
 const SETTINGS: &str = r"SOFTWARE\WindowsOnBtrfs";
@@ -170,6 +170,7 @@ pub fn state() -> Result<Updates> {
         hypervisor,
         hypervisor_why,
         smart_app_control: hypervisor::smart_app_control(),
+        drives: share::drives(),
     })
 }
 

@@ -15,9 +15,9 @@ enum MenuOf { None, Snapshot(u64), Keep, Theme }
 
 @derive(Eq)
 enum Msg {
-    Open(Page), CloseNote, Start, Listen, Follow, Guide, Theme(Theme)
+    Open(Page), CloseNote, Start, Listen, Follow, Guide(str), Theme(Theme)
     OpenMenu(MenuOf, ui.Id), MoveInMenu(bool), CloseMenu
-    Snapshots(SnapshotsMsg), Updates(UpdatesMsg), Hypervisor(HypervisorMsg)
+    Snapshots(SnapshotsMsg), Updates(UpdatesMsg), Hypervisor(HypervisorMsg), SharedDrives(SharedDrivesMsg)
 }
 
 struct App {
@@ -66,7 +66,7 @@ fn on(mut a: App, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> needs 
             cmds.after(std.time.millis(1000), .Follow)
         }
         .Theme(theme) => { theme.save(); a.theme = theme; a.follow() }
-        .Guide => open_guide()
+        .Guide(page) => open_guide(page)
         .Start => a.look_for_updates("check", mut cmds)
         .Updates(.Listen) => a.listen_for_updates(mut cmds)
         .Updates(m) => a.look_for_updates(a.updates.look(m), mut cmds)
@@ -109,7 +109,7 @@ fn App.act(mut a: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) -> bool {
         .CloseNote => { a.note = .None; .None }
         .Listen => .None
         .Follow => .None
-        .Guide => .None
+        .Guide(_) => .None
         .Theme(theme) => { a.theme = theme; a.close_menu(mut cmds); .None }
         .Start => .Some(first_read())
         .OpenMenu(menu, opener) => {
@@ -139,6 +139,7 @@ fn App.act(mut a: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) -> bool {
         }
         .Updates(m) => a.updates.act(move m, a.idle(), mut cmds)
         .Hypervisor(m) => a.updates.hypervisor.act(m, a.idle(), mut cmds)
+        .SharedDrives(m) => a.updates.shared.act(move m, a.idle(), mut cmds)
     }
     if work is .None { return false }
     a.note = .None
@@ -252,6 +253,7 @@ fn draw(a: App, mut v: ui.View<Msg>) {
         a.snapshots.draw_dialog(a, mut v)
         a.updates.draw_dialog(look, mut v)
         a.updates.hypervisor.draw_dialog(look, mut v)
+        a.updates.shared.draw_dialog(look, mut v)
         if a.menu != .None { draw_menu(mut v, look, a.menu_items(), a.anchor) }
     }
 }
