@@ -109,9 +109,9 @@ fn only_the_tests_of_my_changes_run() {
     repository.write("system/driver/driver.c", "worse\n");
     let (code, text) = repository.wob(&["test", "--changed", "--once", "--keep-going"]);
     assert_eq!(code, Some(1), "{text}");
-    assert!(text.contains("again: cargo wob test fix --mine"), "{text}");
+    assert!(text.contains("again: tools/wob test fix --mine"), "{text}");
     // It takes no VM, so it would refuse --mine.
-    assert!(text.contains("again: cargo wob test last\n"), "{text}");
+    assert!(text.contains("again: tools/wob test last\n"), "{text}");
 
     // The driver of the VM is bad, so this passes only with the changed one.
     repository.write("system/driver/driver.c", "good\n");

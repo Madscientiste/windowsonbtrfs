@@ -179,7 +179,7 @@ fn render_prove(theme: Theme) -> String {
             ],
         ],
     );
-    still.rerun = Some("cargo wob prove power-cut --ntfs --before main --times 3".into());
+    still.rerun = Some("tools/wob prove power-cut --ntfs --before main --times 3".into());
     let mut unclear = Report::new(
         "defender",
         &[
@@ -201,7 +201,7 @@ fn render_prove(theme: Theme) -> String {
             ],
         ],
     );
-    unclear.rerun = Some("cargo wob prove defender --times 2".into());
+    unclear.rerun = Some("tools/wob prove defender --times 2".into());
     for report in [&proven, &still, &unclear] {
         ui.emit(&Event::Verdict(report));
     }
@@ -215,7 +215,7 @@ fn render_prove(theme: Theme) -> String {
 fn assert_fits(text: &str, width: usize) {
     for l in text
         .lines()
-        .filter(|l| !l.contains("  log ") && !l.contains("  again ") && !l.contains("cargo wob "))
+        .filter(|l| !l.contains("  log ") && !l.contains("  again ") && !l.contains("tools/wob "))
     {
         let got = measure_text_width(l);
         assert!(got <= width, "line exceeded {width} columns ({got}): {l:?}");
@@ -225,7 +225,7 @@ fn assert_fits(text: &str, width: usize) {
 
 #[test]
 fn live_and_failure_screens_fit_60_and_120_columns() {
-    let cmd = "cargo wob test power-cut --vm win11-btrfs-old -- 10 'two  words' 'a much longer argument here'";
+    let cmd = "tools/wob test power-cut --vm win11-btrfs-old -- 10 'two  words' 'a much longer argument here'";
     for w in [60, 80, 120] {
         let list = render_test_list(Theme::new(w, false));
         assert_fits(&list, w);
@@ -272,7 +272,7 @@ fn live_and_failure_screens_fit_60_and_120_columns() {
 
 #[test]
 fn prove_screen_fits_60_and_120_columns() {
-    let want_cmd = "cargo wob prove power-cut --ntfs --before main --times 3";
+    let want_cmd = "tools/wob prove power-cut --ntfs --before main --times 3";
     for width in [60, 80, 120] {
         let text = render_prove(Theme::new(width, false));
         assert_fits(&text, width);
@@ -317,7 +317,7 @@ fn retry_summary_keeps_layer_message_and_deduplicates_failed_list() {
             ok,
             seconds: 5,
             log: ".lab/logs/t.log",
-            rerun: Some("cargo wob test broken"),
+            rerun: Some("tools/wob test broken"),
         });
     }
     ui.emit(&Event::Summary {

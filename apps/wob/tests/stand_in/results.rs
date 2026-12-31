@@ -145,7 +145,7 @@ fn ctrl_c_does_not_hide_a_failure_on_tty() {
     assert!(
         text.contains("[FAIL]  test slowfail")
             && text.contains("real failure before stop")
-            && text.contains("again  cargo wob test slowfail"),
+            && text.contains("again  tools/wob test slowfail"),
         "Ctrl+C hid the failure block: {text:?}"
     );
     assert!(

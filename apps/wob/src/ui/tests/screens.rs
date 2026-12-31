@@ -31,7 +31,7 @@ fn render_setup_vm_errors(theme: Theme) -> String {
         message: "One thing to fix, then run setup again",
     });
     ui.emit(&Event::Hint {
-        text: "cargo wob setup",
+        text: "tools/wob setup",
     });
     ui.emit(&Event::Group {
         name: "VMs",
@@ -48,7 +48,7 @@ fn render_setup_vm_errors(theme: Theme) -> String {
         summary: "Microsoft Windows 11 Pro, build 26300",
     });
     ui.emit(&Event::Hint {
-        text: "cargo wob test boot --vm win11-btrfs",
+        text: "tools/wob test boot --vm win11-btrfs",
     });
     ui.emit(&Event::Error {
         message: "there is no VM named win11-custom. `wob vm list` lists them".into(),
@@ -69,10 +69,10 @@ fn welcome_setup_vm_and_errors_fit_60_and_120_columns() {
         assert_fits(&s, width);
         assert!(s.contains("[ OK ]") && s.contains("[WARN]") && s.contains("[FAIL]"));
         assert!(
-            s.contains("next  cargo wob setup")
-                && s.contains("next  cargo wob test boot --vm win11-btrfs")
+            s.contains("next  tools/wob setup")
+                && s.contains("next  tools/wob test boot --vm win11-btrfs")
         );
-        assert!(s.contains("next  cargo wob vm list"));
+        assert!(s.contains("next  tools/wob vm list"));
     }
     let stopped = Rich::captured(Theme::new(80, false));
     stopped.emit(&Event::Error {
@@ -94,7 +94,7 @@ fn a_full_disk_leads_to_the_status() {
         let ui = Rich::captured(Theme::new(100, false));
         let message = message.into();
         ui.emit(&Event::Error { message });
-        assert!(ui.snapshot().contains("next  cargo wob status"));
+        assert!(ui.snapshot().contains("next  tools/wob status"));
     }
 }
 
@@ -163,19 +163,19 @@ fn render_failure_and_summary(theme: Theme) -> String {
     ui.emit(&Event::Started {
         task: "test boot",
         log: ".lab/logs/boot.log",
-        rerun: Some("cargo wob test boot --mine"),
+        rerun: Some("tools/wob test boot --mine"),
     });
     ui.emit(&Event::Finished {
         task: "test boot",
         ok: true,
         seconds: 14,
         log: ".lab/logs/boot.log",
-        rerun: Some("cargo wob test boot --mine"),
+        rerun: Some("tools/wob test boot --mine"),
     });
     ui.emit(&Event::Started {
         task: "test power-cut",
         log: ".lab/logs/1735581024-3-test-power-cut.log",
-        rerun: Some("cargo wob test power-cut --mine -- 10"),
+        rerun: Some("tools/wob test power-cut --mine -- 10"),
     });
     for line in [
         "line 1: preparing disk",
@@ -199,19 +199,19 @@ fn render_failure_and_summary(theme: Theme) -> String {
         ok: false,
         seconds: 48,
         log: ".lab/logs/1735581024-3-test-power-cut.log",
-        rerun: Some("cargo wob test power-cut --mine -- 10"),
+        rerun: Some("tools/wob test power-cut --mine -- 10"),
     });
     ui.emit(&Event::Started {
         task: "test data-drive",
         log: ".lab/logs/data.log",
-        rerun: Some("cargo wob test data-drive --mine"),
+        rerun: Some("tools/wob test data-drive --mine"),
     });
     ui.emit(&Event::Finished {
         task: "test data-drive",
         ok: true,
         seconds: 31,
         log: ".lab/logs/data.log",
-        rerun: Some("cargo wob test data-drive --mine"),
+        rerun: Some("tools/wob test data-drive --mine"),
     });
     ui.emit(&Event::Skipped {
         task: "test hive-log",

@@ -66,19 +66,19 @@ pub fn error_block(theme: &Theme, message: &str) -> Vec<String> {
 
 fn error_hint(message: &str) -> Option<&'static str> {
     if message.contains("no test named") {
-        Some("cargo wob test")
+        Some("tools/wob test")
     } else if message.contains("no VM named") {
-        Some("cargo wob vm list")
+        Some("tools/wob vm list")
     } else if message.contains("over the limit") || message.contains("free on the disk") {
-        Some("cargo wob status")
+        Some("tools/wob status")
     } else if message.contains("nothing to prove") {
-        Some("change system/driver or system/bootloader, then run cargo wob prove again")
+        Some("change system/driver or system/bootloader, then run tools/wob prove again")
     } else if message.contains("not in the Windows on btrfs repository") {
         Some("cd into a checkout of windows-on-btrfs")
     } else if message.contains("not in your branch") {
         Some("git log --oneline -n 10")
     } else if message.contains("Windows did not run the driver") {
-        Some("cargo wob test NAME --mine")
+        Some("tools/wob test NAME --mine")
     } else {
         None
     }
