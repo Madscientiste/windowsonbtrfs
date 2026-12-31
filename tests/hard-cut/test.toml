@@ -1,2 +1,3 @@
 summary = "Cut the power at many moments, and lose every write that was not flushed"
 layer = "damage"
+vms = 3

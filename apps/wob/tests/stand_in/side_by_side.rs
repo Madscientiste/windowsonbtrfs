@@ -1,0 +1,91 @@
+use super::*;
+
+/// The test passes only when its count in `.lab/tries` is this one or higher.
+fn passes_at(repository: &Repository, name: &str, good: u32) {
+    let about = "summary = \"A test\"\nlayer = \"damage\"\n";
+    repository.write(&format!("tests/{name}/test.toml"), about);
+    let script = format!(
+        "#!/usr/bin/env bash\necho {name} >>\"$LAB/tries\"\n\
+         [ \"$(grep -c '^{name}$' \"$LAB/tries\")\" -ge {good} ] || {{ echo \"FAIL: {name} broke\"; exit 1; }}\n"
+    );
+    let path = format!("tests/{name}/test.sh");
+    repository.write(&path, &script);
+    let mode = fs::Permissions::from_mode(0o755);
+    fs::set_permissions(repository.path().join(path), mode).unwrap();
+}
+
+#[test]
+fn a_second_try_is_never_a_plain_pass() {
+    let repository = Repository::new();
+    passes_at(&repository, "shaky", 2);
+    let (code, text) = repository.wob(&["test", "shaky"]);
+    assert_eq!(code, Some(1), "{text}");
+    assert!(text.contains("FAIL: shaky broke"), "{text}");
+    assert!(
+        text.contains("0 passed, 1 passed only at the second try: shaky"),
+        "{text}"
+    );
+
+    passes_at(&repository, "once", 2);
+    let (code, text) = repository.wob(&["test", "once", "--once"]);
+    assert_eq!(code, Some(1), "{text}");
+    assert!(!text.contains("second try"), "{text}");
+}
+
+#[test]
+fn tests_that_run_side_by_side_are_all_told() {
+    for jobs in ["1", "3"] {
+        let repository = Repository::new();
+        passes_at(&repository, "good", 1);
+        passes_at(&repository, "shaky", 2);
+        passes_at(&repository, "broken", 9);
+        let (code, text) = repository.wob(&["test", "--layer", "damage", "--jobs", jobs]);
+        assert_eq!(code, Some(1), "{text}");
+        let sum = "1 passed, 1 failed: broken, 1 passed only at the second try: shaky";
+        assert!(text.contains(sum), "{text}");
+        assert_eq!(text.matches("FAIL: broken broke").count(), 2, "{text}");
+        assert!(text.contains("test shaky again: passed"), "{text}");
+    }
+}
+
+#[test]
+fn a_layer_only_starts_when_the_one_below_passed() {
+    let repository = Repository::new();
+    repository.write("system/driver/driver.c", "good\n");
+    passes_at(&repository, "last", 1);
+    let layers = ["test", "--layer", "damage,features", "--mine", "--once"];
+    let (code, text) = repository.wob(&layers);
+    assert_eq!(code, Some(0), "{text}");
+    let order = text.find("features: 2 passed").unwrap();
+    assert!(order < text.find("damage: 1 passed").unwrap(), "{text}");
+
+    let layers = ["test", "--layer", "damage,features", "--once"];
+    let (code, text) = repository.wob(&layers);
+    assert_eq!(code, Some(1), "{text}");
+    assert!(text.contains("features: 1 passed, 1 failed: fix"), "{text}");
+    assert!(text.contains("damage: skipped"), "{text}");
+    assert!(!text.contains("test last"), "{text}");
+
+    let (code, text) = repository.wob(&[&layers[..], &["--keep-going"]].concat());
+    assert_eq!(code, Some(1), "{text}");
+    assert!(text.contains("damage: 1 passed"), "{text}");
+}
+
+#[test]
+fn a_test_holds_a_place_for_each_of_its_vms() {
+    let repository = Repository::new();
+    let script = "tests/other/test.sh";
+    let old = fs::read_to_string(repository.path().join(script)).unwrap();
+    let count = r#"for n in 1 2 3 4; do flock -n "$LAB/locks/lane-$n" true || echo "$n" >>"$LAB/held"; done"#;
+    repository.write(script, &format!("{old}\n{count}\n"));
+    let about = "summary = \"A test\"\nlayer = \"features\"\nvms = 3\n";
+    repository.write("tests/other/test.toml", about);
+    repository.write("system/driver/driver.c", "good\n");
+    for (command, runs) in [("test", 1), ("prove", 2)] {
+        repository.write(".lab/held", "");
+        // One job: `prove` prepares the VM of one side in the fourth place while it tests the other.
+        let (_, text) = repository.wob(&[command, "other", "--jobs", "1"]);
+        let held = fs::read_to_string(repository.path().join(".lab/held")).unwrap();
+        assert_eq!(held.lines().count(), 3 * runs, "{command} {text}");
+    }
+}
