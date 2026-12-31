@@ -45,7 +45,10 @@ impl Covers {
     }
 
     pub fn pick(&self, file: &str, all: &[Test]) -> Result<Pick> {
-        if any(&self.nothing, file) {
+        let lines = self.tests.iter().filter(|(path, _)| matches(path, file));
+        let lines: Vec<_> = lines.flat_map(|(_, tests)| tests).collect();
+        // A page can have a line too, when a test names it.
+        if lines.is_empty() && any(&self.nothing, file) {
             return Ok(Pick {
                 tests: BTreeSet::new(),
                 why: "no test reads it".into(),
@@ -56,8 +59,7 @@ impl Covers {
         let mut names: Vec<_> = own
             .filter(|name| file.starts_with(&format!("tests/{name}/")))
             .collect();
-        let lines = self.tests.iter().filter(|(path, _)| matches(path, file));
-        names.extend(lines.flat_map(|(_, tests)| tests));
+        names.extend(lines);
         let core = any(&self.core.files, file);
         if core {
             names.extend(&self.core.tests);
@@ -108,6 +110,8 @@ fn expand(names: &[&String], all: &[Test]) -> Result<BTreeSet<String>> {
 
 #[cfg(test)]
 mod tests {
+    use std::path::{Path, PathBuf};
+
     use super::*;
 
     fn names(pick: &Pick) -> Vec<&str> {
@@ -162,5 +166,73 @@ mod tests {
         let core = covers.pick("system/driver/src/files/read.c", &all).unwrap();
         assert!(core.tests.contains("power-cut") && core.tests.contains("growing-file"));
         assert!(!core.tests.contains("wsl"));
+    }
+
+    /// The files and folders of the project that this line of a script names.
+    fn named(root: &Path, line: &str) -> Vec<String> {
+        let part = |c: char| c.is_alphanumeric() || "./_-".contains(c);
+        let mut found = Vec::new();
+        for word in line.split(|c| !part(c)).filter(|word| word.contains('/')) {
+            // "$ROOT/tools/x.sh" and "$HERE/../boot/x.sh".
+            let end = word.rsplit_once("../").map(|(_, end)| end);
+            let after = word.split_once('/').map(|(_, end)| end.to_owned());
+            let beside = end.map(|end| format!("tests/{end}"));
+            let paths = [Some(word.to_owned()), after, end.map(Into::into), beside];
+            for path in paths.into_iter().flatten() {
+                let path = path.trim_end_matches(['/', '.']);
+                if root.join(path).is_file() {
+                    found.push(path.to_owned());
+                } else if path.starts_with("tests/") && root.join(path).is_dir() {
+                    found.extend(files(&root.join(path)).iter().map(|file| {
+                        let file = file.strip_prefix(root).unwrap();
+                        file.to_string_lossy().into_owned()
+                    }));
+                }
+            }
+        }
+        found
+    }
+
+    fn files(dir: &Path) -> Vec<PathBuf> {
+        let paths = fs::read_dir(dir)
+            .unwrap()
+            .map(|entry| entry.unwrap().path());
+        let inside = |path: PathBuf| {
+            if path.is_dir() {
+                files(&path)
+            } else {
+                vec![path]
+            }
+        };
+        paths.flat_map(inside).collect()
+    }
+
+    #[test]
+    fn a_test_runs_when_a_file_that_it_names_changes() {
+        let project = Project::find().unwrap();
+        let all = project.tests().unwrap();
+        let covers = Covers::read(&project).unwrap();
+        let mut missing = BTreeSet::new();
+        let layers = [Layer::Quick, Layer::Features, Layer::Damage];
+        for test in all.iter().filter(|test| layers.contains(&test.about.layer)) {
+            for page in test.about.known.iter().map(|known| &known.page) {
+                let pick = covers.pick(page, &all).unwrap();
+                assert!(pick.tests.contains("unit"), "{page} can go in silence");
+            }
+            let texts = files(&test.dir)
+                .into_iter()
+                .filter_map(|file| fs::read_to_string(file).ok());
+            let texts = texts.collect::<Vec<_>>().join("\n");
+            let lines = texts
+                .lines()
+                .filter(|line| !line.trim_start().starts_with('#'));
+            for file in lines.flat_map(|line| named(&project.root, line)) {
+                let pick = covers.pick(&file, &all).unwrap();
+                if !file.ends_with(".md") && !pick.tests.contains(&test.name) {
+                    missing.insert(format!("{file}: {}", test.name));
+                }
+            }
+        }
+        assert!(missing.is_empty(), "{FILE} misses {missing:#?}");
     }
 }

@@ -42,7 +42,7 @@ pub fn run(project: &Project, ui: &dyn Ui, args: &TestArgs) -> Result<bool> {
         bail!("a benchmark runs alone, so leave out --jobs");
     }
     let mut layers = args.layer.clone();
-    let mut mine = args.mine;
+    let mut args = args.clone();
     if args.changed {
         all = changed(project, ui, all, &layers)?;
         if args.dry_run || all.is_empty() {
@@ -50,12 +50,12 @@ pub fn run(project: &Project, ui: &dyn Ui, args: &TestArgs) -> Result<bool> {
             return Ok(true);
         }
         layers = all.iter().map(|test| test.about.layer).collect();
-        mine |= all.iter().any(Test::uses_vm);
+        args.mine |= all.iter().any(Test::uses_vm);
     }
-    let named = choose(&all, args)?;
-    let (vm, _lock) = choose_vm(project, ui, &args.vm, mine)?;
+    let named = choose(&all, &args)?;
+    let (vm, _lock) = choose_vm(project, ui, &args)?;
     if !named.is_empty() {
-        return run_all(project, ui, &named, &vm, args, "");
+        return run_all(project, ui, &named, &vm, &args, "");
     }
     layers.sort();
     layers.dedup();
@@ -70,7 +70,7 @@ pub fn run(project: &Project, ui: &dyn Ui, args: &TestArgs) -> Result<bool> {
             continue;
         }
         let tests = of_layer(ui, &all, layer);
-        ok &= run_all(project, ui, &tests, &vm, args, &format!("{name}: "))?;
+        ok &= run_all(project, ui, &tests, &vm, &args, &format!("{name}: "))?;
     }
     Ok(ok)
 }
@@ -95,6 +95,7 @@ fn changed(project: &Project, ui: &dyn Ui, all: Vec<Test>, layers: &[Layer]) -> 
         picked.extend(pick.tests);
     }
     let mut tests = Vec::new();
+    let mut skipped = 0;
     for test in all.into_iter().filter(|test| picked.contains(&test.name)) {
         let needs = test.about.needs.as_ref();
         let needs = needs.map(|needs| format!("it needs {needs}"));
@@ -108,15 +109,21 @@ fn changed(project: &Project, ui: &dyn Ui, all: Vec<Test>, layers: &[Layer]) -> 
             tests.push(test);
             continue;
         };
+        skipped += 1;
         ui.emit(&Event::Skipped {
             task: &test.name,
             reason,
         });
     }
     if tests.is_empty() {
+        let message = match skipped {
+            0 => "nothing to test in these changes".into(),
+            1 => "nothing ran, 1 test skipped".into(),
+            _ => format!("nothing ran, {skipped} tests skipped"),
+        };
         ui.emit(&Event::Summary {
             ok: true,
-            message: "nothing to test in these changes",
+            message: &message,
         });
     }
     Ok(tests)
@@ -184,11 +191,11 @@ fn of_layer<'a>(ui: &dyn Ui, all: &'a [Test], layer: Layer) -> Vec<&'a Test> {
 }
 
 /// The VM of the tests, and the lock that keeps it.
-fn choose_vm(project: &Project, ui: &dyn Ui, vm: &str, mine: bool) -> Result<(String, File)> {
-    if mine {
-        return builds::mine(project, ui, vm);
+fn choose_vm(project: &Project, ui: &dyn Ui, args: &TestArgs) -> Result<(String, File)> {
+    if args.mine {
+        return builds::mine(project, ui, &args.vm);
     }
-    Ok((vm.to_owned(), builds::keep(project, vm)?))
+    Ok((args.vm.clone(), builds::keep(project, &args.vm)?))
 }
 
 fn list(ui: &dyn Ui, tests: &[Test]) {
@@ -408,7 +415,7 @@ fn rerun_command(tests: &[&Test], args: &TestArgs) -> String {
     if args.vm != DEFAULT_VM {
         sub.extend(["--vm", args.vm.as_str()]);
     }
-    if args.mine {
+    if args.mine && tests.iter().any(|test| test.uses_vm()) {
         sub.push("--mine");
     }
     cli::rerun(&sub, &args.extra, false)

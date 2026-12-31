@@ -106,6 +106,11 @@ fn only_the_tests_of_my_changes_run() {
     assert_eq!(code, Some(0), "{text}");
     assert!(text.contains("nothing to test"), "{text}");
 
+    repository.write("system/driver/driver.c", "worse\n");
+    let (code, text) = repository.wob(&["test", "--changed", "--once"]);
+    assert_eq!(code, Some(1), "{text}");
+    assert!(text.contains("again: cargo wob test fix --mine"), "{text}");
+
     // The driver of the VM is bad, so this passes only with the changed one.
     repository.write("system/driver/driver.c", "good\n");
     let (code, text) = repository.wob(&["test", "--changed"]);
@@ -123,4 +128,24 @@ fn only_the_tests_of_my_changes_run() {
     assert_eq!(code, Some(0), "{text}");
     assert!(text.contains("fix: skipped, its layer"), "{text}");
     assert!(text.contains("damage: 1 passed"), "{text}");
+}
+
+#[test]
+fn a_moved_file_counts_and_a_skipped_test_is_no_pass() {
+    let repository = Repository::new();
+    let covers = "whole = []\nnothing = [\"*.md\"]\nweak = []\n[core]\ntests = []\nfiles = []\n\
+                  [tests]\n\"tools/used.sh\" = [\"far\"]\n";
+    repository.write("tests/covers.toml", covers);
+    let about = "summary = \"A test\"\nlayer = \"damage\"\nneeds = \"a stick\"\n";
+    repository.write("tests/far/test.toml", about);
+    repository.write("tools/used.sh", "one\ntwo\nthree\n");
+    repository.git(&["add", "."]);
+    repository.git(COMMIT);
+    repository.git(&["update-ref", "refs/remotes/origin/dev", "HEAD"]);
+
+    repository.git(&["mv", "tools/used.sh", "tools/used.md"]);
+    let (code, text) = repository.wob(&["test", "--changed"]);
+    assert_eq!(code, Some(0), "{text}");
+    assert!(text.contains("far: skipped, it needs a stick"), "{text}");
+    assert!(text.contains("nothing ran, 1 test skipped"), "{text}");
 }

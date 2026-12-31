@@ -55,7 +55,7 @@ pub enum Part {
     Installer,
 }
 
-#[derive(Args)]
+#[derive(Args, Clone)]
 pub struct TestArgs {
     /// Names of the tests
     pub names: Vec<String>,
