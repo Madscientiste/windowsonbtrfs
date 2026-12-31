@@ -156,6 +156,18 @@ GIT_AUTHOR_NAME="Jean-Claude" GIT_COMMITTER_EMAIL="jean.claude@example.org" add 
 Co-Authored-By: Marie-Claude <marie@example.org>"
 push 0
 
+echo "== the screens of wob may draw lines, and nothing else"
+again
+mkdir -p apps/wob/src/ui
+add apps/wob/src/ui/bar.rs '"\342\225\260\342\224\200" "\342\224\201"'
+push 0
+add apps/wob/src/ui/arrow.rs '"\342\206\222"'
+add bar.md '\342\224\200'
+push 1
+says '^apps/wob/src/ui/arrow.rs:1: a character outside plain ASCII'
+says '^bar.md:1: a character outside plain ASCII'
+says '^FAIL: 2 problems'
+
 echo "== bad code, and checks that can't run"
 add code.c bad
 push 1

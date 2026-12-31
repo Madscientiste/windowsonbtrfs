@@ -33,6 +33,8 @@ HOME = r"(?:/home/|(?<![\w.-])/Users/|\b[A-Za-z]:\\+Users\\+)(?!(?:Public|Defaul
 ADDRESS = r"(?<![\w.])(?:10\.\d{1,3}|192\.168|172\.(?:1[6-9]|2\d|3[01])|100\.(?:6[4-9]|[7-9]\d|1[01]\d|12[0-7]))(?:\.\d{1,3}){2}(?!\.?\w)"
 # Code from other projects stays as it is.
 COPIED = re.compile(r"system/[^/]+/libs/")
+# The screens of wob draw their lines and bars with these.
+DRAWN, DRAWING = "apps/wob/src/ui/", str.maketrans("", "", "\u2500\u2501\u2570")
 
 
 class CannotCheck(Exception):
@@ -158,7 +160,8 @@ def check_texts(base, head, private):
         for file, number, line in added(commit):
             for what in private.find(line):
                 yield f"{private.name(file)}:{number}: {what} (commit {short})"
-            if not line.isascii() and not COPIED.match(file) and ascii_before.setdefault(file, is_ascii(base, file)):
+            plain = line.translate(DRAWING) if file.startswith(DRAWN) else line
+            if not plain.isascii() and not COPIED.match(file) and ascii_before.setdefault(file, is_ascii(base, file)):
                 yield f"{private.name(file)}:{number}: a character outside plain ASCII (commit {short})"
         for file in paths(commit, "--no-renames", "--diff-filter=A"):
             yield from (f"the name of a file: {what} (commit {short})" for what in private.find(file))
