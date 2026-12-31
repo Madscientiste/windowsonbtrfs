@@ -778,6 +778,11 @@ NTSTATUS __stdcall drv_query_security(IN PDEVICE_OBJECT DeviceObject, IN PIRP Ir
 
     TRACE("length = %lu\n", IrpSp->Parameters.QuerySecurity.Length);
 
+    // The program's memory can be a mapped file of this folder. Reading it takes that file's lock, so it comes before ours.
+    Status = lock_user_buffer(Irp, IrpSp->Parameters.QuerySecurity.Length, IoWriteAccess);
+    if (!NT_SUCCESS(Status))
+        goto end;
+
     sd = map_user_buffer(Irp, NormalPagePriority);
     TRACE("sd = %p\n", sd);
 

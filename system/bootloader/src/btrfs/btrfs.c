@@ -24,6 +24,7 @@
 #include "quibbleproto.h"
 #include "btrfs.h"
 #include "check.h"
+#include "owner.h"
 
 #define Z_SOLO
 #define ZLIB_INTERNAL
@@ -35,6 +36,8 @@
 #define ZSTD_STATIC_LINKING_ONLY
 
 #include "zstd/zstd.h"
+
+#define NTACL_HASH 0x45922146 // of "security.NTACL"
 
 #define __S_IFDIR 0040000
 
@@ -2677,6 +2680,51 @@ static EFI_STATUS get_subvol_path(volume* vol, uint64_t subvol, LIST_ENTRY* path
     return EFI_SUCCESS;
 }
 
+static folder_owner find_owner(volume* vol, root* r) {
+    KEY searchkey = { .obj_id = SUBVOL_ROOT_INODE, .obj_type = TYPE_XATTR_ITEM, .offset = NTACL_HASH };
+    folder_owner owner = { .known = false };
+    traverse_ptr tp;
+
+    if (EFI_ERROR(find_item(vol, r, &tp, &searchkey)))
+        return owner;
+
+    bool found = keycmp(tp.key, &searchkey) == 0 && owner_from_xattrs(tp.item, tp.itemlen, &owner);
+
+    free_traverse_ptr(&tp);
+
+    if (found)
+        return owner;
+
+    // Windows saves no rights when the owner is linked to a user of Linux: then their number says who it is.
+    searchkey.obj_type = TYPE_INODE_ITEM;
+    searchkey.offset = 0xffffffffffffffff;
+
+    if (EFI_ERROR(find_item(vol, r, &tp, &searchkey)))
+        return owner;
+
+    if (tp.key->obj_id == SUBVOL_ROOT_INODE && tp.key->obj_type == TYPE_INODE_ITEM && tp.itemlen >= sizeof(INODE_ITEM)) {
+        owner.uid = ((INODE_ITEM*)tp.item)->st_uid;
+        owner.known = true;
+    }
+
+    free_traverse_ptr(&tp);
+
+    return owner;
+}
+
+static EFI_SUBVOL_OWNER who_made(volume* vol, root* r, const folder_owner* windows) {
+    // nobody can make the top of the disk
+    if (r->id == BTRFS_ROOT_FSTREE)
+        return SUBVOL_OURS;
+
+    folder_owner owner = find_owner(vol, r);
+
+    if (!owner.known)
+        return SUBVOL_OWNER_UNKNOWN;
+
+    return owner_is_ours(&owner, windows) ? SUBVOL_OURS : SUBVOL_OF_A_USER;
+}
+
 static EFI_STATUS EFIAPI list_subvols(EFI_LIST_SUBVOLS_PROTOCOL* This, UINTN* Count, EFI_SUBVOL_INFO* Subvols) {
     EFI_STATUS Status;
     volume* vol = _CR(This, volume, list_subvols_proto);
@@ -2689,6 +2737,11 @@ static EFI_STATUS EFIAPI list_subvols(EFI_LIST_SUBVOLS_PROTOCOL* This, UINTN* Co
             return Status;
         }
     }
+
+    folder_owner windows = { .known = false };
+
+    if (*Count > 0 && vol->fsroot)
+        windows = find_owner(vol, vol->fsroot);
 
     for (LIST_ENTRY* le = vol->roots.Flink; le != &vol->roots; le = le->Flink) {
         root* r = _CR(le, root, list_entry);
@@ -2713,6 +2766,7 @@ static EFI_STATUS EFIAPI list_subvols(EFI_LIST_SUBVOLS_PROTOCOL* This, UINTN* Co
             info->created = r->root_item.otime.seconds;
             info->readonly = r->root_item.flags & 1;
             info->is_default = r == vol->fsroot;
+            info->owner = who_made(vol, r, &windows);
             info->name[0] = 0;
 
             while (!IsListEmpty(&pathbits)) {

@@ -48,6 +48,17 @@ if (!(Test-Path "$job\first.txt")) {
     foreach ($i in 1..60) { Start-Sleep 2; if ((Daily).Count -eq 8) { break } }
     Check 'the scheduled task takes one' ((Daily).Count -eq 8)
     Check 'the task goes away' (!(Tool settings --daily off).daily)
+
+    # Its name would put it first in the boot menu, and the next start picks the first one there.
+    New-Item -ItemType Directory C:\bob | Out-Null
+    Copy-Item "$job\plant.ps1", "$job\btrfs.cs" C:\bob
+    icacls C:\bob /grant 'Users:(OI)(CI)M' | Out-Null
+    net user bob 'Lab-pass-1' /add | Out-Null
+    # The password of an account that only lives in this VM.
+    $password = (New-Object Net.NetworkCredential('bob', 'Lab-pass-1')).SecurePassword
+    $user = New-Object Management.Automation.PSCredential('bob', $password)
+    Start-Process powershell.exe '-NoProfile -ExecutionPolicy Bypass -File C:\bob\plant.ps1' -Credential $user -WorkingDirectory C:\bob -WindowStyle Hidden -Wait
+    Check 'a normal user made a system of their own' ([IO.File]::Exists('C:\bob\2099-01-01 00.00 Planted\Windows\System32\ntoskrnl.exe'))
     Say 'first done'
     return
 }
