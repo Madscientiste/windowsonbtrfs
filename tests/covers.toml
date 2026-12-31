@@ -1,0 +1,193 @@
+# Which tests run after a change in a file. `cargo wob test --changed` reads this.
+#
+# A folder ends with /. A change inside a test's own folder always runs that test.
+# A file that is not here runs all the tests of the layers in `whole`, so a missing line costs time and never a test.
+# The name of a layer stands for all its tests.
+
+whole = ["quick", "features", "damage"]
+
+# No test reads these. *.md is every file with that end.
+nothing = ["*.md", "docs/", "LICENSE", "LICENSES/", ".github/", ".gitignore"]
+
+# Someone guessed from the code which tests use these files. Until a run shows it, they count as not here.
+weak = [
+    "system/bootloader/src/signatures/sigload.cpp",
+    "system/bootloader/src/start/hivelog.cpp",
+    "system/bootloader/src/start/mem.cpp",
+    "system/bootloader/src/start/reg.cpp",
+    "system/driver/src/disk/scrub.c",
+    "system/driver/src/files/pagefile.c",
+    "system/driver/src/files/worker-thread.c",
+    "system/driver/src/start/boot.c",
+    "system/driver/src/start/btrfs.c",
+]
+
+# Every start of Windows and every file goes through these.
+[core]
+tests = ["quick", "boot", "features", "random-writes", "hibernate", "power-cut"]
+files = [
+    "system/driver/src/btrfs.h",
+    "system/driver/src/btrfs_drv.h",
+    "system/driver/src/btrfsioctl.h",
+    "system/driver/src/start/registry.c",
+    "system/driver/src/files/create.c",
+    "system/driver/src/files/read.c",
+    "system/driver/src/files/write.c",
+    "system/driver/src/files/fileinfo.c",
+    "system/driver/src/files/dirctrl.c",
+    "system/driver/src/files/fastio.c",
+    "system/driver/src/files/cache.c",
+    "system/driver/src/disk/treefuncs.c",
+    "system/driver/src/disk/extent-tree.c",
+    "system/driver/src/disk/free-space.c",
+    "system/driver/src/disk/flushthread.c",
+    "system/driver/src/disk/calcthread.c",
+    "system/driver/src/disk/checksums/crc32c.c",
+    "system/driver/src/disk/checksums/crc32c-gas.S",
+    "system/driver/src/windows/fsctl.c",
+    "system/driver/src/windows/pnp.c",
+    "system/driver/src/windows/search.c",
+    "system/driver/src/windows/volume.c",
+]
+
+[tests]
+".cargo/" = ["unit"]
+"Cargo.lock" = ["unit"]
+"Cargo.toml" = ["unit"]
+"apps/installer/screens/" = ["install"]
+"apps/installer/src/" = ["install", "unit"]
+"apps/recovery/snapshot.c" = ["snapshot", "snapshot-after-cut", "snapshot-asleep"]
+"apps/resize/" = ["resize", "resize-cut", "unit"]
+"apps/wob/" = ["lab-builds", "lab-trouble", "unit"]
+"crates/disk/" = ["resize", "resize-cut", "unit"]
+"system/bootloader/src/btrfs/btrfs.c" = [
+    "backup-start", "boot", "boot-manager-update", "changed-while-asleep", "damaged-copies", "hibernate",
+    "loader-damage", "registry-cut", "secure-boot", "snapshot-asleep", "start-features",
+]
+"system/bootloader/src/btrfs/check.c" = [
+    "backup-start", "damaged-copies", "loader-damage", "secure-boot", "start-features",
+]
+"system/bootloader/src/btrfs/crc32c.c" = [
+    "backup-start", "damaged-copies", "loader-damage", "secure-boot", "start-features",
+]
+"system/bootloader/src/btrfs/misc.c" = ["backup-start", "loader-damage", "secure-boot"]
+"system/bootloader/src/compat.c" = ["backup-start"]
+"system/bootloader/src/menu/font.s" = ["backup-start"]
+"system/bootloader/src/menu/menu.cpp" = [
+    "backup-start", "boot-manager-update", "secure-boot", "snapshot", "snapshot-after-cut", "snapshot-asleep",
+]
+"system/bootloader/src/menu/picker.cpp" = [
+    "backup-start", "secure-boot", "snapshot", "snapshot-after-cut", "snapshot-asleep",
+]
+"system/bootloader/src/menu/print.cpp" = ["backup-start", "secure-boot"]
+"system/bootloader/src/misc.cpp" = ["backup-start", "loader-rules", "secure-boot"]
+"system/bootloader/src/signatures/keys/check-driver-cert.sh" = ["loader-rules"]
+"system/bootloader/src/signatures/keys/embed.py" = ["secure-boot"]
+"system/bootloader/src/signatures/keys/microsoft-root-2010.pem" = ["loader-signatures"]
+"system/bootloader/src/signatures/mbedtls-config.h" = ["loader-signatures", "secure-boot"]
+"system/bootloader/src/signatures/sigcheck.cpp" = ["backup-start", "loader-rules", "loader-signatures", "secure-boot"]
+"system/bootloader/src/start/apiset.cpp" = ["backup-start", "secure-boot"]
+"system/bootloader/src/start/boot.cpp" = [
+    "backup-start", "boot", "boot-manager-update", "changed-while-asleep", "hibernate", "secure-boot",
+    "snapshot-after-cut", "snapshot-asleep", "start-features",
+]
+"system/bootloader/src/start/funcoverride.cpp" = ["backup-start", "secure-boot"]
+"system/bootloader/src/start/hw.cpp" = ["backup-start", "secure-boot"]
+"system/bootloader/src/start/peload.cpp" = ["backup-start", "secure-boot"]
+"system/driver/ntfs-checks.py" = ["ntfs-checks"]
+"system/driver/ntfs-checks.toml" = ["ntfs-checks", "ntfs-scan"]
+"system/driver/ntfs-scan.py" = ["ntfs-scan"]
+"system/driver/src/btrfs_drv.h" = ["growing-file"]
+"system/driver/src/disk/balance.c" = ["resize", "resize-cut"]
+"system/driver/src/disk/calcthread.c" = ["changing-memory", "data-drive"]
+"system/driver/src/disk/checksums/crc32c.c" = ["changing-memory", "damaged-copies"]
+"system/driver/src/disk/compress.c" = ["data-drive", "features"]
+"system/driver/src/disk/extent-tree.c" = [
+    "full-disk", "hard-cut", "linux-log", "power-cut", "random-writes", "reserved-space", "resize", "resize-cut",
+    "safe-write-cut",
+]
+"system/driver/src/disk/flushthread.c" = [
+    "boot", "changed-while-asleep", "changing-memory", "damaged-copies", "data-drive", "failing-disk", "features",
+    "full-disk", "hard-cut", "hibernate", "kernel-marks", "linux-log", "low-memory", "new-nodes", "power-cut",
+    "random-writes", "registry-cut", "reserved-space", "resize", "resize-cut", "safe-write-cut", "shared-drive",
+    "transactions-cut",
+]
+"system/driver/src/disk/free-space.c" = ["full-disk", "power-cut", "random-writes", "reserved-space", "resize"]
+"system/driver/src/disk/retry.c" = ["failing-disk", "hard-cut"]
+"system/driver/src/disk/treefuncs.c" = [
+    "damaged-copies", "hard-cut", "linux-log", "new-nodes", "power-cut", "random-writes", "safe-write-cut",
+    "transactions-cut",
+]
+"system/driver/src/disk/treelog.c" = [
+    "failing-disk", "hard-cut", "kernel-marks", "linux-log", "power-cut", "random-writes", "registry-cut",
+    "safe-write-cut", "snapshot-after-cut",
+]
+"system/driver/src/files/cache.c" = [
+    "defender", "features", "growing-file", "low-memory", "random-writes", "shrink-while-reading",
+]
+"system/driver/src/files/create.c" = [
+    "data-drive", "defender", "driver-requests", "features", "kernel-marks", "link-list", "linux-disks",
+    "linux-permissions", "new-nodes", "power-cut", "reserved-space", "same-name", "shrink-while-reading",
+    "transactions", "transactions-cut",
+]
+"system/driver/src/files/dirctrl.c" = [
+    "driver-requests", "features", "link-list", "linux-disks", "linux-permissions", "same-name", "transactions",
+]
+"system/driver/src/files/fastio.c" = ["features", "growing-file", "transactions"]
+"system/driver/src/files/fileinfo.c" = [
+    "data-drive", "defender", "driver-requests", "features", "full-disk", "growing-file", "kernel-marks",
+    "linux-disks", "linux-permissions", "power-cut", "random-writes", "reserved-space", "same-name",
+    "shrink-while-reading", "transactions", "transactions-cut",
+]
+"system/driver/src/files/fsrtl.c" = ["driver-requests"]
+"system/driver/src/files/kernel-marks.c" = ["kernel-marks", "store-install"]
+"system/driver/src/files/linux-rules.c" = ["driver-requests", "linux-disks", "linux-permissions", "shared-drive"]
+"system/driver/src/files/read.c" = [
+    "boot", "changing-memory", "damaged-copies", "data-drive", "features", "growing-file", "linux-disk-asleep",
+    "linux-disks", "linux-log", "low-memory", "random-writes", "shared-drive", "shrink-while-reading",
+]
+"system/driver/src/files/reparse.c" = [
+    "driver-requests", "features", "kernel-marks", "link-list", "linux-disks", "store-install", "transactions",
+]
+"system/driver/src/files/security.c" = [
+    "driver-requests", "features", "linux-disks", "linux-permissions", "shared-drive", "store-install",
+    "transactions",
+]
+"system/driver/src/files/txf.c" = [
+    "defender", "driver-requests", "features", "kernel-marks", "transactions", "transactions-cut",
+]
+"system/driver/src/files/txf.h" = ["transactions", "transactions-cut"]
+"system/driver/src/files/write.c" = [
+    "boot", "changing-memory", "data-drive", "defender", "failing-disk", "features", "full-disk", "growing-file",
+    "hard-cut", "kernel-marks", "low-memory", "power-cut", "random-writes", "registry-cut", "reserved-space",
+    "safe-write-cut", "shared-drive", "shrink-while-reading", "transactions", "transactions-cut",
+]
+"system/driver/src/start/registry.c" = [
+    "data-drive", "driver-requests", "linux-disk-asleep", "linux-permissions", "shared-drive", "transactions",
+]
+"system/driver/src/start/sleep.c" = [
+    "changed-while-asleep", "hibernate", "linux-disk-asleep", "shared-drive", "snapshot-asleep",
+]
+"system/driver/src/windows/devctrl.c" = ["driver-requests", "linux-disk-asleep", "resize"]
+"system/driver/src/windows/fsctl.c" = [
+    "data-drive", "defender", "driver-requests", "features", "kernel-marks", "link-list", "linux-disk-asleep",
+    "new-nodes", "random-writes", "resize", "resize-cut", "shared-drive", "snapshot", "snapshot-after-cut",
+    "snapshot-asleep", "transactions",
+]
+"system/driver/src/windows/name-policy.c" = ["boot", "features", "ntfs-checks", "store-install"]
+"system/driver/src/windows/name-policy.h" = ["ntfs-checks"]
+"system/driver/src/windows/pnp.c" = ["boot", "linux-disks", "sysmain", "transactions", "unplug"]
+"system/driver/src/windows/search.c" = ["boot", "data-drive", "linux-disks", "sysmain", "unplug"]
+"system/driver/src/windows/usn.c" = ["kernel-marks", "store-install"]
+"system/driver/src/windows/volume.c" = [
+    "boot", "data-drive", "linux-disk-asleep", "linux-disks", "resize", "sysmain", "unplug",
+]
+"tests/covers.toml" = ["unit"]
+"tests/data-drive/" = ["shared-drive"]
+"tools/lab/lose-writes.py" = ["hard-cut"]
+"tools/lab/lose-writes.sh" = ["hard-cut"]
+"tools/lab/secure-boot.sh" = ["secure-boot"]
+"tools/lab/sign-efi.sh" = ["secure-boot"]
+"tools/lab/swap-driver.sh" = ["lab-builds"]
+"tools/lab/update-driver.sh" = ["lab-builds"]
+"tools/share-drive.ps1" = ["shared-drive"]

@@ -57,6 +57,14 @@ impl Source {
         git(root, &["rev-parse", &format!("{}:{path}", self.tree)])
     }
 
+    /// The files that differ from `old`, those that are gone included.
+    pub fn changed_since(&self, root: &Path, old: &Self) -> Result<Vec<String>> {
+        let args = ["diff", "--name-only", "--no-renames", "-z"];
+        let names = git(root, &[&args[..], &[&old.tree, &self.tree]].concat())?;
+        let names = names.split('\0').filter(|name| !name.is_empty());
+        Ok(names.map(str::to_owned).collect())
+    }
+
     /// Copies the files to `dir`, so that a later edit changes nothing there.
     pub fn export(&self, root: &Path, dir: &Path) -> Result<()> {
         let mut archive = Command::new("git")

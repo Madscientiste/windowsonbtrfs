@@ -29,6 +29,9 @@ Ideas for faster and smaller tests are on [their own page](planned-tools.md).
 `cargo wob test --layer NAME` runs all the tests of a layer, one after the other. With `--jobs 3`,
 up to 3 run side by side.
 
+`--changed` runs only the tests that your changes can break. When a new test or a new source file arrives, give it a line
+in [covers.toml](covers.toml). Without one, a change there runs almost every test.
+
 `--layer quick,features,damage` runs three layers, the quickest first. When a test of one layer fails, the
 next layer doesn't start, unless you add `--keep-going`.
 

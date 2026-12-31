@@ -13,6 +13,8 @@ cargo wob test boot features --jobs 2 # run two, side by side
 cargo wob test power-cut -- 10  # with 10 power cuts
 cargo wob test power-cut --mine # on the driver and boot loader of your files
 cargo wob prove defender --ntfs # show that a driver fix works
+cargo wob test --changed --dry-run # which tests your changes need, and why
+cargo wob test --changed --together # run them on your own driver
 cargo wob test same-name new-nodes --together # in one Windows
 cargo wob try -c 'Get-Volume'   # run a line of PowerShell in a throwaway Windows
 cargo wob vm list
@@ -31,6 +33,10 @@ desktop.
 
 **When a test fails:** it runs a second time, to show whether it always fails. A test that only passes at the second try
 is told as such, and it still counts as a failure. `--once` leaves the second try out.
+
+**Only the tests of your changes:** `--changed` compares your files with `origin/main`, those without a commit included.
+[tests/covers.toml](../../tests/covers.toml) says which tests use each file. A file that is not there runs all the quick,
+features and damage tests. With `--layer features`, only the features tests of your changes run.
 
 **Several tests in one Windows:** `--together` starts Windows once for all the tests that allow it. A test that did not
 pass there runs again alone, so no other test can be to blame.
