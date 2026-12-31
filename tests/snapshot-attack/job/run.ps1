@@ -1,5 +1,6 @@
 param([string]$Out)
-. "$PSScriptRoot\tool.ps1"
+$job = $PSScriptRoot
+. "$job\tool.ps1"
 function Listed($taken) { (Tool list).snapshots | Where-Object name -EQ (Split-Path -Leaf $taken.path) }
 function Id($taken) { (Listed $taken).id }
 function Kind($taken) { (Listed $taken).kind }
