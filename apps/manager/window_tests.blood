@@ -1,0 +1,23 @@
+/// Tests without Windows: the pages are laid out in memory, and nothing starts a program.
+namespace manager
+
+test "a second change waits for the first one" {
+    let a = App { look: Look.new(true, 0x60cdff) }
+    a.hear(std.bytes.of_str("{\"event\":\"list\",\"daily\":true,\"keep\":5}").view_of())?
+    assert a.settings.daily && a.settings.keep == 5
+    assert a.act(.Settings(.More)) && !a.act(.Settings(.Daily(false)))
+    let .Some(work) = a.work else { return }
+    assert work.options == "settings --keep 6"
+}
+
+test "the navigation shows only icons in a narrow window" {
+    let a = App { look: Look.new(false, 0x005fb8) }
+    let sh = ui.FakeShell {}
+    let w = ui.Scene.open<Msg>(512, 1040.0, 700.0)
+    let _ = w.step_with(a, mut sh, ui.OutlineText {}, draw)
+    let nav = ui.key("root").child("body").child("nav").child("Settings")
+    assert w.rect_of(nav.child("shown").child("label")) is .Some(_)
+    let small = ui.Scene.open<Msg>(512, 600.0, 500.0)
+    let _ = small.step_with(a, mut sh, ui.OutlineText {}, draw)
+    assert small.rect_of(nav.child("shown").child("label")) is .None
+}

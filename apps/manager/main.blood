@@ -1,0 +1,17 @@
+/// The one window for the tools of Windows on btrfs. For now it only shows made-up data.
+namespace manager
+
+pub fn main() -> u8 {
+    provide { ui.WindowHost, Win } {
+        let look = Look.of_windows()
+        let theme: ui.tokens.Theme = if look.dark { .Dark } else { .Light }
+        let a = App { look, settings: SettingsPage { daily: true } }
+        let window = ui.Window.open(1040.0, 700.0, NAME, theme, ui.SurfaceMode.Standard {})
+        if !window.is_open() { return 2u8 }
+        defer window.close()
+        let _ = window.set_min_size(560.0, 420.0)
+        let scene = ui.Scene.new<Msg>(1040.0, 700.0)
+        window.run_with(mut scene, mut a, 16, draw, on)
+        0u8
+    }
+}
