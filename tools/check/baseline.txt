@@ -161,6 +161,7 @@ tools/check/check.sh	shfmt=1
 tools/lab/check-disk.sh	shfmt=1
 tools/lab/env.sh	shellcheck=3 shfmt=1
 tools/lab/fetch-windows.sh	shellcheck=1 shfmt=4
+tools/lab/guest/try.ps1	powershell=1
 tools/lab/linux-vm.sh	shellcheck=1 shfmt=1
 tools/lab/lose-writes.sh	shfmt=1
 tools/lab/secure-boot.sh	shellcheck=1
