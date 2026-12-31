@@ -14,6 +14,8 @@ pub enum Event<'a> {
         free: u64,
         #[serde(flatten)]
         settings: Settings,
+        /// Daily snapshots are on, but the disk is too full for them.
+        paused: bool,
         snapshots: &'a [Snapshot],
     },
     /// The files that are deleted so far.
@@ -76,6 +78,7 @@ impl Reporter {
                 runs_normal,
                 free,
                 settings: _,
+                paused,
                 snapshots,
             } => {
                 println!("    id  taken             kind                   label");
@@ -86,6 +89,9 @@ impl Reporter {
                     println!(
                         "A snapshot was started. To make this Windows the normal one: snapshot keep"
                     );
+                }
+                if *paused {
+                    println!("The daily snapshots wait until 10 GB are free.");
                 }
                 println!(
                     "{:.1} GB free. To go back: restart, and choose Snapshots in the boot menu.",
