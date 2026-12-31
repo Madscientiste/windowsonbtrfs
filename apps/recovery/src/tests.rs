@@ -85,3 +85,15 @@ fn the_running_one_is_first_then_the_newest() {
     );
     assert!(stamp("2026-12-28 10.00") < stamp("2026-12-29 09.00"));
 }
+
+#[test]
+fn a_snapshot_inside_the_running_copy_shows_once() {
+    let copy = "top/Snapshots/2026-12-29 10.00 Copy of a";
+    let old = "Snapshots/2026-12-30 10.00 Old way";
+    let all = once(vec![
+        found(301, copy, false),
+        found(268, &format!("{copy}/{old}"), true),
+        found(268, &format!("C:/{old}"), true),
+    ]);
+    assert_eq!(all.iter().map(|f| f.id).collect::<Vec<_>>(), [301, 268]);
+}

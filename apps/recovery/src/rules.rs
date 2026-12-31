@@ -1,6 +1,6 @@
 //! What a snapshot is. Pure code, tested on Linux.
 
-use std::fmt;
+use std::{collections::HashSet, fmt};
 
 use serde::{Serialize, Serializer};
 
@@ -135,6 +135,13 @@ impl Snapshot {
             read_only,
         }
     }
+}
+
+/// The list finds a snapshot inside the running copy twice: below the top of the disk, and below `C:`.
+pub fn once(mut found: Vec<Found>) -> Vec<Found> {
+    let mut seen = HashSet::new();
+    found.retain(|f| seen.insert(f.id));
+    found
 }
 
 /// The newest first. The Windows without a date come before them, and the one that runs now is on top.
