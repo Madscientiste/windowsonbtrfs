@@ -58,8 +58,20 @@ function Open-Window {
 try {
     if (!(Test-Path "$job\first.txt")) {
         'x' | Set-Content "$job\first.txt"
-        New-Item -ItemType Directory $folder | Out-Null
-        Copy-Item "$job\wob-snapshot.exe", "$job\window\*.exe" $folder
+        & "$job\files\setup.ps1"
+        Check 'the setup turns the daily snapshots on' (Tool settings).daily
+        $link = (New-Object -ComObject WScript.Shell).CreateShortcut('C:\ProgramData\Microsoft\Windows\Start Menu\Programs\WoB Manager.lnk')
+        Check 'the line in the Start menu opens the window' (Test-Path $link.TargetPath)
+        Check 'a licence text is beside it' (Test-Path "$folder\licences\blood-LICENSE")
+        [Drawing.Icon]::ExtractAssociatedIcon($link.TargetPath).ToBitmap().Save("$Out\icon.png")
+        foreach ($at in 'C:\Snapshots', 'C:\Snapshots\Daily', $folder) {
+            Check "only administrators can change $at" (!((icacls $at) -match '(Users|Everyone):.*[MFW]'))
+        }
+        Tool settings --daily off | Out-Null
+        'old' | Set-Content "$folder\setup.ps1"
+        & "$job\files\setup.ps1"
+        $same = (Get-FileHash "$folder\setup.ps1").Hash -eq (Get-FileHash "$job\files\setup.ps1").Hash
+        Check 'the setup again brings new files and leaves the settings' ($same -and !(Tool settings).daily)
         # The window must take this one from System32, or it does not start.
         'not a DLL' | Set-Content "$folder\dxgi.dll"
         Open-Window

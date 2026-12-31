@@ -113,6 +113,9 @@ EFI_STATUS open_file(EFI_FILE_HANDLE dir, EFI_FILE_HANDLE* h, const wchar_t* nam
 EFI_STATUS read_file(EFI_BOOT_SERVICES* bs, EFI_FILE_HANDLE dir, const wchar_t* name, void** data, size_t* size);
 EFI_STATUS create_file_device_path(EFI_BOOT_SERVICES* bs, EFI_DEVICE_PATH* fs, const wchar_t* path,
                                    EFI_DEVICE_PATH_PROTOCOL** pdp);
+extern uint8_t hiberfil_header[512]; // open_hiberfil fills it
+EFI_STATUS open_hiberfil(EFI_FILE_IO_INTERFACE* fs, EFI_FILE_HANDLE* file);
+EFI_STATUS discard_saved_session(EFI_BOOT_SERVICES* bs, EFI_FILE_HANDLE file);
 EFI_STATUS open_parent_dir(EFI_FILE_IO_INTERFACE* fs, EFI_DEVICE_PATH* dp, EFI_FILE_HANDLE* dir);
 
 // mem.c

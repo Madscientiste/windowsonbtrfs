@@ -1238,8 +1238,6 @@ EFI_STATUS show_menu(EFI_SYSTEM_TABLE* systable, boot_option** ret) {
     }
 
     *ret = &options[selected_option];
-    if ((*ret)->name == spare_name)
-        choose_spare();
 
     if (gop_console) {
         memset(framebuffer, 0, gop_info.PixelsPerScanLine * gop_info.VerticalResolution * 4); // clear screen
@@ -1261,7 +1259,12 @@ EFI_STATUS show_menu(EFI_SYSTEM_TABLE* systable, boot_option** ret) {
         }
     }
 
-    Status = (*ret)->name == spare_name ? EFI_ABORTED : EFI_SUCCESS;
+    if ((*ret)->name == spare_name) {
+        if (prepare_spare())
+            choose_spare();
+        Status = EFI_ABORTED;
+    } else
+        Status = EFI_SUCCESS;
 
 end:
     if (cursor_visible && !gop_console)

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Tests WoB Manager with real snapshots: take, delete, the settings and keep, by its controls and
+# Puts WoB Manager on a Windows that is on btrfs already, twice. Then tests it with real snapshots: take, delete, the settings and keep, by its controls and
 # by keyboard. Windows starts three times: the normal one, a snapshot from the boot menu, then the Windows that was kept.
 # Passes when wob-snapshot.exe sees each change, the window never freezes, and the disk is clean after.
 # Usage: tests/manager/test.sh VM      (a VM from tools/lab/update-driver.sh)
@@ -12,8 +12,7 @@ VM="${1:?usage: test.sh VM}"
 RUN="${RUN_DIR:-$LAB/runs/$(date +%Y%m%d-%H%M%S)-$VM-manager}"
 mkdir -p "$RUN/job"
 cp "$HERE/job/run.ps1" "$RUN/job/"
-"$ROOT/apps/recovery/build.sh" "$RUN/job/wob-snapshot.exe"
-"$ROOT/apps/manager/build.sh" "$RUN/job/window"
+"$ROOT/apps/manager/build-all.sh" "$RUN/job/files"
 
 RUN_DIR="$RUN/vm" "$ROOT/tools/lab/vm.sh" run "$VM" "$RUN/job" >"$RUN/vm.log" 2>&1
 check first
