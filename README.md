@@ -64,7 +64,7 @@ apps packaged like it.
 
 | State | What |
 | --- | --- |
-| **Works on my laptop** | My everyday apps, Windows Update, installing from a USB stick beside Linux and another Windows, starting from btrfs, Secure Boot with my own keys (but Windows doesn't see that it is on), reading my Linux disks |
+| **Works on my laptop** | My everyday apps, Windows Update, installing from a USB stick beside Linux and another Windows, starting from btrfs, Secure Boot with my own keys (in virtual machines, Windows now also sees that it is on), reading my Linux disks |
 | **Works in virtual machines** | Snapshots in the boot menu, WSL 2 and Docker Desktop, hibernation, resizing `C:`, one drive that Windows and Linux both write |
 | **Doesn't work yet** | Crash dumps, installing over an old Windows, Windows' own recovery screen, Windows Terminal on my laptop. I skip BitLocker and OneDrive for now |
 | **Known bugs** | A few rare cases can lose new files, crash Windows, or make `C:` read-only until a restart. [Here they are](docs/roadmap.md#what-doesnt-work-yet) |

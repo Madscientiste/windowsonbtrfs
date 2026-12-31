@@ -78,8 +78,8 @@ means that I have not seen it there.
 
 - **The installer only uses free space.** It can't delete an old Windows or load a driver.
 - **Windows' own recovery screen:** the installer doesn't set it up.
-- **Programs that ask if Secure Boot is on:** when my own loader starts Windows, they hear "no". Some anti-cheat
-  programs of games ask this.
+- **Programs that ask if Secure Boot is on:** some anti-cheat programs of games ask this. When my own loader starts a
+  Windows older than 26100.8521, they hear "unsupported". I have not tried an anti-cheat program yet.
 
 **Windows features**
 
