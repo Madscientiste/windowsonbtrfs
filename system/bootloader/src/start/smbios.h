@@ -1,23 +1,23 @@
 #pragma once
 
 #include <algorithm>
+#include <iterator>
 #include <string.h>
 #include <string_view>
 #include <efi.h>
 #include "misc.h"
 #include "win.h"
+#include "x86.h"
 #include "menu/print.h"
 
 // The firmware's table about the computer: its maker, its model, the version of its BIOS.
 extern EFI_MEMORY_DESCRIPTOR* efi_memory_map;
 extern UINTN efi_map_size, map_desc_size;
-
 static_assert(sizeof(SMBIOS3_TABLE_HEADER) == 0x18, "SMBIOS3_TABLE_HEADER has incorrect size.");
 static_assert(offsetof(SMBIOS_TABLE_HEADER, StructureTableAddress) == 0x18, "SMBIOS_TABLE_HEADER StructureTableAddress");
 
 static uint8_t byte_sum(const void* data, size_t length) {
     uint8_t sum = 0;
-
     for (size_t i = 0; i < length; i++)
         sum += ((const uint8_t*)data)[i];
     return sum;
@@ -34,7 +34,6 @@ static const void* firmware_table(const EFI_GUID& guid) {
 // Windows maps the table by its physical address long after the start, so it must not be in memory that Windows reuses.
 static bool stays_in_memory(uint64_t start, uint64_t size) {
     uint64_t kept = 0;
-
     for (UINTN i = 0; i < efi_map_size / map_desc_size; i++) {
         auto desc = (const EFI_MEMORY_DESCRIPTOR*)((const uint8_t*)efi_memory_map + (i * map_desc_size));
         uint64_t from = std::max<uint64_t>(start, desc->PhysicalStart);
@@ -80,7 +79,6 @@ static bool read_smbios(SMBIOS3_TABLE_HEADER& entry, std::string_view& bios_vers
         memcpy(&entry, newer, sizeof(entry));
     } else {
         auto older = (const SMBIOS_TABLE_HEADER*)firmware_table(SMBIOS_TABLE_GUID);
-
         if (!older || memcmp(older->Signature, "_SM_", 4) || memcmp(older->Signature2, "_DMI_", 5) ||
             older->Length < 0x1f || byte_sum(older, older->Length))
             return false;
@@ -93,23 +91,63 @@ static bool read_smbios(SMBIOS3_TABLE_HEADER& entry, std::string_view& bios_vers
                            bios_version);
 }
 
-template <typename T, size_t N>
-static void report_smbios(T& extblock, SMBIOS3_TABLE_HEADER& entry, wchar_t (&version)[N], uint16_t build) {
-    if constexpr (std::is_same_v<decltype(T::SMBiosEPSHeader), SMBIOS3_TABLE_HEADER*>) {
-        std::string_view found;
+// The ACPI table that names the maker of the firmware.
+static const uint8_t* find_fadt() {
+    auto rsdp = (const RSDP_DESCRIPTOR*)firmware_table(ACPI_20_TABLE_GUID);
+    auto xsdt = rsdp && rsdp->revision >= 2 ? (const uint8_t*)(uintptr_t)rsdp->xsdt_physical_address : nullptr;
+    uint32_t length;
+    uint64_t table;
+    if (!xsdt || memcmp(xsdt, "XSDT", 4) || (memcpy(&length, xsdt + 4, sizeof(length)), byte_sum(xsdt, length)))
+        return nullptr;
 
+    for (size_t at = 36; at + sizeof(table) <= length; at += sizeof(table)) {
+        memcpy(&table, xsdt + at, sizeof(table));
+        if (!memcmp((const void*)(uintptr_t)table, "FACP", 4))
+            return (const uint8_t*)(uintptr_t)table;
+    }
+    return nullptr;
+}
+
+typedef wchar_t bios_lines[3][128];
+
+// Writes TEXT, or "TEXT - REVISION". A line that doesn't fit stays out.
+template <typename C>
+static void write_line(UNICODE_STRING& line, wchar_t (&out)[128], const C* text, size_t length, const void* revision) {
+    size_t n = 0;
+    uint32_t value;
+    for (; n < length && text[n]; n++) {
+        if (n == std::size(out) - 11)
+            return;
+        out[n] = text[n];
+    }
+    if (revision) {
+        memcpy(&value, revision, sizeof(value));
+        n = std::copy_n(L" - ", 3, out + n) - out;
+        for (int shift = 28; shift >= 0; shift -= 4) {
+            if (value >> shift || !shift)
+                out[n++] = L"0123456789ABCDEF"[value >> shift & 15];
+        }
+    }
+    line = { (uint16_t)(n * sizeof(wchar_t)), (uint16_t)(n * sizeof(wchar_t)), out };
+}
+
+template <typename T>
+static void report_smbios(T& extblock, SMBIOS3_TABLE_HEADER& entry, bios_lines& lines, uint16_t build) {
+    if constexpr (std::is_same_v<decltype(T::SMBiosEPSHeader), SMBIOS3_TABLE_HEADER*>) {
+        std::string_view version;
         if (build != WIN11_BUILD_24H2)
             return;
-        if (!read_smbios(entry, found)) {
+        if (!read_smbios(entry, version)) {
             print_string("Windows will not know the model of this computer: the firmware's table is missing or damaged.\n");
             return;
         }
         extblock.SMBiosEPSHeader = &entry;
 
-        if (found.size() <= N) {
-            std::transform(found.begin(), found.end(), version, [](char c) { return (wchar_t)(uint8_t)c; });
-            extblock.SmbiosVersion.Buffer = version;
-            extblock.SmbiosVersion.Length = extblock.SmbiosVersion.MaximumLength = found.size() * sizeof(wchar_t);
-        }
+        // Windows keeps these three lines as SystemBiosVersion, and takes the name of the BIOS from the second one.
+        if (auto fadt = find_fadt())
+            write_line(extblock.AcpiBiosVersion, lines[0], fadt + 10, 6, fadt + 24);
+        write_line(extblock.SmbiosVersion, lines[1], (const uint8_t*)version.data(), version.size(), nullptr);
+        if (systable->FirmwareVendor)
+            write_line(extblock.EfiVersion, lines[2], systable->FirmwareVendor, SIZE_MAX, &systable->FirmwareRevision);
     }
 }

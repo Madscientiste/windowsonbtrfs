@@ -26,11 +26,14 @@ struct computer {
     int broken = -1;     // this byte of the entry is wrong
     bool summed = false; // and the checksum is right again
     uint16_t build = 26100;
+    int acpi_broken = -1; // this byte of the list of ACPI tables is wrong
+    uint8_t acpi = 2;     // its version
+    std::u16string vendor = u"EDK II";
 };
 
 static LOADER_PARAMETER_EXTENSION_WIN11_24H2 block;
 static SMBIOS3_TABLE_HEADER entry, given;
-static wchar_t version[128];
+static bios_lines texts;
 static uint64_t place;
 
 static bool hands_over(const computer& c) {
@@ -55,15 +58,26 @@ static bool hands_over(const computer& c) {
     if (c.summed)
         fix(three, 5, 0x18), fix(two, 4, 0x1f);
 
-    EFI_CONFIGURATION_TABLE tables[2];
-    EFI_SYSTEM_TABLE st = {};
+    std::vector<uint8_t> xsdt(52), other(36), fadt(36);
+    uint64_t parts[] = { (uint64_t)other.data(), (uint64_t)fadt.data() };
+    RSDP_DESCRIPTOR rsdp = { .revision = c.acpi, .xsdt_physical_address = (uint64_t)xsdt.data() };
+    memcpy(xsdt.data(), "XSDT\x34", 5);
+    memcpy(&xsdt[36], parts, 16);
+    fix(xsdt, 9, 52);
+    memcpy(&fadt[0], "FACP\0\0\0\0\0\0LENOVO........\x30\x12", 26);
+    if (c.acpi_broken >= 0)
+        xsdt[c.acpi_broken] ^= 1;
+    if (c.summed)
+        fix(xsdt, 9, 52);
+
+    EFI_CONFIGURATION_TABLE tables[3] = { { ACPI_20_TABLE_GUID, &rsdp } };
+    EFI_SYSTEM_TABLE st = { .FirmwareVendor = (CHAR16*)c.vendor.c_str(), .FirmwareRevision = 0x1000a, .NumberOfTableEntries = 1 };
     if (c.older)
         tables[st.NumberOfTableEntries++] = { SMBIOS_TABLE_GUID, two.data() };
     if (c.newer)
         tables[st.NumberOfTableEntries++] = { SMBIOS3_TABLE_GUID, three.data() };
     st.ConfigurationTable = tables;
     systable = &st;
-
     uint64_t start = (uint64_t)low - c.skipped;
     EFI_MEMORY_DESCRIPTOR map[] = { { EfiConventionalMemory, 0, start - 4096, 0, 1 + c.before, 0 },
                                     { c.type, 0, start, 0, 1, c.attribute } };
@@ -72,25 +86,32 @@ static bool hands_over(const computer& c) {
 
     memset(&block, 0, sizeof(block));
     lines = 0;
-    report_smbios(block, entry, version, c.build);
+    report_smbios(block, entry, texts, c.build);
     return block.SMBiosEPSHeader == &entry;
 }
 
 static bool refuses(const computer& c) { return !hands_over(c) && !block.SMBiosEPSHeader && !block.SmbiosVersion.Buffer && lines == 1; }
 
-static std::u16string told() { return { (const char16_t*)block.SmbiosVersion.Buffer, block.SmbiosVersion.Length / 2u }; }
+static std::u16string told(const UNICODE_STRING& s = block.SmbiosVersion) { return { (const char16_t*)s.Buffer, s.Length / 2u }; }
 
 int main() {
+    bool all;
     expect(hands_over({}) && !memcmp(&entry, &given, 0x18) && !lines && told() == u"N3XET42W", "version 3 arrives unchanged");
     expect(hands_over({ .older = true }) && entry.MajorVersion == 3, "with both entries, version 3 counts");
     expect(hands_over({ .newer = false, .older = true }) && !memcmp(entry.Signature, "_SM3_", 5) && entry.Length == 0x18 &&
                entry.MajorVersion == 2 && entry.MinorVersion == 8 && entry.StructureTableAddress == place &&
                entry.StructureTableMaximumSize == good_table.size() && !byte_sum(&entry, 0x18),
            "version 2 arrives in the form of version 3");
+    hands_over({});
+    expect(told(block.AcpiBiosVersion) == u"LENOVO - 1230" && told(block.EfiVersion) == u"EDK II - 1000A", "Windows gets the names of the firmware");
+    all = hands_over({ .vendor = std::u16string(118, 'x') }) && told(block.EfiVersion).empty();
+    for (const computer& c : { computer{ .summed = true, .acpi_broken = 0 }, { .acpi_broken = 40 }, { .acpi = 0 } })
+        all = all && hands_over(c) && told(block.AcpiBiosVersion).empty();
+    expect(all, "a damaged list of ACPI tables, or a name that is too long, stays out");
     expect(refuses({ .newer = false }), "a firmware without the table gives a line only");
     expect(!hands_over({ .build = 22621 }) && !lines, "another build gets nothing");
 
-    bool all = true;
+    all = true;
     for (int i = 0; i < 0x1f; i++)
         all = all && refuses({ .newer = false, .older = true, .broken = i }) && (i >= 0x18 || refuses({ .broken = i }));
     for (int i : { 0, 1, 2, 3, 4, 6 })
