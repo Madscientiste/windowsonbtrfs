@@ -53,7 +53,7 @@ fn labels_become_folder_names() {
 
 #[test]
 fn a_label_that_says_daily_is_still_by_hand() {
-    let kind = |path, read_only| Snapshot::new(found(300, path, read_only), TOP).kind;
+    let kind = |path: &str, read_only| Snapshot::new(found(300, path, read_only), TOP).kind;
     assert_eq!(
         kind("top/Snapshots/2026-12-30 18.05 Daily", true),
         Kind::ByHand
@@ -62,7 +62,10 @@ fn a_label_that_says_daily_is_still_by_hand() {
         kind("top/Snapshots/Daily/2026-12-30 18.05", true),
         Kind::Daily
     );
-    assert_eq!(kind("top/Snapshots/Daily/mine", true), Kind::ByHand);
+    for other in ["mine", "2026-12-30 18.05 mine"] {
+        let path = format!("top/Snapshots/Daily/{other}");
+        assert_eq!(kind(&path, true), Kind::ByHand);
+    }
     assert_eq!(
         kind("top/Snapshots/2026-12-30 18.05 Copy of x", false),
         Kind::Copy
@@ -130,6 +133,18 @@ fn the_running_one_is_first_then_the_newest() {
     assert!(stamp("2026-12-28 10.00") < stamp("2026-12-29 09.00"));
 }
 
+#[test]
+fn a_snapshot_inside_the_running_copy_shows_once() {
+    let copy = "top/Snapshots/2026-12-29 10.00 Copy of a";
+    let old = "Snapshots/2026-12-30 10.00 Old way";
+    let all = once(vec![
+        found(301, copy, false),
+        found(268, &format!("{copy}/{old}"), true),
+        found(268, &format!("C:/{old}"), true),
+    ]);
+    assert_eq!(all.iter().map(|f| f.id).collect::<Vec<_>>(), [301, 268]);
+}
+
 /// Daily ones of these days of December, and one by hand of the first day.
 fn december(days: &[u16]) -> Vec<Snapshot> {
     let daily = days.iter().map(|day| {
@@ -173,14 +188,33 @@ fn only_the_oldest_daily_ones_go() {
 }
 
 #[test]
+fn a_wrong_clock_does_not_push_out_newer_ones() {
+    let mut all = december(&[28, 29]);
+    all.push(Snapshot::new(
+        found(310, "top/Snapshots/Daily/2031-01-01 09.00", true),
+        TOP,
+    ));
+    let old: Vec<_> = too_old(&all, 2).iter().map(|s| s.id).collect();
+    assert_eq!(old, [310]);
+}
+
+#[test]
+fn the_daily_run_leaves_what_can_not_go() {
+    let mut all = december(&[20, 21, 22]);
+    all[0].running = true;
+    lock(&mut all, true);
+    let old: Vec<_> = too_old(&all, 1).iter().map(|s| s.id - 300).collect();
+    assert_eq!(old, [21]);
+}
+
+#[test]
 fn the_daily_run_finishes_a_deletion() {
     let mut all = december(&[29]);
     let mut half = found(400, "top/Snapshots/2026-12-05 10.00 x", false);
     half.half_deleted = true;
     all.push(Snapshot::new(half, TOP));
     lock(&mut all, false);
-    assert_eq!(
-        too_old(&all, 7).iter().map(|s| s.id).collect::<Vec<_>>(),
-        [400]
-    );
+    // A full disk keeps all daily ones, and still finishes this one.
+    let old: Vec<_> = too_old(&all, usize::MAX).iter().map(|s| s.id).collect();
+    assert_eq!(old, [400]);
 }

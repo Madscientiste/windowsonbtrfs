@@ -1,6 +1,6 @@
 //! What a snapshot is, and which ones may go. Pure code, tested on Linux.
 
-use std::{fmt, path::PathBuf};
+use std::{collections::HashSet, fmt, path::PathBuf};
 
 use serde::{Serialize, Serializer};
 
@@ -132,7 +132,7 @@ impl Snapshot {
             Kind::HalfDeleted
         } else if !read_only {
             Kind::Copy
-        } else if in_daily && taken.is_some() {
+        } else if in_daily && taken.is_some() && label.is_empty() {
             Kind::Daily
         } else {
             Kind::ByHand
@@ -149,6 +149,13 @@ impl Snapshot {
             path,
         }
     }
+}
+
+/// The list finds a snapshot inside the running copy twice: below the top of the disk, and below `C:`.
+pub fn once(mut found: Vec<Found>) -> Vec<Found> {
+    let mut seen = HashSet::new();
+    found.retain(|f| seen.insert(f.id));
+    found
 }
 
 /// Fills in which ones can't be deleted. `runs_normal`: the Windows that runs now is the one that starts by default.
@@ -177,7 +184,7 @@ pub fn sort(all: &mut [Snapshot]) {
     all.sort_by_key(|s| std::cmp::Reverse((s.running, s.taken.is_none(), s.taken, s.id)));
 }
 
-/// The driver needs room to write, also for a deletion. With less, the daily run changes nothing.
+/// The driver needs room to write, also for a deletion. With less, the daily run only finishes what is half deleted.
 pub const ROOM: u64 = 10_000_000_000;
 
 #[derive(Debug, PartialEq, Eq)]
@@ -202,10 +209,11 @@ pub fn daily(all: &[Snapshot], now: Stamp, free: u64) -> Daily {
     }
 }
 
-/// The daily ones that are older than the newest `keep`, and what an earlier run left half deleted.
+/// The daily ones that are older than the newest `keep`, and what an earlier run left half deleted. The numbers tell the
+/// order: the clock can be wrong.
 pub fn too_old(all: &[Snapshot], keep: usize) -> Vec<&Snapshot> {
     let mut daily: Vec<_> = all.iter().filter(|s| s.kind == Kind::Daily).collect();
-    daily.sort_by_key(|s| std::cmp::Reverse(s.taken));
+    daily.sort_by_key(|s| std::cmp::Reverse(s.id));
     let half = all.iter().filter(|s| s.kind == Kind::HalfDeleted);
     let old = daily.into_iter().skip(keep.max(1));
     half.chain(old).filter(|s| s.locked.is_none()).collect()

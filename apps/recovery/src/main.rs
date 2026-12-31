@@ -9,7 +9,10 @@ mod flow;
 #[cfg(windows)]
 mod list;
 #[cfg(windows)]
+mod node;
+#[cfg(windows)]
 mod remove;
+mod rights;
 mod rules;
 #[cfg(windows)]
 mod task;
