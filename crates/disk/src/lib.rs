@@ -5,6 +5,8 @@
 
 pub mod backup;
 pub mod gpt;
+#[cfg(windows)]
+pub mod rights;
 pub mod superblock;
 #[cfg(windows)]
 pub mod windows;

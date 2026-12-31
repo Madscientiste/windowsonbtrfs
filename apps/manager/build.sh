@@ -15,12 +15,16 @@ mkdir -p "$CACHE/blood-home" "$CACHE/blood-ui-c"
 # Blood stops when two of them make the same cache.
 exec 9>"$CACHE/blood-home/lock"
 flock 9
-cp "$HERE"/*.blood "$HERE"/{package.lock,app.manifest} "$HERE/../installer/screens/crt.c" "$HERE/load.c" "$WORK/"
+cp "$HERE"/*.blood "$HERE"/{package.lock,app.manifest,icon.ico} "$HERE/../installer/screens/crt.c" "$HERE/load.c" "$WORK/"
 
 # package.lock has the hash of each library, so a changed one stops the build.
 HOME="$CACHE/blood-home" bash -c 'cd "$1" && "$2/blood" pkg fetch' - "$WORK" "$BLOOD_DIR" >/dev/null
 UI="$(grep -A9 'name: "ui"' "$HERE/package.lock" | sed -n 's/.*"blake3:\(.*\)"/\1/p')"
 
+docker build -q -t lab-installer - <"$HERE/../installer/Dockerfile" >/dev/null
+# Windows shows the first icon in the program, in the Start menu and on the taskbar.
+echo '1 ICON "icon.ico"' | docker run --rm -i --network none -u "$(id -u):$(id -g)" -v "$WORK:/work" -w /work lab-installer \
+    x86_64-w64-mingw32-windres -O res -o icon.res
 docker build -q -t windows-on-btrfs-stick - <"$HERE/../installer/screens/Dockerfile" >/dev/null
 docker run --rm -i --network none -u "$(id -u):$(id -g)" -e HOME=/home -e BLOOD_CPU=x86-64 -e BLOOD_OFFLINE=1 -e UI="$UI" \
     -v "$BLOOD_DIR:/blood:ro" -v "$CACHE/blood-home:/home" -v "$CACHE/blood-ui-c:/c" -v "$WORK:/work" -w /work windows-on-btrfs-stick bash -s <<'IN'
@@ -46,7 +50,7 @@ if [ ! -d "/c/$UI" ]; then
 fi
 lib=/usr/x86_64-w64-mingw32/lib
 lld-link /nologo /out:/work/app.exe /subsystem:windows /entry:start /machine:x64 /nodefaultlib /stack:8388608 /opt:ref \
-    /alternatename:___chkstk_ms=__chkstk /manifest:embed /manifestuac:no /manifestinput:app.manifest /tmp/ir/*.obj "/c/$UI"/*.obj \
+    /alternatename:___chkstk_ms=__chkstk /manifest:embed /manifestuac:no /manifestinput:app.manifest icon.res /tmp/ir/*.obj "/c/$UI"/*.obj \
     "$lib"/lib{kernel32,ucrtbase,ntdll,synchronization,bcrypt,ws2_32,d3d12,dxgi,dwrite,dcomp,dwmapi,imm32,ole32,oleaut32,dxguid,user32,gdi32,advapi32,uuid,mingwex}.a
 IN
 mkdir -p "$(dirname "$OUT")"

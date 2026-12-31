@@ -30,6 +30,7 @@
 #include "smbios.h"
 #include "fault.h"
 #include "bootlog.h"
+#include "sleepnote.h"
 #include "spare.h"
 #include "peload.h"
 #include "misc.h"
@@ -5391,9 +5392,9 @@ static EFI_STATUS start_with_microsoft(EFI_BOOT_SERVICES* bs, EFI_HANDLE image_h
 
 // Reads the start of Windows' hibernation file. It begins with HIBR while a session waits in the file,
 // and with RSTR after a resume that did not finish.
-static uint8_t hiberfil_header[512];
+uint8_t hiberfil_header[512];
 
-static EFI_STATUS open_hiberfil(EFI_FILE_IO_INTERFACE* fs, EFI_FILE_HANDLE* file) {
+EFI_STATUS open_hiberfil(EFI_FILE_IO_INTERFACE* fs, EFI_FILE_HANDLE* file) {
     EFI_STATUS Status;
     EFI_FILE_HANDLE root;
     UINTN size = sizeof(hiberfil_header);
@@ -5418,7 +5419,7 @@ static EFI_STATUS open_hiberfil(EFI_FILE_IO_INTERFACE* fs, EFI_FILE_HANDLE* file
 }
 
 // Makes the saved session unusable, and checks that the disk really has the change.
-static EFI_STATUS discard_saved_session(EFI_BOOT_SERVICES* bs, EFI_FILE_HANDLE file) {
+EFI_STATUS discard_saved_session(EFI_BOOT_SERVICES* bs, EFI_FILE_HANDLE file) {
     EFI_STATUS Status;
     UINTN size = EFI_PAGE_SIZE;
     uint8_t* page;
@@ -5559,23 +5560,35 @@ static EFI_STATUS handle_saved_session(EFI_BOOT_SERVICES* bs, EFI_HANDLE image_h
     EFI_GUID watch_file_guid = EFI_WATCH_FILE_GUID;
     EFI_WATCH_FILE_PROTOCOL* watch_file;
     uint64_t fingerprint;
+    const char* session = "discarded";
 
-    if (EFI_ERROR(open_hiberfil(fs, &file))) {
+    Status = open_hiberfil(fs, &file);
+    if (EFI_ERROR(Status)) {
         forget_resume();
+        // A session may still be in a file that can't be read now.
+        if (Status == EFI_NOT_FOUND || Status == EFI_END_OF_FILE)
+            begin_sleep_note(fs_handle);
+        else
+            doubt_sleep_note(fs_handle);
         return EFI_SUCCESS;
     }
 
     if (memcmp(hiberfil_header, "HIBR", 4) && memcmp(hiberfil_header, "RSTR", 4)) {
         file->Close(file);
         forget_resume();
+        begin_sleep_note(fs_handle);
         return EFI_SUCCESS;
     }
 
     fingerprint = session_fingerprint();
 
     if (may_resume && !memcmp(hiberfil_header, "HIBR", 4)) {
+        sleeping_disk verdict = look_at_sleeping_disk(fs_handle);
+
         // Without the watch, a refused resume would leave the session in place.
-        if (resume_tried(fingerprint))
+        if (verdict != DISK_SAME)
+            session = tell_disk_changed(verdict);
+        else if (resume_tried(fingerprint))
             print_string("The last resume of this hibernated session did not finish.\n");
         else if (EFI_ERROR(bs->HandleProtocol(fs_handle, &watch_file_guid, (void**)&watch_file)))
             print_string("This btrfs driver can't watch a resume.\n");
@@ -5585,6 +5598,7 @@ static EFI_STATUS handle_saved_session(EFI_BOOT_SERVICES* bs, EFI_HANDLE image_h
             file->Close(file);
 
             print_string("Windows was hibernated. Resuming.\n");
+            bootlog_fact("session", "woken");
 
             resuming_bs = bs;
             resuming_fs = fs;
@@ -5601,10 +5615,13 @@ static EFI_STATUS handle_saved_session(EFI_BOOT_SERVICES* bs, EFI_HANDLE image_h
         }
     }
 
+    bootlog_fact("session", session);
     print_string("Discarding the hibernated session.\n");
 
     Status = discard_saved_session(bs, file);
     file->Close(file);
+    if (!EFI_ERROR(Status))
+        begin_sleep_note(fs_handle);
 
     return Status;
 }

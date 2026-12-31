@@ -75,6 +75,7 @@ add some.
 | `secure boot` | `on` or `off` |
 | `choice` | `Windows`, or `snapshot 257` with the number of the snapshot's subvolume. Never the name in the menu, because a person can type anything there. |
 | `options` | The options of the menu entry, or `none`. Only `SUBVOL` shows its value, in base 16. The others show `=hidden`, because one of them can hold a key. |
+| `session` | Only when a hibernated Windows waited. `woken`: it goes on where it was. The other three mean that it starts fresh. `changed`: another system changed the disk meanwhile. `unknown`: the loader could not tell. `discarded`: any other reason, such as a wake that failed before. |
 | `started by` | `microsoft` or `own`: whose loader starts Windows. It is there twice when Microsoft's loader came back and mine took over. The last one counts. |
 | `error` | A step that failed, with the firmware's name for the error. The loader may still go on. At most five. |
 | `log` | What this log cost: the number of writes before this line, and the time for them and for reading the log. |

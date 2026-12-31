@@ -42,6 +42,8 @@ loader and the driver could each pick another one. Unplug the copy before you st
 - `funcoverride.cpp`: picks the version of some kernel functions that fits the processor.
 - `reg.cpp`: reads the Windows registry. `hivelog.cpp` repairs it after a power cut.
 - `hw.cpp`: finds the disks and the rest of the hardware. `mem.cpp`: memory.
+- `sleepnote.cpp`: tells if the disk changed since Windows hibernated. If so, Windows starts fresh.
+  [This page](../../tools/lab/README.md#hibernation) explains it.
 - `fault.cpp`: says where the loader's own start stops. The top right corner of the screen shows the current step, such as
   `linking file 47, btrfs.sys, to ntoskrnl.exe`. A processor fault also prints its place in `quibble.efi`.
 - `bootlog.cpp`: writes each start in a log on the boot partition, before each main step.

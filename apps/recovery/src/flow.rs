@@ -167,6 +167,10 @@ pub fn settings(daily: Option<bool>, keep: Option<u32>, reporter: &Reporter) -> 
         task::set_keep(keep)?;
     }
     if let Some(on) = daily {
+        if on {
+            // Before another user makes them.
+            Place::find()?.open_folder(true)?;
+        }
         task::set_daily(on)?;
     }
     reporter.say(&Event::Settings(task::settings()?));

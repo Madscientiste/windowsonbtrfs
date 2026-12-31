@@ -188,7 +188,10 @@ fn App.understand(mut a: App) fails { std.json.Bad } {
             // the Windows files take nearly all of the time
             if a.stage == 1 { a.percent = 4 + said.u64_or("percent", 0)? * 88 / 100 }
         }
-        "done" => a.done = true
+        "done" => {
+            a.done = true
+            a.error = said.str_or("missing", "")?
+        }
         "error" => a.error = said.str_or("message", "")?
         _ => {}
     }
@@ -226,4 +229,10 @@ fn App.finish(mut a: App) needs { Win } {
     }
     if a.error == "" { a.error = "The installer stopped with code $code." }
     a.failed = true
+}
+
+/// The last page. After an install, `a.error` can say what the new Windows misses.
+fn last_page(a: App, mut g: Gfx, y: f32) needs { Gdip } {
+    ticked(mut g, "Remove the USB stick, then restart.", y)
+    if a.error != "" { let _ = paragraph(mut g, a.error, y + 40.0) }
 }
