@@ -17,10 +17,10 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 . "$HERE/../../tools/lab/env.sh"
 VM="${1:?usage: test.sh VM [wake | taken]}"
 case "${2:-}" in
-    "") plan=(crash crash sleep sleep work crash sleep-take crash sleep-snapshot crash page-file-off page-file-on crash) ;;
-    wake) plan=(sleep-crash) ;;
-    taken) plan=(sleep-take crash) ;;
-    *) die "usage: test.sh VM [wake | taken]" ;;
+"") plan=(crash crash sleep sleep work crash sleep-take crash sleep-snapshot crash page-file-off page-file-on crash) ;;
+wake) plan=(sleep-crash) ;;
+taken) plan=(sleep-take crash) ;;
+*) die "usage: test.sh VM [wake | taken]" ;;
 esac
 if ! on_btrfs "$VM"; then plan=(crash crash sleep sleep work crash); fi
 RUN="${RUN_DIR:-$LAB/runs/$(date +%Y%m%d-%H%M%S)-$VM-crash-dump}"
@@ -34,7 +34,10 @@ export HYPERV=0 ASLEEP=1 MEM="${MEM:-4G}" RUN_TIMEOUT="${RUN_TIMEOUT:-15m}"
 log() { mtype -i "$RUN/vm/job.img@@1M" ::/out/log.txt 2>/dev/null | tr -d '\r'; }
 # linux WHAT STEP
 linux() {
-    { echo "WHAT=$1 STEP=$2"; cat "$HERE/linux.sh"; } >"$RUN/linux.sh"
+    {
+        echo "WHAT=$1 STEP=$2"
+        cat "$HERE/linux.sh"
+    } >"$RUN/linux.sh"
     BTRFS="$BTRFS" "$ROOT/tools/lab/linux-vm.sh" "$DISK" "$RUN/linux.sh" >"$RUN/linux-$1-$2.txt" 2>&1 ||
         die "Linux could not do '$1', see $RUN/linux-$1-$2.txt"
 }
@@ -46,8 +49,8 @@ for step in "${!plan[@]}"; do
     [[ "${plan[step]}" == sleep* ]] || continue
     [ "$(log | tail -1)" = "$step begin ${plan[step]}" ] || die "Windows did not hibernate in step $step: $(log | tail -1)"
     case "${plan[step]}" in
-        sleep-take) linux take "$step" && taken+=("$step") ;;
-        sleep-snapshot) linux snapshot "$step" ;;
+    sleep-take) linux take "$step" && taken+=("$step") ;;
+    sleep-snapshot) linux snapshot "$step" ;;
     esac
     cp "$RUN/vm/serial.log" "$RUN/serial-before-$step.txt"
     "$ROOT/tools/lab/vm.sh" again "$RUN/vm" >>"$RUN/vm.log" 2>&1 || die "Windows did not stop after step $step, see $RUN/vm.log"
@@ -61,15 +64,14 @@ good_dump() {
     [ "$(head -c 8 "$dump")" = PAGEDU64 ] && [ "$(od -An -tx4 -j56 -N4 "$dump" | tr -d ' ')" = "$2" ] || die "FAIL: the dump of step $1 is damaged"
     grep -q "^$1 .* refused 0$" "$RUN/log.txt" || die "FAIL: Windows could not get ready for the next dump after step $1"
 }
+no_dump() { grep -q "^$1 no-dump refused [1-9]" "$RUN/log.txt" || die "FAIL: Windows wrote a dump to blocks that a snapshot shares"; }
 shared=
 for step in "${!plan[@]}"; do
     case "${plan[step]}" in
-        crash) if [ -z "$shared" ]; then good_dump "$step" 000000ef; else
-            grep -q "^$step no-dump refused [1-9]" "$RUN/log.txt" || die "FAIL: Windows wrote a dump to blocks that a snapshot shares"
-        fi ;;
-        sleep) grep -q "^$step woken" "$RUN/log.txt" || die "FAIL: Windows did not go on after step $step" ;;
-        sleep-crash) good_dump "$step" 000000e2 ;;
-        sleep-*) grep -q "^$step fresh" "$RUN/log.txt" || die "FAIL: Windows woke up on a disk that changed in step $step" ;;
+    crash) if [ -n "$shared" ]; then no_dump "$step"; else good_dump "$step" 000000ef; fi ;;
+    sleep) grep -q "^$step woken" "$RUN/log.txt" || die "FAIL: Windows did not go on after step $step" ;;
+    sleep-crash) good_dump "$step" 000000e2 ;;
+    sleep-*) grep -q "^$step fresh" "$RUN/log.txt" || die "FAIL: Windows woke up on a disk that changed in step $step" ;;
     esac
     case "${plan[step]}" in sleep-snapshot) shared=1 ;; page-file-on) shared= ;; esac
 done
