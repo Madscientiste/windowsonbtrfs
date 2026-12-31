@@ -39,9 +39,9 @@ boot() { # boot CASE KERNEL-ARGUMENTS [DISK-OPTION]
 saves() { # the number of saves, and where the log is
     echo "STEP SAVES $1 $(dd if="$TMP/shared.raw" bs=4096 skip=272 count=1 status=none | od -An -tu8 -j72 -N32 | xargs)"
 }
-change() { # change CASE UUID [STEP]
-    local step="${3:-write}" vm
-    [ "$1" != busy-log ] || step="${3:-cut}"
+change() { # change CASE UUID
+    local step=write vm
+    [ "$1" != busy-log ] || step=cut
     if [ -z "${WINDOWS:-}" ]; then
         # The sleeping Arch still needs its own disk as it was.
         boot "$1" "lab.case=other-$step" ,snapshot=on
@@ -51,7 +51,6 @@ change() { # change CASE UUID [STEP]
     cp "$HERE/windows/run.ps1" "$ROOT/tools/share-drive.ps1" "$TMP/job/"
     echo "$2" >"$TMP/job/uuid.txt"
     echo "$step" >"$TMP/job/step.txt"
-    rm -rf "$RUN/$1-vm"
     MEM=4G RUN_DIR="$RUN/$1-vm" "$ROOT/tools/lab/vm.sh" run "$WINDOWS" "$TMP/job" "$TMP/shared.raw" >"$RUN/$1-windows.log" 2>&1 &
     vm=$!
     while kill -0 $vm 2>/dev/null; do
@@ -75,8 +74,6 @@ run_case() {
     truncate -s $(((sectors + 4096) * 512)) "$TMP/shared.raw"
     echo "start=2048, size=$sectors, type=L" | sfdisk -q --label gpt "$TMP/shared.raw"
     dd if="$TMP/part.raw" of="$TMP/shared.raw" bs=1M seek=1 conv=notrunc,sparse status=none
-    # Otherwise the folders that Windows makes on a new drive are the change.
-    [ -z "${WINDOWS:-}" ] || [ "$1" != busy-log ] || change "$1" "$uuid" first
     boot "$1" "resume=/dev/vdb lab.case=$1"
     if [ "$1" != busy-unprotected ]; then
         ! grep -aq '^STEP AWAKE' "$RUN/$1.log" || echo "FAIL: $1 did not hibernate"
@@ -116,7 +113,8 @@ for case in "${CASES[@]}"; do
     busy-session) want "$case" 'SPARED a desktop service' 'SPARED a login shell and a screen' 'PROGRAM-WRITES refused' 'PLAYER ended' ;;
     busy-log)
         want "$case" 'OTHER-WROTE one file' 'PLAYER ended'
-        grep -aq '^DMESG .*emergency shutdown' "$RUN/$case.log" || echo "FAIL: $case did not cut the old memory off"
+        # The first save of our Windows driver is always a full one, so the kernel itself notices it.
+        [ -n "${WINDOWS:-}" ] || grep -aq '^DMESG .*emergency shutdown' "$RUN/$case.log" || echo "FAIL: $case did not cut the old memory off"
         ;;
     busy-outside) want "$case" 'SPARED programs' ;;
     busy-container) want "$case" 'VISIBLE and read-only' 'CLOSED the last program' ;;

@@ -16,10 +16,7 @@ Drive | Out-Null
 & "$job\share-drive.ps1" -Label shared -Uuid (Get-Content "$job\uuid.txt")
 $d = Drive
 $step = Get-Content "$job\step.txt"
-if ($step -ne 'write') {
-    # Windows makes its own folders on a new drive a moment later.
-    Start-Sleep 25
-    if ($step -eq 'first') { return }
+if ($step -eq 'cut') {
     $file = [IO.File]::Create("$d\other\keep")
     $file.Write([Text.Encoding]::ASCII.GetBytes("precious`n"), 0, 9)
     $file.Flush($true)
