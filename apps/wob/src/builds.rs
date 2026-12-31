@@ -204,6 +204,19 @@ pub fn mine(project: &Project, ui: &dyn Ui, base: &str) -> Result<(String, File)
     Ok((build.vm(), lock))
 }
 
+/// True for `wob-<8 hex chars>`, as made by `Build`. A person can name a build "wob-fix".
+pub fn is_wob_tag(tag: &str) -> bool {
+    let hash = tag.strip_prefix("wob-").unwrap_or_default();
+    hash.len() == 8 && hash.bytes().all(|byte| byte.is_ascii_hexdigit())
+}
+
+/// When `dir` was last used by `wob`, read from its lock file without touching it.
+pub fn last_used(project: &Project, dir: &Path) -> Option<SystemTime> {
+    fs::metadata(lock_path(project, dir))
+        .and_then(|meta| meta.modified())
+        .ok()
+}
+
 /// Removes the VMs that `Build` made, except the ones used last. The lab's own script refuses one that another VM needs.
 pub fn forget_old(project: &Project) -> Result<()> {
     let mut old = Vec::new();
@@ -211,16 +224,9 @@ pub fn forget_old(project: &Project) -> Result<()> {
         let dir = entry?.path();
         let build = fs::read_to_string(dir.join("build")).unwrap_or_default();
         let build = build.trim();
-        // A person can name a build "wob-fix".
-        let hash = build.strip_prefix("wob-").unwrap_or_default();
-        let ours = hash.len() == 8 && hash.bytes().all(|byte| byte.is_ascii_hexdigit());
-        if ours && name(&dir).ends_with(&format!("-{build}")) {
-            let used = fs::metadata(lock_path(project, &dir)).and_then(|lock| lock.modified());
-            old.push((
-                used.unwrap_or(SystemTime::UNIX_EPOCH),
-                dir,
-                build.to_owned(),
-            ));
+        if is_wob_tag(build) && name(&dir).ends_with(&format!("-{build}")) {
+            let used = last_used(project, &dir).unwrap_or(SystemTime::UNIX_EPOCH);
+            old.push((used, dir, build.to_owned()));
         }
     }
     old.sort();

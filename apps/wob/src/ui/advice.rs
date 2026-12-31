@@ -69,6 +69,8 @@ fn error_hint(message: &str) -> Option<&'static str> {
         Some("cargo wob test")
     } else if message.contains("no VM named") {
         Some("cargo wob vm list")
+    } else if message.contains("over the limit") || message.contains("free on the disk") {
+        Some("cargo wob status")
     } else if message.contains("nothing to prove") {
         Some("change system/driver or system/bootloader, then run cargo wob prove again")
     } else if message.contains("not in the Windows on btrfs repository") {

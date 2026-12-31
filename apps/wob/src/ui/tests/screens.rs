@@ -64,7 +64,7 @@ fn welcome_setup_vm_and_errors_fit_60_and_120_columns() {
         for heading in ["Build", "Test", "Prove", "Look"] {
             assert!(w.contains(heading), "{w}");
         }
-        assert!(!w.contains("wob status"), "status does not exist yet:\n{w}");
+        assert!(w.contains("wob status"), "{w}");
         let s = render_setup_vm_errors(Theme::new(width, false));
         assert_fits(&s, width);
         assert!(s.contains("[ OK ]") && s.contains("[WARN]") && s.contains("[FAIL]"));
@@ -83,6 +83,19 @@ fn welcome_setup_vm_and_errors_fit_60_and_120_columns() {
         out.contains("[FAIL]  stopped") && !out.contains("next"),
         "{out}"
     );
+}
+
+#[test]
+fn a_full_disk_leads_to_the_status() {
+    for message in [
+        "only 3 GB is free on the disk of .lab, and a run needs 25 GB: remove old files first",
+        "the lab and its folders hold 190 GB, over the limit of 180 GB: remove old files first",
+    ] {
+        let ui = Rich::captured(Theme::new(100, false));
+        let message = message.into();
+        ui.emit(&Event::Error { message });
+        assert!(ui.snapshot().contains("next  cargo wob status"));
+    }
 }
 
 fn render_running(theme: Theme) -> String {

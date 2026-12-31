@@ -44,6 +44,10 @@ const GROUPS: &[(&str, &[(&str, &str)])] = &[
     (
         "Look",
         &[
+            (
+                "wob status",
+                "Show who uses the VMs, and what fills the lab",
+            ),
             ("wob vm list", "List the test VMs on this computer"),
             ("wob setup", "Check that this computer can build and test"),
         ],

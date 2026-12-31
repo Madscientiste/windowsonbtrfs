@@ -141,6 +141,12 @@ impl Ui for Plain {
                 let lines: Vec<_> = report.lines().iter().map(|l| Self::clean(l)).collect();
                 Self::write_stdout(&format!("{}\n", lines.join("\n")));
             }
+            Event::Status(r) => Self::write_stdout(&format!(
+                "lanes: {} of {} used, {} waiting\n",
+                r.lanes_used,
+                r.lanes_limit,
+                r.waiting.len()
+            )),
             Event::Summary { ok, message } => Self::write_stdout(&format!(
                 "{}  {message}\n",
                 if *ok { "PASS" } else { "FAIL" }

@@ -296,6 +296,12 @@ impl Ui for Rich {
                 state.saw_verdict = true;
                 self.emit_lines(&prove::render(theme, report));
             }
+            Event::Status(r) => self.emit_lines(&[format!(
+                "  lanes: {} of {} used, {} waiting",
+                r.lanes_used,
+                r.lanes_limit,
+                r.waiting.len()
+            )]),
             Event::Summary { ok, message } => {
                 if self.steady_tick
                     && let Some(started) = state.started_at
