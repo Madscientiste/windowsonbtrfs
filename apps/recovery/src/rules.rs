@@ -195,14 +195,19 @@ pub const ROOM: u64 = 10_000_000_000;
 #[derive(Debug, PartialEq, Eq)]
 pub enum Daily {
     Take,
+    /// A snapshot was started, and not kept.
+    NotNormal,
     /// There is one of today already.
     Done,
     DiskFull,
 }
 
-pub fn daily(all: &[Snapshot], now: Stamp, free: u64) -> Daily {
+/// The settings are inside each Windows. So a snapshot that starts has those of its own day, and must not follow them.
+pub fn daily(all: &[Snapshot], runs_normal: bool, now: Stamp, free: u64) -> Daily {
     let today = |t: Stamp| (t.year, t.month, t.day) == (now.year, now.month, now.day);
-    if free < ROOM {
+    if !runs_normal {
+        Daily::NotNormal
+    } else if free < ROOM {
         Daily::DiskFull
     } else if all
         .iter()
@@ -214,14 +219,20 @@ pub fn daily(all: &[Snapshot], now: Stamp, free: u64) -> Daily {
     }
 }
 
-/// The daily ones that are older than the newest `keep`, and what an earlier run left half deleted. The numbers tell the
-/// order: the clock can be wrong.
+/// A number that is wrong or old must never cost many snapshots in one night.
+pub const AT_ONCE: usize = 2;
+
+/// The oldest of the daily ones beyond the newest `keep`, and all that an earlier run left half deleted. The numbers tell
+/// the order: the clock can be wrong.
 pub fn too_old(all: &[Snapshot], keep: usize) -> Vec<&Snapshot> {
     let mut daily: Vec<_> = all.iter().filter(|s| s.kind == Kind::Daily).collect();
     daily.sort_by_key(|s| std::cmp::Reverse(s.id));
     let half = all.iter().filter(|s| s.kind == Kind::HalfDeleted);
-    let old = daily.into_iter().skip(keep.max(1));
-    half.chain(old).filter(|s| s.locked.is_none()).collect()
+    let old = daily.into_iter().skip(keep.max(1)).rev();
+    let free = |s: &&Snapshot| s.locked.is_none();
+    half.filter(free)
+        .chain(old.filter(free).take(AT_ONCE))
+        .collect()
 }
 
 /// Whether a scheduled task, as Windows writes it, runs our daily command in this program with all rights. Only an
