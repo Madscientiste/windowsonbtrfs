@@ -1,8 +1,8 @@
-WINDOWS admin linux-home C:\lab\home 0x00000000 0x00000000, C:\lab\home\notes.txt 0x00000000 0x00000000
+WINDOWS admin linux-home C:\lab\driver-requests\home 0x00000000 0x00000000, C:\lab\driver-requests\home\notes.txt 0x00000000 0x00000000
 WINDOWS admin restore-link 0x00000000
 WINDOWS admin root-owned 0x00000000 0x00000000
-WINDOWS admin sticky C:\lab\tmp 0x00000000 0x00000000, C:\lab\tmp\other.txt 0x00000000 0x00000000
-WINDOWS admin3 linux-home C:\lab\home2 0x00000000 0x00000000, C:\lab\home2\shared.txt 0x00000000 0x00000000
+WINDOWS admin sticky C:\lab\driver-requests\tmp 0x00000000 0x00000000, C:\lab\driver-requests\tmp\other.txt 0x00000000 0x00000000
+WINDOWS admin3 linux-home C:\lab\driver-requests\home2 0x00000000 0x00000000, C:\lab\driver-requests\home2\shared.txt 0x00000000 0x00000000
 WINDOWS admin3 trailing-backslash file 0xC0000103, alias 0xC0000103, new file 0xC0000103 made False, stream 0xC0000034, folder 0x00000000, new folder 0x00000000
 WINDOWS admin4 inherited-rules largest folder rules 0x00000000, new folder inside 0xC0000079
 WINDOWS admin4 legacy 0x00000000, Archive, ReparsePoint, size 64
@@ -13,7 +13,7 @@ WINDOWS control lock 0xC0000024
 WINDOWS control uuid 0xC0000010
 WINDOWS csum reserved-space allocation 0x00000000, checksums 0x00000000, sectors 2, rest kept
 WINDOWS developer links link attribute not set, windows 0x00000000 followed, linux 0x00000000 followed
-WINDOWS developer mklink symbolic link created for C:\lab\results\mklink-dev.txt <<===>> C:\lab\results\target.txt
+WINDOWS developer mklink symbolic link created for C:\lab\driver-requests\results\mklink-dev.txt <<===>> C:\lab\driver-requests\results\target.txt
 WINDOWS disk after all writable
 WINDOWS disk after ea writable
 WINDOWS disk after legacy writable

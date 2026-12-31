@@ -13,7 +13,8 @@ mod results;
 
 #[path = "stand_in/disk.rs"]
 mod disk;
-
+#[path = "stand_in/one_windows.rs"]
+mod one_windows;
 #[path = "stand_in/side_by_side.rs"]
 mod side_by_side;
 
@@ -77,7 +78,7 @@ struct Repository(tempfile::TempDir);
 impl Repository {
     fn new() -> Self {
         let new = Self(tempfile::tempdir().unwrap());
-        for (path, text) in SCRIPTS {
+        for (path, text) in SCRIPTS.iter().chain(one_windows::SCRIPTS) {
             new.write(path, &format!("#!/usr/bin/env bash\nset -e\n{text}\n"));
             let mode = fs::Permissions::from_mode(0o755);
             fs::set_permissions(new.path().join(path), mode).unwrap();
@@ -136,11 +137,11 @@ impl Repository {
         } = Command::new(env!("CARGO_BIN_EXE_wob"))
             .current_dir(self.path())
             .env("LAB", self.path().join(".lab"))
-            .env("WOB_COUNT_VMS", "0")
-            .env("WOB_FREE_GB", "0")
+            .envs([("WOB_COUNT_VMS", "0"), ("WOB_FREE_GB", "0")])
             .env("INSIDE", "")
             .env("WOB", env!("CARGO_BIN_EXE_wob"))
             .env_remove("DEFINE")
+            .env_remove("WOB_PLACE")
             .envs(env.iter().copied())
             .args(args)
             .output()

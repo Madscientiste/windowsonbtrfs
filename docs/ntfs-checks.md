@@ -235,7 +235,7 @@ So the list stays short. Every other file gets the true answer, and the true ans
 ### Tests from the same data
 
 An entry can have a `check`: a few lines of PowerShell that fail when the file doesn't work.
-`cargo wob test ntfs-checks --vm VM` runs them all. A file that gets "NTFS" must have a check, or say in `untested`
+`tools/wob test ntfs-checks --vm VM` runs them all. A file that gets "NTFS" must have a check, or say in `untested`
 why it has none. The build stops if it has neither. Today 4 of the 8 files have a check.
 
 ## Scanning a new Windows build

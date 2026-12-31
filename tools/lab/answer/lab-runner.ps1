@@ -11,7 +11,8 @@ New-Item -ItemType Directory -Force $out | Out-Null
 $n = (Get-ChildItem $out -Filter 'transcript-*.txt' -ErrorAction SilentlyContinue).Count + 1
 Start-Transcript "$out\transcript-$n.txt"
 # Before the job, because a job can end in a power cut. tools/lab/update-driver.sh makes this file.
-if (Test-Path C:\lab\loaded-driver.dll) {
+# It takes up to a second, so a benchmark puts "no-report" in its job.
+if ((Test-Path C:\lab\loaded-driver.dll) -and -not (Test-Path "$job\no-report")) {
     # From memory: Windows would lock the file, and update-driver.sh replaces it.
     try {
         [void][Reflection.Assembly]::Load([IO.File]::ReadAllBytes('C:\lab\loaded-driver.dll'))

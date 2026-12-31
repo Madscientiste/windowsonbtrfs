@@ -27,6 +27,11 @@ Ideas for faster and smaller tests are on [their own page](planned-tools.md).
 `cargo wob test --layer NAME` runs all the tests of a layer, one after the other. With `--jobs 3`,
 up to 3 run side by side.
 
+`--changed` runs only the tests that your changes can break. When a new test or a new source file arrives, give it a line
+in [covers.toml](covers.toml). Without one, a change there runs almost every test. The `quick` tests always run,
+unless only pages changed. The test `unit` fails when no line names a new test, or when a test uses a file of another
+test and the list doesn't say so.
+
 `--layer quick,features,damage` runs three layers, the quickest first. When a test of one layer fails, the
 next layer doesn't start, unless you add `--keep-going`.
 
@@ -42,6 +47,53 @@ Two computers never give the same speed, so a benchmark always compares NTFS and
 
 **Disk space:** when a test ends, `wob` removes its virtual disks and keeps the logs in `.lab/runs`. Start it
 with `KEEP=1` to look at the disks. A test makes small disks on top of a base VM, never full copies.
+
+## One file for a test
+
+A test that only needs a running Windows is one file, `tests/NAME/test.ps1`. This is all of `same-name`:
+
+```powershell
+Add-Type -Path "$PSScriptRoot\SameName.cs"
+function Change { Pass "$([SameName]::Run($Dir, $Seconds)) created once" }
+```
+
+It has up to three functions, and each one runs in a new PowerShell. `Change` changes files. `Check` looks at the
+result, also when `Change` failed or died. `Clean` always runs, and takes back what lies outside the test's own folder.
+
+They get `$Dir` (that folder) and `$Seconds` (from `test.toml`, or the number after `--`).
+They answer with `Pass TEXT`, `Fail TEXT` and `Note TEXT`. `Must TEXT { ... }` passes when its block throws no error.
+A program that ends with an error code throws nothing, and `$false` is no error either: check those with `Pass` and `Fail`.
+
+What has to be made on Linux first comes from `prepare.sh FOLDER`, in the same place.
+
+The lines go over the serial port with a number, so a lost line is no pass. A test without one `Pass` has failed, and so
+has one that stops before its end. `timeline.jsonl` in the folder of the run keeps every line with its time.
+
+A test that starts Windows more than once, or that checks the disk from Linux, keeps its `test.sh`.
+
+## Several tests in one Windows
+
+```sh
+cargo wob test same-name new-nodes link-list --together
+cargo wob prove same-name new-nodes --together
+```
+
+Only a test in one file can do this. Windows starts once and runs them one after the other, in your order. A test with
+`last = "why"` in its `test.toml` goes after the others. The disk is checked once, at the end.
+
+The right test gets the blame:
+
+- **A test that failed** runs again alone. When it passes there, it still counts as a failure.
+- **A test that did not run,** because Windows stopped before it, runs alone too. That is its first try.
+- **A disk check that failed** can come from any of them. So each test runs again alone, with its own check.
+
+**Something left behind is a failure.** Before and after each test, `wob` lists the user's files, programs, apps,
+services, tasks, users and the driver's settings. The test's own folder stays until the end. A file that is gone can't
+be checked, and the disk check comes after the last test.
+
+With `prove`, a test that only fails beside others is "unclear", and never a proof.
+
+A run before a release still gives each test its own Windows.
 
 ## What each test does
 
@@ -75,6 +127,12 @@ with `KEEP=1` to look at the disks. A test makes small disks on top of a base VM
   Each Linux turn runs `btrfs check`, a scrub, and compares every file's hash and owner.
 - **`linux-hibernate/test.sh`:** a Linux with Arch's kernel hibernates with a btrfs mounted, and another writes to it.
   With `/sys/power/freeze_filesystems` 1, the drive must turn read-only and lose nothing. About 2 minutes.
+- **`shared-drive-sleep/test.sh [CASE]...`:** an Arch with systemd and udisks hibernates with
+  `tools/shared-drive-sleep.sh` installed, and another Linux writes to the shared drive. The new files must show, the
+  disk check must be clean, and only the programs that use the drive may end. 23 cases: the drive is free, busy,
+  absent, or missing after waking up, changed or not, held by a container, or changed just before a power cut. Trims must
+  not touch it. When the script can't protect it, such as with a mounted disk image, Arch must not hibernate. With
+  `WINDOWS=VM`, a Windows with our driver makes the change. About 19 minutes.
 - **`linux-disk-asleep/test.sh VM`:** Windows hibernates, then a real Linux changes files on its own disk, and Windows
   wakes up. The session must go on, because Windows only reads that disk, and the changes must show. A file that was
   open during sleep must give an error, not old data. The test also writes to the bare disk as an administrator, and
@@ -138,10 +196,10 @@ with `KEEP=1` to look at the disks. A test makes small disks on top of a base VM
   `DEFINE=TEST_FREEZE=20` then hangs while it links file 20. Its menu must start my normal loader as the older one, and
   Windows must come. In a build with `DEFINE=TEST_EXIT`, the firmware refuses to end. The log must have the right last
   step for each start. About 6 minutes.
-- **`boot-log-disk/test.sh [PART]`:** starts my loader in a small VM without Windows, about 25 times. The log must keep
-  its size, and a full or read-only partition must not stop a start. The power is cut after each write, and `fsck.fat`
-  must find no damage. After a failed start, the menu must say so and offer the older loader. With Secure Boot on, one
-  without a signature must be refused. It takes about 3 minutes.
+- **`boot-log-disk/test.sh VM [PART]`:** starts the loader of this VM in a small VM without Windows, about 25 times. The
+  log must keep its size, and a full or read-only partition must not stop a start. The power is cut after each write,
+  and `fsck.fat` must find no damage. After a failed start, the menu must say so and offer the older loader. With Secure
+  Boot on, one without a signature must be refused. It takes about 3 minutes.
 - **`older-loader/test.sh`:** updates the boot loader on a small boot partition, with made-up loaders. The one from before
   must stay as the only older one when it worked. When the boot log says that it froze or came back, the one before it
   must stay. A test build never counts as one that worked. The older one has a signature when Secure Boot is on. The
@@ -193,7 +251,7 @@ with `KEEP=1` to look at the disks. A test makes small disks on top of a base VM
 - **`safe-write-cut/test.sh VM [CUTS]`:** three programs overwrite parts of their files, and
   Windows confirms each write as safe. The power is cut, and every confirmed write must still be there.
   When a cut leaves the driver's log on the disk, a real Linux kernel replays that log on a copy. It has
-  to find the same writes.
+  to find the same writes. When no cut leaves a log, the answer is "unclear".
 - **`linux-log/test.sh VM`:** the other way round. Linux writes to a file on the Windows disk
   and crashes, so the change is only in Linux's log. Windows must find it.
 - **`low-memory/test.sh VM [SECONDS]`:** a VM with 3 GB of memory runs a program that wants 4 GB,
@@ -220,17 +278,17 @@ with `KEEP=1` to look at the disks. A test makes small disks on top of a base VM
   After the restart, the files must be whole, and the same shrink must work.
 - **`random-writes/test.sh VM [SECONDS]`:** four programs change files at random, and compare
   each file with a copy in memory. Then again after a reboot.
-- **`growing-file/test.sh VM [SECONDS]`:** two threads make the same file longer at the same moment, over and
+- **`growing-file`:** two threads make the same file longer at the same moment, over and
   over, while a third one saves it. The file must keep the longer size, and each block must reach the disk. The bad
   moments are so short that only a driver from `DEFINE=SLOW_SIZE=20 system/driver/build.sh` shows them: that one
   waits 20 microseconds there.
-- **`new-nodes/test.sh VM [SECONDS]`:** three threads create pipes for Linux, while a fourth one takes
+- **`new-nodes`:** three threads create pipes for Linux, while a fourth one takes
   snapshots. No snapshot may hold a file without its name.
-- **`shrink-while-reading/test.sh VM [SECONDS]`:** 16 programs open, read, shorten and close the same
+- **`shrink-while-reading`:** 16 programs open, read, shorten and close the same
   files, over and over. No program may get stuck, and what was cut off must come back as zeros.
-- **`changing-memory/job`:** writes files while another thread changes the same memory. Windows must
+- **`changing-memory`:** writes files while another thread changes the same memory. Windows must
   still be able to read every block.
-- **`ntfs-checks/test.sh VM`:** tries each Windows file that insists on the name "NTFS". The checks are
+- **`ntfs-checks`:** tries each Windows file that insists on the name "NTFS". The checks are
   written in `system/driver/ntfs-checks.toml`. Run it on the NTFS VM too, to know that the checks are right.
 - **`ntfs-scan/test.sh`:** tests `system/driver/ntfs-scan.py` on small made-up programs. It must find the text and
   the functions that use it, and compare them with an inventory. A new file must never get "NTFS".
@@ -240,6 +298,8 @@ with `KEEP=1` to look at the disks. A test makes small disks on top of a base VM
   move together or not at all, and the list of changes must be right.
 - **`lab-trouble/test.sh`:** kills the programs that the lab scripts use, such as QEMU and `btrfs check`. Each script must
   say so in words that `wob prove` knows. Small stand-ins take their place.
+- **`one-file/test.sh`:** runs small tests in PowerShell on Linux, such as one that prints `FAIL: two`. Each must tell
+  the host exactly what it found.
 - **`sysmain/job`:** lists volumes the way SysMain does, and C: must be in the list. Windows must show C:
   once, as a started device. SysMain must run after two boots and after 5 restarts. It fails without
   former patch 41, which makes the boot volume a device that Windows knows.
@@ -252,7 +312,7 @@ with `KEEP=1` to look at the disks. A test makes small disks on top of a base VM
   downloads the file once. Windows must check every file of the package and mark it, and keep the marks over a restart.
   A small app of my own must then start, and its file must land in its own copy of `AppData`.
   Run it on the NTFS VM too: both must pass.
-- **`defender/test.sh VM`:** the EICAR test file, a harmless text that virus scanners report, arrives on `C:` as a new
+- **`defender`:** the EICAR test file, a harmless text that virus scanners report, arrives on `C:` as a new
   file, a write and a mapped write. Windows Defender must find it each time. Then a program changes 40 large files, 41
   times each, while Defender scans them. It must see no error, and read its new content back at once. Last, 100
   transactions change a file during its scan and are cancelled. The old content must be back at once. Run it on the
@@ -287,12 +347,12 @@ with `KEEP=1` to look at the disks. A test makes small disks on top of a base VM
   all of them when Windows had confirmed the transaction. For the first cut, one transaction makes
   all its changes and they are saved. So the next start always has one to undo. The other cuts come
   at random.
-- **`link-list/job`:** makes 600 links, then compares the volume's hidden list of links with a walk
+- **`link-list`:** makes 600 links, then compares the volume's hidden list of links with a walk
   through all folders. The setup of a new Windows reads that list.
 - **`below-a-file`:** asks for new names below a plain file, such as `plain.txt\x`: create, rename, link, streams, and
   in a transaction. It also moves folders into themselves. Each must be refused, most of them with
   the exact error of NTFS, and the files must stay whole. Run it with `tools/lab/vm.sh run VM tests/below-a-file/job`.
-- **`same-name/test.sh VM [SECONDS]`:** four programs create the same file at once. Exactly one may
+- **`same-name`:** four programs create the same file at once. Exactly one may
   succeed each time.
 - **`same-hash-names/test.sh VM`:** btrfs keeps the names of a folder that share a hash in one item of the disk index,
   and an item has a fixed limit. The test makes such names until no more fit: new files, folders, subvolumes and

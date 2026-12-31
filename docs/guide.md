@@ -24,14 +24,14 @@ does.
 
 These steps install Windows on btrfs in a virtual machine named `win11-btrfs`, on your Linux computer.
 
-**You need:** Linux with KVM, [Docker](https://docs.docker.com/get-docker/), [Rust](https://rustup.rs),
-[uv](https://docs.astral.sh/uv/), `sgdisk` and free disk space. Plan for about 60 GB. KVM is the part of Linux that runs
-virtual machines. The package of `sgdisk` is `gptfdisk` on Arch and `gdisk` on Ubuntu.
+**You need:** Linux with KVM, [Docker](https://docs.docker.com/get-docker/), [uv](https://docs.astral.sh/uv/),
+`sgdisk` and free disk space. Plan for about 60 GB. KVM is the part of Linux that runs virtual machines.
+The package of `sgdisk` is `gptfdisk` on Arch and `gdisk` on Ubuntu.
 
 1. **Check your computer.** This says what is missing, and how to fix it.
 
    ```sh
-   cargo wob setup
+   tools/wob setup
    ```
 
 2. **Get Windows 11.** This downloads it from Microsoft.
@@ -43,9 +43,9 @@ virtual machines. The package of `sgdisk` is `gptfdisk` on Arch and `gdisk` on U
 3. **Build the three parts.** The last command makes the USB stick, as a file.
 
    ```sh
-   cargo wob build driver
-   cargo wob build bootloader
-   cargo wob build installer
+   tools/wob build driver
+   tools/wob build bootloader
+   tools/wob build installer
    ```
 
 4. **Install.** This starts the stick in a virtual machine, and keeps the new Windows as `win11-btrfs`.
@@ -175,8 +175,8 @@ A new driver goes into a new VM, `win11-btrfs-patched`. It needs the old VM, so 
 gets the boot loader you built last.
 
 ```sh
-cargo wob build driver
-cargo wob build bootloader
+tools/wob build driver
+tools/wob build bootloader
 tools/lab/update-driver.sh win11-btrfs
 ```
 

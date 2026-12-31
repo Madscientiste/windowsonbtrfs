@@ -1,0 +1,3 @@
+summary = "At most 4 VMs run at once, whoever starts them, and a place is free again when its script dies. Needs no Windows"
+layer = "quick"
+args = []

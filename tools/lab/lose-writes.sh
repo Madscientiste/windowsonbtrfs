@@ -18,7 +18,7 @@ trap '[ -z "$DAEMON" ] || { kill "$DAEMON"; wait "$DAEMON" || true; }; rm -rf "$
 qemu-img create -q -f qcow2 -b "$before" -F qcow2 "$NEW"
 size="$(qemu-img info -U --output=json "$NEW" | python3 -I -c 'import json, sys; print(json.load(sys.stdin)["virtual-size"])')"
 touch "$TMP/disk"
-qemu-storage-daemon \
+without_place qemu-storage-daemon \
     --blockdev "driver=file,node-name=file,filename=$NEW" \
     --blockdev driver=qcow2,node-name=disk,file=file,detect-zeroes=unmap,discard=unmap \
     --export "type=fuse,id=e,node-name=disk,mountpoint=$TMP/disk,writable=on" >"$TMP/log" 2>&1 &
