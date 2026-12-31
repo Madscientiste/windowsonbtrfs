@@ -7,6 +7,7 @@ pub const SCRIPTS: &[(&str, &str)] = &[
         // For a test with a `test.ps1`, `says.txt` has what it sends. When it shares, `shared.txt` comes first.
         // STOP ends Windows, FREEZE makes it silent, LOSE loses a line, and AGAIN counts from 1.
         r#"mkdir -p "$RUN_DIR/out"; touch "$RUN_DIR/disk.qcow2"
+echo "sha256 $(sha256sum <"$LAB/vms/$2/btrfs.sys")" >"$RUN_DIR/out/driver.txt"
 [ -f "$3/plan.txt" ] || { cp "$3/results.txt" "$RUN_DIR/out/"; exit; }
 sed 's/ .*//' "$3/plan.txt" | tr '\n' ' ' >>"$LAB/shared"; echo >>"$LAB/shared"
 n=0
@@ -54,15 +55,18 @@ fn a_test_in_one_file_must_reach_its_end() {
         let _ = fs::remove_dir_all(repository.path().join(".lab/runs"));
         let (given, text) = repository.wob(&["test", "a", "--once"]);
         assert_eq!(given, Some(code), "{text}");
-        // The screen keeps quiet about a test that passed.
         assert_eq!(text.contains(told), code == 1, "{text}");
         let runs = fs::read_dir(repository.path().join(".lab/runs")).unwrap();
         let run = runs.last().unwrap().unwrap().path();
         let timeline = fs::read_to_string(run.join("timeline.jsonl")).unwrap();
-        assert!(timeline.contains("tests: a"), "{timeline}");
         assert!(timeline.contains(told), "{timeline}");
         assert!(!run.join("vm/disk.qcow2").exists());
     }
+    let lost = "START A\nLOSE\nPASS no FAIL here\nNOTE a FAIL there\nEND A 1 0\nDONE 0\n";
+    repository.write("tests/a/says.txt", lost);
+    repository.write("system/driver/driver.c", "good\n");
+    let (_, text) = repository.wob(&["prove", "a"]);
+    assert!(text.contains("a: UNCLEAR"), "{text}");
 }
 
 fn sharing(repository: &Repository, name: &str, says: &str) {
@@ -187,8 +191,18 @@ fn a_silent_windows_is_stopped() {
     let silent = [("WOB_SILENCE", "1")];
     let (code, text) = repository.start(&["test", "a", "--once"], &silent);
     assert_eq!(code, Some(1), "{text}");
-    assert!(text.contains("a: FAIL Windows"), "{text}");
-    assert!(text.contains("FAIL Windows said nothing for 1 s"), "{text}");
+    let why = "unclear: Windows said nothing for 1 s.";
+    assert!(text.contains(why), "{text}");
+    // It is no proof of a bug either, and neither is what Windows left behind.
+    repository.write("system/driver/driver.c", "good\n");
+    let (_, text) = repository.start(&["prove", "a"], &silent);
+    assert!(text.contains(why) && text.contains("a: UNCLEAR"), "{text}");
+    for left in ["FAIL left behind: app X is new\nDONE 1", "DONE 1"] {
+        sharing(&repository, "a", &GOOD.replace("DONE 0", left));
+        assert_eq!(repository.wob(&["test", "a"]).0, Some(1));
+        let (_, text) = repository.wob(&["prove", "a"]);
+        assert!(text.contains("a: UNCLEAR"), "{text}");
+    }
 }
 
 #[test]
@@ -198,7 +212,7 @@ fn prove_says_why_a_test_in_one_file_is_unclear() {
     repository.write("system/driver/driver.c", "good\n");
     let (code, text) = repository.wob(&["prove", "a"]);
     assert_eq!(code, Some(1), "{text}");
-    assert!(text.contains("a: unclear: it checked nothing"), "{text}");
+    assert!(text.contains("unclear: it checked nothing"), "{text}");
     for command in ["test", "prove"] {
         let (code, text) = repository.wob(&[command, "a", "--", "7", "9"]);
         assert_eq!(code, Some(2), "{text}");

@@ -19,6 +19,7 @@ use crate::{
     project::{Layer, Project, Test},
     source::Source,
     stop,
+    timeline::Answer,
     ui::{Recorder, Ui},
     verdict::{Outcome, Report, Run, Verdict},
 };
@@ -202,7 +203,7 @@ fn run_test(
         extra,
         rerun: None,
     };
-    let (ok, run) = test::start(project, record, test, alone)?;
+    let (answer, run) = test::start(project, record, test, alone)?;
     if stop::requested() {
         bail!("stopped");
     }
@@ -210,10 +211,15 @@ fn run_test(
     // Most tests send the output of `tools/lab/vm.sh` there.
     let vm_log = read_text(&run.join("vm.log")).unwrap_or_default();
     let mut files = Vec::new();
+    let ok = answer == Answer::Passed;
     if !ok && run.is_dir() {
         read_files(&run, &mut files)?;
     }
-    let outcome = Outcome::read(ok, &record.lines(), &vm_log, &files);
+    let outcome = match (answer, Outcome::read(ok, &record.lines(), &vm_log, &files)) {
+        (Answer::Unclear(why), _) => Outcome::Unclear(why),
+        (Answer::Failed(why), Outcome::Failed(_)) if test.can_share() => Outcome::Failed(why),
+        (_, read) => read,
+    };
     let known = match &side.build {
         Some(build) => build.check_loaded(&run)?,
         None => true,

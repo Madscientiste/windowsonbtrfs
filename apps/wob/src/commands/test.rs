@@ -230,7 +230,7 @@ fn run_group(
     };
     let answers = {
         let _lane = Lane::wait(project, ui, 1)?;
-        together.run(project, ui)?.answers
+        together.run(project, ui)?.0
     };
     let alone = |(test, answer): (&&Test, Answer)| {
         if stop::requested() {
@@ -251,8 +251,8 @@ fn run_group(
                     rerun: Some(rerun_command(&[test], args)),
                 };
                 match start(project, ui, test, run)?.0 {
-                    true => Ok(Shown::SecondTry),
-                    false => Ok(Shown::Failed),
+                    Answer::Passed => Ok(Shown::SecondTry),
+                    _ => Ok(Shown::Failed),
                 }
             }
         }
@@ -282,11 +282,11 @@ fn run_one(
             extra: &args.extra,
             rerun: Some(rerun_command(&[test], args)),
         };
-        let (ok, _) = start(project, ui, test, run)?;
+        let (answer, _) = start(project, ui, test, run)?;
         if stop::requested() {
             bail!("stopped");
         }
-        Ok(ok)
+        Ok(answer == Answer::Passed)
     };
     if try_it(format!("test {}", test.name))? {
         return Ok(Shown::Passed);
@@ -306,12 +306,11 @@ pub struct Alone<'a> {
     pub task: String,
     pub vm: &'a str,
     pub extra: &'a [String],
-    /// What the user types to run it again.
     pub rerun: Option<String>,
 }
 
-/// Runs one test alone, whatever its shape. Returns whether it passed, and the folder of the run.
-pub fn start(project: &Project, ui: &dyn Ui, test: &Test, run: Alone) -> Result<(bool, PathBuf)> {
+/// Runs one test alone, whatever its shape. Returns its answer, and the folder of the run.
+pub fn start(project: &Project, ui: &dyn Ui, test: &Test, run: Alone) -> Result<(Answer, PathBuf)> {
     if test.can_share() {
         let seconds = run.extra.first().map(|word| word.parse());
         let alone = Shared {
@@ -323,14 +322,16 @@ pub fn start(project: &Project, ui: &dyn Ui, test: &Test, run: Alone) -> Result<
                 .context("after -- goes a number of seconds")?,
             rerun: run.rerun,
         };
-        let found = alone.run(project, ui)?;
-        return Ok((found.answers == [Answer::Passed], found.run));
+        let (mut answers, run) = alone.run(project, ui)?;
+        return Ok((answers.remove(0), run));
     }
     let mut script = script(project, test, run.vm, run.extra)?;
     script.task = run.task;
     script.rerun = run.rerun;
     script.show_output = test.about.layer == Layer::Speed;
-    script.run_in(project, ui)
+    let (ok, run) = script.run_in(project, ui)?;
+    let failed = Answer::Failed("FAIL its script".into());
+    Ok((if ok { Answer::Passed } else { failed }, run))
 }
 
 fn rerun_command(tests: &[&Test], args: &TestArgs) -> String {
