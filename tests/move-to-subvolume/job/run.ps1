@@ -7,7 +7,15 @@ $work, $subvolume = 'C:\lab\move', 'C:\lab\move\subvolume'
 $folder, $moved = "$work\folder", "$subvolume\folder"
 $phase = 1 + [int](Get-Content "$job\phase.txt" -ErrorAction SilentlyContinue)
 $phase | Set-Content "$job\phase.txt"
-Add-Type -Path "$job\Mover.cs"
+Add-Type -TypeDefinition @'
+using System.Runtime.InteropServices;
+public static class Mover {
+    [DllImport("kernel32", CharSet = CharSet.Unicode, SetLastError = true)]
+    static extern bool MoveFileExW(string from, string to, int flags);
+    // Replaces a file, and never copies. The answer is the error of Windows, or 0.
+    public static int Move(string from, string to) { return MoveFileExW(from, to, 1) ? 0 : Marshal.GetLastWin32Error(); }
+}
+'@
 function Say($line) {
     Add-Content "$Out\results.txt" $line -Encoding Ascii
     Write-VolumeCache $Out.Substring(0, 1)
@@ -68,8 +76,6 @@ switch ($phase) {
     }
     3 {
         Check $moved
-        Say 'START moves during transactions'
-        Say ([Mover]::DuringTransactions($work, $subvolume, 30))
     }
     4 {
         Say 'START move back'

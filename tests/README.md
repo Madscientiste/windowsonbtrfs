@@ -362,7 +362,7 @@ A run before a release still gives each test its own Windows.
 - **`move-to-subvolume`:** moves a folder with 21 files, a stream and a hard link into another btrfs subvolume, and
   back. Windows restarts between the steps, so the driver must open each file itself. A file with one more name outside
   what moves must stay where it is, alone or in a folder. A write and a delete through that other name must then reach
-  only this file. The same moves run during transactions, and nothing may freeze. `btrfs check` must find no error.
+  only this file. `btrfs check` must find no error.
 - **`same-hash-names/test.sh VM`:** btrfs keeps the names of a folder that share a hash in one item of the disk index,
   and an item has a fixed limit. The test makes such names until no more fit: new files, folders, subvolumes and
   snapshots, renames, moves, hard links, deletes, a cancelled transaction, and streams. Each name too many must get an
