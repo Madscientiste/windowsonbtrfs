@@ -1,0 +1,18 @@
+time: 2026-12-30 22:55:03
+loader: 01b1a58+ 2026-12-30
+secure boot: off
+   0.00 s  preparing the screen
+   0.08 s  loading the btrfs reader
+   0.25 s  looking for disks
+   0.26 s  reading the menu
+   0.26 s  waiting for a choice
+choice: Windows
+options: TESTSIGNING
+   3.31 s  opening the disk of Windows
+   3.32 s  looking for a hibernated session
+started by: own
+   3.32 s  loading files
+   4.76 s  linking files
+   4.88 s  placing the files in memory
+log: 10 writes, 19 ms
+   5.18 s  handed over to Windows

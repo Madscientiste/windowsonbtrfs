@@ -1,0 +1,22 @@
+time: 2026-12-30 22:57:50
+loader: 47a0ab6 2026-12-30
+secure boot: off
+   0.00 s  preparing the screen
+   0.13 s  loading the btrfs reader
+   0.35 s  looking for disks
+   0.35 s  reading the menu
+   0.36 s  waiting for a choice
+choice: Windows
+options: TESTSIGNING
+   3.41 s  opening the disk of Windows
+   3.41 s  looking for a hibernated session
+started by: own
+   3.41 s  loading files
+   5.35 s  linking files
+   5.47 s  placing the files in memory
+log: 10 writes, 28 ms
+   5.87 s  handed over to Windows
+   5.91 s  coming back from our own start of Windows
+error: boot returned EFI_INVALID_PARAMETER
+log: 13 writes, 36 ms
+   5.92 s  stopped: our own start of Windows failed
