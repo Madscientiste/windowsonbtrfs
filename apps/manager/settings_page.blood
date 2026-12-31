@@ -1,64 +1,12 @@
-/// The page with the settings.
+/// The page with the settings of this app, and what it is.
 namespace manager
 
-struct SettingsPage { daily: bool = false, keep: u64 = 7 }
-
-@derive(Eq)
-enum SettingsMsg { Daily(bool), Fewer, More }
-
-fn SettingsPage.act(mut p: SettingsPage, move msg: SettingsMsg, idle: bool) -> Option<Work> {
-    if !idle { return .None }
-    let options = match msg {
-        .Daily(on) => "settings --daily ${if on { "on" } else { "off" }}"
-        .Fewer => "settings --keep ${p.keep - 1}"
-        .More => "settings --keep ${p.keep + 1}"
-    }
-    .Some(Work { options, doing: "Changing the setting...", failed: "We couldn't change the setting" })
-}
-
-fn SettingsPage.hear(mut p: SettingsPage, event: str, line: [u8]) fails { std.json.Bad } {
-    if event != "list" { return }
-    let said = std.json.Cursor.new(line)
-    p.daily = said.bool_or("daily", false)?
-    p.keep = said.u64_or("keep", 7)?
-}
-
-fn SettingsPage.draw(p: SettingsPage, a: App, mut v: ui.View<Msg>) {
+fn draw_settings(a: App, mut v: ui.View<Msg>) {
     let look = a.look
-    v.col("cards", ui.Box { gap: 4.0 }) { mut v =>
-        let card = card_style(mut v, look)
-        v.row("theme", ui.Box { gap: 16.0, align: .Center, style: card }) { mut v =>
-            symbol(mut v, "icon", "paintpalette", 20.0, look.text)
-            v.col("words", ui.Box {}) { mut v =>
-                say(mut v, "title", "App theme", .Body, look.text)
-                say(mut v, "about", "Contrast themes of Windows always count", .Caption, look.soft)
-            }
-            choice(mut v, look, "choice", "App theme", a.theme.name(), true, .Theme)
-        }
-        v.row("daily", ui.Box { gap: 16.0, align: .Center, style: card }) { mut v =>
-            symbol(mut v, "icon", "calendar", 20.0, look.text)
-            v.col("words", ui.Box {}) { mut v =>
-                say(mut v, "title", "Daily snapshots", .Body, look.text)
-                say(mut v, "about", "One each day at midnight, or as soon as the PC is on again.", .Caption, look.soft)
-            }
-            switch(mut v, look, "switch", "Daily snapshots", p.daily, .Settings(.Daily(!p.daily)))
-        }
-        v.row("keep", ui.Box { gap: 16.0, align: .Center, style: card }) { mut v =>
-            symbol(mut v, "icon", "trash", 20.0, look.text)
-            v.col("words", ui.Box {}) { mut v =>
-                say(mut v, "title", "Daily snapshots to keep", .Body, look.text)
-                say(mut v, "about", "When there are more, the oldest daily one goes. Snapshots that you take yourself always stay.", .Caption, look.soft)
-            }
-            v.row("number", ui.Box { w: .Hug, gap: 8.0, align: .Center }) { mut v =>
-                let (fewer, more) = (a.idle() && p.keep > 1, a.idle() && p.keep < 99)
-                button(mut v, look, "fewer", "-", .Standard, fewer, false, .Settings(.Fewer))
-                v.describe(if fewer { 0 } else { ui.DISABLED }, "Keep one less")
-                let st = v.style(ui.Style { font: ui.Font { align: .Center, ..font(.Strong) }, color: .Some(look.text) })
-                v.text_box("n", "${p.keep}", .Fixed(28.0), .Hug, st)
-                v.describe_live_polite()
-                button(mut v, look, "more", "+", .Standard, more, false, .Settings(.More))
-                v.describe(if more { 0 } else { ui.DISABLED }, "Keep one more")
-            }
-        }
+    say(mut v, "looks", "Appearance", .Strong, look.text)
+    v.describe_heading()
+    v.spacer("gap", .Fill, .Fixed(8.0))
+    card(mut v, look, "theme", "paintpalette", "App theme", "Contrast themes of Windows always count") { mut v =>
+        choice(mut v, look, "choice", "App theme", a.theme.name(), true, .Theme)
     }
 }

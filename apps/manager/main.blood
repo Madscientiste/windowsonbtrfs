@@ -1,7 +1,7 @@
 /// The one window for the tools of Windows on btrfs. It starts our programs, and shows what they say.
 namespace manager
 
-/// Made-up data, for pictures and for work on the pages: `--demo [list|empty|copy|settings|take|delete|deleting|error] [light|dark]`.
+/// Made-up data, for pictures and for work on the pages: `--demo [list|open|others|...] [light|dark]`.
 fn App.demo(look: Look, scene: str) -> App {
     let copy = scene == "copy"
     let all: Vec<Snapshot> = []
@@ -11,19 +11,26 @@ fn App.demo(look: Look, scene: str) -> App {
         locked: if copy { "The snapshots are inside this Windows, so it has to stay." } else { "It is the Windows that runs now." }
     })
     if scene != "empty" {
-        all.push(Snapshot { id: 281, kind: .Daily, taken: "2026-12-30 00.00", label: "", running: false, locked: "" })
+        all.push(Snapshot { id: 281, kind: .Daily, taken: "2026-12-31 00.00", label: "", running: false, locked: "" })
         all.push(Snapshot { id: 279, kind: .ByHand, taken: "2026-12-29 18.05", label: "Before the graphics driver", running: false, locked: "" })
-        for d in 0..6u64 { all.push(Snapshot { id: 278 - d, kind: .Daily, taken: "2026-12-${29 - d} 00.00", label: "", running: false, locked: "" }) }
+        for d in 0..6u64 { all.push(Snapshot { id: 278 - d, kind: .Daily, taken: "2026-12-${30 - d} 00.00", label: "", running: false, locked: "" }) }
         all.push(Snapshot { id: 260, kind: .ByHand, taken: "2026-12-05 21.05", label: "First start", running: false, locked: "" })
     }
+    if scene == "others" {
+        all.push(Snapshot { id: 270, kind: .Copy, taken: "2026-12-28 10.40", label: "Copy of First start", running: false, locked: "" })
+        all.push(Snapshot { id: 262, kind: .HalfDeleted, taken: "2026-12-04 00.00", label: "Daily snapshot", running: false, locked: "" })
+    }
     let a = App {
-        look, demo: true, settings: SettingsPage { daily: true }
-        snapshots: SnapshotsPage { loaded: true, runs_normal: !copy, free: 184300000000u64, all: move all }
+        look, demo: true, now: Clock { year: 2026, month: 12, day: 31 }
+        snapshots: SnapshotsPage { loaded: true, runs_normal: !copy, free: 184300000000u64, daily: true, all: move all }
     }
     match scene {
+        "open" => a.snapshots.open = true
         "settings" => a.page = .Settings
         "take" => { a.snapshots.dialog = .Take; a.snapshots.name = "Before the update" }
+        "back" => a.snapshots.dialog = .GoBack { id: 279 }
         "delete" => a.snapshots.dialog = .Delete { id: 279 }
+        "keep" => a.snapshots.dialog = .Keep
         "deleting" => a.work = .Some(Work { options: "", doing: "Deleting the snapshot... 48 210 files are gone. You can keep using the PC.", failed: "" })
         "error" => {
             a.snapshots.free = 3200000000u64
