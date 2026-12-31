@@ -5,6 +5,7 @@ Add-Type -Path "$PSScriptRoot\btrfs.cs"
 
 # A subvolume that looks like a snapshot of Windows. With a link in it, all in there is the real C:\Windows.
 function Fake($Folder, $Name, [switch]$Link) {
+    New-Item -ItemType Directory -Force $Folder | Out-Null
     [Btrfs]::Subvolume($Folder, $Name)
     if ($Link) {
         New-Item -ItemType Junction "$Folder\$Name\Windows" -Target C:\Windows | Out-Null
