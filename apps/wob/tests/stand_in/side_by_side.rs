@@ -2,7 +2,7 @@ use super::*;
 
 /// The test passes only when its count in `.lab/tries` is this one or higher.
 fn passes_at(repository: &Repository, name: &str, good: u32) {
-    let about = "summary = \"A test\"\nlayer = \"damage\"\n";
+    let about = "summary = \"A test\"\nlayer = \"damage\"\nargs = []\n";
     repository.write(&format!("tests/{name}/test.toml"), about);
     let script = format!(
         "#!/usr/bin/env bash\necho {name} >>\"$LAB/tries\"\n\
@@ -94,9 +94,9 @@ fn a_test_holds_a_place_for_each_of_its_vms() {
 fn only_the_tests_of_my_changes_run() {
     let repository = Repository::new();
     let covers = "whole = [\"features\", \"damage\"]\nnothing = [\"docs/\"]\nweak = []\n\
-                  [core]\ntests = []\nfiles = []\n[tests]\n\"system/driver/driver.c\" = [\"fix\"]\n";
+                  [core]\ntests = []\nfiles = []\n[tests]\n\"system/driver/driver.c\" = [\"fix\", \"last\"]\n";
     repository.write("tests/covers.toml", covers);
-    passes_at(&repository, "last", 1);
+    passes_at(&repository, "last", 2);
     repository.git(&["add", "."]);
     repository.git(COMMIT);
     repository.git(&["update-ref", "refs/remotes/origin/dev", "HEAD"]);
@@ -107,9 +107,11 @@ fn only_the_tests_of_my_changes_run() {
     assert!(text.contains("nothing to test"), "{text}");
 
     repository.write("system/driver/driver.c", "worse\n");
-    let (code, text) = repository.wob(&["test", "--changed", "--once"]);
+    let (code, text) = repository.wob(&["test", "--changed", "--once", "--keep-going"]);
     assert_eq!(code, Some(1), "{text}");
     assert!(text.contains("again: cargo wob test fix --mine"), "{text}");
+    // It takes no VM, so it would refuse --mine.
+    assert!(text.contains("again: cargo wob test last\n"), "{text}");
 
     // The driver of the VM is bad, so this passes only with the changed one.
     repository.write("system/driver/driver.c", "good\n");
