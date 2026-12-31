@@ -1,3 +1,5 @@
+use std::io::{Write, stdout};
+
 use console::measure_text_width;
 
 use super::theme::{Theme, wrap};
@@ -111,7 +113,6 @@ pub fn print(is_terminal: bool) {
     } else {
         Theme::new(80, false)
     };
-    for line in render(&theme) {
-        println!("{line}");
-    }
+    // A program such as `head` can stop reading.
+    let _ = writeln!(stdout().lock(), "{}", render(&theme).join("\n"));
 }
