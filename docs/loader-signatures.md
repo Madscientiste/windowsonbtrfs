@@ -1,7 +1,7 @@
 # Signature checks in the boot loader
 
-With Secure Boot on, the firmware only starts a boot loader that a trusted key signed. Our loader then
-loads the Windows kernel, about 115 drivers, and our btrfs driver. Before this change it checked none of
+With Secure Boot on, the firmware only starts a boot loader that a trusted key signed. My loader then
+loads the Windows kernel, about 115 drivers, and my btrfs driver. Before this change it checked none of
 them, so one changed driver on the disk got full control of Windows.
 
 The loader now checks the signature of every program it loads. A program that fails is not loaded, and
@@ -48,7 +48,7 @@ that was useful in memory, and tries it first for the next file.
 - **Microsoft Root Certificate Authority 2010**, for Windows. Its SHA-1 is
   `3B1EFD3A66EA28B16697394703A72CA340A05BD5`. The kernel's certificate leads to it, and so do drivers of
   other companies that Microsoft signed. The file is `system/bootloader/src/signatures/keys/microsoft-root-2010.pem`.
-- **The certificate of our btrfs driver.** `system/bootloader/build.sh` puts it into the loader. The default is
+- **The certificate of my btrfs driver.** `system/bootloader/build.sh` puts it into the loader. The default is
   the lab's test certificate. `DRIVER_CERT=FILE` gives another one, for your own key.
 
 Both are inside the loader, so the firmware's check of the loader covers them. Only RSA keys of 2048
@@ -56,7 +56,7 @@ bits or more and SHA-256, SHA-384 or SHA-512 are accepted. SHA-1 signatures are 
 certificate must list code signing among its uses. A certificate with no list of uses is refused.
 
 The build runs `system/bootloader/src/signatures/keys/check-driver-cert.sh` on `DRIVER_CERT`, and fails for a certificate that
-these rules refuse. Otherwise the loader would build fine, and then refuse our driver at every start.
+these rules refuse. Otherwise the loader would build fine, and then refuse my driver at every start.
 A certificate that the loader can't read is left out, and the others stay trusted.
 
 The loader does not look at the dates of certificates. The certificate that signed this kernel is valid
@@ -81,6 +81,34 @@ The loader blanks every other word, and says so on the screen.
   Quibble's own `KERNEL=`, `HAL=` and `DEBUGPORT=` are ignored as well. To allow one more option, add it
   to `safe_options` in `system/bootloader/src/signatures/sigcheck.cpp`.
 
+## What Windows is told about Secure Boot
+
+At each start, the loader reads the state from the firmware and passes it to the Windows kernel. Windows makes
+`HKLM\SYSTEM\CurrentControlSet\Control\SecureBoot\State` from it. Programs that ask the kernel get the same answer.
+
+- **Only the state:** the loader doesn't have Microsoft's Secure Boot policy, and tells Windows that there is none.
+- **Only a kernel that looks in the right place:** Windows updates moved this data twice, and a kernel that finds other
+  data there can crash with code 0x145. The loader looks for the kernel's own instruction that holds the place. It
+  passes the state only when it finds that instruction once, with the place 0x88. Otherwise it prints a line, and
+  Windows says "Unsupported". Other builds than 26100 get nothing.
+
+  | Kernel | Place | Size of the block |
+  | --- | --- | --- |
+  | up to 26100.8246 | 0x70 | 0x78 |
+  | 26100.8328 to 26100.8457 | 0x80 | 0x88 |
+  | 26100.8521 to 26100.10248 | 0x88 | 0x90 |
+
+- **What the check can't see:** an update could keep the place and change what the data means. Windows could then stop
+  at each start with our loader, also with the backup start or with Secure Boot off. Two ways out: start a snapshot from
+  before the update, or put an older loader back from Linux, in `EFI/WindowsOnBtrfs` on the boot partition. It must be
+  one from before the loader passed this state: one with which Windows says "Unsupported".
+- **Not in every Windows:** the loader passes nothing when `CustomKernelSignerLockedEnabled` is missing. Windows would
+  then write 0 there, and Microsoft's loader would refuse our driver. The value is missing in a Windows that only
+  ever started with our loader. [The driver policy](../system/driver/policy/README.md) says more about it.
+- **The way out:** start once with the normal entry of the boot menu, with Secure Boot on and the policy file in
+  place. Windows then writes 1, and from the next start our loader passes the state. Without the policy file or with
+  Secure Boot off, don't do this: Windows could write 0 for good.
+
 ## What the screen says after a refusal
 
 The screen names the file and the reason, then gives advice that fits the reason:
@@ -92,16 +120,16 @@ The screen names the file and the reason, then gives advice that fits the reason
 
 ## The library
 
-The cryptography is Mbed TLS 3.6.8. Our code only walks through the signature's fields and applies the
+The cryptography is Mbed TLS 3.6.8. My code only walks through the signature's fields and applies the
 rules above. Hashes, RSA and certificate chains are the library's.
 
-- **Why this one:** it has a certificate checker with rules we can set, and a parser for the signature
+- **Why this one:** it has a certificate checker with rules I can set, and a parser for the signature
   format's building blocks. It is widely used in small devices, and it builds without an operating
   system. Its licence is Apache 2.0, which can be combined with the LGPL 3 of Quibble.
 - **What is built:** 17 of its files, chosen in `system/bootloader/src/signatures/mbedtls-config.h`. No network code, no
   random numbers, no clock. The loader grows by 155 KB.
 - **BearSSL** is smaller. From memory, not checked again: it does not show a certificate's issuer and
-  number, and it wants a date. We would have written more of the checks ourselves.
+  number, and it wants a date. I would have written more of the checks myself.
 - **The firmware's own checker** (a UEFI service for signed data) is missing on many computers.
 - **Limit:** the 3.6 branch gets fixes until March 2027. The next one is 4.1, which is built differently.
   Moving to it is a job of its own.
@@ -112,19 +140,19 @@ An attacker here can write to the disk while Windows is off, but has none of the
 
 | What the attacker does | Result |
 | --- | --- |
-| Changes the kernel, a boot driver, or our btrfs driver | Refused, Windows does not start |
+| Changes the kernel, a boot driver, or my btrfs driver | Refused, Windows does not start |
 | Puts an unsigned or self-signed driver in a boot driver's place | Refused |
 | Adds `TESTSIGNING` or `DEBUG` to `freeldr.ini`, in any spelling | The loader ignores the option when Secure Boot is on |
 | Gives a boot driver a 250-letter name in the registry | The loader cuts the name in its messages |
 | Puts another program that Microsoft signed in a driver's place, such as an older version | **Accepted** |
 | Changes the registry | **Accepted** |
-| Puts back an older loader that our key signed | **Accepted by the firmware** |
+| Puts back an older loader that your key signed | **Accepted by the firmware** |
 | Changes a file that is not a program | **Accepted** |
-| Changes the saved memory of a hibernated Windows | **Not checked by us** |
+| Changes the saved memory of a hibernated Windows | **Not checked by my loader** |
 
 - **Other signed files:** the loader accepts anything that leads to Microsoft's root and may sign code.
   An old driver with a known hole still passes, and so does a driver of another Microsoft product.
-  Microsoft's loader is stricter, as far as we know: it has a list of withdrawn files, and wants a
+  Microsoft's loader is stricter, as far as I know: it has a list of withdrawn files, and wants a
   Windows signature for the kernel. Both are possible later.
 - **The registry:** it is not signed, on any Windows. An attacker can make any signed driver a boot
   driver, or turn one off. Together with the point above, this is the largest gap. Disk encryption
@@ -133,7 +161,7 @@ An attacker here can write to the disk while Windows is off, but has none of the
   must not be the one on a real computer. Make a new key there.
 - **Other files:** the loader also hands the registry, the language tables, two fonts and a few data
   files to Windows. None has a signature that the loader checks.
-- **Hibernation:** Microsoft's boot manager loads a hibernated session, not our loader. The firmware
+- **Hibernation:** Microsoft's boot manager loads a hibernated session, not my loader. The firmware
   checks that boot manager. Whether it then checks the saved memory was not looked into here.
 - **After the start:** Windows checks the drivers it loads later itself. With Secure Boot on and no
   test mode, it only accepts Microsoft's signatures there.
@@ -181,7 +209,7 @@ is on.
 - **A real computer:** drivers of other makers were only seen in the VM's `System32\drivers`, not loaded.
 - **A second Windows after a refusal:** the loader was not tried on a snapshot right after it refused one.
 - **Old drivers of other makers:** a boot driver that leads to Microsoft's old root for other companies
-  is refused. The stock WinBtrfs 1.10 is one. As far as we know, Windows itself still starts them.
+  is refused. The stock WinBtrfs 1.10 is one. As far as I know, Windows itself still starts them.
 - **Drivers signed twice:** Windows' own `disk.sys` is one, and it passes. No other maker's driver was tried.
 - **A driver from Microsoft's hardware program:** none was loaded. Its signer should lead to the 2010
   root and have the code signing use. One start with such a boot driver would show it.

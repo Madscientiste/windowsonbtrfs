@@ -32,11 +32,29 @@ pub struct TestFile {
     /// Arguments of `test.sh`. `{vm}` becomes the name of the VM.
     #[serde(default = "only_the_vm")]
     pub args: Vec<String>,
-    /// Checks that fail on btrfs on purpose: "NAME: why, and the page in docs that says so".
+    /// How long a test of the new shape works. The user can give another number after `--`.
+    pub seconds: Option<u64>,
+    /// Why it goes after the others in a shared Windows.
+    pub last: Option<String>,
+    /// For a test without a script of its own.
     #[serde(default)]
-    pub known: Vec<String>,
+    pub known: Vec<Known>,
+    /// How many VMs it runs at the same time.
+    #[serde(default = "one")]
+    pub vms: usize,
     /// What the user has to add after `--`, for a test that can't run without it.
     pub needs: Option<String>,
+}
+
+/// A check that fails on btrfs on purpose.
+#[derive(Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Known {
+    pub check: String,
+    /// The last words of its error. The same check with another error is a new failure.
+    pub says: String,
+    /// The page in `docs` that says why.
+    pub page: String,
 }
 
 /// How much a test needs, from the quickest to the longest.
@@ -55,35 +73,37 @@ pub enum Layer {
     Speed,
 }
 
+fn one() -> usize {
+    1
+}
+
 fn only_the_vm() -> Vec<String> {
     vec!["{vm}".into()]
 }
 
 impl Test {
-    /// The name and the reason of each check that fails on purpose. A page in `docs` must say so.
-    pub fn known(&self, root: &Path) -> Result<Vec<(String, String)>> {
-        let read = |line: &String| {
-            let (name, why) = line.split_once(": ")?;
-            let mut words = why.split_whitespace();
-            let page = words.find(|word| word.starts_with("docs/"))?;
-            root.join(page)
-                .is_file()
-                .then(|| (name.to_owned(), why.to_owned()))
-        };
-        let known = self.about.known.iter();
-        known
-            .map(|line| {
-                let name = &self.name;
-                read(line).with_context(|| {
-                    format!("{name}: no page in docs for the known failure {line:?}")
-                })
-            })
-            .collect()
+    /// The checks that fail on purpose, each with a page that exists.
+    pub fn known(&self, root: &Path) -> Result<Vec<Known>> {
+        for known in &self.about.known {
+            let Known { check, says, page } = known;
+            if says.trim().is_empty() || !page.starts_with("docs/") || !root.join(page).is_file() {
+                bail!(
+                    "{}: the known failure {check} needs words of its error and a page in docs",
+                    self.name
+                );
+            }
+        }
+        Ok(self.about.known.clone())
     }
 
     /// Its own script, when it has one. The others only run their job in a VM.
     pub fn own_script(&self) -> Option<PathBuf> {
         Some(self.dir.join("test.sh")).filter(|script| script.is_file())
+    }
+
+    /// Whether it has the new shape, a `test.ps1` with `Change`, `Check` and `Clean`. Then it can share a Windows.
+    pub fn can_share(&self) -> bool {
+        self.dir.join("test.ps1").is_file()
     }
 
     pub fn uses_vm(&self) -> bool {
@@ -93,6 +113,9 @@ impl Test {
     pub fn check_extra(&self, extra: &[String]) -> Result<()> {
         if let (Some(needs), true) = (&self.about.needs, extra.is_empty()) {
             bail!("this test needs {needs}: wob test {} -- {needs}", self.name);
+        }
+        if self.can_share() && extra.len() > 1 {
+            bail!("{} takes one number after --, its seconds", self.name);
         }
         Ok(())
     }
@@ -174,7 +197,8 @@ fn file_name(path: &Path) -> String {
         .into_owned()
 }
 
-fn git(args: &[&str]) -> Result<String> {
+/// In the folder where `wob` was started. `Project::root` can be a copy without Git.
+pub fn git(args: &[&str]) -> Result<String> {
     let output = Command::new("git")
         .args(args)
         .output()
@@ -193,6 +217,32 @@ mod tests {
     fn a_vm_is_described_in_one_line() {
         let os = "\nOsName: Microsoft Windows 11 Pro\nOsBuildNumber: 26300\n";
         assert_eq!(describe(os), "Microsoft Windows 11 Pro, build 26300");
+    }
+
+    #[test]
+    fn every_job_without_a_script_can_fail() {
+        for test in Project::find().unwrap().tests().unwrap() {
+            if test.own_script().is_none() && !test.can_share() {
+                let job = fs::read_to_string(test.dir.join("job/run.ps1")).unwrap();
+                let fails = job.contains("FAIL") || job.contains("throw");
+                assert!(fails, "{} passes whatever it finds", test.name);
+            }
+        }
+    }
+
+    #[test]
+    fn every_known_failure_has_its_page() {
+        let project = Project::find().unwrap();
+        for test in project.tests().unwrap() {
+            test.known(&project.root).unwrap();
+        }
+    }
+
+    #[test]
+    fn hard_cut_checks_three_cuts_at_once() {
+        let tests = Project::find().unwrap().tests().unwrap();
+        let test = tests.iter().find(|test| test.name == "hard-cut").unwrap();
+        assert_eq!(test.about.vms, 3);
     }
 
     #[test]

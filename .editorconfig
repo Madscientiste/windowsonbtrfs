@@ -1,0 +1,10 @@
+root = true
+
+[*]
+charset = utf-8
+insert_final_newline = true
+
+# shfmt reads this, also for scripts without an ending.
+[[shell]]
+indent_style = space
+indent_size = 4

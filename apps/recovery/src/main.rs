@@ -1,0 +1,123 @@
+//! Takes, lists, keeps and deletes the snapshots of C:, in the running Windows.
+
+// The rules are tested on Linux too, where nothing calls them.
+#![cfg_attr(not(windows), allow(dead_code))]
+
+mod event;
+#[cfg(windows)]
+mod flow;
+#[cfg(windows)]
+mod list;
+#[cfg(windows)]
+mod node;
+#[cfg(windows)]
+mod remove;
+mod rights;
+mod rules;
+#[cfg(windows)]
+mod task;
+#[cfg(windows)]
+mod windows;
+
+use std::process::ExitCode;
+
+use clap::{Parser, Subcommand};
+
+use event::{Event, Reporter};
+
+#[derive(Parser)]
+#[command(about = "Take and manage snapshots of C:. Run it as administrator")]
+struct Cli {
+    #[command(subcommand)]
+    command: Option<Command>,
+    /// Take a snapshot with this label, as "take" does
+    label: Option<String>,
+    /// Take one with this whole name, for tests
+    #[arg(
+        short = 'n',
+        value_name = "NAME",
+        hide = true,
+        conflicts_with = "label"
+    )]
+    name: Option<String>,
+    /// The old way to write "keep"
+    #[arg(long, hide = true)]
+    keep: bool,
+    /// Print one JSON object per line
+    #[arg(long, global = true)]
+    json: bool,
+}
+
+#[derive(Subcommand)]
+enum Command {
+    /// Show the snapshots, and which Windows runs now
+    List,
+    /// Take a snapshot
+    Take { label: Option<String> },
+    /// Delete a snapshot, by its number or its name in the list
+    Delete { snapshot: String },
+    /// Make the Windows that runs now the one that starts by default
+    Keep,
+    /// Take the snapshot of today, and delete the daily ones that are too old. The scheduled task runs this
+    Daily,
+    /// Show or change the settings
+    Settings {
+        /// Take one snapshot each day
+        #[arg(long, value_name = "on|off", value_parser = clap::builder::BoolishValueParser::new())]
+        daily: Option<bool>,
+        /// How many of the daily ones stay
+        #[arg(long, value_name = "NUMBER", value_parser = clap::value_parser!(u32).range(1..=99))]
+        keep: Option<u32>,
+    },
+}
+
+fn main() -> ExitCode {
+    let cli = Cli::parse();
+    let reporter = Reporter { json: cli.json };
+    match run(cli, &reporter) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => {
+            reporter.say(&Event::Error {
+                message: format!("{error:#}"),
+            });
+            ExitCode::FAILURE
+        }
+    }
+}
+
+#[cfg(windows)]
+fn run(cli: Cli, reporter: &Reporter) -> anyhow::Result<()> {
+    match cli.command {
+        None if cli.keep => flow::keep(reporter),
+        None => flow::take(cli.label, cli.name, reporter),
+        Some(Command::Take { label }) => flow::take(label, None, reporter),
+        Some(Command::List) => flow::list(reporter),
+        Some(Command::Delete { snapshot }) => flow::delete(&snapshot, reporter),
+        Some(Command::Keep) => flow::keep(reporter),
+        Some(Command::Daily) => flow::daily(reporter),
+        Some(Command::Settings { daily, keep }) => flow::settings(daily, keep, reporter),
+    }
+}
+
+#[cfg(not(windows))]
+fn run(_: Cli, _: &Reporter) -> anyhow::Result<()> {
+    anyhow::bail!("this program only works in Windows")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_old_commands_still_work() {
+        let read = |args: &str| Cli::try_parse_from(args.split(' ')).unwrap();
+        assert_eq!(read("snapshot Before").label.as_deref(), Some("Before"));
+        assert_eq!(read("snapshot -n Whole").name.as_deref(), Some("Whole"));
+        assert!(read("snapshot --keep").keep);
+        for args in ["snapshot --json take Before", "snapshot take Before --json"] {
+            let cli = read(args);
+            assert!(cli.json && cli.label.is_none());
+            assert!(matches!(cli.command, Some(Command::Take { label: Some(l) }) if l == "Before"));
+        }
+    }
+}

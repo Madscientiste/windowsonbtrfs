@@ -267,7 +267,7 @@ typedef struct {
 
 struct _file_ref;
 
-typedef struct {
+typedef struct _dir_child {
     struct btrfs_key key;
     uint64_t index;
     uint8_t type;
@@ -279,6 +279,8 @@ typedef struct {
     ULONG size;
     struct _file_ref* fileref;
     bool root_dir;
+    uint32_t disk_hash; // of the item that holds the name on the disk
+    struct _dir_child* next_disk_hash;
     LIST_ENTRY list_entry_index;
     LIST_ENTRY list_entry_hash;
     LIST_ENTRY list_entry_hash_uc;
@@ -342,7 +344,7 @@ typedef struct _fcb {
     LIST_ENTRY dir_children_index;
     LIST_ENTRY dir_children_hash;
     LIST_ENTRY dir_children_hash_uc;
-    LIST_ENTRY** hash_ptrs;
+    LIST_ENTRY** hash_ptrs; // 256 for list_entry_hash, then 256 for disk_hash_chain
     LIST_ENTRY** hash_ptrs_uc;
 
     bool dirty;
@@ -839,7 +841,7 @@ typedef struct _device_extension {
     struct btrfs_super_block superblock;
     unsigned int sector_shift;
     unsigned int csum_size;
-    bool readonly;
+    volatile bool readonly;
     bool removing;
     bool stale; // Linux changed this read-only volume while Windows slept
     struct _device_extension* next_stale;
@@ -866,6 +868,7 @@ typedef struct _device_extension {
     volatile LONG commits;
     NTSTATUS commit_status;
     bool commit_alone;
+    volatile bool failed; // changes were lost, so nothing that is asked now counts as saved
     volatile bool saving; // the disk does not use the trees in memory yet
     volatile LONGLONG writes_fail_since; // 0 while the disk takes our writes
     LIST_ENTRY committing_chunks;
@@ -1087,6 +1090,27 @@ _Requires_lock_held_(Vcb->fcb_lock)
 _Releases_lock_(Vcb->fcb_lock)
 static __inline void release_fcb_lock(device_extension* Vcb) {
     ExReleaseResourceLite(&Vcb->fcb_lock);
+}
+
+static __inline dir_child** disk_hash_chain(fcb* dir, uint32_t disk_hash) {
+    return (dir_child**)&dir->hash_ptrs[256 + (disk_hash >> 24)];
+}
+
+// Makes two short moments longer, for tests/growing-file.
+static __inline void slow_size() {
+#ifdef SLOW_SIZE
+    KeStallExecutionProcessor(SLOW_SIZE);
+#endif
+}
+
+// A cached write that makes a file longer changes the cache's size first. Needs Header.Resource, shared is enough.
+static __inline void take_cache_size(fcb* fcb) {
+    uint64_t size = fcb->Header.FileSize.QuadPart;
+
+    if (size > fcb->inode_item.size) {
+        slow_size();
+        fcb->inode_item.size = size;
+    }
 }
 
 static __inline void* map_user_buffer(PIRP Irp, ULONG priority) {
@@ -1592,6 +1616,9 @@ NTSTATUS open_fcb(_Requires_lock_held_(_Curr_->tree_lock) _Requires_exclusive_lo
                   root* subvol, uint64_t inode, uint8_t type, PANSI_STRING utf8, bool always_add_hl, fcb* parent, fcb** pfcb, POOL_TYPE pooltype, PIRP Irp);
 NTSTATUS load_csum(_Requires_lock_held_(_Curr_->tree_lock) device_extension* Vcb, void* csum, uint64_t start, uint64_t length, PIRP Irp);
 NTSTATUS load_dir_children(_Requires_lock_held_(_Curr_->tree_lock) device_extension* Vcb, fcb* fcb, bool ignore_size, PIRP Irp);
+bool name_fits(fcb* dir, ANSI_STRING* utf8, dir_child* leaving, dir_child* leaving2);
+bool link_fits(fcb* fcb, struct _fcb* dir, ANSI_STRING* utf8, file_ref* leaving, file_ref* leaving2);
+bool xattr_hash_free(fcb* fcb, uint32_t hash, dir_child* leaving, dir_child* leaving2);
 NTSTATUS add_dir_child(fcb* fcb, uint64_t inode, bool subvol, PANSI_STRING utf8,
                        PUNICODE_STRING name, uint8_t type, dir_child** pdc,
                        LIST_ENTRY* rollback);

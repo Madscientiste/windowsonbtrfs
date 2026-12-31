@@ -1,60 +1,150 @@
 # Roadmap
 
-What we want later, and why it waits. What works today is in [status.md](status.md).
+What works, what is broken, what I plan, and what I skip for now, with the reasons. This is an early project: I run it
+on one real laptop, and everything else was tested in virtual machines.
 
-## How much of NTFS we copy
+- **[What works](#what-works)**
+- **[What doesn't work yet](#what-doesnt-work-yet)**
+- **[What I plan](#what-i-plan)**
+- **[What I skip for now](#what-i-skip-for-now)**
+- **[Not tested yet](#not-tested-yet)**
 
-Shaade's rule (2026-12-29): we stay a btrfs. We add an NTFS feature only when Windows or a program doesn't work
-without it, and then in its smallest honest form. For example, Store apps ask the change journal three questions about
-each file, so the driver answers those, and it keeps no records.
+## What works
 
-- **A full change journal, to reconsider:** it keeps a record of each change. Search tools such as Everything and
-  Windows Search read it instead of scanning the whole disk. Without one, such tools have to scan.
+"VM" means that it worked in a virtual machine, mostly in a [test](../tests/README.md) that anyone can repeat.
+"Laptop" means that I saw it on my own laptop, which starts Windows 11 from btrfs since 29 December 2026. "Not yet"
+means that I have not seen it there.
 
-## When `C:` becomes read-only
+### Install and start
 
-Our driver stops writing when it can't be sure that a save reached the disk. The disk stays sound, but programs can't
-save until a restart. When our own driver causes it, that is a bug, and we fix it first. When the drive or the user
-causes it, stopping is safe enough for now, and the items below come later.
+| Feature | VM | Laptop | Good to know |
+| --- | --- | --- | --- |
+| Install from a USB stick, beside a Linux or another Windows | yes | yes | Only into free space. All systems still start. The copy takes about 8 minutes. The [guide](guide.md#install) has the steps |
+| Boot menu, with Windows and its snapshots | yes | Windows only | I have not started a snapshot on the laptop |
+| "Backup start", when the normal start fails | yes | yes | It uses only my boot loader. My laptop starts this way since Secure Boot is on |
+| Secure Boot, with your own keys | yes | yes | Off during the installation. [How to switch it on](guide.md#use-secure-boot) |
+| Memory integrity and Hyper-V | yes | yes, but not with Secure Boot on | On the laptop, my own loader starts Windows when Secure Boot is on, and then both stay off |
+| NVMe and SATA disks | yes | NVMe | |
 
-- **Warn about a drive that gets worse:** Windows should show a notification before the drive dies. For example: "This
-  drive refused 12 writes this week. Make a backup." The driver already counts the errors of each drive, as Linux does.
-  Windows shows no message from a driver by itself, so this needs a small program in the user's session.
-- **Say why `C:` is read-only:** the same program can say it when it happens, and what to do.
-- **Too little memory during a save:** `C:` becomes read-only at once, although the drive is fine. The driver should wait
-  and try again, as it does for a refused write.
-- **Saves that Linux left unfinished:** when our driver can't read them, `C:` starts read-only without a word. Starting
-  Linux once finishes them.
+### Keep your files safe
 
-## Sharing files between Linux and Windows
+| Feature | VM | Laptop | Good to know |
+| --- | --- | --- | --- |
+| Go back to a snapshot | yes | not yet | A broken Windows starts again from an older state |
+| Take, delete and keep snapshots in a window | yes | not yet | [WoB Manager](../apps/manager/README.md). The installer doesn't put it on `C:` yet |
+| Keep saved files after a power cut | yes | not yet | Nothing that Windows had called safe was lost in 20 cuts, and in 36 harder ones |
+| Survive a disk that stops answering | yes | not yet | Programs wait for up to a minute, then `C:` becomes read-only. That happens at once when the disk can't confirm what it kept |
+| Start with a damaged index | yes | not yet | btrfs keeps two copies of its index, but only one on a SATA SSD. Your files have one copy |
+| Survive a full disk | yes | not yet | Windows says so when about 1.3 GB is left, keeps the older files, and works again after a delete |
+| Hibernation | yes | not yet | If Linux changed the disk in between, Windows starts fresh |
+| [File transactions](../system/driver/transactions.md) | yes | not yet | Groups of file changes that all happen, or none does, also after a power cut. Windows installs its parts with them |
 
-- **Notice a hibernated Linux:** Windows should keep a shared drive read-only then, from a sign in the swap partition.
-  Until then, Linux protects itself, as [this page](shared-drive.md#when-linux-hibernates) says.
+### Every day
 
-## Going back when Windows breaks
+| Feature | VM | Laptop | Good to know |
+| --- | --- | --- | --- |
+| Programs | Chrome, VS Code, VLC, FL Studio | Edge, Chrome, Discord, Voicemeeter, T3 Code | All the apps I use every day work so far. Many others are not tested |
+| Search in the taskbar | yes | yes | |
+| Notepad, Calculator and the Store | yes | Notepad | |
+| Packaged desktop apps, such as Windows Terminal | yes | no | They work in a new installation. On my laptop they don't start yet |
+| Optional features of Windows, such as Telnet | yes | not yet | |
+| Windows Defender finds a virus | yes | not yet | It is slower than on NTFS, see below |
+| Windows Update | yes | yes | The update of December 2026, KB5143899. My laptop also got 50 driver updates |
+| WSL 2 and Docker Desktop | yes | not yet | Their files are whole after two restarts |
+| Work with too little memory | yes | not yet | Windows works through a long shortage, with its page file on btrfs |
+| Resize `C:` | yes | not yet | With [`wob-resize`](../apps/resize/README.md), not with Windows' own tools |
+| Find out why a start failed | yes | not yet | [`wob-logs`](../apps/logs/README.md) says it in one sentence, in Windows or from Linux |
 
-- **Automatic snapshots:** one before each update or driver installation, and one a day. Today you take them by hand.
-- **Repair a broken Windows from a snapshot:** this keeps the work done since the snapshot.
-- **Clean up:** nothing deletes the old copies of a snapshot yet.
-- **Recovery on the USB stick:** its pages exist, but they only show made-up disks.
+### Share with Linux
 
-## Installing and updating
+| Feature | VM | Laptop | Good to know |
+| --- | --- | --- | --- |
+| Linux disks show in Windows, read-only | yes | yes | A btrfs on two partitions works too |
+| [One drive that both systems write](features/shared-drive.md) | yes | not yet | I wanted this one for my work and my music |
+| [Permissions](permissions.md) | yes | not yet | A private file of Linux stays private in Windows |
+| Linux reads and writes the Windows disk | yes | not yet | After a power cut, it also finds the last safe writes |
 
-- **More real computers:** [one laptop](status.md#on-a-real-laptop) runs it, beside its other systems. No other was tried.
-- **More choices in the installer:** its screens can't replace an old Windows, load a driver, or pick the Windows edition
-  yet.
-- **Secure Boot on during the installation:** today it must be off until the first start.
-- **Updates of our driver and boot loader:** a small Windows program that finds a new version, takes a snapshot and asks
-  before it installs. It keeps the old version, for when Windows doesn't start with the new one.
+## What doesn't work yet
 
-## Bigger projects
+**Bugs that can hurt**
 
-- **Speed of small writes and of many small files:** the numbers are in [status.md](status.md#speed).
-- **Signing by Microsoft:** so that Windows trusts the driver without a file signed with your own key.
-- **Our own driver and boot loader in Rust:** they must pass every test that today's pass. The
-  [tool survey](research/toolchain-survey.md) and the [notes on how Windows 11 starts](research/win11-boot-handoff.md)
-  are the preparation.
-- **One command that checks the code:** `wob check` will check the format of every language and run the tests that need no
-  VM. A commit hook will run it too.
-- **BitLocker:** disk encryption for a Windows on btrfs.
-- **Hidden file transactions:** other programs see the changes only once they are confirmed, as on NTFS.
+- **No warning when `C:` becomes read-only:** programs get an error, but Windows shows no message.
+
+**Install and start**
+
+- **The installer only uses free space.** It can't delete an old Windows or load a driver.
+- **Windows' own recovery screen:** the installer doesn't set it up.
+- **Programs that ask if Secure Boot is on:** some anti-cheat programs of games ask this. When my own loader starts a
+  Windows older than 26100.8521, they hear "unsupported". I have not tried an anti-cheat program yet.
+
+**Windows features**
+
+- **Crash dumps:** when Windows crashes, it can't save its memory for later study.
+- **Resizing with Windows' own tools:** use `wob-resize`.
+- **Finding the partition of `C:`:** `Get-Partition -DriveLetter C` finds nothing, so a tool that asks Windows this way
+  can't work with that partition. I don't know the cause yet.
+- **Old scheduled tasks:** the part that reads the format from before Windows Vista doesn't start. Normal tasks work.
+- **Long names:** a name can have 255 bytes. That is about 85 Japanese characters, against 255 on NTFS.
+- **The Recycle Bin of a new account:** Windows says that it is corrupted. The files in it are fine.
+- **Docker Desktop, right after its installation:** without an answer from the network, its service can be too late at
+  the second start. Later starts work.
+- **Windows Defender:** it used three times more processor time than on NTFS in one measured start. I don't know why.
+
+**Linux disks in Windows**
+
+- **USB and hot-plug disks:** Windows shows no drive for a btrfs on two partitions there.
+- **After a crash of Linux:** Windows doesn't show the last files that Linux saved, until Linux has started once.
+- **Names that Windows refuses:** a file named `a:b` or `what?` shows in its folder, but doesn't open. When a folder
+  holds both `README` and `Readme`, Windows opens only the first.
+- **Files that were open during hibernation:** if Linux changed one, open it again. A program that maps such a file
+  into its memory after waking up can still see old parts of it.
+
+**Speed:** small safe writes are about ten times slower than on NTFS. Big writes and thousands of small files are slower
+too. Copying a folder and listing one were faster. [The numbers](../tests/benchmark/README.md).
+
+## What I plan
+
+The [requirements](requirements.md) say what must work before I call this ready, and in which order.
+
+- **My own btrfs core in Rust:** one piece of code for the driver, the boot loader and the tools. Today btrfs is
+  written four times. The [architecture](architecture.md) has the plan.
+- **A small background program:** it warns you when `C:` becomes read-only or when a drive gets worse. The driver
+  already counts the errors of each drive, but [a driver can't show a message](architecture.md#what-i-chose-and-why).
+- **Automatic snapshots:** one before a new driver. A daily one works in a virtual machine, but you must
+  [switch it on](guide.md#take-a-snapshot) yourself.
+- **Faster small writes:** after the core, because every speed trick in the old code would be written twice.
+- **Snapshots on another disk or in the cloud:** snapshots on the same disk are lost with it. This needs its own
+  design first.
+- **Notice a hibernated Linux:** Windows should then keep a shared drive read-only. Until then,
+  [Linux protects itself](features/shared-drive.md#when-linux-hibernates).
+- **More real computers:** one laptop is not enough to know what breaks.
+- **Faster tests:** [the tools I have in mind](../tests/planned-tools.md).
+- **One command that checks the code,** `wob check`. It will also [keep each job in its
+  home](homes.md#how-it-stays-that-way).
+
+## What I skip for now
+
+My rule: it stays a btrfs. I add an NTFS feature only when Windows or a program doesn't work without it, and then in its
+smallest honest form. For example, Store apps ask the change journal three questions about each file. The driver answers
+those, and keeps no records.
+
+| Skipped | Why |
+| --- | --- |
+| Full change journal, a record of each change | Search tools such as Everything and Windows Search read it. Without it, they scan the disk. I may reconsider |
+| Hidden file transactions | On NTFS, other programs see the changes only at the end. That needs a second view of every folder, which is [a much bigger design](../system/driver/transactions.md#what-stage-4-would-add) |
+| System Restore and shadow copies | A snapshot in the boot menu [does this job](alternatives.md) |
+| `chkdsk`, NTFS compression, file encryption (EFS) | They work on NTFS' own structures. [What to use instead](alternatives.md) |
+| BitLocker | Disk encryption comes last, when the rest is stable |
+| OneDrive | It only accepts file systems that it knows, and [claiming to be one of them is dangerous](ntfs-checks.md#the-danger-of-claiming-it) |
+| Windows 10 | It doesn't start, and this project is for Windows 11 |
+| A signature from Microsoft | Your own Secure Boot keys work today |
+| Some btrfs features, once my own core is in: RAID5 and RAID6 writes, sending a snapshot, a full balance, adding and removing disks | Linux can do all of these, and [btrfs itself](https://btrfs.readthedocs.io/en/latest/Status.html) calls RAID5 and RAID6 unstable. Today's driver still has them |
+
+## Not tested yet
+
+- Games.
+- A yearly Windows version upgrade.
+- Installing a new app from the Microsoft Store. Its updates of the built-in apps work.
+- A power cut on a real disk.
+- The light sleep of recent laptops (Modern Standby).
+- A Linux btrfs on a single partition of a USB disk.

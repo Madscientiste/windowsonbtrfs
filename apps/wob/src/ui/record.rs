@@ -3,14 +3,22 @@ use std::sync::Mutex;
 use super::Ui;
 use crate::event::Event;
 
-/// Shows nothing, and keeps what a script said. For `prove` and background builds.
+/// Keeps what a script said, for a command that judges it. Only a wait for a place is shown, on the screen `beside` it.
 #[derive(Default)]
-pub struct Recorder {
+pub struct Recorder<'a> {
     lines: Mutex<Vec<String>>,
     log: Mutex<String>,
+    beside: Option<&'a dyn Ui>,
 }
 
-impl Recorder {
+impl<'a> Recorder<'a> {
+    pub fn beside(ui: &'a dyn Ui) -> Self {
+        Self {
+            beside: Some(ui),
+            ..Self::default()
+        }
+    }
+
     pub fn lines(&self) -> Vec<String> {
         self.lines.lock().unwrap().clone()
     }
@@ -20,11 +28,16 @@ impl Recorder {
     }
 }
 
-impl Ui for Recorder {
+impl Ui for Recorder<'_> {
     fn emit(&self, event: &Event) {
         match event {
             Event::Output { line, .. } => self.lines.lock().unwrap().push((*line).to_owned()),
             Event::Finished { log, .. } => *self.log.lock().unwrap() = (*log).to_owned(),
+            Event::Item { kind: "queue", .. } => {
+                if let Some(ui) = self.beside {
+                    ui.emit(event);
+                }
+            }
             _ => {}
         }
     }

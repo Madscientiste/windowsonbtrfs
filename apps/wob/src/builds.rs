@@ -177,7 +177,7 @@ fn make(
         let _alone = lock(project, &dir, false)?;
         if !dir.join("os.txt").is_file() {
             let (script, _below) = script()?;
-            let _lane = Lane::wait(project, ui)?;
+            let _lane = Lane::wait(project, ui, 1)?;
             run(project, &script)?;
         }
     }
