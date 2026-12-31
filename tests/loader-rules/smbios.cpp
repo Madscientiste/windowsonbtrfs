@@ -111,6 +111,17 @@ int main() {
     auto text = std::string("\0\x06\0\0\0\x01", 6) + std::string(129, 'x') + std::string("\0\0", 2);
     expect(hands_over({ .table = text }) && told().empty(), "a version text that is too long stays out");
 
+    // A system part (type 1) of SIZE bytes, with an ID made of ONE byte.
+    auto system = [](size_t size, char one) { return std::string("\x01") + (char)size + std::string(6, 0) + std::string(size - 8, one) + std::string("\0", 2); };
+    auto board = system(27, 'c');
+    board[0] = 4;
+    auto id = [](const std::string& table) { return hands_over({ .table = table }) ? std::string((char*)&block.HardwareConfigurationId, 16) : "no table"; };
+    std::string none(16, 0);
+    expect(id(board + system(24, 'a') + system(27, 'b') + good_table) == std::string(16, 'a') && id(system(23, 'a') + system(27, 'b')) == std::string(16, 'b'),
+           "Windows gets the computer's own ID, from the first part that has one");
+    expect(id(good_table) == none && id(system(27, 0)) == none && id(system(27, '\xff')) == none, "a firmware without an ID gives none");
+    expect(refuses({ .table = system(27, 'a') + "x" }) && !memcmp(&block.HardwareConfigurationId, none.data(), 16), "a damaged table gives no ID");
+
     all = refuses({ .before = 1 });
     for (uint32_t type : { EfiReservedMemoryType, EfiACPIReclaimMemory, EfiACPIMemoryNVS, EfiBootServicesData, EfiConventionalMemory })
         all = all && hands_over({ .type = type, .attribute = 0 }) == (type != EfiBootServicesData && type != EfiConventionalMemory);

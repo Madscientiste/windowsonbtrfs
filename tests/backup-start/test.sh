@@ -9,7 +9,8 @@ VM="${1:?usage: test.sh VM}"
 RUN="${RUN_DIR:-$LAB/runs/$(date +%Y%m%d-%H%M%S)-$VM-backup-start}"
 grep -q '^\[Backup\]' "$LAB/vms/$VM/freeldr.ini" || die "$VM has no backup entry in its menu"
 mkdir -p "$RUN"
-export QEMU_ARGS="${QEMU_ARGS:-} -smbios type=0,vendor=LabBios,version=Bios-1.23 -smbios type=1,manufacturer=LabMaker,product=LabModel -smbios type=2,product=LabBoard"
+ID=12345678-1234-4321-8765-123456789abc
+export QEMU_ARGS="${QEMU_ARGS:-} -smbios type=0,vendor=LabBios,version=Bios-1.23 -smbios type=1,manufacturer=LabMaker,product=LabModel,uuid=$ID -smbios type=2,product=LabBoard"
 RUN_TIMEOUT="${RUN_TIMEOUT:-12m}" RUN_DIR="$RUN" "$ROOT/tools/lab/vm.sh" run "$VM" "$HERE/job" >"$RUN/vm.log" 2>&1 &
 pid=$!
 python3 "$HERE/../snapshot/keys.py" "$RUN" "$RUN/menu" down ret
@@ -24,4 +25,5 @@ for line in 'registry: LabMaker LabModel Bios-1.23 LabBoard' 'programs: LabMaker
     'BIOS version: Bios-1.23' 'table: [1-9][0-9]* bytes, version [23]\.[0-9]*'; do
     grep -q "^$line.\$" "$RUN/out/results.txt" || die "FAIL: Windows did not say \"$line\""
 done
+grep -q "^computer ID: {$ID}" "$RUN/out/results.txt" || die "FAIL: Windows does not know the computer's own ID"
 echo "PASS: the backup entry starts Windows with our own loader"
