@@ -81,10 +81,11 @@ fn a_test_holds_a_place_for_each_of_its_vms() {
     let about = "summary = \"A test\"\nlayer = \"features\"\nvms = 3\n";
     repository.write("tests/other/test.toml", about);
     repository.write("system/driver/driver.c", "good\n");
-    for (args, runs) in [(["test", "other"], 1), (["prove", "other"], 2)] {
+    for (command, runs) in [("test", 1), ("prove", 2)] {
         repository.write(".lab/held", "");
-        let (_, text) = repository.wob(&args);
+        // One job: `prove` prepares the VM of one side in the fourth place while it tests the other.
+        let (_, text) = repository.wob(&[command, "other", "--jobs", "1"]);
         let held = fs::read_to_string(repository.path().join(".lab/held")).unwrap();
-        assert_eq!(held.lines().count(), 3 * runs, "{args:?} {text}");
+        assert_eq!(held.lines().count(), 3 * runs, "{command} {text}");
     }
 }
