@@ -359,6 +359,9 @@ A run before a release still gives each test its own Windows.
   After the restart, the files must be whole, and the same shrink must work.
 - **`random-writes/test.sh VM [SECONDS]`:** four programs change files at random, and compare
   each file with a copy in memory. Then again after a reboot.
+- **`free-space-once`:** makes and deletes thousands of small files, and saves the disk after each round. The files must
+  keep their content, and the disk check must find no error. With a driver from
+  `DEFINE=COUNT_SPACE_SAVES system/driver/build.sh`, no list of free space may be written twice in one save.
 - **`growing-file`:** two threads make the same file longer at the same moment, over and
   over, while a third one saves it. The file must keep the longer size, and each block must reach the disk. The bad
   moments are so short that only a driver from `DEFINE=SLOW_SIZE=20 system/driver/build.sh` shows them: that one
