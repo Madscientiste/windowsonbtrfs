@@ -1,4 +1,4 @@
-//! Takes and keeps the snapshots of C:, in the running Windows.
+//! Takes, lists and keeps the snapshots of C:, in the running Windows.
 
 // The rules are tested on Linux too, where nothing calls them.
 #![cfg_attr(not(windows), allow(dead_code))]
@@ -6,6 +6,8 @@
 mod event;
 #[cfg(windows)]
 mod flow;
+#[cfg(windows)]
+mod list;
 mod rules;
 #[cfg(windows)]
 mod windows;
@@ -42,6 +44,8 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Command {
+    /// Show the snapshots, and which Windows runs now
+    List,
     /// Take a snapshot
     Take { label: Option<String> },
     /// Make the Windows that runs now the one that starts by default
@@ -68,6 +72,7 @@ fn run(cli: Cli, reporter: &Reporter) -> anyhow::Result<()> {
         None if cli.keep => flow::keep(reporter),
         None => flow::take(cli.label, cli.name, reporter),
         Some(Command::Take { label }) => flow::take(label, None, reporter),
+        Some(Command::List) => flow::list(reporter),
         Some(Command::Keep) => flow::keep(reporter),
     }
 }

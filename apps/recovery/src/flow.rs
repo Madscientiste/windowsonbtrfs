@@ -12,6 +12,7 @@ use anyhow::{Context, Result, anyhow};
 
 use crate::{
     event::{Event, Reporter},
+    list::Disk,
     rules,
     windows::{self, Place},
 };
@@ -34,6 +35,16 @@ fn wait_for_turn() -> Result<File> {
             other => return other.with_context(|| format!("open {}", file.display())),
         }
     }
+}
+
+pub fn list(reporter: &Reporter) -> Result<()> {
+    let disk = Disk::read()?;
+    reporter.say(&Event::List {
+        runs_normal: disk.runs_normal,
+        free: windows::free_space()?,
+        snapshots: &disk.snapshots,
+    });
+    Ok(())
 }
 
 pub fn take(label: Option<String>, name: Option<String>, reporter: &Reporter) -> Result<()> {
