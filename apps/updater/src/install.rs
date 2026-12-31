@@ -28,7 +28,7 @@ use crate::{
     say, web,
 };
 
-const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+pub const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 /// The snapshot shares its files with C:, but Windows writes a lot after an update.
 const ROOM: u64 = 5_000_000_000;
 
@@ -37,8 +37,8 @@ pub fn install(version: Version) -> Result<Event> {
     let _turn = check::turn_of_one()?;
     let state = check::state()?;
     ensure!(
-        !state.restart,
-        "an update waits for a restart. Restart first"
+        !state.restart && state.hypervisor != "restart",
+        "a change waits for a restart. Restart first"
     );
     let release = state
         .new

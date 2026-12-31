@@ -26,6 +26,7 @@ use wob_disk::{
 use crate::{
     driver,
     event::Updates,
+    hypervisor,
     key::{KEY, VERSION},
     loader,
     release::{self, NOTE, PROGRAMS, Release, SIGNATURE, Version},
@@ -156,6 +157,7 @@ pub fn state() -> Result<Updates> {
         Some(version) if ready => known(version, sum.as_deref())?,
         _ => vec![],
     };
+    let (hypervisor, hypervisor_why) = hypervisor::state();
     Ok(Updates {
         ready,
         on: read(ON) != Some(0),
@@ -165,6 +167,9 @@ pub fn state() -> Result<Updates> {
         new,
         driver: driver.and_then(|file| Some(file.file_name()?.to_str()?.to_owned())),
         restart: waits_for_restart()? || driver::waits(),
+        hypervisor,
+        hypervisor_why,
+        smart_app_control: hypervisor::smart_app_control(),
     })
 }
 
@@ -179,6 +184,9 @@ pub fn check(now: bool) -> Result<Updates> {
         && let Ok(_turn) = turn_of_one()
     {
         clear(&downloads()?)?;
+        if state.hypervisor != "restart" {
+            hypervisor::clean()?;
+        }
     }
     let (true, Some(version)) = (state.ready, state.version) else {
         return Ok(state);

@@ -23,7 +23,7 @@ means that I have not seen it there.
 | Boot menu, with Windows and its snapshots | yes | Windows only | I have not started a snapshot on the laptop |
 | "Backup start", when the normal start fails | yes | yes | It uses only my boot loader. My laptop starts this way since Secure Boot is on |
 | Secure Boot, with your own keys | yes | yes | Off during the installation. [How to switch it on](guide.md#use-secure-boot) |
-| Memory integrity and Hyper-V | yes | yes, but not with Secure Boot on | On the laptop, my own loader starts Windows when Secure Boot is on, and then both stay off |
+| Memory integrity and Hyper-V | yes | yes, but not with Secure Boot on | With Secure Boot on, `wob-update hypervisor on` [turns them on](guide.md#use-secure-boot). I have not run it on the laptop yet |
 | NVMe and SATA disks | yes | NVMe | |
 
 ### Keep your files safe

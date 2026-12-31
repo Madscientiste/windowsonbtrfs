@@ -36,6 +36,19 @@ pub fn certificates(mut list: &[u8]) -> Vec<Vec<u8>> {
     found
 }
 
+/// Whether the boot loader that runs can do this, from the variable it leaves: a version, what it can do, and a text.
+pub fn loader_can(mark: &[u8], what: u32) -> bool {
+    mark.len() == 64
+        && mark[..4] == 1u32.to_le_bytes()
+        && u32::from_le_bytes([mark[4], mark[5], mark[6], mark[7]]) & what != 0
+}
+
+/// The head that Windows wants before a policy: an octet string, with its size in two bytes.
+pub fn in_octets(policy: &[u8]) -> Option<Vec<u8>> {
+    let size = u16::try_from(policy.len()).ok().filter(|n| *n >= 256)?;
+    Some([&[4, 0x82], &size.to_be_bytes()[..], policy].concat())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -75,6 +88,25 @@ mod tests {
         .concat();
         assert_eq!(certificates(&list), [&b"microsoft"[..], b"mine", b"your"]);
         assert!(certificates(&[]).is_empty());
+    }
+
+    #[test]
+    fn only_a_new_loader_counts() {
+        let mut mark = [0u8; 64];
+        (mark[0], mark[4]) = (1, 3);
+        assert!(loader_can(&mark, 1) && loader_can(&mark, 2) && !loader_can(&mark, 4));
+        assert!(!loader_can(&mark[..63], 2) && !loader_can(&[], 2));
+        mark[4] = 1; // the loader of version 0.3.0
+        assert!(!loader_can(&mark, 2));
+        (mark[0], mark[4]) = (2, 3);
+        assert!(!loader_can(&mark, 2));
+    }
+
+    #[test]
+    fn a_policy_gets_its_head() {
+        let made = in_octets(&[7; 2900]).unwrap();
+        assert_eq!((&made[..5], made.len()), (&[4, 0x82, 11, 84, 7][..], 2904));
+        assert!(in_octets(&[7; 255]).is_none() && in_octets(&[7; 65536]).is_none());
     }
 
     #[test]
