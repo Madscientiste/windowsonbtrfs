@@ -179,7 +179,7 @@ esac
 if [[ "$case" = idle-gap-* ]]; then
     systemd-run -q --unit=looker bash -c "while sleep 0.05; do ls /data/; fstrim /data; done"
     # Another disk has a lot to save, so there is time to open the drive again after "close".
-    dd if=/dev/urandom of=/root/dirty bs=1M count=300
+    dd if=/dev/urandom of=/root/dirty bs=1M count=150
 fi
 if [ "$case" = idle-gap-mount ]; then
     # Opens it for sure, although "close" keeps the partition for itself.
