@@ -93,4 +93,5 @@ switch ($step) {
     6 { Save }
     7 { Update new; Update new '-Undo' }
     8 { Save; Update new }
+    10 { Save; Update new '-Undo' }
 }

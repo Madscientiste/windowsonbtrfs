@@ -5,6 +5,8 @@
 # Usage: tests/driver-update/test.sh VM   (a VM on btrfs that can hibernate. Its driver is the old one.)
 # NEW_DRIVER is the btrfs.sys to update to. Without it, that is the driver of the VM with another signature date and checksum.
 # LOADER_DIR puts the boot loader of this folder in the VM first: quibble.efi and btrfs.efi, as in .lab/bootloader.
+# NEW_LOADER_DIR tries a release that changes both: this loader comes first, then the driver, each with its own start. At the
+# end, the old loader comes back under the new driver, then the old driver too. That takes two more starts.
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 . "$HERE/../../tools/lab/env.sh"
@@ -20,13 +22,21 @@ cp "$HERE/job/run.ps1" "$ROOT/tools/lab/loaded-driver.cs" "$RUN/job/"
 cp "$TOOL/update.ps1" "$RUN/job/script/"
 job="$RUN/vm/job.img@@1M"
 
+# loader FOLDER DIR: puts this boot loader on the disk in DIR.
+loader() {
+    LOADER_DIR="$1" "$ROOT/tools/lab/update-bootloader.sh" "$(realpath --relative-to="$(realpath "$LAB/vms")" "$2")"
+    chmod u+w "$2/disk.qcow2"
+}
+cp "$HERE/expected.txt" "$RUN/"
+[ -n "${NEW_LOADER_DIR:-}" ] || sed -i '/^1[01]:/d' "$RUN/expected.txt"
+[ -z "${NEW_LOADER_DIR:-}" ] || [ -n "${LOADER_DIR:-}" ] || die "NEW_LOADER_DIR needs LOADER_DIR, to go back to"
 if [ -n "${LOADER_DIR:-}" ]; then
-    # update-bootloader.sh writes into the VM, so it gets a small one on top.
+    # The loader is written into the VM, so it gets a small one on top.
     cp -R "$LAB/vms/$VM"/{vars.fd,tpm,os.txt,freeldr.ini} "$RUN/base/"
     [ ! -e "$LAB/vms/$VM/secure-boot" ] || cp "$LAB/vms/$VM/secure-boot" "$RUN/base/"
     qemu-img create -q -f qcow2 -b "$LAB/vms/$VM/disk.qcow2" -F qcow2 "$RUN/base/disk.qcow2"
+    loader "$LOADER_DIR" "$RUN/base"
     VM="$(realpath --relative-to="$(realpath "$LAB/vms")" "$RUN/base")"
-    "$ROOT/tools/lab/update-bootloader.sh" "$VM"
 fi
 
 # start NAME COMMAND...: one start of the VM, until it is off. Then Linux checks the disk, and what Windows said so far.
@@ -39,7 +49,7 @@ start() {
     "$ROOT/tools/lab/check-disk.sh" "$RUN/vm/disk.qcow2" >"$RUN/check-$name.txt" 2>&1 ||
         die "FAIL: $name: btrfs check found errors, see $RUN/check-$name.txt"
     tr -d '\r' <"$RUN/vm/out/log.txt" >"$RUN/found.txt"
-    head -n "$(wc -l <"$RUN/found.txt")" "$HERE/expected.txt" | diff - "$RUN/found.txt" ||
+    head -n "$(wc -l <"$RUN/found.txt")" "$RUN/expected.txt" | diff - "$RUN/found.txt" ||
         die "FAIL: < is what was expected at start $name, > is what happened"
     echo "start $name: the disk is sound"
 }
@@ -85,6 +95,10 @@ printf '%s\r\n' "$sum" "btrfs-${name^^}.sys" >"$RUN/new.txt"
 mcopy -s -i "$job" "$RUN"/{new,stranger,damaged,new.txt} ::/job/
 echo "old driver: $(sha256sum <"$RUN/drivers/old.sys" | cut -c 1-8), new driver: $name"
 
+if [ -n "${NEW_LOADER_DIR:-}" ]; then
+    cp "$RUN/base/freeldr.ini" "$RUN/vm/"
+    loader "$NEW_LOADER_DIR" "$RUN/vm"
+fi
 next 2
 mdel -i "$job" ::/job/done
 start 3-asleep env ASLEEP=1 "$ROOT/tools/lab/vm.sh" again "$RUN/vm"
@@ -97,5 +111,10 @@ next 7
 from_linux STOPPED
 next 8
 next 9
-diff "$HERE/expected.txt" "$RUN/found.txt" || die "FAIL: < is what was expected, > is what happened"
+if [ -n "${NEW_LOADER_DIR:-}" ]; then
+    loader "$LOADER_DIR" "$RUN/vm"
+    next 10
+    next 11
+fi
+diff "$RUN/expected.txt" "$RUN/found.txt" || die "FAIL: < is what was expected, > is what happened"
 echo "PASS: driver update"
