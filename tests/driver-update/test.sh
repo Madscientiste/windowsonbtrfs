@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Driver update test: tools/driver-update on a Windows whose own driver is the old one. In nine starts, Windows gets the new
-# driver, hibernates with it, and goes back, from Windows and from Linux. After each start, Linux checks the whole disk.
+# driver, hibernates with it, and goes back, from Windows and from Linux. One update ends in a power cut. After each start,
+# Linux checks the whole disk.
 # expected.txt has what Windows must say at each start.
 # Usage: tests/driver-update/test.sh VM   (a VM on btrfs that can hibernate. Its driver is the old one.)
 # NEW_DRIVER is the btrfs.sys to update to. Without it, that is the driver of the VM with another signature date and checksum.
@@ -16,7 +17,7 @@ TOOL="$ROOT/tools/driver-update"
 BTRFS="$LAB/tools/btrfs-progs-lab/btrfs" # from tools/lab/btrfs-progs/build.sh
 [ -x "$BTRFS" ] || BTRFS=btrfs
 export RUN_TIMEOUT="${RUN_TIMEOUT:-10m}"
-mkdir -p "$RUN"/{job/script,drivers,base}
+mkdir -p "$RUN"/{job/script,drivers,base,cut}
 on_btrfs "$VM" || die "$VM does not start from btrfs"
 cp "$HERE/job/run.ps1" "$ROOT/tools/lab/loaded-driver.cs" "$RUN/job/"
 cp "$TOOL/update.ps1" "$RUN/job/script/"
@@ -57,6 +58,20 @@ start() {
 next() {
     start "$1" env NEW_JOB=1 "$ROOT/tools/lab/vm.sh" again "$RUN/vm"
 }
+# cut NAME: like next, but the power goes as soon as the job waits for that. The new driver must then be on the disk.
+cut() {
+    while kill -0 $$ 2>/dev/null; do
+        sleep 1
+        [[ "$("$ROOT/tools/lab/files.sh" "$RUN/vm" job get out/log.txt 2>/dev/null | tr -d '\0')" != *"$1: waits for the power cut"* ]] || break
+    done && python3 -I "$ROOT/tools/lab/qmp.py" "$RUN/vm/qmp.sock" quit &
+    # ASLEEP=1, because the job of this start never ends.
+    start "$1" env NEW_JOB=1 ASLEEP=1 "$ROOT/tools/lab/vm.sh" again "$RUN/vm"
+    local file
+    file="Windows/System32/drivers/$(tr -d '\r' <"$RUN/new.txt" | tail -n 1)"
+    "$ROOT/tools/lab/check-disk.sh" "$RUN/vm/disk.qcow2" "$BTRFS" restore --path-regex "^/(|Windows(|/System32(|/drivers(|/${file##*/}))))$" {} "$RUN/cut" >>"$RUN/vm.log" 2>&1
+    cmp -s "$RUN/cut/$file" "$RUN/new/btrfs.sys" ||
+        die "FAIL: after the power cut, $(tr -dc '\0' <"$RUN/cut/$file" | wc -c) bytes of the new driver are zero, of $(stat -c %s "$RUN/cut/$file")"
+}
 # from_linux WORD: the way back from Linux must answer with a line that starts with WORD.
 from_linux() {
     FILE="$TOOL/back-from-linux.sh" "$ROOT/tools/lab/linux-vm.sh" "$RUN/vm/disk.qcow2" "$HERE/linux.sh" >"$RUN/linux-$1.txt" 2>&1 || true
@@ -72,7 +87,7 @@ folder() {
 
 start 1 env RUN_DIR="$RUN/vm" "$ROOT/tools/lab/vm.sh" run "$VM" "$RUN/job"
 
-# A driver with the signature of someone else, a third one, and the new one when there is none.
+# A driver with the signature of someone else, one that changed after its signature, a third one, and the new one when there is none.
 cp "$RUN/vm/out/old.sys" "$RUN/drivers/"
 [ -z "${NEW_DRIVER:-}" ] || cp "$NEW_DRIVER" "$RUN/drivers/new.sys"
 docker build -q -t lab-winbtrfs "$ROOT/system/driver" >/dev/null
@@ -87,13 +102,16 @@ docker run --rm --network none --user "$(id -u):$(id -g)" -v "$RUN/drivers:/driv
     sign /tmp stranger.sys' >"$RUN/sign.log" 2>&1 || die "can't sign the drivers, see $RUN/sign.log"
 folder new "$RUN/drivers/new.sys"
 folder third "$RUN/drivers/third.sys"
+python3 -c 'import sys; d = bytearray(open(sys.argv[1], "rb").read()); d[len(d) // 2] ^= 1; open(sys.argv[2], "wb").write(d)' \
+    "$RUN"/drivers/{new,changed}.sys
+folder changed "$RUN/drivers/changed.sys"
 folder stranger "$RUN/drivers/stranger.sys"
 folder damaged "$RUN/drivers/new.sys"
 printf x >>"$RUN/damaged/btrfs.sys"
 sum="$(sha256sum <"$RUN/drivers/new.sys" | cut -c 1-64)"
 name="${sum:0:8}"
 printf '%s\r\n' "$sum" "btrfs-${name^^}.sys" >"$RUN/new.txt"
-mcopy -s -i "$job" "$RUN"/{new,third,stranger,damaged,new.txt} ::/job/
+mcopy -s -i "$job" "$RUN"/{new,third,changed,stranger,damaged,new.txt} ::/job/
 echo "old driver: $(sha256sum <"$RUN/drivers/old.sys" | cut -c 1-8), new driver: $name"
 
 if [ -n "${NEW_LOADER_DIR:-}" ]; then
@@ -109,7 +127,7 @@ for step in 4 5 6; do next "$step"; done
 from_linux DONE
 next 7
 from_linux STOPPED
-next 8
+cut 8
 next 9
 if [ -n "${NEW_LOADER_DIR:-}" ]; then
     loader "$LOADER_DIR" "$RUN/vm"

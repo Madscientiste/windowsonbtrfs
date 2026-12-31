@@ -11,9 +11,24 @@ trap { "STOPPED: $_"; exit 1 }
 $key = 'HKLM:\SYSTEM\CurrentControlSet\Services\btrfs'
 $drivers = "$env:SystemRoot\System32\drivers"
 $note = "$drivers\btrfs-update.sha256" # the old driver, then the new one. back-from-linux.sh reads it.
-$waits = 'SOFTWARE\btrfs-driver-update' # a key that Windows forgets at a restart, but not when it hibernates
+# Two keys that Windows forgets at a restart, but not when it hibernates: an update waits for it, or one was taken back.
+$waits, $undone = 'SOFTWARE\btrfs-driver-update', 'SOFTWARE\btrfs-driver-update-undone'
 
 function Sum($name) { (Get-FileHash "$drivers\$name").Hash.ToLower() }
+# Saving the whole disk leaves out what a file still has in memory while another program holds it open.
+function Save-File($name) {
+    $stream = [IO.File]::Open("$drivers\$name", 'Open', 'ReadWrite', 'ReadWrite, Delete')
+    $stream.Flush($true)
+    $stream.Close()
+}
+function Save-Settings {
+    $opened = [Microsoft.Win32.Registry]::LocalMachine.OpenSubKey('SYSTEM\CurrentControlSet\Services\btrfs')
+    $opened.Flush()
+    $opened.Close()
+}
+function Remember($what) {
+    [Microsoft.Win32.Registry]::LocalMachine.CreateSubKey($what, [Microsoft.Win32.RegistryKeyPermissionCheck]::ReadWriteSubTree, [Microsoft.Win32.RegistryOptions]::Volatile).Close()
+}
 function Name-Of($path) {
     if ($path -notmatch '^(\\SystemRoot\\)?system32\\drivers\\([^\\]+)$') { throw "The driver $path is in a folder that this script does not know. Nothing was changed." }
     $name = $Matches[2]
@@ -30,10 +45,14 @@ $settings = Get-ItemProperty $key
 if ($Undo) {
     if (-not $settings.PreviousImagePath) { throw 'There is no older driver to go back to. Nothing was changed.' }
     $old = Name-Of $settings.PreviousImagePath
-    # An update by another tool leaves no note.
-    if ((Test-Path $note) -and (Get-Content $note)[0] -ne "$(Sum $old)  $old") { throw "The older driver $old is damaged. Nothing was changed." }
+    # An update by another tool leaves no note, and one that stopped half way leaves a note about other drivers.
+    $lines = @(Get-Content $note -ErrorAction SilentlyContinue)
+    $names = $lines -replace '^\S+  '
+    if ("$names" -eq "$old $(Split-Path -Leaf $settings.ImagePath)" -and $lines[0] -ne "$(Sum $old)  $old") { throw "The older driver $old is damaged. Nothing was changed." }
+    Remember $undone
     Set-ItemProperty $key ImagePath $settings.PreviousImagePath
     Remove-ItemProperty $key PreviousImagePath
+    Save-Settings
     Remove-Item $note, "HKLM:\$waits" -ErrorAction SilentlyContinue
     "Done. Windows uses $old again after a restart."
     return
@@ -52,18 +71,27 @@ if ($old -eq $new) {
 }
 if ($From -and (Sum $old) -ne $From) { throw "This update is not for $old. Nothing was changed." }
 # Windows accepts the driver that it uses now, so it accepts another one from the same signer.
-$signer = (Get-AuthenticodeSignature $file).SignerCertificate.Thumbprint
+$signature = Get-AuthenticodeSignature $file
+if ($signature.Status -eq 'HashMismatch') { throw 'This driver is damaged: it does not fit its signature. Nothing was changed.' }
+$signer = $signature.SignerCertificate.Thumbprint
 if (-not $signer -or $signer -ne (Get-AuthenticodeSignature "$drivers\$old").SignerCertificate.Thumbprint) {
     throw 'This driver has another signature than the one in use, so Windows could refuse it. Nothing was changed.'
 }
 
-# After an undo without a restart, Windows still holds this file open.
-if (-not (Test-Path "$drivers\$new") -or (Sum $new) -ne $sum) { Copy-Item $file "$drivers\$new" -Force }
+$there = Test-Path "$drivers\$new"
+if (-not $there -or (Sum $new) -ne $sum) {
+    # After an undo, this can be the driver that Windows runs until the restart.
+    if ($there -and (Test-Path "HKLM:\$undone")) { throw "Restart Windows first: it may still use the file $new. Nothing was changed." }
+    Copy-Item $file "$drivers\$new" -Force
+}
+Save-File $new
 if ((Sum $new) -ne $sum) { throw 'The copy is damaged. Windows still uses the old driver.' }
 [IO.File]::WriteAllText($note, "$(Sum $old)  $old`n$sum  $new`n")
+Save-File (Split-Path -Leaf $note)
 # The files must be on the disk before Windows looks for them.
 Write-VolumeCache $env:SystemDrive[0]
-[Microsoft.Win32.Registry]::LocalMachine.CreateSubKey($waits, [Microsoft.Win32.RegistryKeyPermissionCheck]::ReadWriteSubTree, [Microsoft.Win32.RegistryOptions]::Volatile).Close()
+Remember $waits
 Set-ItemProperty $key PreviousImagePath $settings.ImagePath
 Set-ItemProperty $key ImagePath "system32\drivers\$new"
+Save-Settings
 "Done. Old driver: $old. New driver: $new. Restart Windows now."

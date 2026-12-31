@@ -47,6 +47,11 @@ function Check {
     $whole = @($sums | Where-Object { $name, $sum = $_ -split ' '; (Get-FileHash "$files\$name" -ErrorAction SilentlyContinue).Hash -eq $sum })
     Say "$($whole.Count) of $($sums.Count) files are whole"
 }
+# Another program that has the file open for as long as it runs. It asks for no right, so it is in nobody's way.
+function Hold($name) {
+    Add-Type -Namespace Lab -Name Files -MemberDefinition '[DllImport("kernel32", CharSet = CharSet.Unicode)] public static extern IntPtr CreateFileW(string path, int access, int share, IntPtr rights, int how, int flags, IntPtr template);'
+    if ([Lab.Files]::CreateFileW("C:\Windows\System32\drivers\$name", 0, 7, [IntPtr]::Zero, 3, 0, [IntPtr]::Zero) -eq -1) { throw "$name does not open" }
+}
 function Hibernate {
     powercfg /h on
     powercfg /h /type full
@@ -70,6 +75,7 @@ switch ($step) {
     1 { Update script '-Undo'; Save }
     2 {
         Update damaged
+        Update changed
         Update stranger
         Update new '-From', ('0' * 64)
         $sum, $null = Get-Content "$job\old.txt"
@@ -89,10 +95,22 @@ switch ($step) {
         Update new
         Update new '-Undo'
     }
-    4 { Save; Update new; Update new '-Undo' }
+    4 {
+        Save
+        Update new
+        # As after a later update that stopped half way.
+        Set-Content 'C:\Windows\System32\drivers\btrfs-update.sha256' "$('0' * 64)  $((Get-Content "$job\new.txt")[1])", "$('0' * 64)  third.sys"
+        Update new '-Undo'
+    }
     5 { Update new }
     6 { Save }
-    7 { Update new; Update new '-Undo' }
-    8 { Save; Update new }
+    7 { Update new; Update new '-Undo'; Update new }
+    8 {
+        Hold (Get-Content "$job\new.txt")[1]
+        Update new
+        Say 'waits for the power cut'
+        Start-Sleep 600
+    }
+    9 { Save }
     10 { Save; Update new '-Undo' }
 }

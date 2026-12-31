@@ -3,6 +3,7 @@
 2: runs the old driver from OLD.sys, the way back is none
 2: 1 of 1 files are whole
 2: damaged\update.ps1: STOPPED: The driver in this folder is not the one in SHA256SUMS. Copy both again. Nothing was changed.
+2: changed\update.ps1: STOPPED: This driver is damaged: it does not fit its signature. Nothing was changed.
 2: stranger\update.ps1: STOPPED: This driver has another signature than the one in use, so Windows could refuse it. Nothing was changed.
 2: new\update.ps1 -From 0000000000000000000000000000000000000000000000000000000000000000: STOPPED: This update is not for OLD.sys. Nothing was changed.
 2: new\update.ps1 -From old: Done. Old driver: OLD.sys. New driver: NEW.sys. Restart Windows now.
@@ -31,11 +32,13 @@
 7: 5 of 5 files are whole
 7: new\update.ps1: STOPPED: Linux put the old driver back under the new name. Run this script with -Undo first. Nothing was changed.
 7: new\update.ps1 -Undo: Done. Windows uses OLD.sys again after a restart.
+7: new\update.ps1: STOPPED: Restart Windows first: it may still use the file NEW.sys. Nothing was changed.
 8: runs the old driver from OLD.sys, the way back is none
 8: 5 of 5 files are whole
 8: new\update.ps1: Done. Old driver: OLD.sys. New driver: NEW.sys. Restart Windows now.
+8: waits for the power cut
 9: runs the new driver from NEW.sys, the way back is OLD.sys
-9: 6 of 6 files are whole
+9: 5 of 5 files are whole
 10: runs the new driver from NEW.sys, the way back is OLD.sys
 10: 6 of 6 files are whole
 10: new\update.ps1 -Undo: Done. Windows uses OLD.sys again after a restart.

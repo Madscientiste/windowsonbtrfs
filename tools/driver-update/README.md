@@ -56,5 +56,7 @@ sudo sh back-from-linux.sh /mnt
 sudo umount /mnt
 ```
 
+The script only takes plain files in the folder of the drivers.
+
 Windows then starts with the old driver, in the file of the new one. Run `update.ps1 -Undo` there, so that the name is right
 again. Until then, `update.ps1` refuses to install the new driver.
