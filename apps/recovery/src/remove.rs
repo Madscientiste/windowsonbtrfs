@@ -13,6 +13,7 @@ use std::{
 };
 
 use anyhow::{Context, Result};
+use windows_sys::Win32::Foundation::ERROR_NO_MORE_FILES;
 use windows_sys::Win32::Storage::FileSystem::{
     DELETE, FILE_ATTRIBUTE_NORMAL, FILE_ATTRIBUTE_REPARSE_POINT, FILE_BASIC_INFO,
     FILE_DISPOSITION_FLAG_DELETE, FILE_DISPOSITION_FLAG_POSIX_SEMANTICS, FILE_DISPOSITION_INFO_EX,
@@ -70,7 +71,12 @@ struct Count<'a> {
 }
 
 fn empty(folder: &Path, except: Option<&Path>, count: &mut Count) -> Result<()> {
-    for entry in fs::read_dir(folder).with_context(|| format!("read {}", folder.display()))? {
+    let entries = match fs::read_dir(folder) {
+        // The driver says this about the empty folder that stands for a snapshot inside a snapshot.
+        Err(error) if error.raw_os_error() == Some(ERROR_NO_MORE_FILES as i32) => return Ok(()),
+        other => other.with_context(|| format!("read {}", folder.display()))?,
+    };
+    for entry in entries {
         let entry = entry?;
         let path = entry.path();
         if except == Some(&path) {
