@@ -213,6 +213,8 @@ with `KEEP=1` to look at the disks. A test makes small disks on top of a base VM
   the functions that use it, and compare them with an inventory. A new file must never get "NTFS".
 - **`lab-builds/test.sh`:** checks that `tools/lab/update-driver.sh` gives each named build its own VM, and only
   replaces a VM that the same name made, and that a swap only writes another boot loader when it changed. A small stand-in takes the place of Windows.
+- **`release/test.sh`:** makes releases in a small repository of its own, with `tools/release.sh`. `main` and the tag must
+  move together or not at all, and the list of changes must be right.
 - **`lab-trouble/test.sh`:** kills the programs that the lab scripts use, such as QEMU and `btrfs check`. Each script must
   say so in words that `wob prove` knows. Small stand-ins take their place.
 - **`sysmain/job`:** lists volumes the way SysMain does, and C: must be in the list. Windows must show C:

@@ -15,10 +15,10 @@ pub struct Source {
 }
 
 impl Source {
-    /// The last commit of `main` that this branch has. Newer commits of `main` are not part of the comparison.
+    /// The last commit of `dev` that this branch has. Newer commits of `dev` are not part of the comparison.
     pub fn before(root: &Path) -> Result<Self> {
-        let commit = git(root, &["merge-base", "HEAD", "origin/main"])
-            .context("can't find where this branch left origin/main")?;
+        let commit = git(root, &["merge-base", "HEAD", "origin/dev"])
+            .context("can't find where this branch left origin/dev")?;
         Self::commit(root, &commit)
     }
 
