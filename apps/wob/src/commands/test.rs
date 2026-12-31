@@ -249,7 +249,6 @@ pub struct Alone<'a> {
     pub task: String,
     pub vm: &'a str,
     pub extra: &'a [String],
-    /// What the user types to run it again.
     pub rerun: Option<String>,
 }
 
@@ -274,8 +273,8 @@ pub fn start(project: &Project, ui: &dyn Ui, test: &Test, run: Alone) -> Result<
     script.rerun = run.rerun;
     script.show_output = test.about.layer == Layer::Speed;
     let (ok, run) = script.run_in(project, ui)?;
-    let failed = || Answer::Failed("FAIL its script".into());
-    Ok((ok.then_some(Answer::Passed).unwrap_or_else(failed), run))
+    let failed = Answer::Failed("FAIL its script".into());
+    Ok((if ok { Answer::Passed } else { failed }, run))
 }
 
 fn rerun_command(name: &str, args: &TestArgs) -> String {

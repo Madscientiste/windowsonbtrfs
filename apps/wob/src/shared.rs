@@ -213,7 +213,6 @@ struct Port {
 }
 
 impl Port {
-    /// The new whole lines.
     fn lines(&mut self) -> Result<Vec<String>> {
         if let Ok(mut file) = File::open(&self.path) {
             file.seek(SeekFrom::Start(self.at))?;

@@ -39,7 +39,6 @@ fn a_test_in_one_file_must_reach_its_end() {
         let _ = fs::remove_dir_all(repository.path().join(".lab/runs"));
         let (given, text) = repository.wob(&["test", "a", "--once"]);
         assert_eq!(given, Some(code), "{text}");
-        // The screen keeps quiet about a test that passed.
         assert_eq!(text.contains(told), code == 1, "{text}");
         let runs = fs::read_dir(repository.path().join(".lab/runs")).unwrap();
         let run = runs.last().unwrap().unwrap().path();
