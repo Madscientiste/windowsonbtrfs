@@ -67,8 +67,6 @@ means that I have not seen it there.
 
 **Bugs that can hurt**
 
-- **A rename to a place inside a file,** such as `plain.txt\x`: Windows crashes. Normal programs almost never do that.
-  A fix is in progress.
 - **No warning when `C:` becomes read-only:** programs get an error, but Windows shows no message.
 
 **Install and start**

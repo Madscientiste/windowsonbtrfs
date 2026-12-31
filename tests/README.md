@@ -283,6 +283,9 @@ with `KEEP=1` to look at the disks. A test makes small disks on top of a base VM
   at random.
 - **`link-list/job`:** makes 600 links, then compares the volume's hidden list of links with a walk
   through all folders. The setup of a new Windows reads that list.
+- **`below-a-file`:** asks for new names below a plain file, such as `plain.txt\x`: create, rename, link, streams, and
+  in a transaction. It also moves folders into themselves. Each must be refused, most of them with
+  the exact error of NTFS, and the files must stay whole. Run it with `tools/lab/vm.sh run VM tests/below-a-file/job`.
 - **`same-name/test.sh VM [SECONDS]`:** four programs create the same file at once. Exactly one may
   succeed each time.
 - **`same-hash-names/test.sh VM`:** btrfs keeps the names of a folder that share a hash in one item of the disk index,
