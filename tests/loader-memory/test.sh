@@ -36,6 +36,9 @@ grep -q '^step: linking .*, btrfs' "$TMP/165.txt" || fail "our btrfs driver was 
 # A good table about the computer passes, and the loader says so when it is damaged.
 ! grep 'Windows will not know the model' "$TMP/165.txt" || fail "the loader refused a good table about the computer"
 
+# This firmware's root of the ACPI tables has version 1. Windows gets the newer list for each version above 0.
+grep -qi '^ACPI table at .*222000$' "$TMP/165.txt" || fail "the loader gave Windows no ACPI tables, or the old list"
+
 # The loader tells Windows about Secure Boot, except when the kernel looks for it elsewhere: then it prints a line.
 # With the registry value missing, it prints nothing. For this, the kernel loses that instruction, as in older ones.
 unsupported='Windows will call Secure Boot unsupported'
