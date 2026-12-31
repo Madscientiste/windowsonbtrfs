@@ -307,7 +307,7 @@ impl Job<'_> {
             ),
             (&key, "Group", "REG_SZ", "Boot File System"),
             (&key, "DisplayName", "REG_SZ", "btrfs"),
-            // Windows decides from this name which filters a disk gets. docs/store-apps.md says why it is this one.
+            // Windows decides from this name which filters a disk gets. system/driver/store-apps.md says why it is this one.
             (&key, "ObjectName", "REG_SZ", r"\FileSystem\CsvFs"),
             (&ours, "Readonly", "REG_DWORD", "0"),
             // Windows looks for its disk once, and stops when it comes late. This lets it retry for 30 seconds.

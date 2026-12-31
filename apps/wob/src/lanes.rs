@@ -221,6 +221,14 @@ mod tests {
         fn emit(&self, _: &Event) {}
     }
 
+    /// A program that another test starts right now holds a copy of a lock for a moment.
+    fn soon<T>(take: impl Fn() -> Option<T>) -> Option<T> {
+        (0..50).find_map(|_| {
+            sleep(Duration::from_millis(20));
+            take()
+        })
+    }
+
     #[test]
     fn a_vm_in_its_lane_counts_once() {
         assert_eq!(taken(&[10], &[vec![12, 11, 10, 1]]), 1);
@@ -258,17 +266,10 @@ mod tests {
         let locks = tempfile::tempdir().unwrap();
         let other = vec![vec![1]];
         let take = || Lane::take(locks.path(), 1, &other).unwrap();
-        // A program that another test starts right now holds a copy of a lock for a moment.
-        let soon = || {
-            (0..50).find_map(|_| {
-                sleep(Duration::from_millis(20));
-                take()
-            })
-        };
-        let mut lanes: Vec<_> = (1..LIMIT).map(|_| soon().unwrap()).collect();
+        let mut lanes: Vec<_> = (1..LIMIT).map(|_| soon(take).unwrap()).collect();
         assert!(take().is_none());
         lanes.pop();
-        assert!(soon().is_some());
+        assert!(soon(take).is_some());
     }
 
     #[test]
@@ -276,14 +277,11 @@ mod tests {
         let locks = tempfile::tempdir().unwrap();
         let take = |count, others| Lane::take(locks.path(), count, &vec![vec![1]; others]).unwrap();
         assert!(take(3, 2).is_none());
-        let three = take(3, 1).unwrap();
+        let three = soon(|| take(3, 1)).unwrap();
         // Also while its VMs are off.
         assert!(take(1, 1).is_none());
         drop(three);
-        assert!((0..50).any(|_| {
-            sleep(Duration::from_millis(20));
-            take(1, 1).is_some()
-        }));
+        assert!(soon(|| take(1, 1)).is_some());
     }
 
     #[test]

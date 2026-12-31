@@ -152,22 +152,15 @@ pub fn answer(moments: &[Moment], name: &str, lost: bool) -> Answer {
         return Answer::Failed((*fail).to_owned());
     }
     if said.last() != Some(&"DONE") {
-        let part = said
-            .iter()
-            .rev()
-            .find_map(|text| text.strip_prefix("START "))
-            .unwrap_or("its start");
+        let mut parts = said.iter().filter_map(|text| text.strip_prefix("START "));
+        let part = parts.next_back().unwrap_or("its start");
         return Answer::Failed(format!("FAIL Windows or the test stopped during {part}"));
     }
     let count = |word| said.iter().filter(|text| text.starts_with(word)).count();
     // "END Change 3 0": the part's own count of what passed and failed.
     let ends = said.iter().filter_map(|text| text.strip_prefix("END "));
-    let numbers = |end: &str| {
-        end.split(' ')
-            .filter_map(|word| word.parse().ok())
-            .collect()
-    };
-    let ends: Vec<Vec<usize>> = ends.map(numbers).collect();
+    let numbers = |end: &str| -> Vec<usize> { end.split(' ').flat_map(str::parse).collect() };
+    let ends: Vec<_> = ends.map(numbers).collect();
     if ends.len() < count("START ") {
         return Answer::Failed("FAIL a part of the test died without a word".into());
     }
@@ -215,9 +208,8 @@ mod tests {
         let run = tempfile::tempdir().unwrap();
         let mut timeline = Timeline::new(run.path()).unwrap();
         for (index, line) in lines.iter().enumerate() {
-            timeline
-                .serial(&format!("WOB {} a {line}", index + 1))
-                .unwrap();
+            let line = format!("WOB {} a {line}", index + 1);
+            timeline.serial(&line).unwrap();
         }
         timeline.answer("a")
     }
