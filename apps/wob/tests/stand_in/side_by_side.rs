@@ -49,6 +49,29 @@ fn tests_that_run_side_by_side_are_all_told() {
 }
 
 #[test]
+fn only_the_quick_tests_run_side_by_side_by_themselves() {
+    for (layer, passed) in [("quick", 2), ("damage", 1)] {
+        let repository = Repository::new();
+        for (name, other) in [("one", "two"), ("two", "one")] {
+            passes_at(&repository, name, 1);
+            let about = format!("summary = 'x'\nlayer = '{layer}'\n");
+            repository.write(&format!("tests/{name}/test.toml"), &about);
+            // It passes when the other test starts before this one ends.
+            let script = format!(
+                "#!/usr/bin/env bash\ntouch \"$LAB/{name}\"\n\
+                 for _ in {{1..100}}; do [ ! -e \"$LAB/{other}\" ] || exit 0; sleep 0.05; done\nexit 1\n"
+            );
+            repository.write(&format!("tests/{name}/test.sh"), &script);
+        }
+        let (_, text) = repository.wob(&["test", "--layer", layer, "--once"]);
+        assert!(
+            text.contains(&format!("{layer}: {passed} passed")),
+            "{text}"
+        );
+    }
+}
+
+#[test]
 fn a_layer_only_starts_when_the_one_below_passed() {
     let repository = Repository::new();
     repository.write("system/driver/driver.c", "good\n");
@@ -109,9 +132,9 @@ fn only_the_tests_of_my_changes_run() {
     repository.write("system/driver/driver.c", "worse\n");
     let (code, text) = repository.wob(&["test", "--changed", "--once", "--keep-going"]);
     assert_eq!(code, Some(1), "{text}");
-    assert!(text.contains("again: cargo wob test fix --mine"), "{text}");
+    assert!(text.contains("again: tools/wob test fix --mine"), "{text}");
     // It takes no VM, so it would refuse --mine.
-    assert!(text.contains("again: cargo wob test last\n"), "{text}");
+    assert!(text.contains("again: tools/wob test last\n"), "{text}");
 
     // The driver of the VM is bad, so this passes only with the changed one.
     repository.write("system/driver/driver.c", "good\n");

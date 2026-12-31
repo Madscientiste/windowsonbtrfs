@@ -84,7 +84,7 @@ pub fn render(theme: &Theme, report: &Report) -> Vec<String> {
                 lines.push(theme.kv_line(&pad, label, 8, &runs.log, false));
             }
         }
-        let fallback = format!("cargo wob prove {}", report.test);
+        let fallback = format!("tools/wob prove {}", report.test);
         let cmd = report.rerun.as_deref().unwrap_or(&fallback);
         lines.push(theme.kv_line(&pad, "again", 8, cmd, true));
     }
