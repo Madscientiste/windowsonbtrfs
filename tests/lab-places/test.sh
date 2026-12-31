@@ -68,7 +68,7 @@ until_true test -e "$TMP/two"
 until_true test -e "$TMP/later"
 kill "${holders[@]:2}"
 
-echo "== 12 VMs that start at the same moment, from vm.sh and linux-vm.sh"
+echo "== a TPM that stays keeps no place"
 touch "$LINUX/base.cpio" "$BASE/os.txt" "$BASE/vars.fd" "$TMP/job/run.ps1"
 echo true >"$TMP/linux.sh"
 truncate -s 8M "$TMP/disk.raw"
@@ -98,6 +98,14 @@ echo $! >>"$TPMS"
 SH
 chmod +x "$TMP/bin/"*
 export PATH="$TMP/bin:$PATH" RUNNING="$TMP/running" TPMS="$TMP/tpms"
+mkdir "$TMP/alone"
+touch "$TMP/alone.full"
+RUNNING="$TMP/alone" ASLEEP=1 RUN_DIR="$TMP/run-0" "$TOOLS/vm.sh" run base "$TMP/job" >"$TMP/vm-0.log" 2>&1 ||
+    fail "$(cat "$TMP/vm-0.log")"
+kill -0 "$(cat "$TPMS")" || fail "the stand-in for the TPM did not stay"
+timeout 10 "$PLACE" --vms 4 true || fail "a place is lost, although no VM runs"
+
+echo "== 12 VMs that start at the same moment, from vm.sh and linux-vm.sh"
 starts=()
 for n in {1..6}; do
     ASLEEP=1 RUN_DIR="$TMP/run-$n" "$TOOLS/vm.sh" run base "$TMP/job" >"$TMP/vm-$n.log" 2>&1 &
@@ -110,9 +118,6 @@ for start in "${starts[@]}"; do wait "$start" || fail "a VM did not run: $(tail 
 most="$(sort -n "$RUNNING.most" | tail -n 1)"
 [ "$most" -le 4 ] || fail "$most VMs ran at once"
 [ -e "$RUNNING.full" ] || fail "only $most VMs ran at once, and there are 4 places"
-
-echo "== a TPM that stays keeps no place"
-timeout 10 "$PLACE" --vms 4 true || fail "a place is lost, although no VM runs"
 
 echo "== the VMs of a script use the places of that script"
 cat >"$TMP/one-by-one.sh" <<'SH'
