@@ -57,7 +57,8 @@ files = [
 "apps/logs/" = ["unit"]
 "apps/manager/" = ["first-release", "manager", "update-install"]
 "apps/recovery/" = [
-    "go-back", "manager", "snapshot", "snapshot-after-cut", "snapshot-asleep", "snapshot-attack", "snapshot-manager", "unit",
+    "go-back", "manager", "snapshot", "snapshot-after-cut", "snapshot-asleep", "snapshot-attack", "snapshot-manager",
+    "unit", "update-install",
 ]
 "apps/setup/" = ["first-release", "install", "manager"]
 "apps/updater/" = ["first-release", "loader-update", "unit", "update", "update-cut", "update-install"]
@@ -101,7 +102,7 @@ files = [
 "system/bootloader/src/start/funcoverride.cpp" = ["backup-start", "secure-boot"]
 "system/bootloader/src/start/hw.cpp" = ["backup-start", "secure-boot"]
 "system/bootloader/src/start/peload.cpp" = ["backup-start", "boot-log", "secure-boot"]
-"system/bootloader/src/start/once.cpp" = ["boot", "boot-log-disk", "loader-once", "snapshot"]
+"system/bootloader/src/start/once.cpp" = ["boot", "boot-log-disk", "go-back", "loader-once", "snapshot"]
 "system/bootloader/src/start/sleepnote.cpp" = ["changed-while-asleep", "crash-dump", "hibernate", "snapshot-asleep"]
 "system/driver/ntfs-checks.py" = ["boot", "features", "ntfs-checks", "ntfs-scan", "store-install"]
 "system/driver/ntfs-checks.toml" = ["boot", "features", "ntfs-checks", "ntfs-scan", "store-install"]
@@ -194,16 +195,21 @@ files = [
 "tests/covers.toml" = ["unit"]
 "tests/boot-log/" = ["boot-log-disk"]
 "tests/data-drive/" = ["shared-drive"]
+"tests/hard-cut/" = ["update-cut"]
 "tests/install/" = ["backup-start", "boot-manager-update", "install-laptop", "secure-boot"]
 "tests/kernel-marks/" = ["move-to-subvolume"]
 "tests/linux-disks/" = ["unplug"]
 "tests/loader-memory/" = ["loader-rules"]
 "tests/loader-signatures/" = ["loader-rules"]
+"tests/manager/" = ["first-release", "update-install"]
 "tests/resize-cut/" = ["resize"]
 "tests/resize/" = ["resize-cut"]
 "tests/safe-write-cut/" = ["hard-cut"]
-"tests/snapshot-attack/" = ["first-release", "manager", "snapshot-manager", "update", "update-cut", "update-install"]
-"tests/snapshot-manager/" = ["first-release", "manager", "update-install"]
+"tests/snapshot-attack/" = [
+    "first-release", "go-back", "manager", "snapshot-manager", "update", "update-cut", "update-install",
+]
+"tests/snapshot-manager/" = ["first-release", "go-back", "manager", "update-install"]
+"tests/update-install/" = ["update-cut"]
 "tests/update/" = ["first-release", "update-cut", "update-install"]
 "tests/snapshot/keys.py" = [
     "backup-start", "boot-log", "boot-log-disk", "secure-boot", "snapshot-after-cut", "snapshot-asleep",
@@ -215,7 +221,7 @@ files = [
 # Only a try uses it. Try it by hand: no test starts a try.
 "tools/lab/guest/try.ps1" = ["unit"]
 "tools/lab/lose-writes.py" = ["boot-log-disk", "hard-cut"]
-"tools/lab/lose-writes.sh" = ["hard-cut", "lab-trouble"]
+"tools/lab/lose-writes.sh" = ["hard-cut", "lab-trouble", "update-cut"]
 "tools/lab/place.py" = [
     "boot", "boot-log-disk", "install", "install-laptop", "lab-places", "lab-trouble", "linux-hibernate",
     "shared-drive-sleep", "unit",
