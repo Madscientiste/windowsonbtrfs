@@ -58,6 +58,21 @@ Windows sees the Hyper-V features, as on a Hyper-V host. An older Quibble could 
 it. It takes about 2 seconds. The Windows partition is `$WINDOWS` there. Use a copy of the disk when
 the VM is still needed, because Linux can change it.
 
+## The places for virtual machines
+
+A computer has 4 places, and each running VM takes one. More VMs at once make tests fail for no real reason. All
+checkouts share the places, and `cargo wob` uses the same ones.
+
+- **Waiting is automatic:** `vm.sh`, `linux-vm.sh` and the tests wait for a free place before they start a VM. Nobody has
+  to count VMs first.
+- **A script of your own:** it can call `vm.sh` as often as it likes. To wait only once, start the whole script in a
+  place: `tools/lab/place.py ./my-script.sh`. The place is free again when the script ends, also when it is killed.
+- **More VMs at once:** ask for them at the start, such as `tools/lab/place.py --vms 2 ./my-script.sh`. Without that, the
+  second VM stops with an error. A test asks with `vms = 2` in its `test.toml`.
+- **QEMU without `vm.sh`:** put `tools/lab/place.py` in front of the QEMU command.
+- **Disk space:** a VM only starts with 25 GB free. To limit what the lab uses, write a number of GB in
+  `.lab/disk-limit`, such as `180`. The full path of other folders can follow, and they count too, like the worktrees.
+
 ## Tests
 
 They are in [../../tests](../../tests/README.md).
