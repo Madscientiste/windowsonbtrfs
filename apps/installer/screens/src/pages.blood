@@ -579,7 +579,7 @@ fn draw_page(mut a: App, mut g: Gfx) needs { Gdip } {
             y = paragraph(mut g, a.error, y)
             if !a.error.contains("wob-install.log") { let _ = paragraph(mut g, "The full log is X:\\wob-install.log.", y + 9.0) }
         }
-        .Installed | .Done => ticked(mut g, "Remove the USB stick, then restart.", y)
+        .Installed | .Done => last_page(a, mut g, y)
         .Which => {
             y = row(mut a, mut g, y, .Logo(false), "Windows 11", "Last started today, 09:10", .Go(.Actions), false, .Arrow, 52.0)
             let _ = row(mut a, mut g, y, .Logo(true), "Windows 10", "Last started 2 December", .Go(.Actions), false, .Arrow, 52.0)

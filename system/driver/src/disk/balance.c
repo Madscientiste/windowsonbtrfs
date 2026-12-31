@@ -3076,7 +3076,7 @@ static NTSTATUS try_consolidation(device_extension* Vcb, uint64_t flags, chunk**
             chunk* c = CONTAINING_RECORD(le, chunk, list_entry);
 
             // FIXME - skip full-size chunks over e.g. 90% full?
-            if (c->chunk_item->type & BTRFS_BLOCK_GROUP_DATA && !c->readonly && c->balance_num != Vcb->balance.balance_num && (!rc || c->used < rc->used))
+            if (c->chunk_item->type & BTRFS_BLOCK_GROUP_DATA && !c->readonly && !c->page_file && c->balance_num != Vcb->balance.balance_num && (!rc || c->used < rc->used))
                 rc = c;
 
             le = le->Flink;

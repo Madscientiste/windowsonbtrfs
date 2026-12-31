@@ -48,6 +48,7 @@ REG
 echo "[4/4] Writing the stick"
 wob="$WORK/wob"
 mkdir -p "$wob/driver" "$wob/system32" "$wob/loader"
+"$ROOT/apps/manager/build-all.sh" "$wob/programs"
 pack_winbtrfs "$WORK/winbtrfs"
 cp "$WORK"/winbtrfs/amd64/{mkbtrfs.exe,ubtrfs.dll,shellbtrfs.dll} "$wob/system32/"
 cp "$DRIVER" "$wob/driver/"

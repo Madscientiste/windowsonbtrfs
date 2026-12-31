@@ -8,6 +8,8 @@ use std::{
 
 use anyhow::{Context, Result, bail, ensure};
 
+use wob_disk::rights::{Descriptor, ONLY_ADMINISTRATORS_WRITE, make_folder};
+
 use crate::{
     Install,
     event::{Event, Reporter},
@@ -22,6 +24,8 @@ const BOOT: &str = "S:";
 const WINDOWS: &str = "W:";
 const LOG: &str = r"X:\wob-install.log";
 const NAME: &str = "Windows on btrfs";
+/// The folder of WoB Manager on the new C:. Its setup.ps1 has this path too.
+const PROGRAMS: &str = r"Program Files\Windows on btrfs";
 /// Where a registry file of the new Windows is while we change it.
 const HIVE: &str = r"HKLM\WOB";
 /// The number that Linux gives to the first account it makes.
@@ -66,9 +70,10 @@ pub fn run(options: &Install, reporter: &Reporter) -> Result<()> {
     for folder in [writable.as_path(), Path::new(&format!(r"{BOOT}\"))] {
         fs::copy(LOG, folder.join("wob-install.log")).ok();
     }
-    result?;
+    let missing = result?;
     reporter.say(&Event::Done {
         seconds: clock.elapsed().as_secs(),
+        missing,
     });
     Ok(())
 }
@@ -80,7 +85,8 @@ impl Job<'_> {
         if own.exists() { own } else { self.files.join(name) }
     }
 
-    fn run(&mut self, options: &Install, stick: &Path) -> Result<()> {
+    /// Gives back what the new Windows misses, for the person.
+    fn run(&mut self, options: &Install, stick: &Path) -> Result<Option<&'static str>> {
         // Look for every file first. A missing one must not leave a half-made disk.
         let image = ["install.wim", "install.esd", "install.swm"]
             .map(|name| stick.join("sources").join(name))
@@ -92,6 +98,9 @@ impl Job<'_> {
         for file in [
             self.files.join(r"driver\btrfs.sys"),
             self.files.join(r"system32\ubtrfs.dll"),
+            self.files.join(r"programs\setup.ps1"),
+            self.files.join(r"programs\wob-manager.exe"),
+            self.files.join(r"programs\wob-snapshot.exe"),
             loader.join("quibble.efi"),
             loader.join("btrfs.efi"),
         ] {
@@ -174,7 +183,7 @@ impl Job<'_> {
         )?;
         copy_folder(&self.files.join("system32"), Path::new(&system32))?;
         self.add_service(&system32, &id)?;
-        self.link_account(&system32)?;
+        self.prepare_first_sign_in(&system32)?;
 
         self.step("boot loader");
         // Without /nofirmwaresync, it would change the boot entry of a Windows that is already there.
@@ -193,6 +202,12 @@ impl Job<'_> {
         self.put_loader(&id)?;
 
         self.step("settings");
+        let missing = self.add_programs().err().map(|error| {
+            writeln!(self.log, "WoB Manager is missing: {error:#}").ok();
+            // Half of it would look as if it works.
+            fs::remove_dir_all(format!(r"{WINDOWS}\{PROGRAMS}")).ok();
+            "Windows works, but WoB Manager is missing: a file could not be copied. The file wob-install.log on the stick says why."
+        });
         let answers = self.file("unattend.xml");
         if answers.is_file() {
             let panther = format!(r"{WINDOWS}\Windows\Panther");
@@ -221,7 +236,7 @@ impl Job<'_> {
         if let Err(error) = next_start {
             writeln!(self.log, "the next start does not go to the new Windows by itself: {error:#}")?;
         }
-        Ok(())
+        Ok(missing)
     }
 
     /// Gives the free space back, so that the user can try again.
@@ -294,6 +309,7 @@ impl Job<'_> {
         let ours = format!(r"{key}\{btrfs}");
         let pnp = format!(r"{HIVE}\ControlSet001\Control\Pnp");
         let power = format!(r"{HIVE}\ControlSet001\Control\Session Manager\Power");
+        let crash = format!(r"{HIVE}\ControlSet001\Control\CrashControl");
         self.set_values(&format!(r"{system32}\config\SYSTEM"), &[
             (&key, "Type", "REG_DWORD", "1"),
             // Microsoft's loader only loads the drivers with start type 0.
@@ -314,21 +330,43 @@ impl Job<'_> {
             (&pnp, "PollBootPartitionTimeout", "REG_DWORD", "30000"),
             // Fast Startup makes each shutdown a hibernation, and Linux could change the disk under it.
             (&power, "HiberbootEnabled", "REG_DWORD", "0"),
+            // Small crash dumps of a few MB. Windows' own choice can take over 1 GB for each blue screen.
+            (&crash, "CrashDumpEnabled", "REG_DWORD", "3"),
         ])
     }
 
+    /// WoB Manager, and the folders for the snapshots. They come before anybody has an account and could make them.
+    fn add_programs(&self) -> Result<()> {
+        let rights = Descriptor::new(ONLY_ADMINISTRATORS_WRITE)?;
+        for name in ["Snapshots", r"Snapshots\Daily"] {
+            make_folder(Path::new(&format!(r"{WINDOWS}\{name}")), &rights)
+                .with_context(|| format!("make the folder {name}"))?;
+        }
+        copy_folder(
+            &self.files.join("programs"),
+            Path::new(&format!(r"{WINDOWS}\{PROGRAMS}")),
+        )
+    }
+
     /// The first person who signs in gets the files of Linux's first user, and Linux gets theirs. Their account does
-    /// not exist yet, so Windows does this at that first sign-in.
-    fn link_account(&mut self, system32: &str) -> Result<()> {
+    /// not exist yet, so Windows does this at that first sign-in. Only a running Windows can make a scheduled task, so
+    /// the setup of WoB Manager runs then too.
+    fn prepare_first_sign_in(&mut self, system32: &str) -> Result<()> {
         let key = format!(r"{HIVE}\Microsoft\Windows\CurrentVersion\RunOnce");
         let command = format!(
             "powershell.exe -NoProfile -WindowStyle Hidden -Command Set-ItemProperty \
              HKLM:\\SYSTEM\\CurrentControlSet\\Services\\btrfs\\Mappings \
              ([Security.Principal.WindowsIdentity]::GetCurrent().User.Value) {FIRST_LINUX_USER} -Type DWord"
         );
+        let setup = format!(
+            "powershell.exe -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File \"C:\\{PROGRAMS}\\setup.ps1\""
+        );
         self.set_values(
             &format!(r"{system32}\config\SOFTWARE"),
-            &[(&key, "WindowsOnBtrfsAccount", "REG_SZ", &command)],
+            &[
+                (&key, "WindowsOnBtrfsAccount", "REG_SZ", &command),
+                (&key, "WindowsOnBtrfsManager", "REG_SZ", &setup),
+            ],
         )
     }
 

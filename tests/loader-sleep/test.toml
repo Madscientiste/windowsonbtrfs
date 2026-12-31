@@ -1,0 +1,2 @@
+summary = "The boot loader tells a disk that changed during hibernation from one that did not"
+layer = "quick"
