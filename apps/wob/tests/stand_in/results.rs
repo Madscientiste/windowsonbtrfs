@@ -15,7 +15,7 @@ fn a_fail_line_of_a_job_fails_the_test() {
         repository.write(&format!("tests/{name}/job/results.txt"), results);
     }
     assert_eq!(repository.wob(&["test", "job-good"]).0, Some(0));
-    let (code, text) = repository.wob(&["test", "job-bad"]);
+    let (code, text) = repository.wob(&["test", "job-bad", "--once"]);
     assert_eq!(code, Some(1), "{text}");
     assert!(text.contains("FAIL  two  it broke"), "{text}");
     assert!(text.contains("FAILED"), "{text}");
@@ -28,18 +28,18 @@ fn a_fail_line_of_a_job_fails_the_test() {
     };
     known("it broke");
     repository.write(".lab/vms/win11-btrfs/freeldr.ini", "");
-    let (code, text) = repository.wob(&["test", "job-bad"]);
+    let (code, text) = repository.wob(&["test", "job-bad", "--once"]);
     assert_eq!(code, Some(2), "{text}");
     assert!(text.contains("a page in docs"), "{text}");
     repository.write("docs/why.md", "");
-    let (code, text) = repository.wob(&["test", "job-bad"]);
+    let (code, text) = repository.wob(&["test", "job-bad", "--once"]);
     assert_eq!(code, Some(0), "{text}");
     assert!(text.contains("known: two: it broke"), "{text}");
-    let ntfs = ["test", "job-bad", "--vm", "win11"];
+    let ntfs = ["test", "job-bad", "--once", "--vm", "win11"];
     assert_eq!(repository.wob(&ntfs).0, Some(1));
 
     known("something else");
-    let (code, text) = repository.wob(&["test", "job-bad"]);
+    let (code, text) = repository.wob(&["test", "job-bad", "--once"]);
     assert_eq!(code, Some(1), "{text}");
     assert!(text.contains("FAIL  two  it broke"), "{text}");
 }
