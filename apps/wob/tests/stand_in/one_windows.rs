@@ -103,6 +103,12 @@ fn tests_share_a_windows_and_the_right_one_is_blamed() {
     assert_eq!(repository.wob(&["test", "b"]).0, Some(0));
     assert_eq!(shared(&repository), "b; ");
 
+    let last = "summary = \"A test\"\nlayer = \"features\"\nlast = \"slow\"\n";
+    repository.write("tests/a/test.toml", last);
+    assert_eq!(repository.wob(&run).0, Some(0));
+    assert_eq!(shared(&repository), "b c a; ");
+
+    sharing(&repository, "a", GOOD);
     sharing(&repository, "b", BAD);
     let (code, text) = repository.wob(&run);
     assert_eq!(code, Some(1), "{text}");

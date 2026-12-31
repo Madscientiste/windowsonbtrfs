@@ -34,6 +34,8 @@ pub struct TestFile {
     pub args: Vec<String>,
     /// How long a test of the new shape works. The user can give another number after `--`.
     pub seconds: Option<u64>,
+    /// Why it goes after the others in a shared Windows.
+    pub last: Option<String>,
     /// For a test without a script of its own.
     #[serde(default)]
     pub known: Vec<Known>,

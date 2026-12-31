@@ -1,8 +1,6 @@
 # Runs as a normal Windows user. Each case sends one request to btrfs.sys and says what came back.
 param([string]$Step)
-$port = New-Object System.IO.Ports.SerialPort COM1, 115200
-$port.Open()
-function Log($t) { $port.Write("`nWINDOWS $t`n"); $port.BaseStream.Flush() }
+function Log($t) { Add-Content C:\lab\driver-requests\results\said.txt $t }
 $code = @'
 using System;
 using System.IO;
@@ -27,7 +25,7 @@ public static class T {
 
     static readonly IntPtr Bad = new IntPtr(-1);
     const uint OPEN_EXISTING = 3, CREATE_ALWAYS = 2, BACKUP = 0x02000000, REPARSE = 0x00200000, OVERLAPPED = 0x40000000;
-    const string Dir = @"C:\lab\results";
+    const string Dir = @"C:\lab\driver-requests\results";
     static readonly IntPtr Kernel = new IntPtr(unchecked((long)0xFFFF800000001000UL));
 
     static IntPtr Open(string name, uint access, uint flags) { return CreateFileW(name, access, 7, IntPtr.Zero, OPEN_EXISTING, flags, IntPtr.Zero); }
@@ -395,7 +393,7 @@ public static class T {
 
     // A file of the user's own takes the name of a file of uid 0. It must keep its own owner.
     public static string Replace() {
-        string target = @"C:\lab\results\root-owned.txt", mine = Dir + "\\replacement.txt";
+        string target = @"C:\lab\driver-requests\results\root-owned.txt", mine = Dir + "\\replacement.txt";
         File.WriteAllText(mine, "mine");
         if (!MoveFileExW(mine, target, 1)) return "move failed " + Marshal.GetLastWin32Error();
         IntPtr h = Open(target, 0x80, 0), o = Mem(120, 0);
@@ -406,7 +404,7 @@ public static class T {
 
     // Through a handle that only reads attributes, a link to a file of a private Linux folder.
     public static string HardLink() {
-        IntPtr h = Open(@"C:\lab\home\notes.txt", 0x80, 0);
+        IntPtr h = Open(@"C:\lab\driver-requests\home\notes.txt", 0x80, 0);
         if (h == Bad) return "open failed " + Marshal.GetLastWin32Error();
         byte[] nb = Encoding.Unicode.GetBytes(@"\??\" + Dir + @"\stolen.txt");
         IntPtr i = Mem(20 + nb.Length, 0);
@@ -419,9 +417,9 @@ public static class T {
         return St(s) + ", through the new name: " + r;
     }
 
-    // In the sticky folder C:\lab\tmp, a file of uid 1000 that everybody may write.
+    // In the sticky folder C:\lab\driver-requests\tmp, a file of uid 1000 that everybody may write.
     public static string Sticky() {
-        try { File.Delete(@"C:\lab\tmp\other.txt"); return "deleted"; } catch (Exception e) { return e.GetType().Name; }
+        try { File.Delete(@"C:\lab\driver-requests\tmp\other.txt"); return "deleted"; } catch (Exception e) { return e.GetType().Name; }
     }
 
     public static string Zero() {
@@ -539,7 +537,7 @@ public static class T {
 
     // Files of the administrator that a user may read, opened with "overwrite" or "supersede" and asking for no write.
     public static string Overwrite() {
-        string d = @"C:\lab\ow";
+        string d = @"C:\lab\driver-requests\ow";
         IntPtr h = CreateFileW(d + @"\readable2.txt", 0x80000000, 7, IntPtr.Zero, CREATE_ALWAYS, 0, IntPtr.Zero);
         string r = "create-always for reading " + (h == Bad ? "refused " + Marshal.GetLastWin32Error() : "allowed");
         if (h != Bad) CloseHandle(h);
@@ -581,7 +579,7 @@ public static class T {
     }
     // ada's file that anybody may write, and the token of ada that Windows gives without a password.
     public static string Identify() {
-        IntPtr h = Open(@"C:\lab\home2\shared.txt", 0x100180, 0), d = Open(Dir, 0x100003, BACKUP);
+        IntPtr h = Open(@"C:\lab\driver-requests\home2\shared.txt", 0x100180, 0), d = Open(Dir, 0x100003, BACKUP);
         if (h == Bad || d == Bad) return "open failed " + Marshal.GetLastWin32Error();
         string r = "chmod " + St(Chmod(h, 0x1FF));
         IntPtr token = S4U("ada");
@@ -1003,14 +1001,14 @@ switch ($Step) {
         Run 'xattr' { [T]::Xattrs() }
         Run 'mknod' { [T]::Mknods() }
         Run 'object-id' { [T]::ObjectId() }
-        Run 'mklink' { (cmd /c mklink C:\lab\results\mklink-safe.txt C:\lab\results\target.txt 2>&1) -join ' ' }
+        Run 'mklink' { (cmd /c mklink C:\lab\driver-requests\results\mklink-safe.txt C:\lab\driver-requests\results\target.txt 2>&1) -join ' ' }
         Run 'links' { [T]::Links('safe') }
         Run 'dismount' { [T]::Dismount() }
         Run 'ranges' { [T]::Ranges($false) }
         Run 'retrieval' { [T]::Retrieval($false) }
     }
     'developer' {
-        Run 'mklink' { (cmd /c mklink C:\lab\results\mklink-dev.txt C:\lab\results\target.txt 2>&1) -join ' ' }
+        Run 'mklink' { (cmd /c mklink C:\lab\driver-requests\results\mklink-dev.txt C:\lab\driver-requests\results\target.txt 2>&1) -join ' ' }
         Run 'links' { [T]::Links('dev') }
     }
     'control' {
@@ -1033,7 +1031,7 @@ switch ($Step) {
         Run 'snapshot-of-c' { [T]::Snapshot() }
         Run 'inode-info' { [T]::InodeInfo() }
         Run 'xattr-names' { [T]::XattrNames() }
-        Run 'xattr-list' { [T]::XattrList('C:\lab\results\root-owned.txt') }
+        Run 'xattr-list' { [T]::XattrList('C:\lab\driver-requests\results\root-owned.txt') }
         Run 'replace-root-owned' { [T]::Replace() }
         Run 'hard-link-private' { [T]::HardLink() }
         Run 'sticky-delete' { [T]::Sticky() }
@@ -1045,8 +1043,8 @@ switch ($Step) {
         Run 'reparse-broken' { [T]::Rewrite($true) }
         Run 'stream-rename' { [T]::StreamRename() }
         Run 'delete-reparse' { [T]::DeleteReparse() }
-        Run 'inherited' { [T]::Inherited('C:\lab\results\inherited.txt') }
-        Run 'given-rules' { [T]::Given('C:\lab\results\given') }
+        Run 'inherited' { [T]::Inherited('C:\lab\driver-requests\results\inherited.txt') }
+        Run 'given-rules' { [T]::Given('C:\lab\driver-requests\results\given') }
         Run 'txf-mark' { [T]::TxfMark() }
     }
     'usage' { Run 'race' { [T]::UsageRace(90) } }
@@ -1059,26 +1057,25 @@ switch ($Step) {
         Run 'to-data-old-handle' { [T]::StreamToData('old-handle.txt', $true) }
         Run 'to-stream' { [T]::DataToStream('to-stream.txt') }
     }
-    'review4-legacy' { Run 'legacy' { [T]::Legacy('C:\lab\results\legacy.exe') }; Run 'list' { [T]::ReparseList() } }
+    'review4-legacy' { Run 'legacy' { [T]::Legacy('C:\lab\driver-requests\results\legacy.exe') }; Run 'list' { [T]::ReparseList() } }
     'review4-races' { Run 'devices' { [T]::DevicesRace(30) }; Run 'filesystems' { [T]::FilesystemsRace(30) } }
     'admin4' {
-        Run 'legacy' { [T]::MakeLegacy('C:\lab\results\legacy.exe') }
+        Run 'legacy' { [T]::MakeLegacy('C:\lab\driver-requests\results\legacy.exe') }
         Run 'list' { [T]::ReparseList() }
         Run 'scrub-race' { [T]::ScrubRace(30) }
         Run 'inherited-rules' { [T]::InheritedSd() }
     }
     'admin3' {
-        Run 'linux-home' { [T]::LinuxOne('C:\lab\home2', 1000, 0x41ED) + ', ' + [T]::LinuxOne('C:\lab\home2\shared.txt', 1000, 0x81B6) }
-        Run 'trailing-backslash' { New-Item -ItemType Directory -Force C:\lab\slash | Out-Null; Set-Content C:\lab\slash\f.txt 'x'; [T]::Slash('C:\lab\slash', "$env:LOCALAPPDATA\Microsoft\WindowsApps\winget.exe") }
+        Run 'linux-home' { [T]::LinuxOne('C:\lab\driver-requests\home2', 1000, 0x41ED) + ', ' + [T]::LinuxOne('C:\lab\driver-requests\home2\shared.txt', 1000, 0x81B6) }
+        Run 'trailing-backslash' { New-Item -ItemType Directory -Force C:\lab\driver-requests\slash | Out-Null; Set-Content C:\lab\driver-requests\slash\f.txt 'x'; [T]::Slash('C:\lab\driver-requests\slash', "$env:LOCALAPPDATA\Microsoft\WindowsApps\winget.exe") }
     }
     'mknod' { Run 'inode' { [T]::MknodInode() } }
     'zero' { Run 'past-the-end' { [T]::Zero() } }
     'csum' { Run 'reserved-space' { [T]::Csum() } }
     'admin' {
-        Run 'linux-home' { [T]::LinuxOne('C:\lab\home', 1000, 0x41C0) + ', ' + [T]::LinuxOne('C:\lab\home\notes.txt', 1000, 0x81A4) }
-        Run 'sticky' { [T]::LinuxOne('C:\lab\tmp', 0, 0x43FF) + ', ' + [T]::LinuxOne('C:\lab\tmp\other.txt', 1000, 0x81B6) }
-        Run 'root-owned' { [T]::RootOwned('C:\lab\results\root-owned.txt') }
+        Run 'linux-home' { [T]::LinuxOne('C:\lab\driver-requests\home', 1000, 0x41C0) + ', ' + [T]::LinuxOne('C:\lab\driver-requests\home\notes.txt', 1000, 0x81A4) }
+        Run 'sticky' { [T]::LinuxOne('C:\lab\driver-requests\tmp', 0, 0x43FF) + ', ' + [T]::LinuxOne('C:\lab\driver-requests\tmp\other.txt', 1000, 0x81B6) }
+        Run 'root-owned' { [T]::RootOwned('C:\lab\driver-requests\results\root-owned.txt') }
         Run 'restore-link' { [T]::RestoreLink() }
     }
 }
-$port.Close()

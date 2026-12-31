@@ -70,9 +70,10 @@ fn run_all(
     args: &TestArgs,
     title: &str,
 ) -> Result<bool> {
-    let (sharing, alone): (Vec<&Test>, Vec<&Test>) = tests
+    let (mut sharing, alone): (Vec<&Test>, Vec<&Test>) = tests
         .iter()
         .partition(|test| args.together && test.can_share());
+    sharing.sort_by_key(|test| test.about.last.is_some());
     let mut groups: Vec<_> = alone.chunks(1).collect();
     groups.extend((!sharing.is_empty()).then_some(&sharing[..]));
     let shown = if args.jobs > 1 {
