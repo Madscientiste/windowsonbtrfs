@@ -8,7 +8,7 @@ Package {
     ]
     ffi: Ffi {
         symbols: [
-            "blood_win_system_appearance", "CreateFileW", "CloseHandle", "CreatePipe", "SetHandleInformation",
+            "blood_win_system_appearance", "SetDefaultDllDirectories", "CreateFileW", "CloseHandle", "CreatePipe", "SetHandleInformation",
             "CreateProcessW", "PeekNamedPipe", "ReadFile", "WaitForSingleObject", "GetExitCodeProcess", "GetModuleFileNameW",
             "GetSysColor", "RegGetValueW", "RegSetKeyValueW", "GetLocalTime", "GetWindowsDirectoryW",
         ]

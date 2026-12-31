@@ -93,6 +93,8 @@ priv fn theme_of(look: Look) -> ui.tokens.Theme { if look.dark { .Dark } else { 
 
 pub fn main() -> u8 {
     provide { ui.WindowHost, Win, std.sys.SystemEnv } {
+        // Before the window: each library that Windows loads from now on comes from System32.
+        if Win.libraries_from(0x800u32) == 0 { return 2u8 }
         let args = std.os.args()
         let demo = args.len() > 0 && args[0] == "--demo"
         let theme: Theme = if !demo || args.len() < 3 { Theme.read() } else if args[2] == "dark" { .Dark } else { .Light }
