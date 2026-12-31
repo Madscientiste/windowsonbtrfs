@@ -63,7 +63,6 @@ static bool hands_over(const computer& c) {
         tables[st.NumberOfTableEntries++] = { SMBIOS3_TABLE_GUID, three.data() };
     st.ConfigurationTable = tables;
     systable = &st;
-
     uint64_t start = (uint64_t)low - c.skipped;
     EFI_MEMORY_DESCRIPTOR map[] = { { EfiConventionalMemory, 0, start - 4096, 0, 1 + c.before, 0 },
                                     { c.type, 0, start, 0, 1, c.attribute } };

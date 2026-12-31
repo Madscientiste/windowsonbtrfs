@@ -11,13 +11,11 @@
 // The firmware's table about the computer: its maker, its model, the version of its BIOS.
 extern EFI_MEMORY_DESCRIPTOR* efi_memory_map;
 extern UINTN efi_map_size, map_desc_size;
-
 static_assert(sizeof(SMBIOS3_TABLE_HEADER) == 0x18, "SMBIOS3_TABLE_HEADER has incorrect size.");
 static_assert(offsetof(SMBIOS_TABLE_HEADER, StructureTableAddress) == 0x18, "SMBIOS_TABLE_HEADER StructureTableAddress");
 
 static uint8_t byte_sum(const void* data, size_t length) {
     uint8_t sum = 0;
-
     for (size_t i = 0; i < length; i++)
         sum += ((const uint8_t*)data)[i];
     return sum;
@@ -34,7 +32,6 @@ static const void* firmware_table(const EFI_GUID& guid) {
 // Windows maps the table by its physical address long after the start, so it must not be in memory that Windows reuses.
 static bool stays_in_memory(uint64_t start, uint64_t size) {
     uint64_t kept = 0;
-
     for (UINTN i = 0; i < efi_map_size / map_desc_size; i++) {
         auto desc = (const EFI_MEMORY_DESCRIPTOR*)((const uint8_t*)efi_memory_map + (i * map_desc_size));
         uint64_t from = std::max<uint64_t>(start, desc->PhysicalStart);
@@ -80,7 +77,6 @@ static bool read_smbios(SMBIOS3_TABLE_HEADER& entry, std::string_view& bios_vers
         memcpy(&entry, newer, sizeof(entry));
     } else {
         auto older = (const SMBIOS_TABLE_HEADER*)firmware_table(SMBIOS_TABLE_GUID);
-
         if (!older || memcmp(older->Signature, "_SM_", 4) || memcmp(older->Signature2, "_DMI_", 5) ||
             older->Length < 0x1f || byte_sum(older, older->Length))
             return false;
@@ -97,7 +93,6 @@ template <typename T, size_t N>
 static void report_smbios(T& extblock, SMBIOS3_TABLE_HEADER& entry, wchar_t (&version)[N], uint16_t build) {
     if constexpr (std::is_same_v<decltype(T::SMBiosEPSHeader), SMBIOS3_TABLE_HEADER*>) {
         std::string_view found;
-
         if (build != WIN11_BUILD_24H2)
             return;
         if (!read_smbios(entry, found)) {

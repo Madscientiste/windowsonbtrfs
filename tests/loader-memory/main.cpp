@@ -74,7 +74,6 @@ static EFI_STATUS EFIAPI stall(UINTN) { return EFI_SUCCESS; }
 // The firmware's table about the computer, at the very end of its memory.
 alignas(4096) static char smbios_page[4096];
 static const char smbios[] = "\x00\x06\0\0\x01\x01N3XET42W\0\0\x7f\x04\x01\0\0"; // the compiler adds the last 0
-
 static EFI_CONFIGURATION_TABLE smbios_entry(bool cut) {
     const uint32_t size = sizeof(smbios) - cut;
     static SMBIOS3_TABLE_HEADER entry = { { '_', 'S', 'M', '3', '_' }, 0, 24, 3, 4, 0, 1, 0, size, (uint64_t)smbios_page + 4096 - size };
