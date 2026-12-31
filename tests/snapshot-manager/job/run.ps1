@@ -68,13 +68,17 @@ if (!(Test-Path "$job\second.txt")) {
     Check 'a copy runs, and is not the normal Windows' (!$list.runs_normal -and $list.snapshots[0].running -and $list.snapshots[0].kind -eq 'copy')
     Check 'the list still has all of them' ($list.snapshots.Count -eq 11)
     Check 'a snapshot from here goes beside the others' ((Tool take 'From the copy').path -like 'C:\$Root\Snapshots\*')
+    # The settings are in this key. "keep" makes it when it is not there.
+    Remove-Item -Recurse HKLM:\SOFTWARE\WindowsOnBtrfs
     Check 'keep works' ((Tool keep).event -eq 'kept')
     Check 'the list knows it at once' (Tool list).runs_normal
+    Check 'the number is saved after that' ((Tool settings --keep 5).keep -eq 5)
     'kept' | Set-Content C:\lab\state.txt
     Say 'second done'
     return
 }
 Check 'the kept Windows starts' ($list.runs_normal -and $list.snapshots[0].kind -eq 'copy' -and (Get-Content C:\lab\state.txt) -eq 'kept')
+Check 'the number is still there after a restart' ((Tool settings).keep -eq 5)
 $hand = $list.snapshots | Where-Object label -EQ 'By hand Daily'
 $gone = Tool delete $hand.id
 Check 'a snapshot can be deleted from here' ($gone.event -eq 'deleted' -and !(Test-Path "C:\`$Root\Snapshots\$($hand.name)\Windows"))

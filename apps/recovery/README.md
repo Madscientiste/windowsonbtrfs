@@ -28,11 +28,19 @@ yourself is never deleted by the daily run.
 is on again. It takes one snapshot a day, and the newest 7 stay. `--keep` changes that number. With less than 10 GB
 free on `C:`, the daily run takes and deletes nothing, because a deletion needs room too.
 
+Everyone can open an old file there, when that file's own rights allow it. Only administrators and Windows itself can
+change the folder. The program repairs this each time it takes a snapshot. A subvolume that a normal user put there
+earlier never counts as one of ours.
+
 ## Why a deletion takes minutes
 
 The driver only deletes a snapshot that is empty. So the program first deletes each file in it. It starts with the
 Windows kernel, and from then on the boot menu no longer offers this snapshot. When the deletion stops halfway,
 `wob-snapshot list` says so, and you can delete it again to finish.
+
+Other users can work in a snapshot that was started, also during the deletion. So the program opens each file in its own
+folder, checks that it is still in the snapshot, and deletes it through that same handle. It never follows a link. When
+another subvolume is inside, it names that one and deletes nothing.
 
 After a deletion, an empty folder with the snapshot's name stays in `Snapshots`. The driver keeps a hidden folder of its
 own in each snapshot, `$Txf`, and no program may delete that one. It uses a few KB, and no list shows it.

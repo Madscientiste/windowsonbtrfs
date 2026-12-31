@@ -68,48 +68,56 @@ fn describe(s: &Snapshot) -> String {
 }
 
 impl Reporter {
+    /// Nobody may be reading any more, and that must not stop a deletion halfway.
     pub fn say(&self, event: &Event) {
-        if self.json {
-            let line = serde_json::to_string(event).expect("events are plain data");
-            // Nobody may be reading any more, and that must not stop a deletion halfway.
-            let _ = writeln!(std::io::stdout(), "{line}");
-            return;
-        }
-        match event {
-            Event::List {
-                runs_normal,
-                free,
-                settings: _,
-                paused,
-                snapshots,
-            } => {
-                println!("    id  taken             kind                   label");
-                for s in *snapshots {
-                    println!("{}", describe(s).trim_end());
-                }
-                if !runs_normal {
-                    println!(
-                        "A snapshot was started. To make this Windows the normal one: wob-snapshot keep"
-                    );
-                }
-                if *paused {
-                    println!("The daily snapshots wait until 10 GB are free.");
-                }
-                println!(
-                    "{:.1} GB free. To go back: restart, and choose Snapshots in the boot menu.",
-                    *free as f64 / 1e9
+        let text = if self.json {
+            serde_json::to_string(event).expect("events are plain data")
+        } else {
+            in_words(event)
+        };
+        let _ = match event {
+            Event::Error { .. } if !self.json => writeln!(std::io::stderr(), "{text}"),
+            _ => writeln!(std::io::stdout(), "{text}"),
+        };
+    }
+}
+
+fn in_words(event: &Event) -> String {
+    match event {
+        Event::List {
+            runs_normal,
+            free,
+            settings: _,
+            paused,
+            snapshots,
+        } => {
+            let mut lines =
+                vec!["    id  taken             kind                   label".to_owned()];
+            lines.extend(snapshots.iter().map(|s| describe(s).trim_end().to_owned()));
+            if !runs_normal {
+                lines.push(
+                    "A snapshot was started. To make this Windows the normal one: wob-snapshot keep"
+                        .into(),
                 );
             }
-            Event::Progress { files } => println!("  {files} files deleted"),
-            Event::Taken { path, .. } => println!("{path}"),
-            Event::Deleted { name } => println!("deleted {name}"),
-            Event::Kept => println!("kept"),
-            Event::Skipped { reason } => println!("no daily snapshot: {reason}"),
-            Event::Settings(s) => {
-                let daily = if s.daily { "on" } else { "off" };
-                println!("daily snapshots: {daily}, the last {} stay", s.keep);
+            if *paused {
+                lines.push("The daily snapshots wait until 10 GB are free.".into());
             }
-            Event::Error { message } => eprintln!("error: {message}"),
+            lines.push(format!(
+                "{:.1} GB free. To go back: restart, and choose Snapshots in the boot menu.",
+                *free as f64 / 1e9
+            ));
+            lines.join("\n")
         }
+        Event::Progress { files } => format!("  {files} files deleted"),
+        Event::Taken { path, .. } => path.clone(),
+        Event::Deleted { name } => format!("deleted {name}"),
+        Event::Kept => "kept".into(),
+        Event::Skipped { reason } => format!("no daily snapshot: {reason}"),
+        Event::Settings(s) => {
+            let daily = if s.daily { "on" } else { "off" };
+            format!("daily snapshots: {daily}, the last {} stay", s.keep)
+        }
+        Event::Error { message } => format!("error: {message}"),
     }
 }
