@@ -76,7 +76,7 @@ try {
     Check 'no daily task for a program that others can change' ((Tool settings --daily on).event -eq 'error')
     Remove-Item $tool
     Copy-Item "$job\wob-snapshot.exe" $tool
-    icacls $folder /grant 'Users:(OI)(CI)M' | Out-Null
+    icacls $folder /grant 'Users:M' | Out-Null
     Check 'and none in a folder that others can change' ((Tool settings --daily on).event -eq 'error')
     icacls $folder /remove:g Users | Out-Null
     $small = & $tool.ToLower() --json settings --daily on | ConvertFrom-Json
