@@ -43,21 +43,46 @@ static_assert(offsetof(LOADER_PARAMETER_CI_EXTENSION_24H2, SecureBootPolicy) == 
 
 static bool signer_choice_made;
 
-// Whether Windows already wrote down if it accepts drivers that the owner of this PC signed.
-static bool has_signer_choice(EFI_REGISTRY_HIVE* hive, HKEY root) {
+enum class SignerChoice {
+    missing,
+    refuses,
+    accepts,
+    unreadable
+};
+
+// What Windows wrote down about drivers that the owner of this PC signed. It does so once, at its first start with
+// Microsoft's loader.
+static SignerChoice signer_choice(EFI_REGISTRY_HIVE* hive, HKEY root) {
     HKEY key;
     uint32_t set, value, type, length = sizeof(set);
     // Windows finds its CurrentControlSet with this value, not with Default.
     if (EFI_ERROR(hive->FindKey(hive, root, L"Select", &key)) ||
         EFI_ERROR(hive->QueryValue(hive, key, L"Current", &set, &length, &type)) || type != REG_DWORD)
-        return false;
+        return SignerChoice::unreadable;
 
     wchar_t path[] = L"ControlSet00x\\Control\\CI\\Protected";
     path[12] = (set % 10) + '0';
     length = sizeof(value);
-    return !EFI_ERROR(hive->FindKey(hive, root, path, &key)) &&
-           !EFI_ERROR(hive->QueryValue(hive, key, L"CustomKernelSignerLockedEnabled", &value, &length, &type)) &&
-           type == REG_DWORD;
+    EFI_STATUS Status = hive->FindKey(hive, root, path, &key);
+    if (!EFI_ERROR(Status))
+        Status = hive->QueryValue(hive, key, L"CustomKernelSignerLockedEnabled", &value, &length, &type);
+    if (Status == EFI_NOT_FOUND)
+        return SignerChoice::missing;
+    if (EFI_ERROR(Status) || type != REG_DWORD)
+        return SignerChoice::unreadable;
+    return value == 1 ? SignerChoice::accepts : SignerChoice::refuses;
+}
+
+static bool has_signer_choice(EFI_REGISTRY_HIVE* hive, HKEY root) {
+    SignerChoice choice = signer_choice(hive, root);
+    return choice == SignerChoice::accepts || choice == SignerChoice::refuses;
+}
+
+// Whether Microsoft's loader starts this Windows with our driver policy. It stops with error 0xc0000428 when Windows
+// refuses such a policy: a snapshot from before the policy, for example. Without a choice, Windows makes it now.
+static bool takes_policy(EFI_REGISTRY_HIVE* hive, HKEY root) {
+    SignerChoice choice = signer_choice(hive, root);
+    return choice == SignerChoice::accepts || choice == SignerChoice::missing;
 }
 
 // Whether this kernel reads SecureBootPolicy where the block has it. Updates of Windows moved it twice, and a kernel

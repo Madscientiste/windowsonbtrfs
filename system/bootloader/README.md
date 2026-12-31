@@ -18,15 +18,17 @@ btrfs by itself.
    random kernel address and the TPM's record of the start.
 
 A menu entry does this with `/MSLOADER` in the `Options=` line of `freeldr.ini`. Without it, my own loader starts
-Windows itself, without those four things. It also does so in three other cases:
+Windows itself, without those four things. It also does so in four other cases:
 
 - Microsoft's loader comes back with an error.
 - The snapshot was hibernated. Its old session must not come back on a disk that changed.
 - Secure Boot is on, and the [driver policy](../driver/policy/README.md) is missing from the boot partition.
   Microsoft's loader would then refuse my driver.
+- Secure Boot is on, and this Windows refuses the policy: `CustomKernelSignerLockedEnabled` in its registry is 0. That is
+  so in a snapshot from before the policy. When my loader can't read the registry, it does the same.
 
 **What this does not catch:** Microsoft's loader can stop on its own error screen, and then it never comes back.
-That happens when the policy file is there but Windows refuses it. Restart, and pick "backup start" in the menu:
+That happens when Microsoft's loader can't use the policy file, for example. Restart, and pick "backup start" in the menu:
 that entry has no `/MSLOADER`.
 
 **Two disks with the same btrfs ID**, such as a copy made with `dd`, are not supported. My loader, Microsoft's
