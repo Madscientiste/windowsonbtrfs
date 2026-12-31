@@ -8,12 +8,56 @@ tools/check/check.sh            # what is staged for the next commit
 tools/check/check.sh --all      # every file, as it is now
 tools/check/check.sh update     # keeps the counts that went down
 tools/check/test.sh             # proves that each check can fail
+tools/check/push.py             # before a push: all of this, and what a push makes public
+tools/check/push.py --text FILE # the text of a pull request
 ```
 
-To run the first one at each commit, turn on the hook once: `git config core.hooksPath .githooks`.
+## Before a push
 
-- **A merge without a conflict:** Git runs no `pre-commit` for it. Use `--all` after a merge.
-- **Your own hooks for all repositories:** the project's hooks run your `pre-commit` and your `commit-msg` first. Git skips your other ones.
+`tools/check/push.py` checks the commits of your branch, and prints only what is wrong. It takes about half a minute.
+
+- **The code:** every file as it is in your last commit, with `check.sh`.
+- **An AI as an author:** in the name of the author, and in a line such as `Co-Authored-By`.
+- **Private text:** home folders, addresses of private networks, and the names of your user and your computer. It looks at
+  each commit, because a push keeps the older ones too. A value that the project already has is fine.
+- **Plain ASCII:** in messages and new lines. A file that already had other characters may get more of them.
+- **The size:** over 700 changed lines, it prints a note. It is no failure, because
+  [the rule has two exceptions](../../CONTRIBUTING.md#keep-it-small).
+
+It compares with the branch that your open pull request goes into, or else with `origin/dev`. For a branch on top of another
+one, name that one: `tools/check/push.py origin/OTHER-BRANCH`.
+
+**Your own private words** go in `~/.config/wob/private-words`, with one regular expression per line. They never belong in
+this repository. The output only gives the number of the line, never the word:
+
+```text
+docs/guide.md:12: line 3 of your list of private words (commit 1a2b3c4)
+```
+
+**The exit code** is 0 when nothing is wrong, 1 for a problem, and 2 when a check could not run.
+
+## The hooks
+
+A hook is a script that Git starts by itself. The project has two: `pre-commit` checks what is staged, and `pre-push` runs
+`push.py` for each branch that you push. First look if you have hooks for all your repositories:
+
+```sh
+git config --global core.hooksPath
+```
+
+- **It prints nothing:** turn the project's hooks on, once per clone: `git config core.hooksPath .githooks`.
+- **It prints a folder:** don't do that. Git would then skip your own hooks. The project's hooks run your `pre-commit`,
+  `commit-msg` and `pre-push` first, but none of your others. Two ways are left:
+  - **Your hooks call those of the repository,** in `.git/hooks`: put these lines in `.git/hooks/pre-push`, and make
+    it executable.
+  - **They don't:** run `tools/check/push.py` yourself before each push.
+
+```sh
+#!/bin/sh
+check="$(git rev-parse --show-toplevel)/tools/check/push.py"; [ ! -x "$check" ] || exec "$check" --hook
+```
+
+**A merge without a conflict:** Git runs no `pre-commit` for it. The check before the push covers it.
 
 ## What is checked
 
