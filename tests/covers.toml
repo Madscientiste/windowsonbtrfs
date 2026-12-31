@@ -59,6 +59,7 @@ files = [
 "apps/recovery/" = [
     "manager", "snapshot", "snapshot-after-cut", "snapshot-asleep", "snapshot-attack", "snapshot-manager", "unit",
 ]
+"apps/setup/" = ["install", "manager"]
 "apps/resize/" = ["resize", "resize-cut", "unit"]
 "apps/wob/" = ["lab-builds", "lab-trouble", "same-name", "unit"]
 "crates/disk/" = ["resize", "resize-cut", "unit"]

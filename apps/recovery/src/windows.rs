@@ -14,6 +14,7 @@ use windows_sys::Win32::{
         FILE_TRAVERSE, GetDiskFreeSpaceExW,
     },
     System::{
+        LibraryLoader::{LOAD_LIBRARY_SEARCH_SYSTEM32, SetDefaultDllDirectories},
         Registry::{
             HKEY_LOCAL_MACHINE, KEY_ALL_ACCESS, REG_OPTION_NON_VOLATILE, REG_OPTION_VOLATILE,
             RRF_RT_REG_SZ, RegCloseKey, RegCreateKeyExW, RegGetValueW,
@@ -38,6 +39,10 @@ pub const SETTINGS: &str = r"SOFTWARE\WindowsOnBtrfs";
 
 /// This key is gone after a restart. Until then, the loader's note no longer says what starts by default.
 pub const KEPT: &str = r"SOFTWARE\WindowsOnBtrfs\KeptSinceStart";
+
+pub fn libraries_from_system32() -> bool {
+    unsafe { SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_SYSTEM32) != 0 }
+}
 
 pub fn now() -> Stamp {
     let mut t = unsafe { std::mem::zeroed() };
@@ -194,12 +199,12 @@ pub fn registry_text(key: &str, name: &str) -> Option<String> {
     (error == 0).then(|| text.trim_end_matches('\0').to_owned())
 }
 
-pub fn free_space() -> Result<u64> {
-    let mut free = 0;
-    let ok =
-        unsafe { GetDiskFreeSpaceExW(wide(DRIVE).as_ptr(), null_mut(), null_mut(), &mut free) };
+/// What is free on C:, and how big it is.
+pub fn space() -> Result<(u64, u64)> {
+    let (mut free, mut size) = (0, 0);
+    let ok = unsafe { GetDiskFreeSpaceExW(wide(DRIVE).as_ptr(), null_mut(), &mut size, &mut free) };
     ensure!(ok != 0, "Windows did not say how much space is free");
-    Ok(free)
+    Ok((free, size))
 }
 
 /// Makes the driver write all it holds.

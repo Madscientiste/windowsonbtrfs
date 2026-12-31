@@ -75,7 +75,7 @@ only waits.
    ```sh
    mkdir -p .lab/session
    echo 'Start-Sleep 86400' > .lab/session/run.ps1
-   apps/manager/build-all.sh .lab/session/manager
+   apps/setup/build.sh .lab/session/WoB-Manager-Setup.exe
    apps/resize/build.sh
    cp target/x86_64-pc-windows-gnu/release/wob-resize.exe .lab/session/
    ```
@@ -89,14 +89,8 @@ only waits.
 
 3. Open a VNC viewer on `127.0.0.1:5901`. It shows the screen of the VM.
 
-4. In Windows, open the disk named `LABJOB`. Its `job` folder holds `wob-resize.exe`, which you copy to `C:\`, and the
-   folder `manager`. Copy that folder to `C:\` too. Then open a terminal as administrator, and run the script in it:
-
-   ```bat
-   powershell -ExecutionPolicy Bypass -File C:\manager\setup.ps1
-   ```
-
-   It adds WoB Manager to the Start menu, and turns the daily snapshots on.
+4. In Windows, open the disk named `LABJOB`. Its `job` folder holds `wob-resize.exe`, which you copy to `C:\`, and
+   `WoB-Manager-Setup.exe`. Copy that one to your Downloads folder, and open it there. It adds WoB Manager to the Start menu, and turns the daily snapshots on.
 
 To stop, shut Windows down from its Start menu. The script then says that "the job never finished". That is
 normal here, because the job only waits.

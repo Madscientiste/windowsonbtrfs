@@ -55,7 +55,7 @@ pub enum Part {
     Converter,
     /// The USB stick that installs Windows on btrfs
     Installer,
-    /// WoB Manager and the snapshot program, for a Windows that is already on btrfs
+    /// The setup file of WoB Manager, for a Windows that is already on btrfs
     Manager,
 }
 

@@ -1,38 +1,53 @@
-/// The frame around the pages: the side navigation, the program that runs, and what it said last. A page has its own
-/// file with the same few parts; README.md lists them.
+/// The frame around the pages: the title bar, the side navigation, the program that runs, and what went wrong. A page has
+/// its own file with the same few parts; README.md lists them.
 namespace manager
 
 /// The name that people see. The name of the file is in build.sh.
 const NAME: str = "WoB Manager"
 
 @derive(Copy, Eq)
-enum Page { Snapshots, Settings }
+enum Page { Home, Snapshots, Settings }
+
+/// What a menu is about.
+@derive(Copy, Eq)
+enum MenuOf { None, Snapshot(u64), Keep, Theme }
 
 @derive(Eq)
-enum Msg { Open(Page), CloseNote, Start, Listen, Snapshots(SnapshotsMsg), Settings(SettingsMsg) }
+enum Msg {
+    Open(Page), CloseNote, Start, Listen, Follow, Guide, Theme(Theme)
+    OpenMenu(MenuOf, ui.Id), MoveInMenu(bool), CloseMenu
+    Snapshots(SnapshotsMsg)
+}
 
 struct App {
     look: Look
     demo: bool
-    page: Page = .Snapshots
+    page: Page = .Home
     work: Option<Work> = .None
     progress: str = ""
     note: Option<Note> = .None
+    /// What a program did last. Only a screen reader gets it: the page shows it by itself.
+    told: str = ""
     job: Job = Job {}
+    menu: MenuOf = .None
+    /// The button that opened the menu, and where it is now.
+    opener: ui.Id = ui.key("root")
+    anchor: ui.Rect = ui.Rect { x: 0.0, y: 0.0, w: 0.0, h: 0.0 }
+    /// Which line of the menu has the focus.
+    line: u64 = 0
+    theme: Theme = .Windows
+    now: Clock = Clock {}
+    version: str = ""
     snapshots: SnapshotsPage = SnapshotsPage {}
-    settings: SettingsPage = SettingsPage {}
 }
 
 /// A program that a page wants to run, and how to tell the user.
 struct Work { program: str = "wob-snapshot.exe", options: str, doing: str, failed: str, quiet: bool = false }
 
-@derive(Copy, Eq)
-enum Tone { Good, Bad }
-
-struct Note { tone: Tone, title: str, text: str }
+struct Note { title: str, text: str }
 
 /// What a page makes of a line of a program.
-enum Heard { Nothing, Doing(str), Done(Note) }
+enum Heard { Nothing, Doing(str), Done(str) }
 
 fn App.idle(a: App) -> bool { a.work is .None }
 
@@ -40,9 +55,24 @@ fn App.idle(a: App) -> bool { a.work is .None }
 fn first_read() -> Work { Work { options: "list", doing: "Reading the snapshots...", failed: "We couldn't read the snapshots", quiet: true } }
 
 fn on(mut a: App, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> needs { Win } {
-    if msg == .Listen { a.listen(mut cmds) }
+    match msg {
+        .Listen => a.listen(mut cmds)
+        .Follow => {
+            a.follow()
+            cmds.after(std.time.millis(1000), .Follow)
+        }
+        .Theme(theme) => { theme.save(); a.theme = theme; a.follow() }
+        .Guide => open_guide()
+        _ => {}
+    }
     if a.act(move msg, mut cmds) { a.start(mut cmds) }
     cmds
+}
+
+/// The colours and the day can change while the window is open.
+fn App.follow(mut a: App) needs { Win } {
+    a.look = Look.of_windows(a.theme)
+    if !a.demo { Win.clock(mut a.now) }
 }
 
 /// Does what does not need Windows. Gives back true when the program in `work` has to start.
@@ -51,15 +81,62 @@ fn App.act(mut a: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) -> bool {
         .Open(page) => { a.page = page; a.note = .None; .None }
         .CloseNote => { a.note = .None; .None }
         .Listen => .None
+        .Follow => .None
+        .Guide => .None
+        .Theme(theme) => { a.theme = theme; a.close_menu(mut cmds); .None }
         .Start => .Some(first_read())
-        .Snapshots(m) => a.snapshots.act(move m, a.idle(), mut cmds)
-        .Settings(m) => a.settings.act(move m, a.idle())
+        .OpenMenu(menu, opener) => {
+            a.menu = menu
+            a.opener = opener
+            a.line = 0
+            let items = a.menu_items()
+            for i in 0..items.len() { if items[i].chosen { a.line = i } }
+            cmds.focus(menu_line(a.line))
+            .None
+        }
+        .MoveInMenu(down) => {
+            let count = a.menu_items().len()
+            if count > 0 {
+                a.line = (a.line + if down { 1 } else { count - 1 }) % count
+                cmds.focus(menu_line(a.line))
+            }
+            .None
+        }
+        .CloseMenu => { a.close_menu(mut cmds); .None }
+        .Snapshots(m) => {
+            let from_menu = a.menu != .None
+            a.menu = .None
+            let work = a.snapshots.act(move m, a.idle(), mut cmds)
+            if from_menu && a.snapshots.dialog == .None { cmds.focus(a.opener) }
+            move work
+        }
     }
     if work is .None { return false }
     a.note = .None
+    a.told = ""
     a.progress = ""
     a.work = move work
     true
+}
+
+/// The focus goes back to the button that opened it.
+priv fn App.close_menu(mut a: App, mut cmds: ui.Cmds<Msg>) {
+    if a.menu != .None { cmds.focus(a.opener) }
+    a.menu = .None
+}
+
+fn App.menu_items(a: App) -> Vec<MenuItem> {
+    let items: Vec<MenuItem> = []
+    match a.menu {
+        .None => {}
+        .Snapshot(id) => items.push(MenuItem { icon: "trash", label: "Delete", chosen: false, msg: .Snapshots(.AskDelete(id)) })
+        .Keep => for n in a.snapshots.choices() { items.push(MenuItem { icon: "", label: days(n), chosen: n == a.snapshots.keep, msg: .Snapshots(.Days(n)) }) }
+        .Theme => {
+            let all: [Theme; 3] = [.Windows, .Light, .Dark]
+            for t in all { items.push(MenuItem { icon: "", label: t.name(), chosen: t == a.theme, msg: .Theme(t) }) }
+        }
+    }
+    items
 }
 
 fn App.start(mut a: App, mut cmds: ui.Cmds<Msg>) needs { Win } {
@@ -69,8 +146,13 @@ fn App.start(mut a: App, mut cmds: ui.Cmds<Msg>) needs { Win } {
         cmds.after(std.time.millis(100), .Listen)
         return
     }
-    a.note = .Some(Note { tone: .Bad, title: work.failed.clone(), text: "${work.program} has to be in the same folder as this app." })
-    a.work = .None
+    a.not_started()
+}
+
+fn App.not_started(mut a: App) {
+    let .Some(work) = std.mem.replace(mut a.work, .None) else { return }
+    a.snapshots.loaded = false
+    a.note = .Some(Note { title: work.failed.clone(), text: "${work.program} has to be in the same folder as this app." })
 }
 
 fn App.listen(mut a: App, mut cmds: ui.Cmds<Msg>) needs { Win } {
@@ -81,21 +163,28 @@ fn App.listen(mut a: App, mut cmds: ui.Cmds<Msg>) needs { Win } {
         cmds.after(std.time.millis(100), .Listen)
         return
     }
-    let failed = a.job.close() != 0
-    let .Some(work) = std.mem.replace(mut a.work, .None) else { return }
+    if a.ended(a.job.close() != 0) { a.start(mut cmds) }
+}
+
+/// Gives back true when the snapshots have to be read again.
+fn App.ended(mut a: App, failed: bool) -> bool {
+    let .Some(work) = std.mem.replace(mut a.work, .None) else { return false }
     if failed {
         let why = if a.job.error == "" { "The program stopped without a reason. Try again." } else { a.job.error.clone() }
-        a.note = .Some(Note { tone: .Bad, title: work.failed.clone(), text: why })
+        a.note = .Some(Note { title: work.failed.clone(), text: why })
     }
-    if !work.quiet {
-        a.work = .Some(first_read())
-        a.start(mut cmds)
+    if work.quiet {
+        if failed { a.snapshots.loaded = false }
+        return false
     }
+    a.work = .Some(first_read())
+    true
 }
 
 fn App.hear_or_say(mut a: App, line: [u8]) {
     a.hear(line) catch { _ => {
-        a.note = .Some(Note { tone: .Bad, title: "We couldn't read the answer", text: "WoB Manager and its programs have to be of the same version. Install them again." })
+        a.snapshots.loaded = false
+        a.note = .Some(Note { title: "We couldn't read the answer", text: "WoB Manager and its programs have to be of the same version. Install them again." })
     } }
 }
 
@@ -104,36 +193,77 @@ fn App.hear(mut a: App, line: [u8]) fails { std.json.Bad } {
     let said = std.json.Cursor.new(line)
     let event = said.str_or("event", "")?
     if event == "error" { a.job.error = said.str_or("message", "")? }
-    a.settings.hear(event, line)?
+    if event == "list" { a.version = said.str_or("version", "")? }
     match a.snapshots.hear(event, line)? {
         .Nothing => {}
         .Doing(text) => a.progress = text.clone()
-        .Done(note) => a.note = .Some(note.clone())
+        .Done(text) => a.told = text.clone()
     }
 }
+
+/// Each page is at most this wide, as in PowerToys.
+priv const PAGE: f32 = 1000.0
+priv const TITLE_BAR: f32 = 36.0
 
 fn draw(a: App, mut v: ui.View<Msg>) {
     let look = a.look
     let root = v.style(ui.Style { bg: .Some(look.back) })
     v.stack("root", ui.Box { h: .Fill, style: root }) { mut v =>
-        v.row("body", ui.Box { h: .Fill }) { mut v =>
-            navigation(a, mut v)
-            let layer = v.style(ui.Style { bg: .Some(look.layer), border_w: 1.0, border: .Some(look.line), radius: 8.0 })
-            v.col("page", ui.Box { h: .Fill, gap: 16.0, pad: ui.Insets.xy(24.0, 20.0), style: layer }) { mut v =>
+        let clear = v.style(ui.Style { vibrancy: look.mica })
+        v.col("window", ui.Box { h: .Fill, style: clear }) { mut v =>
+            title_bar(look, mut v)
+            v.row("body", ui.Box { h: .Fill }) { mut v =>
+                navigation(a, mut v)
+                v.col("page", ui.Box { h: .Fill }) { mut v => draw_page(a, mut v) }
+            }
+        }
+        a.snapshots.draw_dialog(a, mut v)
+        if a.menu != .None { draw_menu(mut v, look, a.menu_items(), a.anchor) }
+    }
+}
+
+priv fn draw_page(a: App, mut v: ui.View<Msg>) {
+    let look = a.look
+    let side = ui.Insets { left: 20.0, top: 4.0, right: 20.0, bottom: 12.0, specified: true }
+    v.row("head", ui.Box { justify: .Center, pad: side }) { mut v =>
+        v.col("column", ui.Box { max_w: PAGE, gap: 12.0 }) { mut v =>
+            say(mut v, "title", match a.page { .Home => "Home", .Snapshots => "Snapshots", .Settings => "Settings" }, .Title, look.text)
+            v.describe_heading()
+            a.status(mut v)
+        }
+    }
+    // Another key for each page, so that each one starts at its top.
+    let key = match a.page { .Home => "home", .Snapshots => "snapshots", .Settings => "settings" }
+    v.scroll(key, ui.Box { h: .Fill }) { mut v =>
+        v.row("center", ui.Box { justify: .Center, pad: ui.Insets { left: 20.0, top: 0.0, right: 20.0, bottom: 32.0, specified: true } }) { mut v =>
+            v.col("column", ui.Box { max_w: PAGE, gap: 2.0 }) { mut v =>
                 match a.page {
+                    .Home => draw_home(a, mut v)
                     .Snapshots => a.snapshots.draw(a, mut v)
-                    .Settings => a.settings.draw(a, mut v)
+                    .Settings => draw_settings(a, mut v)
                 }
             }
         }
-        if a.page == .Snapshots { a.snapshots.draw_dialog(look, mut v) }
+    }
+}
+
+/// Windows moves the window here, and the library draws its three buttons at the right.
+priv fn title_bar(look: Look, mut v: ui.View<Msg>) {
+    v.row("bar", ui.Box { h: .Fixed(TITLE_BAR), gap: 12.0, align: .Center, pad: ui.Insets.xy(16.0, 0.0) }) { mut v =>
+        // The colours of icon.svg.
+        let st = v.style(ui.Style { radius: 4.0, gradient: .Some(ui.Gradient { from: ui.Color.from_rgb(0x1f9bf0, 1.0), to: ui.Color.from_rgb(0x0b4f9e, 1.0), vertical: true }) })
+        v.row("logo", ui.Box { w: .Fixed(18.0), h: .Fixed(18.0), align: .Center, justify: .Center, style: st }) { mut v =>
+            symbol(mut v, "icon", "clock.arrow.circlepath", 12.0, ui.Color.from_rgb(0xffffff, 1.0))
+        }
+        say(mut v, "name", NAME, .Caption, look.text)
     }
 }
 
 /// Windows calls it a NavigationView. It only shows the icons when the window is narrow.
 priv fn navigation(a: App, mut v: ui.View<Msg>) {
     let wide = v.width() >= 800.0
-    v.col("nav", ui.Box { w: .Fixed(if wide { 200.0 } else { 48.0 }), h: .Fill, gap: 4.0, pad: ui.Insets.xy(4.0, 8.0) }) { mut v =>
+    v.col("nav", ui.Box { w: .Fixed(if wide { 200.0 } else { 48.0 }), h: .Fill, gap: 4.0, pad: ui.Insets.all(4.0) }) { mut v =>
+        entry(a, .Home, "Home", "house", wide, mut v)
         entry(a, .Snapshots, "Snapshots", "camera", wide, mut v)
         v.spacer("rest", .Fill, .Fill)
         entry(a, .Settings, "Settings", "gearshape", wide, mut v)
@@ -145,12 +275,12 @@ priv fn entry(a: App, page: Page, label: str, icon: str, wide: bool, mut v: ui.V
     let here = a.page == page
     v.stack(label, ui.Box { h: .Fixed(36.0) }) { mut v =>
         let hit = v.style(ui.Style {
-            font: ui.Font.sized(0.0, 0u8), radius: 4.0, bg: .Some(if here { look.chosen } else { look.back })
-            hover_bg: .Some(look.chosen), focus_for: v.scope_id().child("hit")
+            font: ui.Font.sized(0.0, 0u8), radius: 4.0, bg: .Some(if here { look.subtle } else { ui.Color.clear() })
+            hover_bg: .Some(look.subtle), focus_for: v.scope_id().child("hit")
         })
         v.button_box("hit", label, .Fill, .Fill, hit, .Open(page))
         v.describe(if here { ui.SELECTED } else { 0 }, "")
-        v.row("shown", ui.Box { h: .Fill, gap: 10.0, align: .Center }) { mut v =>
+        v.row("shown", ui.Box { h: .Fill, gap: 12.0, align: .Center }) { mut v =>
             v.decorative()
             let mark = v.style(ui.Style { radius: 1.5, bg: .Some(if here { look.accent } else { ui.Color.clear() }) })
             v.rect("mark", ui.Box { w: .Fixed(3.0), h: .Fixed(16.0), style: mark })
@@ -160,10 +290,16 @@ priv fn entry(a: App, page: Page, label: str, icon: str, wide: bool, mut v: ui.V
     }
 }
 
-/// What the running program does, and what the last one said. Each page shows it below its title.
-fn App.status(a: App, mut v: ui.View<Msg>) {
+/// What the running program does, and what went wrong.
+priv fn App.status(a: App, mut v: ui.View<Msg>) {
     let look = a.look
-    if a.note is .Some(n) { bar(mut v, look, "note", n.tone, false, n.title, n.text, .Some(("Close", .CloseNote))) }
+    if a.note is .Some(n) { bar(mut v, look, "note", .Error, n.title, n.text, .Some(("Close", .CloseNote))) }
+    if a.told != "" {
+        // Nobody sees it, and a screen reader says it. With no opacity, the library would hide it from both.
+        let st = v.style(ui.Style { font: font(.Caption), color: .Some(ui.Color.clear()) })
+        v.text_box("told", a.told, .Fill, .Fixed(1.0), st)
+        v.describe_live_polite()
+    }
     let .Some(work) = a.work else { return }
     if work.quiet && a.snapshots.loaded { return }
     v.row("work", ui.Box { gap: 12.0, align: .Center }) { mut v =>
