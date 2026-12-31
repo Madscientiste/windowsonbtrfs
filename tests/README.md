@@ -28,7 +28,7 @@ Ideas for faster and smaller tests are on [their own page](planned-tools.md).
 ## The layers
 
 `tools/wob test --layer NAME` runs all the tests of a layer, one after the other. With `--jobs 3`,
-up to 3 run side by side.
+up to 3 run side by side. The `quick` tests always do, so a new one must keep its files in a folder of its own.
 
 `--changed` runs only the tests that your changes can break. When a new test or a new source file arrives, give it a line
 in [covers.toml](covers.toml). Without one, a change there runs almost every test. The `quick` tests always run,
