@@ -1,0 +1,2 @@
+summary = "Turn on the hypervisor with Secure Boot on, use memory integrity, start an old snapshot, and turn it off"
+layer = "story"

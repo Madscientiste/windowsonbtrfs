@@ -12,6 +12,8 @@ mod firmware;
 #[cfg(windows)]
 mod folder;
 #[cfg(windows)]
+mod hypervisor;
+#[cfg(windows)]
 mod install;
 mod key;
 #[cfg(windows)]
@@ -58,6 +60,13 @@ enum Command {
         /// When it finds none, let the user choose the folder
         #[arg(long)]
         ask: bool,
+    },
+    /// Let Windows start its hypervisor with Secure Boot on. Docker, WSL 2 and memory integrity need it
+    Hypervisor {
+        #[arg(value_name = "on|off", action = clap::ArgAction::Set, value_parser = clap::builder::BoolishValueParser::new())]
+        on: bool,
+        /// With PK.key and PK.pem in it, to turn it on. Without one, it looks on all disks
+        folder: Option<PathBuf>,
     },
     /// Restart the PC, which starts an installed version
     Restart,
@@ -110,6 +119,12 @@ fn run(command: &Command) -> anyhow::Result<Event> {
                 .map_or(found, |folder| loader::import_key(Some(&folder)))
                 .and_then(|()| check::state())
         }
+        Command::Hypervisor { on, folder } => if *on {
+            hypervisor::on(folder.as_deref())
+        } else {
+            hypervisor::off()
+        }
+        .and_then(|()| check::state()),
         Command::Settings { check } => {
             if let Some(on) = check {
                 check::turn(*on)?;

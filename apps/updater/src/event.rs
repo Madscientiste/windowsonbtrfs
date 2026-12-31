@@ -37,4 +37,11 @@ pub struct Updates {
     pub needs_key: bool,
     /// An update is ready, and waits for a restart.
     pub restart: bool,
+    /// Whether Windows can start its hypervisor with Secure Boot on: "off", "restart" when a change waits for one, "on", or
+    /// "no" when this PC can't do it.
+    pub hypervisor: &'static str,
+    /// Why it can't.
+    pub hypervisor_why: Option<String>,
+    /// Smart App Control is on or in its trial. Turning the hypervisor on turns it off.
+    pub smart_app_control: bool,
 }

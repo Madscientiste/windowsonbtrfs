@@ -28,7 +28,7 @@ use crate::{
     say, web,
 };
 
-const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+pub const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 /// The snapshot shares its files with C:, but Windows writes a lot after an update.
 const ROOM: u64 = 5_000_000_000;
 
@@ -37,8 +37,8 @@ pub fn install(version: Version) -> Result<Event> {
     let _turn = check::turn_of_one()?;
     let state = check::state()?;
     ensure!(
-        !state.restart,
-        "an update waits for a restart. Restart first"
+        !state.restart && state.hypervisor != "restart",
+        "a change waits for a restart. Restart first"
     );
     let release = state
         .new
@@ -74,7 +74,7 @@ pub fn install(version: Version) -> Result<Event> {
     );
 
     say(&Event::Step { name: "snapshot" });
-    take_snapshot()?;
+    take_snapshot("Before the update")?;
 
     say(&Event::Step { name: "install" });
     loader::install(&release, &folder)?;
@@ -176,8 +176,8 @@ fn remove_old_drivers(new: &Path, running: &Path) -> Result<()> {
     Ok(())
 }
 
-fn take_snapshot() -> Result<()> {
-    let taken = snapshot_program(&["take", "Before the update"])?;
+pub fn take_snapshot(label: &str) -> Result<()> {
+    let taken = snapshot_program(&["take", label])?;
     let list = snapshot_program(&["list"])?;
     let there = list["snapshots"].as_array().is_some_and(|all| {
         all.iter()
@@ -185,7 +185,7 @@ fn take_snapshot() -> Result<()> {
     });
     ensure!(
         taken["event"] == "taken" && there,
-        "the snapshot is not in the list, so nothing is installed"
+        "the snapshot is not in the list, so nothing changed"
     );
     Ok(())
 }
@@ -207,7 +207,7 @@ fn snapshot_program(args: &[&str]) -> Result<Value> {
     )?;
     if last["event"] == "error" {
         bail!(
-            "the snapshot failed, so nothing is installed. {}",
+            "the snapshot failed, so nothing changed. {}",
             last["message"].as_str().unwrap_or_default()
         );
     }

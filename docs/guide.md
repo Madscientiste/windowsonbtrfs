@@ -267,6 +267,16 @@ With your own platform key, [event 1803](https://support.microsoft.com/en-au/top
 in Windows' System log is normal. Windows can only add Microsoft's newest update key when the owner of the platform
 key signed it, and that owner is you.
 
+**Windows is already installed, without the policy file?** Then my own loader starts it, and Docker, WSL 2 and memory integrity
+don't work. Open a terminal as administrator, turn it on, and restart at once:
+
+```bat
+"C:\Program Files\Windows on btrfs\wob-update.exe" hypervisor on
+```
+
+It takes a snapshot, makes the policy file and turns off Smart App Control. [The page of the updater](../apps/updater/README.md#the-hypervisor-with-secure-boot-on)
+says what it needs and how to turn it off.
+
 In the lab, two commands do all of this. The first one makes the policy's first half in the VM `win11`, once. Install
 `xxd` before, which often comes with the editor Vim. Without it, the second command stops, and the error does not say
 why.

@@ -7,6 +7,8 @@ wob-update check
 wob-update check --now
 wob-update install 0.2.0
 wob-update import-key
+wob-update hypervisor on
+wob-update hypervisor off
 wob-update restart
 wob-update settings --check off
 ```
@@ -17,6 +19,8 @@ wob-update settings --check off
 - **`import-key`** takes the Secure Boot key of this PC into Windows, once. It looks on all disks for the folder where the
   Linux program [sbctl](https://github.com/Foxboron/sbctl) keeps it. `import-key FOLDER` takes `db.key` and `db.pem` from
   a folder of yours. With `--ask`, a window asks for that folder when it finds none.
+- **`hypervisor`** lets Docker, WSL 2 and memory integrity work with Secure Boot on. [The part below](#the-hypervisor-with-secure-boot-on)
+  says how.
 - **It sends** a plain request, with the name "WoB Manager" and nothing about you or your computer.
 - **`build.sh OUT.exe`** builds it. `WOB_VERSION=1.2.3` in front of it gives it that version. Without one, it finds nothing.
 
@@ -71,3 +75,41 @@ only, and doesn't give it out again. Any program that runs as administrator can 
 
 **When Windows does not start with the new driver:** choose Snapshots in the boot menu, then "Before the update". In WoB
 Manager, "Keep this Windows" makes it the normal one. A snapshot is no backup, so have one of your files.
+
+## The hypervisor with Secure Boot on
+
+Docker, WSL 2 and memory integrity need the hypervisor of Windows. Windows only starts it when Microsoft's boot loader
+starts Windows. With Secure Boot on, that loader refuses our driver, so our own loader starts Windows, without a hypervisor.
+`wob-update hypervisor on` changes that. It doesn't turn on Docker, WSL 2 or memory integrity themselves.
+
+**It needs** Secure Boot on, an edition other than Home, and a boot loader that can do this. It also needs the platform key,
+the first of your own Secure Boot keys. It looks for `PK.key` and `PK.pem` where sbctl keeps them, on all disks.
+`wob-update hypervisor on FOLDER` takes them from a folder of yours. Windows never keeps this key.
+
+1. **Snapshot:** it takes "Before the hypervisor".
+2. **Policy:** a file on the boot partition that says which drivers Windows accepts. It holds what Windows accepts anyway, and
+   the certificate of our driver. Windows' own tools make it, and the platform key signs it.
+3. **Registry:** Windows has a value that says whether it accepts such a policy, and protects it while it runs. So this
+   changes a copy of the registry file `SYSTEM`, and Windows starts with that copy. The copy also turns off Smart App Control,
+   which refuses our driver.
+
+**Restart at once.** What Windows or an installer writes in `SYSTEM` between step 3 and the restart is lost, such as a new
+driver.
+
+**When it stops halfway,** also by a power cut, Windows starts as before. The boot loader looks at the value first, and
+starts a Windows that doesn't accept the policy by itself. So a snapshot from before starts too, without a hypervisor.
+
+**`hypervisor off`** removes the policy file. After a restart, our own loader starts Windows again. Smart App Control stays off.
+
+**Good to know:**
+
+- **Smart App Control:** when you turn it on again while the hypervisor is on, Windows stops at its next start. "Backup start"
+  in the boot menu still works.
+- **Drivers of others:** Windows then only accepts those that Microsoft signed, and ours. That also counts for another Windows
+  on this PC.
+
+`settings` says how it is now:
+
+- **`hypervisor`:** "off", "restart" when a change waits for one, "on", or "no" when this PC can't do it.
+- **`hypervisor_why`:** a sentence that says why not.
+- **`smart_app_control`:** true when it is on or in its trial.

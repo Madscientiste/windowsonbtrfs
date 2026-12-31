@@ -286,6 +286,8 @@ A run before a release still gives each test its own Windows.
 - **`update-install/test.sh VM`:** installs one, refuses wrong ones, and goes back from a driver that can't start.
 - **`loader-update/test.sh VM`:** needs a VM with Secure Boot. It takes the PC's key from a Linux disk, signs a new boot
   loader in Windows, and starts with it. Without the key, nothing may change.
+- **`hypervisor/test.sh VM`:** needs a VM with Secure Boot. `wob-update hypervisor on` lets Microsoft's loader start Windows,
+  and memory integrity must then run. A snapshot from before must still start, and `off` must bring back our own loader.
 - **`update-cut/test.sh VM`:** cuts the power at many moments of an update. Windows must start after each one.
 - **`snapshot-attack/test.sh VM`:** a normal user plants links and own subvolumes in the folder of the snapshots. The
   snapshot program, which has all rights, must change nothing outside a snapshot.
