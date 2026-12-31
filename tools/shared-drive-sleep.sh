@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Closes a btrfs drive that Windows shares before Linux hibernates, and opens it again after waking up.
-# docs/shared-drive-sleep.md says what the person sees. systemd calls "close", "pre", "post" and "open".
+# docs/features/shared-drive-sleep.md says what the person sees. systemd calls "close", "pre", "post" and "open".
 # Usage, as root: shared-drive-sleep.sh install UUID, or shared-drive-sleep.sh remove UUID
 set -uo pipefail
 uuid="${2:-}"

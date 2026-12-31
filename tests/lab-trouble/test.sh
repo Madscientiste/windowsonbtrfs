@@ -13,7 +13,7 @@ export LAB="$TMP/lab"
 BTRFS="$LAB/tools/btrfs-progs-7.3"
 mkdir -p "$TMP/bin" "$TMP/root/tools" "$LAB/cache/linux-vm-2" "$BTRFS" "$LAB/vms/base" "$TMP/job"
 cp -r "$HERE/../../tools/lab" "$TMP/root/tools/"
-echo 'find_ovmf() { :; }' >>"$TMP/root/tools/lab/env.sh"
+echo 'find_ovmf() { OVMF_CODE=none; }' >>"$TMP/root/tools/lab/env.sh"
 touch "$LAB/cache/linux-vm-2/base.cpio" "$LAB/vms/base/os.txt" "$TMP/job/run.ps1"
 cat >"$TMP/bin/qemu-system-x86_64" <<'SH'
 #!/usr/bin/env bash
@@ -51,6 +51,46 @@ expect() {
 disk="$TMP/disk.qcow2"
 echo true >"$TMP/linux.sh"
 
+# Two runs at once that need the same new file: one makes it, and the other waits.
+mkdir "$TMP/makers"
+cat >"$TMP/makers/docker" <<'SH'
+#!/usr/bin/env bash
+cd "$LAB/cache/linux-vm-2"
+echo linux >>"$LAB/made"
+touch base.cpio.new
+sleep 0.5
+mv base.cpio.new base.cpio
+SH
+cat >"$TMP/makers/curl" <<'SH'
+#!/usr/bin/env bash
+while [ "$1" != -o ]; do shift; done
+echo download >>"$LAB/made"
+echo text >"$2"
+sleep 0.5
+SH
+cat >"$TMP/makers/git" <<'SH'
+#!/usr/bin/env bash
+case "$*" in
+    *clone*) echo source >>"$LAB/made"; mkdir -p "${@: -1}"; sleep 0.5 ;;
+    *) echo commit ;;
+esac
+SH
+chmod +x "$TMP/makers/"*
+twice() { # twice WHAT COMMAND...
+    local new="$TMP/new-$1" runs=() run
+    mkdir "$new"
+    for _ in 1 2; do
+        LAB="$new" PATH="$TMP/makers:$PATH" "${@:2}" >>"$new/log" 2>&1 &
+        runs+=($!)
+    done
+    for run in "${runs[@]}"; do wait "$run" || fail "two runs made one $1 at once: $(cat "$new/log")"; done
+    [ "$(cat "$new/made")" = "$1" ] || fail "the $1 was made twice"
+}
+in_env() { bash -euc '. "$0"; "$@"' "$TMP/root/tools/lab/env.sh" "$@"; }
+twice linux "$TMP/root/tools/lab/linux-vm.sh" prepare
+twice download in_env fetch https://example.com "$(echo text | sha256sum | cut -c1-64)" "$TMP/file"
+twice source in_env source_at name https://example.com tag commit
+
 FAKE_QEMU='echo EXIT-CODE 3' expect 3 "" linux-vm.sh "$disk" "$TMP/linux.sh"
 FAKE_QEMU='kill -9 $$' expect 1 "QEMU exit 137" linux-vm.sh "$disk" "$TMP/linux.sh"
 RUN_TIMEOUT=1s FAKE_QEMU='exec sleep 9' expect 1 "QEMU exit 124" linux-vm.sh "$disk" "$TMP/linux.sh"
@@ -63,6 +103,19 @@ FAKE_CHECK='kill -9 "$(cat "$LAB/daemon")"; sleep 0.2; exit 1' expect 1 "QEMU di
 expect 1 "the lab itself failed" check-disk.sh "$TMP/no-disk"
 
 RUN_DIR="$TMP/run" expect 1 "the lab itself failed" vm.sh run base "$TMP/job"
+# A VM that something killed after its restart: the first start of the job had already written "exit-ok".
+# shellcheck disable=SC2016  # the stand-in for QEMU reads this code later
+job_ends() { # job_ends FILE...: these are on the job's disk when the VM stops
+    printf 'eval "img=$(printf "%%s\\n" "$@" | sed -n "s/^if=none,id=job.*file=//p")"; '
+    printf 'mmd -i "$img@@1M" ::/out; '
+    for file in "$@"; do printf 'echo exit-ok | mcopy -i "$img@@1M" - ::/%s; ' "$file"; done
+}
+qemu-img create -q -f qcow2 "$LAB/vms/base/disk.qcow2" 1M
+mkdir -p "$LAB/vms/base/tpm" && touch "$LAB/vms/base/vars.fd"
+FAKE_QEMU="$(job_ends out/status.txt)" RUN_DIR="$TMP/killed" expect 1 "the job never finished" vm.sh run base "$TMP/job"
+FAKE_QEMU="$(job_ends job/done)" RUN_DIR="$TMP/no-status" expect 1 "the job never finished" vm.sh run base "$TMP/job"
+FAKE_QEMU="$(job_ends out/status.txt)" RUN_DIR="$TMP/asleep" ASLEEP=1 expect 0 "" vm.sh run base "$TMP/job"
+FAKE_QEMU="$(job_ends out/status.txt job/done)" RUN_DIR="$TMP/whole" expect 0 "" vm.sh run base "$TMP/job"
 touch "$TMP/run/writes.raw" # but no disk
 expect 1 "the lab itself failed" lose-writes.sh "$TMP/run"
 
