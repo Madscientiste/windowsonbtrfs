@@ -57,7 +57,13 @@ function Second {
     $held = [IO.File]::Open('C:\Windows\wob-snapshots.lock', 'OpenOrCreate', 'Read', 'None')
     Refused 'an update without its snapshot' '0.2.0' 'the snapshot failed, so nothing changed'
     $held.Close()
-    fsutil file createnew C:\lab\full.bin ((Get-PSDrive C).Free - 4GB) | Out-Null
+    # A file that only has a size takes no room on btrfs. This one asks for the room itself.
+    Add-Type -Name File -Namespace Room -MemberDefinition '[DllImport("kernel32.dll")] public static extern bool SetFileInformationByHandle(Microsoft.Win32.SafeHandles.SafeFileHandle file, int kind, ref long size, int length);'
+    $room = [long]((Get-PSDrive C).Free - 4GB)
+    $full = [IO.File]::Create('C:\lab\full.bin')
+    [Room.File]::SetFileInformationByHandle($full.SafeFileHandle, 5, [ref]$room, 8) | Out-Null
+    $full.Close()
+    Write-VolumeCache C
     Refused 'an update on a full disk' '0.2.0' 'GB free'
     Remove-Item C:\lab\full.bin
 
@@ -68,7 +74,7 @@ function Second {
     '0.2.0', '0.3.0' | Set-Content "$job\list.txt"
     Open-Window
     Click 'Updates'
-    Wait-For 'Version 0.2.0' | Out-Null
+    Wait-For 'Version 0.2.0 is available' | Out-Null
     Shot 'found'
     Click 'Install'
     Check 'the window asks first' ((Focus) -eq 'Cancel' -and (Next-Driver) -eq $old)
@@ -78,7 +84,7 @@ function Second {
     Wait-For 'Restart the PC to finish the update' | Out-Null
     Shot 'installed'
     Stop-Process $program
-    Check 'its snapshot is there' ((Snapshots).Count -eq 1)
+    Check 'its snapshot is there' (@(Snapshots).Count -eq 1)
     Check 'the next start takes the new driver, and the old one stays' ((Next-Driver) -eq 'btrfs-0.2.0.sys' -and (Test-Path "$drivers\$old"))
     $note = Get-Content "$drivers\btrfs-update.sha256"
     $sums = $old, 'btrfs-0.2.0.sys' | ForEach-Object { "$((Get-FileHash "$drivers\$_").Hash.ToLower())  $_" }
