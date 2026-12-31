@@ -319,6 +319,14 @@ A run before a release still gives each test its own Windows.
   hibernates twice more. The first time, the VM comes back with less memory. The second time, the
   boot manager's settings are hidden, so it stops on its error screen. Both times, Windows must
   then start fresh.
+- **`driver-update/test.sh VM`:** gives a Windows another build of the driver with
+  [`tools/driver-update`](../tools/driver-update/README.md), and takes it back. In nine starts, it installs the same update
+  twice, hibernates with the new driver, and goes back from Windows and from Linux. After each start, the files must be whole
+  and the disk check clean. The update must also refuse a damaged driver, one with another signature, and a second update
+  before a restart. The old driver is the one of the VM. `NEW_DRIVER=FILE` is the new one. Without it, the test signs the
+  driver of the VM once more, which gives another file with the same code. `LOADER_DIR=FOLDER` tries another boot loader.
+  With `NEW_LOADER_DIR=FOLDER` too, a new loader comes first, and at the end each one goes back alone. It took 38 minutes
+  on a busy computer.
 - **`changed-while-asleep/test.sh VM [--untouched | --log]`:** Windows hibernates while it writes, and
   Linux then adds 200 files to its disk. Windows must start fresh, and the 200 files must stay whole. The boot log must
   show that the boot loader saw the change before it woke Windows. With `--untouched` Linux adds nothing, and Windows
@@ -363,6 +371,8 @@ A run before a release still gives each test its own Windows.
   move together or not at all, and the list of changes must be right.
 - **`lab-trouble/test.sh`:** kills the programs that the lab scripts use, such as QEMU and `btrfs check`. Each script must
   say so in words that `wob prove` knows. Small stand-ins take their place.
+- **`driver-update-linux/test.sh`:** runs the way back from Linux of `tools/driver-update` on a made-up `C:`. It must put the
+  old driver back, and take only plain files in the folder of the drivers.
 - **`lab-files/test.sh`:** reads and changes files with `tools/lab/files.sh` on a small made-up disk. It must refuse a VM
   that runs, a base VM of somebody else, and a disk that another one needs.
 - **`one-file/test.sh`:** runs small tests in PowerShell on Linux, such as one that prints `FAIL: two`. Each must tell
