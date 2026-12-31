@@ -55,7 +55,7 @@ function Change { Pass "$([SameName]::Run($Dir, $Seconds)) created once" }
 It has up to three functions, and each one runs in a new PowerShell. `Change` changes files. `Check` looks at the
 result, also when `Change` failed or died. `Clean` always runs, and takes back what lies outside the test's own folder.
 
-They get `$Dir` (that folder), `$Seconds` (from `test.toml`, or the number after `--`) and `$Seed` for random choices.
+They get `$Dir` (that folder) and `$Seconds` (from `test.toml`, or the number after `--`).
 They answer with `Pass TEXT`, `Fail TEXT` and `Note TEXT`. `Must TEXT { ... }` passes when its block throws no error.
 A program that ends with an error code throws nothing, and `$false` is no error either: check those with `Pass` and `Fail`.
 

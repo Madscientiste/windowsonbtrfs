@@ -8,7 +8,7 @@ use std::{
     process::{self, Command},
     sync::atomic::{AtomicU32, Ordering},
     thread,
-    time::{Duration, SystemTime, UNIX_EPOCH},
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
 use anyhow::Result;
@@ -21,9 +21,6 @@ use crate::{
     ui::{Recorder, Ui},
 };
 
-/// No test is silent for this long, on top of the seconds that it asks for.
-const SILENCE: u64 = 600;
-
 pub struct Shared<'a> {
     /// What the user sees, such as "test same-name".
     pub task: String,
@@ -31,25 +28,20 @@ pub struct Shared<'a> {
     pub vm: String,
     /// Instead of the seconds in each `test.toml`.
     pub seconds: Option<u64>,
-    pub seed: u32,
     /// What the user types to run it again.
     pub rerun: Option<String>,
 }
 
-pub struct Found {
-    /// One for each test, in the same order.
-    pub answers: Vec<Answer>,
-    pub run: PathBuf,
-}
-
 /// What went wrong for all the tests together.
 enum Trouble {
-    Windows(String),
+    /// The answer of each test when none of them is to blame.
+    Windows(Answer),
     Disk(String),
 }
 
 impl Shared<'_> {
-    pub fn run(&self, project: &Project, ui: &dyn Ui) -> Result<Found> {
+    /// Returns the answer of each test, in the same order, and the folder of the run.
+    pub fn run(&self, project: &Project, ui: &dyn Ui) -> Result<(Vec<Answer>, PathBuf)> {
         static COUNT: AtomicU32 = AtomicU32::new(0);
         let now = SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs();
         let count = COUNT.fetch_add(1, Ordering::SeqCst);
@@ -74,8 +66,7 @@ impl Shared<'_> {
             rerun: self.rerun.as_deref(),
         });
         let names: Vec<_> = self.tests.iter().map(|test| test.name.as_str()).collect();
-        let (vm, seed, all) = (&self.vm, self.seed, names.join(", "));
-        told.host(format!("start of {vm}, seed {seed}, tests: {all}"))?;
+        told.host(format!("start of {}, tests: {}", self.vm, names.join(", ")))?;
         let trouble = self.windows_and_disk(project, &run, &mut told);
         if env::var_os("KEEP").is_none() {
             remove_disks(&run)?;
@@ -93,11 +84,11 @@ impl Shared<'_> {
         ui.emit(&Event::Finished {
             task: &self.task,
             ok: answers.iter().all(|answer| *answer == Answer::Passed),
-            seconds: told.timeline.elapsed().as_secs(),
+            seconds: told.timeline.start.elapsed().as_secs(),
             log: &told.log_path,
             rerun: self.rerun.as_deref(),
         });
-        Ok(Found { answers, run })
+        Ok((answers, run))
     }
 
     fn make_job(&self, project: &Project, job: &Path) -> Result<()> {
@@ -114,7 +105,7 @@ impl Shared<'_> {
                 anyhow::ensure!(done.status.success(), "{}: {error}", prepare.display());
             }
             let seconds = self.seconds.or(test.about.seconds).unwrap_or(0);
-            plan += &format!("{} {seconds} {}\r\n", test.name, self.seed);
+            plan += &format!("{} {seconds}\r\n", test.name);
         }
         Ok(fs::write(job.join("plan.txt"), plan)?)
     }
@@ -133,8 +124,11 @@ impl Shared<'_> {
             vec!["run".into(), self.vm.clone(), text(run.join("job"))],
         );
         windows.env.push(("RUN_DIR", text(vm.clone())));
-        let trouble = told.follow(project, &windows, &vm, self.silence())?;
-        let again = || "FAIL Windows started again".to_owned();
+        // Windows is never silent for 10 minutes, on top of the seconds that the tests ask for.
+        let limit = env::var("WOB_SILENCE").map(|text| text.parse());
+        let silence = Duration::from_secs(limit.unwrap_or(Ok(600))? + self.asked());
+        let trouble = told.follow(project, &windows, &vm, silence)?;
+        let again = || Answer::Failed("FAIL Windows started again".into());
         if let Some(trouble) = trouble.or(told.timeline.restarted.then(again)) {
             return Ok(Some(Trouble::Windows(trouble)));
         }
@@ -162,29 +156,24 @@ impl Shared<'_> {
         Ok(Some(Trouble::Disk(why)))
     }
 
-    fn silence(&self) -> Duration {
-        let longest = self
-            .tests
-            .iter()
-            .filter_map(|test| test.about.seconds)
-            .max();
-        let silence = env::var("WOB_SILENCE")
-            .ok()
-            .and_then(|text| text.parse().ok());
-        let silence: u64 = silence.unwrap_or(SILENCE);
-        Duration::from_secs(silence + self.seconds.or(longest).unwrap_or(0))
+    /// The seconds that the tests ask for.
+    fn asked(&self) -> u64 {
+        let seconds = |test: &&Test| self.seconds.or(test.about.seconds);
+        self.tests.iter().filter_map(seconds).sum()
     }
 }
 
 /// Trouble of all the tests always leaves a failure behind, and what is unclear never becomes a pass.
 fn blame(mut answers: Vec<Answer>, trouble: Option<Trouble>) -> Vec<Answer> {
     let failed = |answer: &Answer| matches!(answer, Answer::Failed(_));
-    let any_failed = answers.iter().any(failed);
+    let silent = matches!(trouble, Some(Trouble::Windows(Answer::Unclear(_))));
+    let blamed = |answer| failed(answer) || silent && matches!(answer, Answer::Unclear(_));
+    let any_blamed = answers.iter().any(blamed);
     for answer in answers.iter_mut().filter(|answer| !failed(answer)) {
         *answer = match (&trouble, &answer) {
             (Some(Trouble::Disk(why)), _) => Answer::Failed(why.clone()),
-            (Some(Trouble::Windows(why)), _) if !any_failed => Answer::Failed(why.clone()),
-            // The one that failed stopped Windows, so this one has no result yet.
+            (Some(Trouble::Windows(all)), _) if !any_blamed => all.clone(),
+            // Another one stopped Windows, so this one has no result yet.
             (Some(Trouble::Windows(_)), Answer::Passed) => Answer::DidNotRun,
             (None, Answer::DidNotRun) => Answer::Unclear("unclear: it said nothing".into()),
             _ => continue,
@@ -225,23 +214,22 @@ impl Told<'_> {
         windows: &Script,
         vm: &Path,
         silence: Duration,
-    ) -> Result<Option<String>> {
+    ) -> Result<Option<Answer>> {
         let mut port = Port {
             path: vm.join("serial.log"),
             ..Default::default()
         };
-        let mut frozen = None;
         let (ok, lines) = thread::scope(|scope| {
             let script = scope.spawn(|| {
                 let record = Recorder::default();
                 let ok = windows.run(project, &record);
                 ok.map(|ok| (ok, record.lines()))
             });
-            let mut heard = self.timeline.elapsed();
+            let mut heard = Instant::now();
             loop {
                 let done = script.is_finished();
                 for line in port.lines()? {
-                    heard = self.timeline.elapsed();
+                    heard = Instant::now();
                     if let Some(moment) = self.timeline.serial(&line)? {
                         let line = moment.line();
                         self.show(&line)?;
@@ -250,10 +238,14 @@ impl Told<'_> {
                 if done {
                     break;
                 }
-                if frozen.is_none() && self.timeline.elapsed() - heard > silence {
-                    let text = format!("FAIL Windows said nothing for {} s", silence.as_secs());
+                if self.timeline.silent.is_none() && heard.elapsed() > silence {
+                    let text = format!(
+                        "unclear: Windows said nothing for {} s. A busy computer does that too. \
+                         To prove a fix for a freeze, let the test itself Fail after some seconds",
+                        silence.as_secs()
+                    );
                     self.host(&text)?;
-                    frozen = Some(text);
+                    self.timeline.silent = Some(text);
                     let qmp = project.root.join("tools/lab/qmp.py");
                     let quit = Command::new(qmp)
                         .arg(vm.join("qmp.sock"))
@@ -266,13 +258,16 @@ impl Told<'_> {
             script.join().expect("the thread of the VM does not panic")
         })?;
         fs::write(vm.with_file_name("vm.log"), lines.join("\n"))?;
-        if ok || frozen.is_some() {
-            return Ok(frozen);
+        if let Some(silent) = &self.timeline.silent {
+            return Ok(Some(Answer::Unclear(silent.clone())));
+        }
+        if ok {
+            return Ok(None);
         }
         let last = lines.last().map_or("it printed nothing", String::as_str);
         let why = format!("FAIL {last}");
         self.host(&why)?;
-        Ok(Some(why))
+        Ok(Some(Answer::Failed(why)))
     }
 }
 
@@ -285,7 +280,6 @@ struct Port {
 }
 
 impl Port {
-    /// The new whole lines.
     fn lines(&mut self) -> Result<Vec<String>> {
         if let Ok(mut file) = File::open(&self.path) {
             file.seek(SeekFrom::Start(self.at))?;

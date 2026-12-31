@@ -80,9 +80,6 @@ pub struct TestArgs {
     /// Run the tests that can share a Windows in one, one after the other
     #[arg(long)]
     pub together: bool,
-    /// Number behind the random choices of the tests, to make the same ones again
-    #[arg(long)]
-    pub seed: Option<u32>,
     /// More arguments for the test itself
     #[arg(last = true)]
     pub extra: Vec<String>,
