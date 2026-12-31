@@ -9,6 +9,7 @@ Start with the [README](../README.md) of the project. These pages go further.
 - **[Roadmap](roadmap.md):** what works, what doesn't, what I plan, and what I skip.
 - **[Instead of NTFS' tools](alternatives.md):** what to use when a tool such as `chkdsk` doesn't work on btrfs.
 - **[A drive for Linux and Windows](features/shared-drive.md):** share one btrfs drive that both write.
+- **[Hibernate with that drive](features/shared-drive-sleep.md):** let Linux close it before it hibernates.
 
 ## Work on it
 
@@ -65,6 +66,8 @@ crates/          Rust code that the apps share
   disk/            read disks and partitions
   logs/            read the logs of Windows and of the boot loader
 tools/           helpers used only while building
+  wob              starts the one command of apps/wob
+  cargo.sh         runs cargo, in Docker when this computer has no Rust
   lab/             test VMs
   converter/       NTFS to btrfs, for tests
   check/           checks the code before a commit

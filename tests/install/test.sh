@@ -119,7 +119,7 @@ uvx --quiet --from virt-firmware==26.12.1 virt-fw-vars -i "$OVMF_VARS" -o "$RUN/
     --append-boot-filepath '\EFI\limine\limine.efi' 2>/dev/null
 part 0 "$MIB" "$TMP/table-before"
 start=$SECONDS
-timeout 40m qemu-system-x86_64 -name lab-install -machine q35,accel=kvm -cpu host -smp 4 -m "${MEM:-4G}" \
+"$ROOT/tools/lab/place.py" timeout 40m qemu-system-x86_64 -name lab-install -machine q35,accel=kvm -cpu host -smp 4 -m "${MEM:-4G}" \
     -drive "if=pflash,format=raw,readonly=on,file=$OVMF_CODE" -drive "if=pflash,format=raw,file=$RUN/vm/vars.fd" \
     -drive "if=none,id=disk,file=$disk,format=qcow2,discard=unmap,detect-zeroes=unmap" \
     -device ide-hd,drive=disk,bus=ide.0 \

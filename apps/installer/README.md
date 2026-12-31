@@ -34,9 +34,9 @@ but not write to it. To allow writes on one disk, set `Readonly` to 0 in
 ## Make a stick
 
 ```sh
-cargo wob build driver
-cargo wob build bootloader
-cargo wob build installer
+tools/wob build driver
+tools/wob build bootloader
+tools/wob build installer
 ```
 
 `BUILD=NAME` in front of all three commands uses your own driver and boot loader. The two files below always have the
