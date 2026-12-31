@@ -24,7 +24,7 @@ To run the first one at each commit, turn on the hook once: `git config core.hoo
 | `rustfmt`, `clippy` | Rust's own tools. Clippy runs for Linux and for Windows | `rustfmt.toml` |
 | `shfmt`, `shellcheck` | shell scripts | `.editorconfig`, `.shellcheckrc` |
 | `powershell` | PSScriptAnalyzer. A script must also run in PowerShell 5.1, which Windows 11 has | `powershell.psd1` |
-| `clang-format` | C and C++, only the lines that changed since `main` or the last commit | `.clang-format` |
+| `clang-format` | C and C++, only the lines that changed since `dev` or the last commit | `.clang-format` |
 | `rules` | ast-grep: which part of the code may do what | `rules/` |
 
 - **Broken settings:** when a tool can't work or complains, the check fails too.
