@@ -17,7 +17,7 @@ enum MenuOf { None, Snapshot(u64), Keep, Theme }
 enum Msg {
     Open(Page), CloseNote, Start, Listen, Follow, Guide, Theme(Theme)
     OpenMenu(MenuOf, ui.Id), MoveInMenu(bool), CloseMenu
-    Snapshots(SnapshotsMsg), Updates(UpdatesMsg)
+    Snapshots(SnapshotsMsg), Updates(UpdatesMsg), Hypervisor(HypervisorMsg)
 }
 
 struct App {
@@ -138,6 +138,7 @@ fn App.act(mut a: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) -> bool {
             move work
         }
         .Updates(m) => a.updates.act(move m, a.idle(), mut cmds)
+        .Hypervisor(m) => a.updates.hypervisor.act(m, a.idle(), mut cmds)
     }
     if work is .None { return false }
     a.note = .None
@@ -250,6 +251,7 @@ fn draw(a: App, mut v: ui.View<Msg>) {
         }
         a.snapshots.draw_dialog(a, mut v)
         a.updates.draw_dialog(look, mut v)
+        a.updates.hypervisor.draw_dialog(look, mut v)
         if a.menu != .None { draw_menu(mut v, look, a.menu_items(), a.anchor) }
     }
 }

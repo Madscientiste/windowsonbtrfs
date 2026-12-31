@@ -19,6 +19,8 @@ struct UpdatesPage {
     busy: bool = false
     error: str = ""
     job: Job = Job {}
+    /// Its card is on the Settings page, and the same program knows about it.
+    hypervisor: Hypervisor = Hypervisor {}
 }
 
 @derive(Eq)
@@ -65,6 +67,7 @@ fn UpdatesPage.hear(mut p: UpdatesPage, event: str, line: [u8]) -> Heard fails {
             p.driver = said.str_or("driver", "")?
             p.restart = said.bool_or("restart", false)?
             p.needs_key = said.bool_or("needs_key", false)?
+            p.hypervisor.read(line)?
             let all: Vec<Release> = []
             let list = said.field("new")?
             while list.next_elem()? is .Some(r) {

@@ -333,3 +333,42 @@ test "looking for updates never stops the other pages" {
     assert !a.updates.on && a.updates.restart && a.updates.driver == "" && !a.updates.waiting()
     assert a.updates.all.len() == 1 && a.updates.all[0].changes[1] == "Safer."
 }
+
+test "Docker and memory integrity: a question first, then a restart, and a way back" {
+    let a = demo("settings")
+    let card = page("settings").child("hypervisor").child("end")
+    let sh = ui.FakeShell {}
+    let w = ui.Scene.open<Msg>(1024, 1040.0, 700.0)
+    let _ = w.step_with(a, mut sh, ui.OutlineText {}, draw)
+    w.input_with(mut a, .Activate(card.child("on")), draw, click)
+    assert a.updates.hypervisor.ask && a.idle()
+    let _ = w.step_with(a, mut sh, ui.OutlineText {}, draw)
+    assert w.focused() == button_of("cancel")
+    w.input_with(mut a, .Activate(button_of("do")), draw, click)
+    let .Some(on) = a.work else { assert false; return }
+    assert on.program == UPDATER && on.options == "hypervisor on" && !a.updates.hypervisor.ask
+
+    for (state, key, options) in [("restart", "restart", "restart"), ("on", "off", "hypervisor off")] {
+        let b = demo("settings")
+        b.hear(std.bytes.of_str("{\"event\":\"updates\",\"new\":[],\"hypervisor\":\"$state\"}").view_of())?
+        let w = ui.Scene.open<Msg>(1024, 1040.0, 700.0)
+        let _ = w.step_with(b, mut sh, ui.OutlineText {}, draw)
+        assert w.rect_of(card.child("on")) is .None
+        w.input_with(mut b, .Activate(card.child(key)), draw, click)
+        let .Some(work) = b.work else { assert false; return }
+        assert work.program == UPDATER && work.options == options
+    }
+}
+
+test "a PC that can't have Docker gets the reason and no button" {
+    let card = page("settings").child("hypervisor")
+    let sh = ui.FakeShell {}
+    for state in ["no", ""] {
+        let a = demo("settings")
+        a.updates.hear_answer(std.bytes.of_str("{\"event\":\"updates\",\"new\":[],\"hypervisor\":\"$state\",\"hypervisor_why\":\"Secure Boot is off.\"}").view_of())
+        let w = ui.Scene.open<Msg>(1024, 1040.0, 700.0)
+        let _ = w.step_with(a, mut sh, ui.OutlineText {}, draw)
+        assert a.updates.hypervisor.why == "Secure Boot is off." && w.rect_of(card) is .Some(_) == (state == "no")
+        for key in ["on", "restart", "off"] { assert w.rect_of(card.child("end").child(key)) is .None }
+    }
+}

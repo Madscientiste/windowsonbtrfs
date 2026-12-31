@@ -104,6 +104,8 @@ fn say(event: &Event) {
 
 #[cfg(windows)]
 fn run(command: &Command) -> anyhow::Result<Event> {
+    // Without it, the notes of the boot loader can't be read, and an old version would look new.
+    wob_disk::windows::enable_privilege("SeSystemEnvironmentPrivilege", "look at this PC")?;
     match command {
         Command::Check { now } => check::check(*now),
         Command::Install { version } => return install::install(*version),
