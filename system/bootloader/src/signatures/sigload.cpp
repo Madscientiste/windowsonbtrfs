@@ -60,18 +60,28 @@ void sig_serial(const char* line) {
         port->Write(port, &size, (void*)line);
 }
 
-bool sig_secure_boot() {
+static bool read_flag(const wchar_t* name, uint8_t* value) {
     EFI_GUID guid = EFI_GLOBAL_VARIABLE;
-    uint8_t on = 0, setup = 0;
-    UINTN size = sizeof(on);
+    UINTN size = sizeof(*value);
 
-    if (EFI_ERROR(systable->RuntimeServices->GetVariable((CHAR16*)L"SecureBoot", &guid, nullptr, &size, &on)))
+    return !EFI_ERROR(systable->RuntimeServices->GetVariable((CHAR16*)name, &guid, nullptr, &size, value));
+}
+
+bool sig_secure_boot() {
+    uint8_t on = 0, setup = 0;
+
+    if (!read_flag(L"SecureBoot", &on))
         return false;
-    size = sizeof(setup);
     // In setup mode the firmware accepts any loader, so Secure Boot protects nothing yet.
-    if (EFI_ERROR(systable->RuntimeServices->GetVariable((CHAR16*)L"SetupMode", &guid, nullptr, &size, &setup)))
+    if (!read_flag(L"SetupMode", &setup))
         setup = 0;
     return on == 1 && setup == 0;
+}
+
+bool sig_has_secure_boot() {
+    uint8_t value;
+
+    return read_flag(L"SecureBoot", &value) && read_flag(L"SetupMode", &value);
 }
 
 static void say_dropped(void*, const char* word, size_t len) {

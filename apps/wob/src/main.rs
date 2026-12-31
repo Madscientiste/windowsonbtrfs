@@ -1,14 +1,17 @@
 mod builds;
 mod cli;
 mod commands;
+mod covers;
 mod disk;
 mod event;
 mod host;
 mod lanes;
 mod project;
 mod runner;
+mod shared;
 mod source;
 mod stop;
+mod timeline;
 mod ui;
 mod verdict;
 

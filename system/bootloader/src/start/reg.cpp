@@ -54,7 +54,7 @@ EFI_STATUS reg_register(EFI_BOOT_SERVICES* BootServices) {
 EFI_STATUS reg_unregister() {
     EFI_GUID reg_guid = WINDOWS_REGISTRY_PROTOCOL;
 
-    return bs->UninstallProtocolInterface(&reg_handle, &reg_guid, &proto);
+    return reg_handle ? bs->UninstallProtocolInterface(reg_handle, &reg_guid, &proto) : EFI_SUCCESS;
 }
 
 static bool check_header(hive* h) {

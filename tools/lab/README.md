@@ -58,13 +58,32 @@ Windows sees the Hyper-V features, as on a Hyper-V host. An older Quibble could 
 it. It takes about 2 seconds. The Windows partition is `$WINDOWS` there. Use a copy of the disk when
 the VM is still needed, because Linux can change it.
 
+## The places for virtual machines
+
+A computer has 4 places, and each running VM takes one. More VMs at once make tests fail for no real reason. All
+checkouts share the places, and `tools/wob` uses the same ones.
+
+- **Waiting is automatic:** `vm.sh`, `linux-vm.sh` and the tests wait for a free place before they start a VM. Nobody has
+  to count VMs first.
+- **A script of your own:** it can call `vm.sh` as often as it likes. To wait only once, start the whole script in a
+  place: `tools/lab/place.py ./my-script.sh`. The place is free again when the script and all that it started have ended,
+  also when it was killed. After Ctrl+Z, a script keeps its place: `fg` goes on with it, and `kill %1` ends it.
+- **More VMs at once:** ask for them at the start, such as `tools/lab/place.py --vms 2 ./my-script.sh`. Without that, the
+  second VM stops with an error. A test asks with `vms = 2` in its `test.toml`.
+- **QEMU without `vm.sh`:** put `tools/lab/place.py` in front of the QEMU command.
+- **`wob` in your script:** `wob` takes its own place. Under `tools/lab/place.py`, it stops with an error.
+- **A program in the background,** such as a daemon: start it with `without_place` from `env.sh`. Otherwise it keeps the
+  place for as long as it runs.
+- **Disk space:** a VM only starts with 25 GB free. To limit what the lab uses, write a number of GB in
+  `.lab/disk-limit`, such as `180`. The full path of other folders can follow, and they count too, like the worktrees.
+
 ## Tests
 
 They are in [../../tests](../../tests/README.md).
 
 ## Booting Windows from btrfs
 
-1. `apps/installer/build.sh` builds our install stick. [../../apps/installer/README.md](../../apps/installer/README.md) says what
+1. `apps/installer/build.sh` builds my install stick. [../../apps/installer/README.md](../../apps/installer/README.md) says what
    it needs first.
 2. `tests/install/test.sh win11-btrfs` installs Windows from it, next to a small Linux. It keeps the result
    as the base VM `win11-btrfs`.
@@ -75,7 +94,8 @@ They are in [../../tests](../../tests/README.md).
 
 After a new Quibble build, `tools/lab/update-bootloader.sh win11-btrfs-patched` puts it in that VM without installing
 again. With `BUILD=NAME`, give it `win11-btrfs-NAME`, and put the same `BUILD=NAME` in front. It writes into the VM
-itself, so only give it a VM that you made.
+itself, so only give it a VM that you made. The loader from before stays on the boot partition as the older one, and the
+[boot log page](../../docs/boot-log.md#after-a-start-that-failed) says when the menu offers it.
 
 `tools/lab/to-btrfs.sh win11` converts an NTFS base VM instead, into `win11-btrfs-converted`. With `BUILD=NAME`, it takes
 the boot loader and the converter of that name, and makes `win11-btrfs-converted-NAME`.
@@ -84,10 +104,10 @@ the boot loader and the converter of that name, and makes `win11-btrfs-converted
 stop when another VM is made from it. A run that you kept in `.lab/runs` is broken after that, because it needs the old
 disk. Without a name, the scripts stop when the VM exists.
 
-## Secure Boot with our own keys
+## Secure Boot with the lab's own keys
 
 `tools/lab/secure-boot.sh win11-btrfs-patched` makes the base VM `win11-btrfs-patched-secureboot`.
-Its firmware has Secure Boot on, and only starts what our own key or Microsoft's signed. The script signs
+Its firmware has Secure Boot on, and only starts what the lab's own key or Microsoft's signed. The script signs
 the boot loader and its btrfs reader, and turns test mode off. It needs `uv`.
 With `BUILD=NAME`, give it `win11-btrfs-NAME`, and put the same `BUILD=NAME` in front. It then makes
 `win11-btrfs-NAME-secureboot`.
@@ -95,14 +115,16 @@ With `BUILD=NAME`, give it `win11-btrfs-NAME`, and put the same `BUILD=NAME` in 
 - **The keys** are in `.lab/cache/secure-boot/`. They are for test VMs only.
 - **The loader's own check:** with Secure Boot on, Quibble checks the signature of each program it loads,
   and refuses to start Windows when one fails. It trusts Microsoft's root for Windows and the lab's test
-  certificate for our driver. [../../docs/loader-signatures.md](../../docs/loader-signatures.md) says what this
+  certificate for my driver. [../../docs/loader-signatures.md](../../docs/loader-signatures.md) says what this
   protects and what it does not.
+- **The driver policy:** `tools/lab/policy-template.sh win11` makes its first half, once, from an example inside that
+  Windows. `tests/install` needs it with `SECURE_BOOT=1`. [The recipe](../../system/driver/policy/README.md) explains it.
 - **Test mode:** with Secure Boot on, Quibble only passes a short list of harmless options from
   `freeldr.ini` to Windows. `TESTSIGNING` is not on it.
 - **`BUILD=NAME`:** `tools/lab/update-bootloader.sh` and `tools/lab/secure-boot.sh` then take the loader that
   `system/bootloader/build.sh` built with the same `BUILD`.
 
-## Our own btrfs driver
+## My own btrfs driver
 
 The driver's source is in `system/driver/`. Its certificate is made on this
 machine. These VMs use Windows' test mode, which also loads the driver later than at start-up.
@@ -110,7 +132,7 @@ machine. These VMs use Windows' test mode, which also loads the driver later tha
 1. `system/driver/build.sh` builds the driver in a container. `system/bootloader/build.sh` builds the boot loader, which
    the next step needs too.
 2. `tools/lab/update-driver.sh win11-btrfs` makes the base VM `win11-btrfs-patched` with both.
-   `cargo wob prove` and `--mine` do this once, then use `tools/lab/swap-driver.sh`: a small Linux writes the next driver
+   `tools/wob prove` and `--mine` do this once, then use `tools/lab/swap-driver.sh`: a small Linux writes the next driver
    into the same file, without starting Windows. The tests `install` and `install-laptop` keep the installer's own way.
 3. `tools/lab/btrfs-progs/build.sh` builds a `btrfs check` without a false error on snapshots.
    `tools/lab/check-disk.sh` uses it.
@@ -136,7 +158,7 @@ make each shutdown a hibernation, and Linux could then change the disk under the
   starts the snapshot fresh. Most snapshots still share the file of the normal Windows. Quibble then sees the
   session there, so the normal entry resumes it, and any other entry wipes it for both.
 - **A refused resume:** Microsoft's boot manager then asks for `winload.efi`, to start Windows
-  itself. That start would skip our note for the driver, so Quibble's btrfs reader watches for it. Quibble wipes the session and restarts the machine,
+  itself. That start would skip my note for the driver, so Quibble's btrfs reader watches for it. Quibble wipes the session and restarts the machine,
   and Windows starts fresh. The same happens when the boot manager returns to Quibble.
 - **A resume that never finished:** before it starts the boot manager, Quibble keeps a fingerprint
   of the session in a firmware variable. The same session at the next start means the attempt
@@ -152,17 +174,17 @@ second page with the snapshots of each Windows, newest first. The arrow keys mov
 opens, and Esc goes back.
 
 The look follows Fluent, Microsoft's design style. The font is Selawik, which Microsoft gives away
-under the Open Font License. The Windows logos are Microsoft's trademarks: fine for personal use, but
-replace them before publishing this project.
+under the Open Font License. The Windows logos are Microsoft's trademarks. They only
+say which line starts Windows.
 
-`apps/recovery/build.sh snapshot.exe` builds a small Windows program that takes a snapshot of `C:`.
+`apps/recovery/build.sh wob-snapshot.exe` builds a small Windows program that takes a snapshot of `C:`.
 The snapshot goes in `C:\Snapshots`, and it is read-only.
 
 Starting a snapshot never changes it. The driver sees that it is read-only, makes a writable copy beside
 it, and runs Windows from that copy. The copy appears in the menu too, as "Copy of ...", and starting it
 again continues where it stopped.
 
-`snapshot.exe --keep` makes the Windows that runs now the normal one, the one that starts by default. It
+`wob-snapshot.exe keep` makes the Windows that runs now the normal one, the one that starts by default. It
 only changes one marker on the disk. The replaced Windows stays in the menu: the first one, at the top of
 the disk, is called "Previous Windows". To go back, start it and run `--keep` there.
 
@@ -176,7 +198,7 @@ the disk, is called "Previous Windows". To go back, start it and run `--keep` th
 - **A crash:** `tools/lab/vm.sh` says "Windows crashed", and the error number is in the run's `crash.log`.
   `CRASH=pause` keeps the VM frozen instead of closing it.
 - **A hang:** `tools/lab/debug/ram.py` saves the VM's memory, then `tools/lab/debug/stacks.py` shows what each thread waits for.
-- **Wrong memory use:** `tools/lab/verify-driver.sh VM` makes a copy of the VM where Windows watches our
+- **Wrong memory use:** `tools/lab/verify-driver.sh VM` makes a copy of the VM where Windows watches my
   driver with Microsoft's Driver Verifier. Windows stops at the first wrong memory access. Run any
   test on that copy. It takes about 3 minutes to reach the desktop.
 - **Slowness:** `tools/lab/debug/profile.py` counts the functions where the processors spend their time.

@@ -1,0 +1,19 @@
+id: import-table
+language: cpp
+severity: error
+message: Only peload.cpp reads the import table of a driver. Call its list_imports or resolve_imports.
+note: The table ends at an empty entry, and its stated size can be larger. A second reader that forgets this freezes the start.
+files: ["system/bootloader/src/**"]
+ignores: ["system/bootloader/src/start/peload.cpp", "system/bootloader/src/start/peloaddef.h"]
+rule:
+  any:
+    - kind: identifier
+      regex: ^IMAGE_DIRECTORY_ENTRY_(IMPORT|BOUND_IMPORT|IAT|DELAY_IMPORT)$
+    # Inside sizeof(), the tools see the name of a type as a plain name.
+    - any: [{ kind: type_identifier }, { kind: identifier }]
+      regex: ^_?P?(IMAGE_(IMPORT|DELAYLOAD|BOUND_IMPORT)_DESCRIPTOR|IMAGE_THUNK_DATA(32|64)?)$
+    # The same tables by their number.
+    - kind: subscript_expression
+      regex: DataDirectory\s*\[\s*(1|11|12|13|0[xX]0*[1bBcCdD])\s*\]$
+    - kind: binary_expression
+      regex: DataDirectory\s*\+\s*(1|11|12|13|0[xX]0*[1bBcCdD])$

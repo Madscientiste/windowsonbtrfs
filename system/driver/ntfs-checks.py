@@ -55,7 +55,7 @@ def header(files):
 
 
 def tests(files):
-    return "\n".join(f"Check '{f['name']}' {{\n{f['check'].strip()}\n}}" for f in files if "check" in f)
+    return "\n".join(f"Must '{f['name']}' {{\n{f['check'].strip()}\n}}" for f in files if "check" in f)
 
 
 def main():

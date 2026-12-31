@@ -55,15 +55,22 @@ pub enum Part {
     Installer,
 }
 
-#[derive(Args)]
+#[derive(Args, Clone)]
 pub struct TestArgs {
     /// Names of the tests
     pub names: Vec<String>,
     /// Run all the tests of a layer, or of more, such as quick,features. The quickest layer goes first
     #[arg(long, value_delimiter = ',', conflicts_with_all = ["names", "extra"])]
     pub layer: Vec<Layer>,
+    /// Run the tests that your changes since origin/dev can break, on your own driver as --mine does. With
+    /// --layer, only those of that layer
+    #[arg(long, conflicts_with_all = ["names", "extra"])]
+    pub changed: bool,
+    /// Only show what --changed would run, and why
+    #[arg(long, requires = "changed")]
+    pub dry_run: bool,
     /// Go on with the next layer after a failure
-    #[arg(long, requires = "layer")]
+    #[arg(long, conflicts_with = "names")]
     pub keep_going: bool,
     /// VM to run it in
     #[arg(long, default_value = DEFAULT_VM)]
@@ -77,6 +84,9 @@ pub struct TestArgs {
     /// Don't run a failed test a second time
     #[arg(long)]
     pub once: bool,
+    /// Run the tests that can share a Windows in one, one after the other
+    #[arg(long)]
+    pub together: bool,
     /// More arguments for the test itself
     #[arg(last = true)]
     pub extra: Vec<String>,
@@ -90,7 +100,7 @@ pub struct ProveArgs {
     /// Run them on Windows on NTFS too, where they must pass
     #[arg(long)]
     pub ntfs: bool,
-    /// Commit with the old driver [default: where your branch left origin/main]
+    /// Commit with the old driver [default: where your branch left origin/dev]
     #[arg(long, value_name = "COMMIT")]
     pub before: Option<String>,
     /// Run each test this many times on each side, for a bug that comes at random. One run is
@@ -100,6 +110,9 @@ pub struct ProveArgs {
     /// How many VMs may run at once. It always waits when the whole computer runs 4
     #[arg(long, default_value_t = LIMIT)]
     pub jobs: usize,
+    /// Run the tests that can share a Windows in one for each driver
+    #[arg(long, conflicts_with = "extra")]
+    pub together: bool,
     /// VM on btrfs that gets both drivers
     #[arg(long, default_value = DEFAULT_VM)]
     pub vm: String,
@@ -229,6 +242,7 @@ mod tests {
             before: Some("HEAD~2".into()),
             times: 3,
             jobs: 4,
+            together: false,
             vm: "win11-alt".into(),
             extra: vec!["10".into(), "two words".into()],
         };

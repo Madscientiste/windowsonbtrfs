@@ -26,6 +26,11 @@
 #include "quibble.h"
 #include "funcoverride.h"
 #include "reg.h"
+#include "securebootstate.h"
+#include "smbios.h"
+#include "fault.h"
+#include "bootlog.h"
+#include "spare.h"
 #include "peload.h"
 #include "misc.h"
 #include "win.h"
@@ -104,6 +109,10 @@ typedef struct {
     uint8_t system_hive_log1[0x6b38];
     uint8_t system_hive_log2[0x6b38];
 
+    LOADER_PARAMETER_CI_EXTENSION_24H2 code_integrity;
+    SMBIOS3_TABLE_HEADER smbios;
+    bios_lines bios_version;
+
     union {
         uint8_t bgc;
         BOOT_GRAPHICS_CONTEXT_V1 bgc_v1;
@@ -157,13 +166,6 @@ typedef void (EFIAPI* change_stack_cb) (
 );
 
 static const wchar_t system_root[] = L"\\SystemRoot\\";
-
-extern "C"
-void abort() {
-    // won't ever be called, but defined so GCC won't pull in msvcrt
-
-    while (1) { }
-}
 
 // FIXME - calls to protocols should include pointer to callback to display any errors (and also TRACE etc.?)
 
@@ -944,6 +946,22 @@ static void fix_extension_block_mapping(T& extblock, LIST_ENTRY* mappings) {
             extblock.BgContext = find_virtual_address(extblock.BgContext, mappings);
     }
 
+    if constexpr (requires { T::CodeIntegrityData; }) {
+        if (extblock.CodeIntegrityData)
+            extblock.CodeIntegrityData =
+                (LOADER_PARAMETER_CI_EXTENSION*)find_virtual_address(extblock.CodeIntegrityData, mappings);
+    }
+
+    if (extblock.SMBiosEPSHeader)
+        extblock.SMBiosEPSHeader = (decltype(extblock.SMBiosEPSHeader))find_virtual_address(extblock.SMBiosEPSHeader, mappings);
+
+    if constexpr (requires { T::SmbiosVersion; }) {
+        for (auto line : { &extblock.AcpiBiosVersion, &extblock.SmbiosVersion, &extblock.EfiVersion }) {
+            if (line->Buffer)
+                line->Buffer = (wchar_t*)find_virtual_address(line->Buffer, mappings);
+        }
+    }
+
     if constexpr (requires { T::AttachedHives; })
         fix_list_mapping(&extblock.AttachedHives, mappings);
 
@@ -1050,100 +1068,6 @@ static void initialize_gdt(gdt_entry* gdt, KTSS* tss, KTSS* nmitss, KTSS* dftss,
 
     set_gdt_entry(gdt, KGDT_R3_CMTEB, 0, 0xfff, TYPE_DATA, 3, false, 2, false);
     set_gdt_entry(gdt, KGDT_R0_LDT, 0, 0xffffffff, TYPE_CODE, 0, true, 2, false);
-#endif
-}
-
-#ifdef __x86_64__
-static void page_fault(uintptr_t error_code, uintptr_t rip, uintptr_t cs/*, uintptr_t* stack*/) {
-    if (framebuffer) {
-        char s[255], *p;
-
-        print_string("Page fault!\n");
-
-        p = stpcpy(s, "cr2: ");
-        p = hex_to_str(p, __readcr2());
-        p = stpcpy(p, "\n");
-        print_string(s);
-
-        s[0] = 0;
-        p = stpcpy(s, "error code: ");
-        p = hex_to_str(p, error_code);
-        p = stpcpy(p, "\n");
-        print_string(s);
-
-        s[0] = 0;
-        p = stpcpy(s, "rip: ");
-        p = hex_to_str(p, rip);
-        p = stpcpy(p, "\n");
-        print_string(s);
-
-        s[0] = 0;
-        p = stpcpy(s, "cs: ");
-        p = hex_to_str(p, cs);
-        p = stpcpy(p, "\n");
-        print_string(s);
-
-        // draw_text("stack:\n", &p);
-        // for (unsigned int i = 0; i < 16; i++) {
-        //     draw_text_hex(stack[i+3], &p);
-        //     draw_text("\n", &p);
-        // }
-    }
-
-    halt();
-}
-
-__attribute__((naked))
-static void page_fault_wrapper() {
-    __asm__ __volatile__ (
-        "pop %%rcx\n\t"
-        "mov (%%rsp), %%rdx\n\t"
-        "mov 0x8(%%rsp), %%r8\n\t"
-        // "mov %%rsp, %%r9\n\t"
-        "call *%0\n\t"
-        "iretq\n\t"
-        :
-        : "a" (page_fault)
-    );
-}
-#endif
-
-static void initialize_idt(idt_entry* idt) {
-    GDTIDT old;
-
-#ifdef _MSC_VER
-    __sidt(&old);
-#else
-    __asm__ __volatile__ (
-        "sidt %0\n\t"
-        :
-        : "m" (old)
-    );
-#endif
-
-#pragma GCC diagnostic push
-#pragma GCC diagnostic ignored "-Wuninitialized"
-    memcpy(idt, (void*)(uintptr_t)old.Base, old.Limit + 1);
-#pragma GCC diagnostic pop
-
-#ifdef __x86_64__
-    uintptr_t func = (uintptr_t)(void*)page_fault_wrapper;
-    uint16_t cs;
-
-    __asm__ __volatile__ (
-        "mov %%cs, %0\n\t"
-        :
-        : "m" (cs)
-    );
-
-    // page fault
-    idt[0xe].offset_1 = func & 0xffff;
-    idt[0xe].selector = cs;
-    idt[0xe].ist = 0;
-    idt[0xe].type_attr = 0x8f;
-    idt[0xe].offset_2 = (func >> 16) & 0xffff;
-    idt[0xe].offset_3 = func >> 32;
-    idt[0xe].zero = 0;
 #endif
 }
 
@@ -1650,6 +1574,8 @@ static EFI_STATUS load_drivers(EFI_BOOT_SERVICES* bs, EFI_REGISTRY_HIVE* hive, H
             return Status;
         }
 
+        length = sizeof(type);
+
         Status = hive->QueryValue(hive, key, L"Type", &type, &length, &reg_type);
 
         if (EFI_ERROR(Status) || reg_type != REG_DWORD || (type != SERVICE_KERNEL_DRIVER && type != SERVICE_FILE_SYSTEM_DRIVER &&
@@ -1848,7 +1774,7 @@ static EFI_STATUS load_drivers(EFI_BOOT_SERVICES* bs, EFI_REGISTRY_HIVE* hive, H
                 LIST_ENTRY* le2 = le->Flink;
                 driver* d = _CR(le, driver, list_entry);
 
-                if (!wcsicmp(s, d->group)) {
+                if (d->group && !wcsicmp(s, d->group)) {
                     RemoveEntryList(&d->list_entry);
                     InsertTailList(&list, &d->list_entry);
                 }
@@ -1986,7 +1912,7 @@ static EFI_STATUS load_drivers(EFI_BOOT_SERVICES* bs, EFI_REGISTRY_HIVE* hive, H
 
             bdle->LdrEntry = NULL;
 
-            if (core_drivers && !wcsicmp(d->group, L"Core")) {
+            if (core_drivers && d->group && !wcsicmp(d->group, L"Core")) {
                 InsertTailList(core_drivers, &bdle->Link);
             } else {
                 InsertTailList(boot_drivers, &bdle->Link);
@@ -2244,6 +2170,8 @@ static EFI_STATUS load_registry(EFI_BOOT_SERVICES* bs, EFI_FILE_HANDLE system32,
     Status = load_errata_inf(bs, hive, ccs, windir, version);
     if (EFI_ERROR(Status))
         print_error("load_errata_inf", Status);
+
+    signer_choice_made = has_signer_choice(hive, rootkey);
 
     Status = hive->StealData(hive, data, size);
     if (EFI_ERROR(Status)) {
@@ -3639,8 +3567,13 @@ static EFI_STATUS boot(EFI_HANDLE image_handle, EFI_BOOT_SERVICES* bs, EFI_FILE_
     std::optional<extension_block_variant> extension_block_opt;
     extension_block_variant extension_block;
     uint32_t hive_recovery[5] = {};
+    unsigned int image_number = 0;
 
     static const wchar_t drivers_dir_path[] = L"system32\\drivers";
+
+    boot_step("loading files");
+    bootlog_fact("started by", "own");
+    bootlog_step("loading files");
 
     pathlen = strlen(path);
 
@@ -4004,10 +3937,13 @@ static EFI_STATUS boot(EFI_HANDLE image_handle, EFI_BOOT_SERVICES* bs, EFI_FILE_
     }
 
     fix_image_order(&images);
+    bootlog_long_step("linking files");
 
     le = images.Flink;
     while (le != &images) {
         image* img = _CR(le, image, list_entry);
+
+        image_number++;
 
         if (!img->import_list) {
             le = le->Flink;
@@ -4044,6 +3980,26 @@ static EFI_STATUS boot(EFI_HANDLE image_handle, EFI_BOOT_SERVICES* bs, EFI_FILE_
                     image* img2 = _CR(le2, image, list_entry);
 
                     if (!wcsicmp(s, img2->name)) {
+                        {
+                            char t[600], *p;
+
+                            p = stpcpy(t, "linking file ");
+                            p = dec_to_str(p, image_number);
+                            p = stpcpy(p, ", ");
+                            p = stpcpy_utf16(p, img->name);
+                            p = stpcpy(p, ", to ");
+                            p = stpcpy_utf16(p, s);
+                            boot_step({t, (size_t)(p - t)});
+                        }
+#ifdef TEST_FREEZE // tests/boot-log
+                        while (image_number == TEST_FREEZE)
+                            asm volatile("pause");
+#endif
+#ifdef TEST_FAULT // tests/loader-fault: nothing is mapped at this address
+                        if (image_number == TEST_FAULT)
+                            (void)*(volatile char*)0x700000000000;
+#endif
+
                         Status = img->img->ResolveImports(img->img, name, img2->img, resolve_forward);
                         if (EFI_ERROR(Status)) {
                             char t[255], *p;
@@ -4069,6 +4025,9 @@ static EFI_STATUS boot(EFI_HANDLE image_handle, EFI_BOOT_SERVICES* bs, EFI_FILE_
 
         le = le->Flink;
     }
+
+    boot_step("placing the files in memory");
+    bootlog_step("placing the files in memory");
 
     Status = make_images_contiguous(bs, &images);
     if (EFI_ERROR(Status)) {
@@ -4143,6 +4102,8 @@ static EFI_STATUS boot(EFI_HANDLE image_handle, EFI_BOOT_SERVICES* bs, EFI_FILE_
 
     std::visit([&](auto&& e) {
         Status = initialize_extension_block(store, *e, version, build, revision);
+        report_secure_boot(*e, store->code_integrity, build, _CR(images.Flink, image, list_entry)->img);
+        report_smbios(*e, store->smbios, store->bios_version, build);
     }, extension_block);
 
     if (EFI_ERROR(Status)) {
@@ -4382,7 +4343,7 @@ static EFI_STATUS boot(EFI_HANDLE image_handle, EFI_BOOT_SERVICES* bs, EFI_FILE_
         idt_pa = (idt_entry*)(idtgdt + (3 << EFI_PAGE_SHIFT));
         idt = (idt_entry*)((uint8_t*)va + (3 << EFI_PAGE_SHIFT));
 
-        initialize_idt(idt_pa);
+        copy_faults(idt_pa);
 
         va = (uint8_t*)va + (IDTGDT_PAGES << EFI_PAGE_SHIFT);
     }
@@ -4626,6 +4587,7 @@ static EFI_STATUS boot(EFI_HANDLE image_handle, EFI_BOOT_SERVICES* bs, EFI_FILE_
 #ifndef DEBUG
     print_string("Booting Windows " ELLIPSIS "\n");
 #endif
+    boot_step("the hand-over to Windows");
 
     std::visit([&](auto&& b) {
         if (build >= WIN11_BUILD_24H2) {
@@ -4667,9 +4629,7 @@ static EFI_STATUS boot(EFI_HANDLE image_handle, EFI_BOOT_SERVICES* bs, EFI_FILE_
         goto end;
     }
 
-#ifdef __x86_64__
-    idt[0xe].selector = KGDT_R0_CODE;
-#endif
+    fault_entries(idt, KGDT_R0_CODE);
 
     store = (loader_store*)store_va;
     store2 = store;
@@ -4926,8 +4886,8 @@ static EFI_STATUS change_stack(EFI_BOOT_SERVICES* bs, EFI_HANDLE image_handle, c
     return EFI_SUCCESS;
 }
 
-static EFI_STATUS create_file_device_path(EFI_BOOT_SERVICES* bs, EFI_DEVICE_PATH* fs, const wchar_t* path,
-                                          EFI_DEVICE_PATH_PROTOCOL** pdp) {
+EFI_STATUS create_file_device_path(EFI_BOOT_SERVICES* bs, EFI_DEVICE_PATH* fs, const wchar_t* path,
+                                   EFI_DEVICE_PATH_PROTOCOL** pdp) {
     EFI_STATUS Status;
     size_t path_len, fslen, fplen;
     FILEPATH_DEVICE_PATH* fp;
@@ -5292,6 +5252,8 @@ static EFI_STATUS chain_to_bootmgr(EFI_BOOT_SERVICES* bs, EFI_HANDLE image_handl
         return Status;
     }
 
+    bootlog_fact("started by", "microsoft");
+    bootlog_end("handed over to Windows");
     return bs->StartImage(h, NULL, NULL);
 }
 
@@ -5860,10 +5822,12 @@ static void EFIAPI stack_changed(EFI_BOOT_SERVICES* bs, EFI_HANDLE image_handle)
     EFI_FILE_HANDLE root = NULL;
     wchar_t* fs_driver = NULL;
 
+    bootlog_step("reading the menu");
     Status = show_menu(systable, &opt);
-    if (Status == EFI_ABORTED)
+    if (Status == EFI_ABORTED) {
+        bootlog_end("left the menu");
         return;
-    else if (EFI_ERROR(Status)) {
+    } else if (EFI_ERROR(Status)) {
         print_error("show_menu", Status);
         return;
     }
@@ -5893,6 +5857,8 @@ static void EFIAPI stack_changed(EFI_BOOT_SERVICES* bs, EFI_HANDLE image_handle)
         return;
     }
 
+    bootlog_choice(opt->options);
+    bootlog_step("opening the disk of Windows");
     Status = parse_arc_name(bs, opt->system_path, &fs, &arc_name, &path, &fs_handle);
     if (EFI_ERROR(Status)) {
         bs->WaitForEvent(1, &systable->ConIn->WaitForKey, &Event);
@@ -6006,6 +5972,8 @@ static void EFIAPI stack_changed(EFI_BOOT_SERVICES* bs, EFI_HANDLE image_handle)
     if (opt->options)
         parse_options(opt->options, &cmdline);
 
+    bootlog_step("looking for a hibernated session");
+
     // A snapshot is another Windows, and NORESUME asks for a fresh start.
     Status = handle_saved_session(bs, image_handle, fs_handle, fs, cmdline.subvol == 0 && !has_option(opt->options, "NORESUME"));
     if (EFI_ERROR(Status)) {
@@ -6020,6 +5988,7 @@ static void EFIAPI stack_changed(EFI_BOOT_SERVICES* bs, EFI_HANDLE image_handle)
     if (has_option(opt->options, "MSLOADER")) {
         if (microsoft_trusts_driver(bs, image_handle)) {
             Status = start_with_microsoft(bs, image_handle, fs_handle, fs, arc_name, cmdline.subvol);
+            bootlog_step("going on without Microsoft's loader");
             print_error("start_with_microsoft", Status);
             print_string("Microsoft's loader could not start Windows, so ours does.\n");
         } else
@@ -6056,11 +6025,15 @@ static void EFIAPI stack_changed(EFI_BOOT_SERVICES* bs, EFI_HANDLE image_handle)
         }
     }
 
+    catch_faults();
     Status = boot(image_handle, bs, root, opt->options, path, arc_name, pe, reg, &cmdline, fs_driver);
 
     // shouldn't return
+    release_faults(); // the firmware frees our memory, and the table in it
 
+    bootlog_step("coming back from our own start of Windows"); // "handed over" may be in the log already
     print_error("boot", Status);
+    bootlog_end("stopped: our own start of Windows failed");
 
     bs->FreePool(arc_name);
     bs->CloseProtocol(fs_handle, &guid, image_handle, NULL);
@@ -6145,7 +6118,7 @@ static void get_edid(EFI_BOOT_SERVICES* bs, EFI_HANDLE image_handle) {
 
 extern "C"
 EFI_STATUS EFIAPI efi_main(EFI_HANDLE ImageHandle, EFI_SYSTEM_TABLE* SystemTable) {
-    EFI_STATUS Status;
+    EFI_STATUS Status, pe_left = EFI_SUCCESS, reg_left;
 
     systable = SystemTable;
     image_handle = ImageHandle;
@@ -6154,6 +6127,8 @@ EFI_STATUS EFIAPI efi_main(EFI_HANDLE ImageHandle, EFI_SYSTEM_TABLE* SystemTable
     if (EFI_ERROR(Status))
         return Status;
 
+    bootlog_open();
+    bootlog_step("preparing the screen");
     have_csm = check_for_csm(systable->BootServices);
 
     if (!have_csm) {
@@ -6190,12 +6165,14 @@ EFI_STATUS EFIAPI efi_main(EFI_HANDLE ImageHandle, EFI_SYSTEM_TABLE* SystemTable
         goto end;
     }
 
+    bootlog_step("loading the btrfs reader");
     Status = load_efi_drivers(systable->BootServices, ImageHandle);
     if (EFI_ERROR(Status)) {
         print_error("load_efi_drivers", Status);
         goto end;
     }
 
+    bootlog_step("looking for disks");
     Status = look_for_block_devices(systable->BootServices);
     if (EFI_ERROR(Status)) {
         print_error("look_for_block_devices", Status);
@@ -6211,10 +6188,16 @@ EFI_STATUS EFIAPI efi_main(EFI_HANDLE ImageHandle, EFI_SYSTEM_TABLE* SystemTable
     // FIXME - unload drivers
 
 end:
-    pe_unregister();
+    pe_left = pe_unregister();
+    if (EFI_ERROR(pe_left))
+        print_error("pe_unregister", pe_left);
 
 end2:
-    reg_unregister();
+    reg_left = reg_unregister();
+    if (EFI_ERROR(reg_left))
+        print_error("reg_unregister", reg_left);
+    bootlog_end("stopped: the boot loader gave up");
+    start_chosen_spare(EFI_ERROR(pe_left) ? pe_left : reg_left);
 
     return Status;
 }
