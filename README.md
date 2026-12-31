@@ -6,12 +6,27 @@ snapshot that you took earlier, and continue from there.
 
 Windows can't start from btrfs by itself, so the project comes with its own installer, boot loader and driver.
 
+[What works](docs/roadmap.md) | [Usage guide](docs/guide.md) | [How it is built](docs/architecture.md) |
+[Report a problem](CONTRIBUTING.md#report-a-bug-or-suggest-an-idea)
+
+> [!WARNING]
+> **This is experimental, and it may lose files.** Since 29 December 2026, I use it every day on my laptop, a Lenovo
+> Yoga Pro 7, beside Arch Linux and another Windows. I test it heavily, but with data you can never be safe enough.
+> Before you install it on the computer you use every day, make a solid backup of your important files on another disk.
+
 ## Screenshots
 
 | Boot menu | Snapshots | Installer |
 | :---: | :---: | :---: |
 | <img src="docs/images/boot-menu.png" width="400" alt="The boot menu, with a line for Windows and a line for the snapshots"> | <img src="docs/images/snapshot-list.png" width="400" alt="The list of snapshots, each with its date and its label"> | <img src="docs/images/installer-done.png" width="400" alt="The last page of the installer says that Windows is installed"> |
 | Choose Windows or one of its snapshots | Start Windows as it was on that day | Install Windows from a USB stick |
+
+Other screenshots, from my laptop:
+
+| Drive `C:` on btrfs | Windows Update | Windows Security |
+| :---: | :---: | :---: |
+| <img src="docs/images/laptop-desktop.png" width="400" alt="The properties of drive C: say that its file system is Btrfs, while Intel's Wi-Fi driver installs"> | <img src="docs/images/laptop-updates.png" width="400" alt="The update history says that the update of December 2026 was installed, and counts 50 driver updates"> | <img src="docs/images/laptop-security.png" width="400" alt="The page Device security, with a green check for core isolation and for the security processor"> |
+| Windows names the file system, while Intel's Wi-Fi driver installs | The update of December 2026 and 50 driver updates | Core isolation and the security chip (TPM) have a green check |
 
 ## Why I made this
 
@@ -25,7 +40,8 @@ it only sends what changed.
 
 I also want both systems to work better together. I still use Ableton, Traktor, and FL Studio, and not having them
 on Linux is a pain. Running Windows on btrfs is a first step toward making that split easier. Linux can already
-read that disk, and Windows now shows Linux's btrfs disks too, read-only for now.
+read that disk, and Windows now shows Linux's btrfs disks too. They are read-only by default. I'm working on [a drive that
+both systems can read and write](docs/features/shared-drive.md), and it already works in virtual machines.
 
 ### Bigger ideas
 
@@ -39,34 +55,71 @@ There are limits, of course. Most companies will not take on the extra work to s
 support could change a lot. Still, I believe both can coexist. We need to try crazy things and push what software
 can do. Who knows, we might end up with more control over our devices.
 
+## What works, and what doesn't
+
+**So far, all the apps I use every day work on my laptop,** such as Chrome, Discord, Voicemeeter and Notepad. Others
+may work just as well, but there are many I haven't tried yet. If one doesn't work for you,
+[tell me](CONTRIBUTING.md#report-a-bug-or-suggest-an-idea). One kind doesn't start on my laptop yet: Windows Terminal, and
+apps packaged like it.
+
+| State | What |
+| --- | --- |
+| **Works on my laptop** | My everyday apps, Windows Update, installing from a USB stick beside Linux and another Windows, starting from btrfs, Secure Boot with my own keys (but Windows doesn't see that it is on), reading my Linux disks |
+| **Works in virtual machines** | Snapshots in the boot menu, WSL 2 and Docker Desktop, hibernation, resizing `C:`, one drive that Windows and Linux both write |
+| **Doesn't work yet** | Crash dumps, installing over an old Windows, Windows' own recovery screen, Windows Terminal on my laptop. I skip BitLocker and OneDrive for now |
+| **Known bugs** | A few rare cases can lose new files, crash Windows, or make `C:` read-only until a restart. [Here they are](docs/roadmap.md#what-doesnt-work-yet) |
+| **Not tested yet** | Games, a yearly Windows upgrade, a power cut on a real disk, my music programs on the laptop, and many other apps. The [roadmap](docs/roadmap.md#every-day) names the ones I tried |
+
+### Speed
+
+The same Windows on NTFS and on btrfs. These numbers are a rough guide, and I'll make a better benchmark later.
+
+| Test | NTFS | btrfs | On btrfs |
+| --- | --- | --- | --- |
+| Copy the `Fonts` folder to the same drive | 1.66 s | 0.23 s | **7 times faster** |
+| List `System32` | 0.6 s | 0.3 s | **2 times faster** |
+| Delete 10,000 small files | 0.8 s | 0.6 s | **1.3 times faster** |
+| Power on to desktop | 32.9 s | 38.0 s | 1.2 times slower |
+| Write a big file | 1978 MB/s | 763 MB/s | 2.6 times slower |
+| Create 10,000 small files | 3.2 s | 25.7 s | 8 times slower |
+| Small safe writes, one at a time | 9,752 per s | 957 per s | 10 times slower |
+| Read 10,000 small files | 0.43 s | 5.5 s | 13 times slower |
+
+- **Safe write:** the program waits until the disk really has the data.
+- **Better than before:** the driver used to save its whole index, the map of all files, after each safe write. Now it
+  only saves what changed. The table already counts this.
+- **Next:** faster small writes are planned, after [my own btrfs core](docs/roadmap.md#what-i-plan).
+
+[All the numbers](tests/benchmark/README.md) are on their own page. The [roadmap](docs/roadmap.md) has the full list of
+what works, what I plan, and what I skip and why.
+
 ## How it works
 
-Neither Windows nor Microsoft's boot loader can read btrfs, so this project adds that ability at each step.
+Neither Windows nor Microsoft's boot loader can read btrfs, so I add that ability at each step.
 
-When you turn the computer on, our boot loader starts first and shows the menu. After you choose, it gives
+When you turn the computer on, my boot loader starts first and shows the menu. After you choose, it gives
 Microsoft's own loader access to btrfs, and that loader starts Windows as usual. If you chose a snapshot,
 Microsoft's loader sees that snapshot as if it were the whole disk.
 
-Once Windows runs, our driver handles every file on the drive where Windows is installed. It also adds what Windows
+Once Windows runs, my driver handles every file on the drive where Windows is installed. It also adds what Windows
 expects from NTFS and btrfs doesn't have. For example, Windows installs its own parts in groups of changes that must
 all succeed or all be undone. The driver adds these groups.
 
 The installer runs from a USB stick, on the same small Windows that Microsoft's installer uses. It makes a btrfs
 partition in the free space of your disk and unpacks Windows there, so the new Windows never touches NTFS.
 
-The boot loader and the driver are written in C and C++, and the installer in Rust. We test them on a real Windows 11
+The boot loader and the driver are written in C and C++, and the installer in Rust. I test them on a real Windows 11
 in virtual machines. Some tests cut the power while Windows writes, then check that no saved file was lost. The
 [docs](docs/README.md) explain each part in detail.
 
 ## How to use
 
-For now, use it in a virtual machine on a Linux computer. It also runs on one real laptop since 29 December 2026, beside
-Linux and another Windows. Some apps, such as Windows Terminal, don't start yet: the [status page](docs/status.md) has the
-list. Don't install it on a computer that you need.
+These steps install Windows in a virtual machine on a Linux computer. The project holds no copy of Windows: the second
+command downloads it from Microsoft, and you need your own licence for it.
 
 > [!WARNING]
-> We don't recommend converting an existing Windows from NTFS to btrfs. It mostly works, but it may cause unknown
-> issues or leave Windows in a bad state. Install a new Windows with our installer instead.
+> I don't recommend converting an existing Windows from NTFS to btrfs. It mostly works, but it may cause unknown
+> issues or leave Windows in a bad state. Install a new Windows with my installer instead.
 
 You need [Docker](https://docs.docker.com/get-docker/), [Rust](https://rustup.rs), [uv](https://docs.astral.sh/uv/) and
 about 60 GB of free disk space. You also need `sgdisk`, from the package `gptfdisk` on Arch or `gdisk` on Ubuntu. The
@@ -85,7 +138,7 @@ tests/install/test.sh win11-btrfs    # install Windows from that stick
 The last command ends with "PASS: Windows is installed". You now have a virtual machine named `win11-btrfs`. This stick
 works without the screens in the picture above, which are [a separate program](apps/installer/screens/README.md).
 
-The [usage guide](docs/guide.md#open-your-windows) shows how to open it and copy our snapshot tool into
+The [usage guide](docs/guide.md#open-your-windows) shows how to open it and copy my snapshot tool into
 it. Then take a snapshot before each risky change, from a terminal opened as administrator.
 
 ```bat
@@ -108,15 +161,13 @@ using AI.
 
 This project builds on three programs by Mark Harmstone.
 
-- [WinBtrfs](https://github.com/maharmstone/btrfs) lets Windows read and write btrfs. Our driver is WinBtrfs with
-  our fixes.
-- [Quibble](https://github.com/maharmstone/quibble) starts Windows from btrfs. Our boot loader adds our fixes to it,
+- [WinBtrfs](https://github.com/maharmstone/btrfs) lets Windows read and write btrfs. My driver is WinBtrfs with
+  my fixes.
+- [Quibble](https://github.com/maharmstone/quibble) starts Windows from btrfs. My boot loader adds my fixes to it,
   and the [Windows 11 support](https://github.com/maharmstone/quibble/pull/144) by Jorgen Lundman and others.
-- [Ntfs2btrfs](https://github.com/maharmstone/ntfs2btrfs) turns an NTFS disk into btrfs. We use it with our fixes.
+- [Ntfs2btrfs](https://github.com/maharmstone/ntfs2btrfs) turns an NTFS disk into btrfs. I use it with my fixes.
 
-This repository holds the full source of our driver and boot loader. For the converter, it only holds our changes.
-
-Windows is a trademark of Microsoft. Microsoft did not make this project.
+This repository holds the full source of my driver and boot loader. For the converter, it only holds my changes.
 
 ## Licence
 
@@ -125,3 +176,8 @@ change and share it. When you share it, built or changed, you must give its sour
 stays under the same licence.
 
 A few parts from other projects keep their own licence. [This list](LICENSES/README.md) names them.
+
+## Names and logos
+
+This is an independent project. Microsoft did not make it, and is not connected with it. Windows and the Windows logo
+are trademarks of Microsoft. I only use them to say which system this is for, and which line of the boot menu starts it.
