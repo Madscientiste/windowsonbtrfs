@@ -241,9 +241,9 @@ fn run_group(
         match answer {
             Answer::Passed => Ok(Shown::Passed),
             // It has no result yet, so this is its first try.
-            Answer::DidNotRun | Answer::Unclear(_) => run_one(project, ui, test, vm, args),
-            Answer::Failed(_) if args.once => Ok(Shown::Failed),
-            Answer::Failed(_) => {
+            Answer::DidNotRun => run_one(project, ui, test, vm, args),
+            _ if args.once => Ok(Shown::Failed),
+            _ => {
                 let task = format!("test {} alone", test.name);
                 let _lane = Lane::wait(project, ui, 1)?;
                 let run = Alone {
