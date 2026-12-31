@@ -195,6 +195,7 @@ files = [
 "tests/covers.toml" = ["unit"]
 "tests/boot-log/" = ["boot-log-disk"]
 "tests/data-drive/" = ["shared-drive"]
+"tests/hibernate/" = ["driver-update"]
 "tests/hard-cut/" = ["update-cut"]
 "tests/install/" = ["backup-start", "boot-manager-update", "install-laptop", "secure-boot"]
 "tests/kernel-marks/" = ["move-to-subvolume"]
@@ -218,6 +219,8 @@ files = [
 ]
 "tests/transactions/" = ["transactions-cut"]
 "tools/check/push.py" = ["before-push"]
+"tools/driver-update/" = ["driver-update"]
+"tools/driver-update/back-from-linux.sh" = ["driver-update-linux"]
 "tools/lab/files.sh" = ["lab-files"]
 # Only a try uses it. Try it by hand: no test starts a try.
 "tools/lab/guest/try.ps1" = ["unit"]

@@ -71,6 +71,7 @@ tools/           helpers used only while building
   cargo.sh         runs cargo, in Docker when this computer has no Rust
   lab/             test VMs
   converter/       NTFS to btrfs, for tests
+  driver-update/   give an installed Windows another build of the driver, and take it back
   check/           checks the code before a commit
   release.sh       makes a release, only for the maintainer (release-files.sh builds its files)
 tests/           one folder per test

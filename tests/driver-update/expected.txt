@@ -1,0 +1,45 @@
+1: runs the old driver from OLD.sys, the way back is none
+1: script\update.ps1 -Undo: STOPPED: There is no older driver to go back to. Nothing was changed.
+2: runs the old driver from OLD.sys, the way back is none
+2: 1 of 1 files are whole
+2: damaged\update.ps1: STOPPED: The driver in this folder is not the one in SHA256SUMS. Copy both again. Nothing was changed.
+2: changed\update.ps1: STOPPED: This driver is damaged: it does not fit its signature. Nothing was changed.
+2: stranger\update.ps1: STOPPED: This driver has another signature than the one in use, so Windows could refuse it. Nothing was changed.
+2: new\update.ps1 -From 0000000000000000000000000000000000000000000000000000000000000000: STOPPED: This update is not for OLD.sys. Nothing was changed.
+2: new\update.ps1 -From old: Done. Old driver: OLD.sys. New driver: NEW.sys. Restart Windows now.
+2: new\update.ps1: STOPPED: Restart Windows first, so that it uses NEW.sys. Or take that update back with -Undo. Nothing was changed.
+2: third\update.ps1: STOPPED: Restart Windows first, so that it uses NEW.sys. Or take that update back with -Undo. Nothing was changed.
+3: runs the new driver from NEW.sys, the way back is OLD.sys
+3: 1 of 1 files are whole
+3: new\update.ps1: This driver is already installed.
+3: hibernates
+3: woke up
+3: runs the new driver from NEW.sys, the way back is OLD.sys
+3: 2 of 2 files are whole
+3: new\update.ps1 -Undo: Done. Windows uses OLD.sys again after a restart.
+3: new\update.ps1: Done. Old driver: OLD.sys. New driver: NEW.sys. Restart Windows now.
+3: new\update.ps1 -Undo: Done. Windows uses OLD.sys again after a restart.
+4: runs the old driver from OLD.sys, the way back is none
+4: 3 of 3 files are whole
+4: new\update.ps1: Done. Old driver: OLD.sys. New driver: NEW.sys. Restart Windows now.
+4: new\update.ps1 -Undo: Done. Windows uses OLD.sys again after a restart.
+5: runs the old driver from OLD.sys, the way back is none
+5: 4 of 4 files are whole
+5: new\update.ps1: Done. Old driver: OLD.sys. New driver: NEW.sys. Restart Windows now.
+6: runs the new driver from NEW.sys, the way back is OLD.sys
+6: 4 of 4 files are whole
+7: runs the old driver from NEW.sys, the way back is OLD.sys
+7: 5 of 5 files are whole
+7: new\update.ps1: STOPPED: Linux put the old driver back under the new name. Run this script with -Undo first. Nothing was changed.
+7: new\update.ps1 -Undo: Done. Windows uses OLD.sys again after a restart.
+7: new\update.ps1: STOPPED: Restart Windows first: it may still use the file NEW.sys. Nothing was changed.
+8: runs the old driver from OLD.sys, the way back is none
+8: 5 of 5 files are whole
+8: new\update.ps1: Done. Old driver: OLD.sys. New driver: NEW.sys. Restart Windows now.
+9: runs the new driver from NEW.sys, the way back is OLD.sys
+9: 6 of 6 files are whole
+10: runs the new driver from NEW.sys, the way back is OLD.sys
+10: 6 of 6 files are whole
+10: new\update.ps1 -Undo: Done. Windows uses OLD.sys again after a restart.
+11: runs the old driver from OLD.sys, the way back is none
+11: 7 of 7 files are whole
