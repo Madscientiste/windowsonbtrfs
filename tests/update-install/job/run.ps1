@@ -57,7 +57,13 @@ function Second {
     $held = [IO.File]::Open('C:\Windows\wob-snapshots.lock', 'OpenOrCreate', 'Read', 'None')
     Refused 'an update without its snapshot' '0.2.0' 'the snapshot failed, so nothing changed'
     $held.Close()
-    fsutil file createnew C:\lab\full.bin ((Get-PSDrive C).Free - 4GB) | Out-Null
+    # A file that only has a size takes no room on btrfs. This one asks for the room itself.
+    Add-Type -Name File -Namespace Room -MemberDefinition '[DllImport("kernel32.dll")] public static extern bool SetFileInformationByHandle(Microsoft.Win32.SafeHandles.SafeFileHandle file, int kind, ref long size, int length);'
+    $room = [long]((Get-PSDrive C).Free - 4GB)
+    $full = [IO.File]::Create('C:\lab\full.bin')
+    [Room.File]::SetFileInformationByHandle($full.SafeFileHandle, 5, [ref]$room, 8) | Out-Null
+    $full.Close()
+    Write-VolumeCache C
     Refused 'an update on a full disk' '0.2.0' 'GB free'
     Remove-Item C:\lab\full.bin
 
