@@ -276,6 +276,12 @@ A run before a release still gives each test its own Windows.
 - **`go-back/test.sh VM`:** starts a snapshot with `wob-snapshot start`, without a hand on the boot menu. Windows must be
   normal again after it, also when the snapshot can't start. A damaged choice, a deleted snapshot, a cancelled restart
   and a hibernated Windows must all lead to the normal Windows. A normal user can't make a choice. About 10 minutes.
+- **`first-release/test.sh VM`:** tries a whole release as one user has it. The real files of a release, a throwaway key,
+  the setup file, the button, a restart, a snapshot, a hibernation, and the way back. Run it on a VM with the driver and
+  the boot loader that people have now, because an update leaves the boot loader as it is.
+- **`update/test.sh VM`:** looks for new versions on a small server in the VM. Only one with a right signature counts.
+- **`update-install/test.sh VM`:** installs one, refuses wrong ones, and goes back from a driver that can't start.
+- **`update-cut/test.sh VM`:** cuts the power at many moments of an update. Windows must start after each one.
 - **`snapshot-attack/test.sh VM`:** a normal user plants links and own subvolumes in the folder of the snapshots. The
   snapshot program, which has all rights, must change nothing outside a snapshot.
 - **`boot-manager-update/test.sh VM`:** Windows writes a new boot manager on the boot partition, as it does for

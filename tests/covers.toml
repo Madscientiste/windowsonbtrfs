@@ -55,11 +55,12 @@ files = [
 "Cargo.toml" = ["resize", "resize-cut", "unit"]
 "apps/installer/" = ["install", "install-laptop", "unit"]
 "apps/logs/" = ["unit"]
-"apps/manager/" = ["manager"]
+"apps/manager/" = ["first-release", "manager", "update-install"]
 "apps/recovery/" = [
     "go-back", "manager", "snapshot", "snapshot-after-cut", "snapshot-asleep", "snapshot-attack", "snapshot-manager", "unit",
 ]
-"apps/setup/" = ["install", "manager"]
+"apps/setup/" = ["first-release", "install", "manager"]
+"apps/updater/" = ["first-release", "unit", "update", "update-cut", "update-install"]
 "apps/resize/" = ["resize", "resize-cut", "unit"]
 "apps/wob/" = ["lab-builds", "lab-trouble", "same-name", "unit"]
 "crates/disk/" = ["resize", "resize-cut", "unit"]
@@ -200,8 +201,9 @@ files = [
 "tests/resize-cut/" = ["resize"]
 "tests/resize/" = ["resize-cut"]
 "tests/safe-write-cut/" = ["hard-cut"]
-"tests/snapshot-attack/" = ["snapshot-manager"]
-"tests/snapshot-manager/" = ["manager"]
+"tests/snapshot-attack/" = ["first-release", "manager", "snapshot-manager", "update", "update-cut", "update-install"]
+"tests/snapshot-manager/" = ["first-release", "manager", "update-install"]
+"tests/update/" = ["first-release", "update-cut", "update-install"]
 "tests/snapshot/keys.py" = [
     "backup-start", "boot-log", "boot-log-disk", "secure-boot", "snapshot-after-cut", "snapshot-asleep",
     "snapshot-manager",
@@ -219,6 +221,7 @@ files = [
 ]
 "tools/lab/secure-boot.sh" = ["secure-boot"]
 "tools/lab/sign-efi.sh" = ["boot-log", "boot-log-disk", "install", "loader-fault", "secure-boot"]
+"tools/release-files.sh" = ["first-release"]
 "tools/release.sh" = ["release"]
 "tools/share-drive.ps1" = ["shared-drive", "shared-drive-sleep"]
 "tools/cargo.sh" = ["unit", "wob-command"]

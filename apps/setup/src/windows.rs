@@ -33,7 +33,8 @@ pub const ENTRY: &str =
     r"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\WindowsOnBtrfsManager";
 const TITLE: PCWSTR = w!("WoB Manager");
 
-/// Windows reads this before it starts the program: take the libraries that it names from System32. The two numbers are the size and DependentLoadFlags of IMAGE_LOAD_CONFIG_DIRECTORY64.
+/// Windows reads this before it starts the program: take the libraries that it names from System32. The two numbers are the
+/// size and DependentLoadFlags of IMAGE_LOAD_CONFIG_DIRECTORY64.
 #[unsafe(no_mangle)]
 #[used]
 static _load_config_used: [u64; 40] = {
