@@ -9,8 +9,8 @@ A security problem is a bug that lets someone get around a protection. For examp
 **Don't open a public issue for it.** Open [the security page](../../security) of this repository and choose "Report a
 vulnerability". Only the maintainer sees your report. Say what someone can do, which commit you use, and how to repeat it.
 
-I work on this alone, in my free time. I read each report, but I can't promise a date for the fix. Only the last commit
-of `main` gets fixes.
+I work on this alone, in my free time. I read each report, but I can't promise a date for the fix. Only the newest
+version gets fixes.
 
 **Any other bug is a normal one, so [open an issue](../../issues/new/choose):** a crash, a lost file, or a Windows that
 doesn't start. When you are not sure which kind it is, report it in private.

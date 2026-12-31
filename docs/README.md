@@ -66,6 +66,7 @@ tools/           helpers used only while building
   lab/             test VMs
   converter/       NTFS to btrfs, for tests
   check/           checks the code before a commit
+  release.sh       makes a release, only for the maintainer
 tests/           one folder per test
 docs/            only what covers several parts
   features/        features that a person switches on
