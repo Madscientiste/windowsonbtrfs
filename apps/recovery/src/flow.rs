@@ -149,8 +149,11 @@ pub fn start(which: &str, wait: u64, reporter: &Reporter) -> Result<()> {
         restart::loader().is_some_and(|l| l.can_start_once),
         "the boot loader is too old for this. Restart, and choose the snapshot in the boot menu"
     );
+    let id = Node::open(Path::new(windows::DRIVE), 0)
+        .and_then(|drive| drive.disk())
+        .context("ask the driver which disk C: is")?;
     reporter.say(&Event::Restarting);
-    restart::start(snapshot.id, Duration::from_secs(wait))
+    restart::start(&id, snapshot.id, Duration::from_secs(wait))
 }
 
 /// Windows can end `start` during a restart that the user then cancels. Its choice must not wait for a later restart, so

@@ -6,7 +6,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use anyhow::{Context, Result, bail, ensure};
+use anyhow::{Result, bail, ensure};
 use windows_sys::Win32::{
     Foundation::{ERROR_ENVVAR_NOT_FOUND, GetLastError},
     System::{
@@ -99,13 +99,9 @@ pub fn waits_for_restart() -> bool {
 
 /// Leaves the choice, and asks for a normal restart. Programs with unsaved work can stop it, and so can the user. This
 /// only comes back when the PC did not restart in time.
-pub fn start(snapshot: u64, limit: Duration) -> Result<()> {
+pub fn start(disk: &[u8; 16], snapshot: u64, limit: Duration) -> Result<()> {
     enable_privilege("SeShutdownPrivilege", "get the right to restart the PC")?;
-    let disk = variable("WindowsOnBtrfsVolume")?
-        .filter(|note| note.len() == 24)
-        .and_then(|note| note[..16].try_into().ok())
-        .context("the boot loader did not say which disk it started from")?;
-    let choice = once::choice(&disk, snapshot);
+    let choice = once::choice(disk, snapshot);
     if !set_choice(&choice) || variable(CHOICE)?.as_deref() != Some(&choice[..]) {
         forget()?;
         bail!("the firmware did not keep the choice for the next start");
