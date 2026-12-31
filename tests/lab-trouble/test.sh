@@ -104,6 +104,7 @@ expect 1 "the lab itself failed" check-disk.sh "$TMP/no-disk"
 
 RUN_DIR="$TMP/run" expect 1 "the lab itself failed" vm.sh run base "$TMP/job"
 # A VM that something killed after its restart: the first start of the job had already written "exit-ok".
+# shellcheck disable=SC2016  # the stand-in for QEMU reads this code later
 job_ends() { # job_ends FILE...: these are on the job's disk when the VM stops
     printf 'eval "img=$(printf "%%s\\n" "$@" | sed -n "s/^if=none,id=job.*file=//p")"; '
     printf 'mmd -i "$img@@1M" ::/out; '
@@ -112,6 +113,7 @@ job_ends() { # job_ends FILE...: these are on the job's disk when the VM stops
 qemu-img create -q -f qcow2 "$LAB/vms/base/disk.qcow2" 1M
 mkdir -p "$LAB/vms/base/tpm" && touch "$LAB/vms/base/vars.fd"
 FAKE_QEMU="$(job_ends out/status.txt)" RUN_DIR="$TMP/killed" expect 1 "the job never finished" vm.sh run base "$TMP/job"
+FAKE_QEMU="$(job_ends job/done)" RUN_DIR="$TMP/no-status" expect 1 "the job never finished" vm.sh run base "$TMP/job"
 FAKE_QEMU="$(job_ends out/status.txt)" RUN_DIR="$TMP/asleep" ASLEEP=1 expect 0 "" vm.sh run base "$TMP/job"
 FAKE_QEMU="$(job_ends out/status.txt job/done)" RUN_DIR="$TMP/whole" expect 0 "" vm.sh run base "$TMP/job"
 touch "$TMP/run/writes.raw" # but no disk

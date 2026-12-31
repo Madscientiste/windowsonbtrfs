@@ -209,7 +209,10 @@ impl Told<'_> {
         vm: &Path,
         silence: Duration,
     ) -> Result<Option<String>> {
-        let mut port = Port::new(vm.join("serial.log"));
+        let mut port = Port {
+            path: vm.join("serial.log"),
+            ..Default::default()
+        };
         let mut frozen = None;
         let (ok, lines) = thread::scope(|scope| {
             let script = scope.spawn(|| {
@@ -257,6 +260,7 @@ impl Told<'_> {
 }
 
 /// What QEMU wrote from the serial port. The file does not exist at first.
+#[derive(Default)]
 struct Port {
     path: PathBuf,
     at: u64,
@@ -264,14 +268,6 @@ struct Port {
 }
 
 impl Port {
-    fn new(path: PathBuf) -> Self {
-        Self {
-            path,
-            at: 0,
-            rest: Vec::new(),
-        }
-    }
-
     /// The new whole lines, and also half a line at the end of everything.
     fn lines(&mut self, end: bool) -> Result<Vec<String>> {
         if let Ok(mut file) = File::open(&self.path) {

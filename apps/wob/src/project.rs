@@ -192,7 +192,8 @@ fn file_name(path: &Path) -> String {
         .into_owned()
 }
 
-fn git(args: &[&str]) -> Result<String> {
+/// In the folder where `wob` was started. `Project::root` can be a copy without Git.
+pub fn git(args: &[&str]) -> Result<String> {
     let output = Command::new("git")
         .args(args)
         .output()
@@ -230,6 +231,13 @@ mod tests {
         for test in project.tests().unwrap() {
             test.known(&project.root).unwrap();
         }
+    }
+
+    #[test]
+    fn hard_cut_checks_three_cuts_at_once() {
+        let tests = Project::find().unwrap().tests().unwrap();
+        let test = tests.iter().find(|test| test.name == "hard-cut").unwrap();
+        assert_eq!(test.about.vms, 3);
     }
 
     #[test]

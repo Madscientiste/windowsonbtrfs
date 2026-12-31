@@ -1,13 +1,13 @@
 # Logs from the lab
 
-A real Windows 11 and our real boot loader wrote these files in lab VMs on 30 December 2026. No file comes from a real
+A real Windows 11 and my real boot loader wrote these files in lab VMs on 30 December 2026. No file comes from a real
 computer. The names of the computer in them are `LAB-VM` and two random names that Windows Setup made.
 
 | File | What happened |
 | --- | --- |
 | `crash-ntfs.evtx` | A blue screen on NTFS, then a good start |
 | `crash-btrfs.evtx` | The same blue screen on btrfs, with a slow disk and a missing driver before it, then a good start |
-| `boot.log` | The log of our boot loader (commit 883226e) for the four starts below. Only its first 10 KB, because the rest is empty |
+| `boot.log` | The log of my boot loader (commit 883226e) for the four starts below. Only its first 10 KB, because the rest is empty |
 | `refused-wake.evtx` | The events of the same four starts |
 
 **The four starts:**
