@@ -26,6 +26,10 @@ fetch https://github.com/microsoft/Selawik/releases/download/1.01/Selawik_Releas
     3f62c51e05e3b5a1e6241cf92a371f0be2ea1183aa87b30718bbd40832a8d423 "$CACHE/selawik-1.01.zip"
 python3 -I -m zipfile -e "$CACHE/selawik-1.01.zip" "$CACHE/selawik"
 
+# The boot log shows this. A "+" marks a build of files that no commit has.
+version="$(git -C "$ROOT" log -1 --format='%h %cs' 2>/dev/null)" || version=unknown
+git -C "$ROOT" diff --quiet HEAD -- system/bootloader 2>/dev/null || version="${version/ /+ }"
+
 mkdir -p "$WORK" "$OUT"
 "$HERE/src/signatures/keys/embed.py" "$HERE"/src/signatures/keys/*.pem "$DRIVER_CERT" >"$WORK/sigkeys.cpp"
 x86_64-w64-mingw32-gcc -O2 -ffreestanding -fno-builtin -Wall -c "$HERE/src/compat.c" -o "$WORK/compat.o"
@@ -35,6 +39,7 @@ x86_64-w64-mingw32-gcc -O2 -ffreestanding -fno-builtin -Wall -c "$HERE/src/compa
         -DCMAKE_POLICY_VERSION_MINIMUM=3.5 -DMBEDTLS_DIR="$MBEDTLS" -DGNU_EFI_DIR="$CACHE/gnu-efi-4.0.4" \
         -DFREETYPE_DIR="$CACHE/freetype-2.13.0" -DHARFBUZZ_DIR="$CACHE/harfbuzz-6.0.0" -DFONT_DIR="$CACHE/selawik" \
         -DCMAKE_EXE_LINKER_FLAGS_RELEASE=-nostdlib \
+        "-DLOADER_VERSION=$version" \
         "-DCMAKE_CXX_FLAGS=${DEFINE:+-D$DEFINE}" \
         -DCMAKE_CXX_STANDARD_LIBRARIES="$WORK/compat.o -lgcc" &&
         ninja -j6 -C "$WORK" quibble btrfs
