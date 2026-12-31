@@ -13,8 +13,9 @@ function Tool { @(& "$folder\wob-snapshot.exe" --json @args)[-1] | ConvertFrom-J
 function Labels { @((Tool list).snapshots | ForEach-Object label) }
 
 # The controls whose name is like this, that can be used now.
+# The window is asked for each time: a view of it from its first moments stays empty.
 function Find($name) {
-    $all = $window.FindAll($children, [Windows.Automation.Condition]::TrueCondition)
+    $all = $ui::FromHandle($program.MainWindowHandle).FindAll($children, [Windows.Automation.Condition]::TrueCondition)
     @($all | Where-Object { $_.Current.Name -like $name -and $_.Current.IsEnabled })
 }
 function Wait-For($name, $seconds = 30) {
@@ -24,6 +25,7 @@ function Wait-For($name, $seconds = 30) {
         Start-Sleep -Milliseconds 250
     }
     Shot 'missing'
+    Say "shown: $((Find '?*' | ForEach-Object { $_.Current.Name }) -join ' | ')"
     throw "the window never showed $name"
 }
 function Click($name) {
@@ -35,7 +37,8 @@ function Click($name) {
 function Press($keys) { [Windows.Forms.SendKeys]::SendWait($keys); Start-Sleep -Milliseconds 700 }
 function Focus { $ui::FocusedElement.Current.Name }
 function Shot($name) {
-    $b = New-Object Drawing.Bitmap 1600, 1200
+    $size = [Windows.Forms.SystemInformation]::PrimaryMonitorSize
+    $b = New-Object Drawing.Bitmap $size.Width, $size.Height
     [Drawing.Graphics]::FromImage($b).CopyFromScreen(0, 0, 0, 0, $b.Size)
     $b.Save("$Out\$name.png")
 }
@@ -47,7 +50,6 @@ function Open-Window {
         $program.Refresh()
         if ($program.MainWindowHandle -ne 0) { break }
     }
-    $script:window = $ui::FromHandle($program.MainWindowHandle)
     # Keys go to the window in front.
     (New-Object -ComObject WScript.Shell).AppActivate($program.Id) | Out-Null
     Wait-For '* free on C:' | Out-Null
@@ -84,7 +86,7 @@ try {
         Press '{ENTER}'
         Wait-For 'Deleting the snapshot... *files are gone*' 60 | Out-Null
         Shot 'deleting'
-        $slowest = 0
+        $slowest = 0.0
         while (!(Find 'Snapshot deleted') -and !$program.HasExited) {
             # Windows waits up to 5 seconds for the answer.
             $time = Measure-Command { $program.Refresh(); $program.Responding }
