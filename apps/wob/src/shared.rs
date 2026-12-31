@@ -22,7 +22,7 @@ use crate::{
 };
 
 /// No test is silent for this long, on top of the seconds that it asks for.
-const SILENCE: Duration = Duration::from_secs(600);
+const SILENCE: u64 = 600;
 
 pub struct Shared<'a> {
     /// What the user sees, such as "test same-name".
@@ -81,8 +81,13 @@ impl Shared<'_> {
         let trouble = trouble?;
         told.host("end")?;
 
-        let answers = names.into_iter().map(|name| told.timeline.answer(name));
+        let answers = names.iter().map(|name| told.timeline.answer(name));
         let answers = blame(answers.collect(), trouble);
+        for (name, answer) in names.iter().zip(&answers) {
+            if let Answer::Failed(why) | Answer::Unclear(why) = answer {
+                told.host(format!("{name}: {why}"))?;
+            }
+        }
         ui.emit(&Event::Finished {
             task: &self.task,
             ok: answers.iter().all(|answer| *answer == Answer::Passed),
@@ -119,7 +124,9 @@ impl Shared<'_> {
             vec!["run".into(), self.vm.clone(), text(run.join("job"))],
         );
         windows.env.push(("RUN_DIR", text(vm.clone())));
-        if let Some(trouble) = told.follow(project, &windows, &vm, self.silence())? {
+        let trouble = told.follow(project, &windows, &vm, self.silence())?;
+        let again = || "FAIL Windows started again".to_owned();
+        if let Some(trouble) = trouble.or(told.timeline.restarted.then(again)) {
             return Ok(Some(Trouble::Windows(trouble)));
         }
         let of_btrfs = format!("vms/{}/freeldr.ini", self.vm);
@@ -152,26 +159,27 @@ impl Shared<'_> {
             .iter()
             .filter_map(|test| test.about.seconds)
             .max();
-        SILENCE + Duration::from_secs(self.seconds.or(longest).unwrap_or(0))
+        let silence = env::var("WOB_SILENCE")
+            .ok()
+            .and_then(|text| text.parse().ok());
+        let silence: u64 = silence.unwrap_or(SILENCE);
+        Duration::from_secs(silence + self.seconds.or(longest).unwrap_or(0))
     }
 }
 
-/// A test that passed may still have done what went wrong for all of them.
+/// Trouble of all the tests always leaves a failure behind, and what is unclear never becomes a pass.
 fn blame(mut answers: Vec<Answer>, trouble: Option<Trouble>) -> Vec<Answer> {
-    let Some(trouble) = trouble else {
-        return answers;
-    };
     let failed = |answer: &Answer| matches!(answer, Answer::Failed(_));
-    let blamed = match trouble {
-        Trouble::Windows(_) if answers.iter().any(failed) => {
-            Answer::Unclear("another test stopped Windows".into())
-        }
-        // Nobody knows which test did it.
-        Trouble::Windows(why) | Trouble::Disk(why) => Answer::Failed(why),
-    };
-    let passed = |answer: &&mut Answer| **answer == Answer::Passed;
-    for answer in answers.iter_mut().filter(passed) {
-        *answer = blamed.clone();
+    let any_failed = answers.iter().any(failed);
+    for answer in answers.iter_mut().filter(|answer| !failed(answer)) {
+        *answer = match (&trouble, &answer) {
+            (Some(Trouble::Disk(why)), _) => Answer::Failed(why.clone()),
+            (Some(Trouble::Windows(why)), _) if !any_failed => Answer::Failed(why.clone()),
+            // The one that failed stopped Windows, so this one has no result yet.
+            (Some(Trouble::Windows(_)), Answer::Passed) => Answer::DidNotRun,
+            (None, Answer::DidNotRun) => Answer::Unclear("unclear: it said nothing".into()),
+            _ => continue,
+        };
     }
     answers
 }
@@ -223,7 +231,7 @@ impl Told<'_> {
             let mut heard = self.timeline.elapsed();
             loop {
                 let done = script.is_finished();
-                for line in port.lines(done)? {
+                for line in port.lines()? {
                     heard = self.timeline.elapsed();
                     if let Some(moment) = self.timeline.serial(&line)? {
                         let line = moment.line();
@@ -268,14 +276,11 @@ struct Port {
 }
 
 impl Port {
-    /// The new whole lines, and also half a line at the end of everything.
-    fn lines(&mut self, end: bool) -> Result<Vec<String>> {
+    /// The new whole lines.
+    fn lines(&mut self) -> Result<Vec<String>> {
         if let Ok(mut file) = File::open(&self.path) {
             file.seek(SeekFrom::Start(self.at))?;
             self.at += file.read_to_end(&mut self.rest)? as u64;
-        }
-        if end && !self.rest.is_empty() {
-            self.rest.push(b'\n');
         }
         let whole = self.rest.iter().rposition(|byte| *byte == b'\n');
         let lines = self.rest.drain(..whole.map_or(0, |last| last + 1));

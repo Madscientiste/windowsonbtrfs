@@ -8,17 +8,16 @@ $script:failed = 0
 function Tell($what, $text) { [Console]::Out.WriteLine("$what " + ("$text" -replace '\s+', ' ').Trim()) }
 function Pass($text) { $script:passed++; Tell PASS $text }
 function Fail($text) { $script:failed++; Tell FAIL $text }
-# Windows said that this is safe on the disk.
-function Safe($text) { Tell SAFE $text }
 function Note($text) { Tell NOTE $text }
-# Passes when the block throws nothing.
 function Must($text, [scriptblock]$block) {
     try { & $block | Out-Null } catch { Fail "$text  $_"; return }
     Pass $text
 }
-# A part can also return its lines, such as those of a C# program.
-function Read-Line($line) {
-    if ($line -cmatch '^(PASS|FAIL)\W*(.*)') { & $Matches[1] $Matches[2] } else { Note $line }
+# A part can also return its lines, such as those of a C# program. One text can hold several.
+function Read-Line($text) {
+    foreach ($line in "$text" -split '\r?\n' -match '\S') {
+        if ($line -cmatch '^\s*(PASS|FAIL)\W*(.*)') { & $Matches[1] $Matches[2] } else { Note $line }
+    }
 }
 # An error inside C# comes wrapped in another one.
 try { . "$PSScriptRoot\$Name\test.ps1"; & $Part | ForEach-Object { Read-Line $_ } }

@@ -20,7 +20,7 @@ function Start-Part($name, $part, $seconds) {
     Say $name "START $part"
     $program = [Diagnostics.Process]::Start($info)
     while ($null -ne ($line = $program.StandardOutput.ReadLine())) {
-        if ($line -cmatch '^(PASS|FAIL|SAFE|NOTE|END) ') { Say $name $line } elseif ($line.Trim()) { Say $name "NOTE $line" }
+        if ($line -cmatch '^\s*(FAIL|(PASS|NOTE|END)\b)') { Say $name $line.Trim() } elseif ($line.Trim()) { Say $name "NOTE $line" }
     }
 }
 
@@ -30,14 +30,16 @@ $names = $plan | ForEach-Object { $_[0] }
 $before = Get-State $names
 foreach ($test in $plan) {
     $name = $test[0]
-    $text = Get-Content -Raw "$job\$name\test.ps1"
+    $code = [Management.Automation.Language.Parser]::ParseInput((Get-Content -Raw "$job\$name\test.ps1"), [ref]$null, [ref]$null)
+    $functions = $code.FindAll({ $args[0] -is [Management.Automation.Language.FunctionDefinitionAst] }, $true).Name
     foreach ($part in 'Change', 'Check', 'Clean') {
-        if ($text -match "(?m)^function $part\b") { Start-Part $name $part $test[1] }
+        if ($functions -contains $part) { Start-Part $name $part $test[1] }
     }
     $after = Get-State $names
-    Compare-State $before $after | ForEach-Object { Say $name "FAIL left behind: $_" }
+    $left = @(Compare-State $before $after)
+    $left | ForEach-Object { Say $name "FAIL left behind: $_" }
     $before = $after
-    Say $name 'DONE'
+    Say $name "DONE $($left.Count)"
 }
 Say '-' 'DONE'
 $port.Close()
