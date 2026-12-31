@@ -82,7 +82,11 @@ pub fn take(label: Option<String>, name: Option<String>, reporter: &Reporter) ->
     let label = rules::check_label(&label).map_err(|e| anyhow!(e))?;
     let name = name.unwrap_or_else(|| format!("{} {label}", windows::now()).trim_end().to_owned());
     let _turn = wait_for_turn(A_MINUTE)?;
-    take_named(name, false, reporter)
+    take_named(name, false, reporter)?;
+    if let Ok(disk) = Disk::read() {
+        clean_old(&disk.snapshots);
+    }
+    Ok(())
 }
 
 fn take_named(name: String, daily: bool, reporter: &Reporter) -> Result<()> {
@@ -90,25 +94,46 @@ fn take_named(name: String, daily: bool, reporter: &Reporter) -> Result<()> {
     let id = Node::open(&path, 0)?
         .snapshot()
         .context("the driver said yes, but took no snapshot")?;
-    remove_page_file(&path).context("make the snapshot read-only again")?;
+    remove_big_files(&path, id).context("make the snapshot read-only again")?;
     let path = windows::show(&path);
     reporter.say(&Event::Taken { id, name, path });
     Ok(())
 }
 
-/// Its copy is worth nothing. While a snapshot shares the page file, the driver allows no crash dump there, so the next
-/// start would have none until Windows makes a new page file.
-fn remove_page_file(snapshot: &Path) -> Result<()> {
-    let writable = Node::open(snapshot, FILE_WRITE_ATTRIBUTES)
-        .and_then(|top| top.set_read_only(false).map(|()| top));
-    // A snapshot with a page file is still good, so only one that stays writable is an error.
-    let Ok(top) = writable else {
+/// Windows makes them again at each start. Their copies are worth nothing, and take many GB. While a snapshot shares the
+/// page file, the driver also allows no crash dump there.
+const MADE_AGAIN: [&str; 3] = ["pagefile.sys", "hiberfil.sys", "swapfile.sys"];
+
+fn remove_big_files(snapshot: &Path, id: u64) -> Result<()> {
+    let open = |access| {
+        Node::open(snapshot, access)
+            .ok()
+            .filter(|top| top.snapshot() == Some(id))
+    };
+    let has = |top: &Node, name| matches!(top.find(&[name], 0), Ok(Some(_)));
+    // A snapshot with these files is still good, so only one that stays writable is an error.
+    let Some(top) = open(FILE_WRITE_ATTRIBUTES) else {
         return Ok(());
     };
-    let _ = Node::open(snapshot, 0)
-        .and_then(|top| top.find(&["pagefile.sys"], DELETE | FILE_WRITE_ATTRIBUTES))
-        .and_then(|file| file.map_or(Ok(()), |file| file.delete()));
+    let there = MADE_AGAIN.iter().any(|name| has(&top, name));
+    if !top.is_read_only() || !there || top.set_read_only(false).is_err() {
+        return Ok(());
+    }
+    if let Some(writable) = open(0) {
+        for name in MADE_AGAIN {
+            if let Ok(Some(file)) = writable.find(&[name], DELETE | FILE_WRITE_ATTRIBUTES) {
+                let _ = file.delete();
+            }
+        }
+    }
     Ok(top.set_read_only(true)?)
+}
+
+/// For the snapshots from before this program left these files out. The new snapshot is good, so nothing here is an error.
+fn clean_old(snapshots: &[Snapshot]) {
+    for old in snapshots.iter().filter(|s| rules::is_our_own(s)) {
+        let _ = remove_big_files(&old.path, old.id);
+    }
 }
 
 pub fn delete(which: &str, reporter: &Reporter) -> Result<()> {
@@ -215,6 +240,7 @@ pub fn daily(reporter: &Reporter) -> Result<()> {
     // It also repairs who can change this folder.
     Place::find()?.open_folder(true)?;
     let disk = Disk::read()?;
+    clean_old(&disk.snapshots);
     let mut failed = vec![];
     for old in rules::too_old(&disk.snapshots, keep) {
         if let Err(error) = remove(old, reporter) {

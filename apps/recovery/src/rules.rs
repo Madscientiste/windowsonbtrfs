@@ -219,6 +219,11 @@ pub fn daily(all: &[Snapshot], runs_normal: bool, now: Stamp, free: u64) -> Dail
     }
 }
 
+/// This program took it, and nobody made it writable. One that Linux made has no such name.
+pub fn is_our_own(s: &Snapshot) -> bool {
+    matches!(s.kind, Kind::Daily | Kind::ByHand) && s.ours && s.taken.is_some() && !s.running
+}
+
 /// A number that is wrong or old must never cost many snapshots in one night.
 pub const AT_ONCE: usize = 2;
 
