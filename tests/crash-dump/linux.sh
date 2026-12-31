@@ -10,6 +10,12 @@ take)
     sync
     echo "SUM $(sum "$STEP")"
     ;;
+double)
+    # Now btrfs keeps two copies of the start of the page file. A dump would only change one of them.
+    block=$(btrfs inspect-internal map-swapfile -r /mnt/pagefile.sys) || exit 1
+    start=$((block * 4096))
+    btrfs balance start -dconvert=dup,devid=1,drange=$start..$((start + 1)) /mnt || exit 1
+    ;;
 snapshot) btrfs subvolume snapshot /mnt /mnt/linux-snapshot || exit 1 ;;
 sum) echo "SUM $(sum "$STEP")" ;;
 esac

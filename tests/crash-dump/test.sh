@@ -7,6 +7,7 @@
 #     stay whole, also after the next dump.
 #   - after Linux made a snapshot, which shares the page file. Windows must then write no dump, until it has
 #     a new page file.
+#   - after Linux made btrfs keep two copies of the page file. Windows must then write no dump.
 # Usage: tests/crash-dump/test.sh VM [wake | taken]
 #   wake and taken want a driver from DEFINE=CRASH_ON_WAKE system/driver/build.sh. Windows then crashes right after
 #   waking up, before our driver has looked at the disk. With wake, nothing changed and the dump must be good. With
@@ -17,7 +18,7 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 . "$HERE/../../tools/lab/env.sh"
 VM="${1:?usage: test.sh VM [wake | taken]}"
 case "${2:-}" in
-"") plan=(crash crash sleep sleep work crash sleep-take crash sleep-snapshot crash page-file-off page-file-on crash) ;;
+"") plan=(crash crash sleep sleep work crash sleep-take crash sleep-snapshot crash page-file-off page-file-on crash sleep-double crash) ;;
 wake) plan=(sleep-crash) ;;
 taken) plan=(sleep-take crash) ;;
 *) die "usage: test.sh VM [wake | taken]" ;;
@@ -51,6 +52,7 @@ for step in "${!plan[@]}"; do
     case "${plan[step]}" in
     sleep-take) linux take "$step" && taken+=("$step") ;;
     sleep-snapshot) linux snapshot "$step" ;;
+    sleep-double) linux double "$step" ;;
     esac
     cp "$RUN/vm/serial.log" "$RUN/serial-before-$step.txt"
     "$ROOT/tools/lab/vm.sh" again "$RUN/vm" >>"$RUN/vm.log" 2>&1 || die "Windows did not stop after step $step, see $RUN/vm.log"
@@ -64,16 +66,16 @@ good_dump() {
     [ "$(head -c 8 "$dump")" = PAGEDU64 ] && [ "$(od -An -tx4 -j56 -N4 "$dump" | tr -d ' ')" = "$2" ] || die "FAIL: the dump of step $1 is damaged"
     grep -q "^$1 .* refused 0$" "$RUN/log.txt" || die "FAIL: Windows could not get ready for the next dump after step $1"
 }
-no_dump() { grep -q "^$1 no-dump refused [1-9]" "$RUN/log.txt" || die "FAIL: Windows wrote a dump to blocks that a snapshot shares"; }
-shared=
+no_dump() { grep -q "^$1 no-dump refused [1-9]" "$RUN/log.txt" || die "FAIL: Windows wrote a dump to a place that is not safe"; }
+unsafe=
 for step in "${!plan[@]}"; do
     case "${plan[step]}" in
-    crash) if [ -n "$shared" ]; then no_dump "$step"; else good_dump "$step" 000000ef; fi ;;
+    crash) if [ -n "$unsafe" ]; then no_dump "$step"; else good_dump "$step" 000000ef; fi ;;
     sleep) grep -q "^$step woken" "$RUN/log.txt" || die "FAIL: Windows did not go on after step $step" ;;
     sleep-crash) good_dump "$step" 000000e2 ;;
     sleep-*) grep -q "^$step fresh" "$RUN/log.txt" || die "FAIL: Windows woke up on a disk that changed in step $step" ;;
     esac
-    case "${plan[step]}" in sleep-snapshot) shared=1 ;; page-file-on) shared= ;; esac
+    case "${plan[step]}" in sleep-snapshot | sleep-double) unsafe=1 ;; page-file-on) unsafe= ;; esac
 done
 for step in "${taken[@]}"; do
     linux sum "$step"
