@@ -36,6 +36,7 @@ configure_file(src/config.h.in config.h)
 
 add_executable(quibble src/start/apiset.cpp
     src/start/boot.cpp
+    src/start/bootlog.cpp
     src/start/debug.cpp
     src/start/fault.cpp
     src/start/funcoverride.cpp
@@ -47,6 +48,7 @@ add_executable(quibble src/start/apiset.cpp
     src/misc.cpp
     src/start/peload.cpp
     src/start/reg.cpp
+    src/start/spare.cpp
     src/signatures/sigcheck.cpp
     ${CMAKE_BINARY_DIR}/sigkeys.cpp
     src/signatures/sigload.cpp
