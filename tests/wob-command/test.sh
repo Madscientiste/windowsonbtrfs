@@ -24,17 +24,24 @@ for tool in bash cat chattr chmod cp cut dirname find flock git id mkdir mv npro
 done
 cat >"$TMP/docker/docker" <<'SH'
 #!/usr/bin/env bash
-[ "$1" = run ] || exit 0
+case "$1 $2" in
+    "image inspect") [ -e "$LAB/image" ]; exit ;;
+    "build "*) cat >"$LAB/image"; exit ;;
+esac
+for part in "--user $(id -u):$(id -g)" "CARGO_TARGET_DIR=$PWD/target/docker"; do
+    [[ " $* " == *" $part "* ]] || { echo "Docker did not get $part" >&2; exit 1; }
+done
 echo built >>"$LAB/builds"
 sleep 0.3
 out="target/docker/x86_64-unknown-linux-gnu/debug"
 mkdir -p "$out"
-{ echo '#!/bin/sh'; echo "echo \${0##*/} $(cat "$SOURCE") in \$PWD: \"\$@\""; } >"$out/wob"
+{ echo '#!/bin/sh'; echo "echo \${0##*/} $(cat "$SOURCE") in \$PWD\$(printf ' [%s]' \"\$@\")"; } >"$out/wob"
 chmod +x "$out/wob"
+[ "$(<"$SOURCE")" != broken ]
 SH
 cat >"$TMP/rust/cargo" <<'SH'
 #!/usr/bin/env bash
-echo "cargo $*"
+echo "cargo$(printf ' [%s]' "$@")"
 SH
 chmod +x "$TMP/docker/docker" "$TMP/rust/cargo"
 export SOURCE="$TMP/root/apps/wob/src/main.rs"
@@ -46,7 +53,7 @@ wob() { # wob WANTED PATH: starts it in another folder, and compares what it pri
 builds() { [ "$(wc -l <"$LAB/builds")" = "$1" ] || fail "$2"; }
 only_docker="$TMP/docker:$TMP/bin"
 
-first="wob one in $TMP/docker: test two words"
+first="wob one in $TMP/docker [test] [two words]"
 wob "$first" "$only_docker" &
 other=$!
 wob "$first" "$only_docker"
@@ -54,12 +61,20 @@ wait "$other" || fail "the second of two starts at once failed"
 wob "$first" "$only_docker"
 builds 1 "it built the same code again"
 echo two >"$SOURCE"
-wob "wob two in $TMP/docker: test two words" "$only_docker"
+wob "wob two in $TMP/docker [test] [two words]" "$only_docker"
 builds 2 "it did not build the new code"
 echo one >"$SOURCE"
 wob "$first" "$only_docker"
 builds 2 "it built an old version again"
-wob "cargo run --quiet --manifest-path $TMP/root/Cargo.toml --package wob -- test two words" "$TMP/rust:$only_docker"
+wob "cargo [run] [--quiet] [--manifest-path] [$TMP/root/Cargo.toml] [--package] [wob] [--] [test] [two words]" \
+    "$TMP/rust:$only_docker"
+said="$(PATH="$TMP/rust:$only_docker" "$TMP/root/tools/cargo.sh" test 'two words')"
+[ "$said" = "cargo [test] [two words]" ] || fail "tools/cargo.sh did not use the Rust of this computer: $said"
+grep -q "^$(sed -n 's/ AS rust$//p' "$TMP/root/tools/check/Dockerfile")$" "$LAB/image" || fail "it uses another Rust than the code checks"
+echo broken >"$SOURCE"
+for _ in 1 2; do
+    ! PATH="$only_docker" "$TMP/root/tools/wob" >"$TMP/log" 2>&1 || fail "it started a program that did not build"
+done
 echo three >"$SOURCE"
 ! PATH="$TMP/bin" "$TMP/root/tools/wob" >"$TMP/log" 2>&1 || fail "it worked without Rust and Docker"
 grep -q 'needs Docker .* or Rust' "$TMP/log" || fail "it did not say what is missing"
