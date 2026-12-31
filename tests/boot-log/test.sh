@@ -14,6 +14,7 @@ VM="${1:?usage: test.sh VM}"
 BASE="$LAB/vms/$VM"
 on_btrfs "$VM" || die "$VM does not start from btrfs"
 LOADER="$(loader_of "$VM")"
+[ -f "$LOADER/boot.log" ] || die "the boot loader in $LOADER has no boot log: build it, or set BUILD"
 RUN="${RUN_DIR:-$LAB/runs/$(date +%Y%m%d-%H%M%S)-$VM-boot-log}"
 name="bootlog-hang-$$"
 pid=
