@@ -16,7 +16,7 @@ void print_string(std::string_view) { lines++; }
 static void expect(bool good, const char* what) { failed += !good, printf("  %s: %s\n", good ? "ok" : "FAIL", what); }
 
 // A BIOS (type 0) whose version is its second text, a type without texts, and the end.
-static const std::string good_table("\x00\x06\0\0\x01\x02Maker\0N3XET42W\0\0\x20\x05\x01\0\x07\0\0\x7f\x04\x02\0\0\0", 35);
+static const std::string good_table("\x00\x06\0\0\x01\x02Maker\0Test1.23\0\0\x20\x05\x01\0\x07\0\0\x7f\x04\x02\0\0\0", 35);
 
 struct computer {
     std::string table = good_table;
@@ -64,7 +64,7 @@ static bool hands_over(const computer& c) {
     memcpy(xsdt.data(), "XSDT\x34", 5);
     memcpy(&xsdt[36], parts, 16);
     fix(xsdt, 9, 52);
-    memcpy(&fadt[0], "FACP\0\0\0\0\0\0LENOVO........\x30\x12", 26);
+    memcpy(&fadt[0], "FACP\0\0\0\0\0\0TESTER........\x30\x12", 26);
     if (c.acpi_broken >= 0)
         xsdt[c.acpi_broken] ^= 1;
     if (c.summed)
@@ -96,14 +96,14 @@ static std::u16string told(const UNICODE_STRING& s = block.SmbiosVersion) { retu
 
 int main() {
     bool all;
-    expect(hands_over({}) && !memcmp(&entry, &given, 0x18) && !lines && told() == u"N3XET42W", "version 3 arrives unchanged");
+    expect(hands_over({}) && !memcmp(&entry, &given, 0x18) && !lines && told() == u"Test1.23", "version 3 arrives unchanged");
     expect(hands_over({ .older = true }) && entry.MajorVersion == 3, "with both entries, version 3 counts");
     expect(hands_over({ .newer = false, .older = true }) && !memcmp(entry.Signature, "_SM3_", 5) && entry.Length == 0x18 &&
                entry.MajorVersion == 2 && entry.MinorVersion == 8 && entry.StructureTableAddress == place &&
                entry.StructureTableMaximumSize == good_table.size() && !byte_sum(&entry, 0x18),
            "version 2 arrives in the form of version 3");
     hands_over({});
-    expect(told(block.AcpiBiosVersion) == u"LENOVO - 1230" && told(block.EfiVersion) == u"EDK II - 1000A", "Windows gets the names of the firmware");
+    expect(told(block.AcpiBiosVersion) == u"TESTER - 1230" && told(block.EfiVersion) == u"EDK II - 1000A", "Windows gets the names of the firmware");
     all = hands_over({ .vendor = std::u16string(118, 'x') }) && told(block.EfiVersion).empty();
     for (const computer& c : { computer{ .summed = true, .acpi_broken = 0 }, { .acpi_broken = 40 }, { .acpi = 0 } })
         all = all && hands_over(c) && told(block.AcpiBiosVersion).empty();
