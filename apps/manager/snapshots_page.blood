@@ -19,6 +19,7 @@ struct SnapshotsPage {
     all: Vec<Snapshot> = []
     runs_normal: bool = true
     free: u64 = 0
+    size: u64 = 0
     paused: bool = false
     daily: bool = false
     keep: u64 = 7
@@ -65,12 +66,14 @@ fn SnapshotsPage.hear(mut p: SnapshotsPage, event: str, line: [u8]) -> Heard fai
     match event {
         "list" => {
             let all: Vec<Snapshot> = []
+            // An answer that breaks off halfway says nothing.
+            p.loaded = false
             p.runs_normal = said.bool_or("runs_normal", true)?
             p.free = said.u64_or("free", 0)?
+            p.size = said.u64_or("size", 0)?
             p.paused = said.bool_or("paused", false)?
             p.daily = said.bool_or("daily", false)?
             p.keep = said.u64_or("keep", 7)?
-            p.loaded = true
             let list = said.field("snapshots")?
             while list.next_elem()? is .Some(s) {
                 let kind: Kind = match s.str_or("kind", "")? {
@@ -86,6 +89,7 @@ fn SnapshotsPage.hear(mut p: SnapshotsPage, event: str, line: [u8]) -> Heard fai
                 })
             }
             p.all = move all
+            p.loaded = true
             .Nothing
         }
         "progress" => .Doing("Deleting the snapshot... ${thousands(said.u64_or("files", 0)?)} files are gone. You can keep using the PC.")

@@ -16,7 +16,7 @@ test "reads what wob-snapshot.exe says" {
     a.hear(std.bytes.of_str("{\"event\":\"list\",\"runs_normal\":false,\"free\":12300000000,\"daily\":true,\"keep\":5,\"snapshots\":[{\"id\":290,\"name\":\"2026-12-05 09.30 Before\",\"kind\":\"by_hand\",\"taken\":\"2026-12-05 09.30\",\"label\":\"Before\",\"running\":false,\"read_only\":true,\"ours\":true,\"locked\":null}]}").view_of())?
     assert !a.snapshots.runs_normal && a.snapshots.daily && a.snapshots.keep == 5 && a.snapshots.all.len() == 1
     assert a.snapshots.all[0].title() == "Before" && a.snapshots.all[0].can_go_back()
-    assert a.snapshots.all[0].locked == ""
+    assert a.snapshots.all[0].locked == "" && a.version == ""
     a.snapshots.all[0].ours = false
     assert !a.snapshots.all[0].can_go_back()
     assert size(a.snapshots.free) == "12 GB"
@@ -33,7 +33,7 @@ test "a day is said as people say it" {
 }
 
 test "an answer that nobody can read is told" {
-    let a = demo("list")
+    let a = demo("home")
     a.hear_or_say(std.bytes.of_str("Segmentation fault").view_of())
     assert a.note is .Some(_)
 }
@@ -54,7 +54,7 @@ test "a name that Windows refuses is refused at once" {
 }
 
 test "delete is in the menu, asks first, and Cancel has the focus" {
-    let a = demo("list")
+    let a = demo("snapshots")
     let w = ui.Scene.open<Msg>(1024, 1040.0, 700.0)
     let sh = ui.FakeShell {}
     let _ = w.step_with(a, mut sh, ui.OutlineText {}, draw)
@@ -137,6 +137,7 @@ test "the arrows go through a menu, and closing it gives the focus back" {
 
 test "the Windows that runs can't be deleted" {
     let a = demo("copy")
+    a.page = .Snapshots
     let w = ui.Scene.open<Msg>(1024, 1040.0, 700.0)
     let sh = ui.FakeShell {}
     let _ = w.step_with(a, mut sh, ui.OutlineText {}, draw)
@@ -149,7 +150,7 @@ test "the Windows that runs can't be deleted" {
 }
 
 test "a second change waits for the first one" {
-    let a = demo("list")
+    let a = demo("snapshots")
     let cmds = ui.Cmds.new<Msg>()
     assert a.act(.Snapshots(.Daily(false)), mut cmds)
     assert !a.act(.Snapshots(.Days(14)), mut cmds) && !a.act(.Snapshots(.AskTake), mut cmds)
@@ -162,12 +163,69 @@ test "a second change waits for the first one" {
     assert second.options == "take -- \"Before\""
 }
 
+test "Home never says that you can go back when you can't" {
+    let a = demo("home")
+    assert a.state().2 == "You can go back"
+    assert a.state().3 == "Last snapshot: Today, 00:00"
+    a = demo("empty")
+    assert a.state().2 == "You can't go back yet"
+    // One that is half deleted, was started before, or that another user made, doesn't count.
+    let kinds: [Kind; 3] = [.HalfDeleted, .Copy, .ByHand]
+    for kind in kinds { a.snapshots.all.push(Snapshot { id: 9, kind, taken: "2026-12-31 00.00", label: "", running: false, ours: kind != .ByHand, locked: "" }) }
+    assert a.state().2 == "You can't go back yet"
+    a = demo("copy")
+    assert a.state().2 == "You're using a snapshot"
+}
+
+test "Home never counts a snapshot that is being deleted" {
+    let a = demo("empty")
+    let days: [str; 2] = ["2026-12-31 00.00", "2026-12-30 00.00"]
+    for i in 0..2 { a.snapshots.all.push(Snapshot { id: 9 - i, kind: .ByHand, taken: days[i].clone(), label: "", running: false, locked: "" }) }
+    assert a.state().3 == "Last snapshot: Today, 00:00"
+    let cmds = ui.Cmds.new<Msg>()
+    assert a.act(.Snapshots(.Delete(9)), mut cmds)
+    assert a.state().3 == "Last snapshot: Yesterday, 00:00"
+    a.work = .None
+    assert a.act(.Snapshots(.Delete(8)), mut cmds)
+    assert a.state().2 == "You can't go back yet"
+}
+
+test "Home says that it does not know, when the list can't be read" {
+    let unknown = "We don't know if you can go back"
+    let list = "{\"event\":\"list\",\"runs_normal\":true,\"snapshots\":[{\"id\":9,\"kind\":\"by_hand\",\"taken\":\"2026-12-31 00.00\"}"
+    // The list breaks off, the program fails, or it does not start.
+    let a = demo("home")
+    a.hear_or_say(std.bytes.of_str(list).view_of())
+    assert a.state().2 == unknown && a.note is .Some(_)
+    a.hear_or_say(std.bytes.of_str("$list]}").view_of())
+    assert a.state().2 == "You can go back"
+
+    a.work = .Some(first_read())
+    assert !a.ended(true) && a.state().2 == unknown
+
+    a = demo("home")
+    let cmds = ui.Cmds.new<Msg>()
+    assert a.act(.Snapshots(.Delete(279)), mut cmds)
+    a.not_started()
+    assert a.state().2 == unknown && a.idle()
+    let w = ui.Scene.open<Msg>(1024, 1040.0, 700.0)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(a, mut sh, ui.OutlineText {}, draw)
+    assert w.rect_of(page("home").child("state")) is .Some(_) && w.rect_of(page("home").child("free")) is .None
+    assert w.rect_of(page("home").child("state").child("take")) is .None
+
+    // A change that fails doesn't hide the list: it is read again.
+    a = demo("home")
+    assert a.act(.Snapshots(.Daily(false)), mut cmds)
+    assert a.ended(true) && a.state().2 == "You can go back"
+}
+
 test "a page is centred, never wider than 1000, and shows only icons beside it in a narrow window" {
-    let a = demo("list")
+    let a = demo("home")
     let sh = ui.FakeShell {}
     let w = ui.Scene.open<Msg>(1024, 1600.0, 700.0)
     let _ = w.step_with(a, mut sh, ui.OutlineText {}, draw)
-    let .Some(r) = w.rect_of(page("snapshots").child("new")) else { assert false; return }
+    let .Some(r) = w.rect_of(page("home").child("free")) else { assert false; return }
     assert r.w == 1000.0 && r.x == 400.0
     let nav = window().child("body").child("nav").child("Settings")
     assert w.rect_of(nav.child("shown").child("label")) is .Some(_)
