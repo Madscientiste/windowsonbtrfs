@@ -13,8 +13,8 @@ sometimes.
 
 1. **Never damage a Windows or a Linux.** There is always an easy way back.
 2. **Stay a btrfs.** I add an NTFS feature only when [Windows or a program needs it](roadmap.md#what-i-skip-for-now).
-3. **Your files come first.** Bugs that can lose files or turn `C:` read-only are fixed in today's driver. Smaller
-   bugs in it are solved by [my own core](architecture.md), which replaces that code.
+3. **Your files come first.** Bugs that can lose files or turn `C:` read-only are fixed in today's driver. Its
+   other bugs wait until [my own core](architecture.md) is in.
 
 ## What you should see
 
@@ -89,8 +89,8 @@ test shows it yet.
 
 ## The order
 
-These are the milestones on the way there. Several can move forward at the same time. The numbers in brackets are the
-points above.
+These are the milestones on the way there. Each one ends with something that a test or a list can show. Several can
+move forward at the same time. The numbers in brackets are the points above.
 
 1. **One driver passes everything.** The test layers `quick`, `features` and `damage` pass on the same commit.
 2. **Tests need less space and time.** The [first three tools](../tests/planned-tools.md) work, and the test lab stays
@@ -99,7 +99,7 @@ points above.
 4. **`C:` stays writable** (10). A test for each cause fails on the old driver and passes on the new one.
 5. **You can always go back** (12, 14, 16). The missing tests exist and pass.
 6. **The yearly upgrade works** (6). A test upgrades Windows on btrfs and on NTFS.
-7. **Rust starts Windows.** A new boot loader in Rust passes the start tests, and today's driver holds a first small
+7. **Rust starts Windows.** A new boot loader in Rust passes the start tests, and `features` passes with a first small
    part in Rust. These are steps 1 to 4 of [the architecture](architecture.md#the-order-of-work).
 8. **The C code is clean.** Each job of the driver has [one home](homes.md), and `wob check` finds no copy elsewhere.
    The old btrfs code stays as it is, because the core replaces it. This is step 5 there.

@@ -66,11 +66,12 @@ The work has nine steps. Each one is useful alone or can be undone, and resizing
   because [btrfs itself](https://btrfs.readthedocs.io/en/latest/Status.html) calls them unstable. It can't send a
   snapshot, run a full balance, or add and remove disks. Linux can do all of these.
 - **Today's driver only gets the important fixes:** for bugs that can lose files, and for bugs that turn `C:` read-only.
-  The core replaces that code, so smaller bugs are solved there.
+  Its other bugs wait until the core is in. The core solves those in the btrfs code. The rest get their fix after it.
 - **The old save code gets no new features** once the cleaning of the C code starts, in step 5. Each one would be
   written twice. So faster small writes come with the core. The rest of the driver still gets new features.
-- **The driver stays about as fast as it is today,** at most 10 percent slower after any step. The speed of today is
-  measured with five runs of `tests/benchmark`. If those five differ more by themselves, that difference is the limit.
+- **The driver never gets more than 10 percent slower than it was before step 1.** Each step is compared with that same
+  driver, measured with five runs of `tests/benchmark`. If those five differ more by themselves, that difference is the
+  limit.
 
 ## What I chose, and why
 
@@ -183,7 +184,8 @@ All 32-bit programs hear "NTFS" today without such proof, and that is an open ri
 
 - **The old driver can still read what the new one wrote.** The new driver adds nothing to the disk that the last C
   driver doesn't know. A test will check this, with a power cut.
-- **An update takes that snapshot by itself.** If the snapshot fails, nothing is installed.
+- **An update will take that snapshot by itself.** If the snapshot fails, nothing is installed. This isn't built yet,
+  and the new core only comes to a real computer once it is.
 - **Wrong data is the one risk without a way back.** A snapshot doesn't help, because all snapshots share one disk and
   one index. Only a full copy on another disk does, and the project doesn't make one for you. So keep a real backup.
 

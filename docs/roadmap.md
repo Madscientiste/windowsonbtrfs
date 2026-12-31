@@ -45,7 +45,7 @@ means that I have not seen it there.
 | Programs | Chrome, VS Code, VLC, FL Studio | Edge, Chrome, Discord, T3 Code | |
 | Search in the taskbar | yes | yes | |
 | Notepad, Calculator and the Store | yes | Notepad | |
-| Packaged desktop apps, such as Windows Terminal | yes | no | They work in a new installation. My laptop was installed before that fix, and still needs [a repair](../system/driver/store-apps.md#packages-installed-with-an-older-driver) |
+| Packaged desktop apps, such as Windows Terminal | yes | no | They work in a new installation. On my laptop they don't start yet |
 | Optional features of Windows, such as Telnet | yes | not yet | |
 | Windows Defender finds a virus | yes | not yet | It is slower than on NTFS, see below |
 | Windows Update | yes | not yet | The update of December 2026, KB5143899 |

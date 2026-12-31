@@ -13,7 +13,8 @@ Building the driver takes 15 seconds, so it is not the problem.
 
 ## The rule: each layer trusts the one below
 
-Each layer is tested once, in its own place. The layer above starts from its finished result and doesn't test it again. A test loads only what it needs, and a stand-in plays the rest.
+Each layer is tested once, in its own place. The layer above starts from its finished result and doesn't
+test it again. A test loads only what it needs, and a stand-in plays the rest.
 
 | Layer | Its own test | The next layer then trusts |
 | --- | --- | --- |
@@ -109,8 +110,9 @@ smaller by itself:
 
 ## Four tests at once, or three?
 
-This isn't measured yet. Four are worth it when the 13 measured tests take less than 30 minutes together, and at most one
-of them fails only because the server is busy. Otherwise three is the better number.
+This isn't measured yet, and the measurement comes before tool 2 is built. Four are worth it when the 13 measured tests take less than 30 minutes together, and at most one
+of them fails only because the server is busy. Otherwise, also when
+the result is unclear, three is the better number.
 
 ## Not now
 

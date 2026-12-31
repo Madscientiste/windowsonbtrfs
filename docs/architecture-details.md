@@ -288,6 +288,7 @@ The core runs inside the kernel of Windows, where a panic stops the whole comput
 
 The [order of work](architecture.md#the-order-of-work) lists all nine steps. These five have more to say. After each
 step, `tests/resize` and `tests/resize-cut` show that `C:` can still change its size.
+Old code is only deleted when no later step needs it.
 
 - **Step 1, a small piece of Rust in the driver:** the core checks each index block beside the C code, and reports a
   difference.
@@ -301,12 +302,12 @@ step, `tests/resize` and `tests/resize-cut` show that `C:` can still change its 
   4. The missing locks from above. Then changes, sizes, streams, attributes and new files.
   5. The header of the core as the only door. A thin C file answers it for the old engine. The old btrfs code moves
      behind that door once, unchanged.
-- **Step 6, the core can do everything:** the same changes also go to the C driver in a virtual machine, and the two
-  disks are compared.
+- **Step 6, the core can do everything:** the same changes also go to the C driver in a virtual machine, and both
+  disks must match.
 - **Step 7, the switch:** RAID5 and RAID6 become read-only, and requests that the new driver leaves out answer "not
-  supported". `FSCTL_BTRFS_QUERY_BALANCE` stays, because `wob-resize` follows a shrink with it. Two tests check the
-  way back. In one, the new driver writes, the power is cut, and a snapshot with the old driver starts. The other one
-  puts the old file back from Linux.
+  supported". `FSCTL_BTRFS_QUERY_BALANCE` stays, because `wob-resize` follows a shrink with it. Before the switch, two
+  tests must show that the way back works. In one, the new driver writes, the power is cut, and a snapshot with the
+  old driver starts. The other one puts the old file back from Linux.
 
 **What would change this plan:**
 

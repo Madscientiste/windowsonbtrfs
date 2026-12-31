@@ -187,8 +187,8 @@ flowchart LR
   query["a program asks for the name"] --> policy
 ```
 
-All names come from the data file, and none is written by hand in the driver. So a new version of Windows only needs a
-new data file.
+All names come from the data file, and none is written by hand in the driver. A new version of Windows needs an
+update of the data file, with proof for each new name that gets "NTFS".
 
 ### Which name a program gets
 
