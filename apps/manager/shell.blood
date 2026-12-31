@@ -38,6 +38,8 @@ struct App {
     theme: Theme = .Windows
     now: Clock = Clock {}
     version: str = ""
+    /// The build of the boot loader that started this Windows, when it says so.
+    loader: str = ""
     snapshots: SnapshotsPage = SnapshotsPage {}
 }
 
@@ -193,7 +195,7 @@ fn App.hear(mut a: App, line: [u8]) fails { std.json.Bad } {
     let said = std.json.Cursor.new(line)
     let event = said.str_or("event", "")?
     if event == "error" { a.job.error = said.str_or("message", "")? }
-    if event == "list" { a.version = said.str_or("version", "")? }
+    if event == "list" { a.version = said.str_or("version", "")?; a.loader = said.str_or("loader", "")? }
     match a.snapshots.hear(event, line)? {
         .Nothing => {}
         .Doing(text) => a.progress = text.clone()

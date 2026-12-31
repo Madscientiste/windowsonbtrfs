@@ -57,7 +57,7 @@ files = [
 "apps/logs/" = ["unit"]
 "apps/manager/" = ["manager"]
 "apps/recovery/" = [
-    "manager", "snapshot", "snapshot-after-cut", "snapshot-asleep", "snapshot-attack", "snapshot-manager", "unit",
+    "go-back", "manager", "snapshot", "snapshot-after-cut", "snapshot-asleep", "snapshot-attack", "snapshot-manager", "unit",
 ]
 "apps/setup/" = ["install", "manager"]
 "apps/resize/" = ["resize", "resize-cut", "unit"]

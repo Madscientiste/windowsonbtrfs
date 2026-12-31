@@ -184,6 +184,7 @@ try {
     if (!(Test-Path "$job\second.txt")) {
         'x' | Set-Content "$job\second.txt"
         Check 'a copy runs, and is not the normal Windows' (!(Tool list).runs_normal)
+        Check 'the daily run does nothing in a snapshot' ((Tool daily).event -eq 'skipped')
         Open-Window
         Shot 'copy'
         Click 'Keep this Windows'

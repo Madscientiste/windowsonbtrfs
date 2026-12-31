@@ -257,3 +257,23 @@ test "letters on Mica keep their weight" {
         assert holes == 1
     }
 }
+
+test "Go back restarts the PC when the boot loader can do it, and explains the boot menu otherwise" {
+    let a = demo("snapshots")
+    let cmds = ui.Cmds.new<Msg>()
+    let start = button_of("do")
+    let sh = ui.FakeShell {}
+    for can in [false, true] {
+        a.snapshots.can_start_once = can
+        let w = ui.Scene.open<Msg>(1024, 1040.0, 700.0)
+        let _ = w.step_with(a, mut sh, ui.OutlineText {}, draw)
+        w.input_with(mut a, .Activate(page("snapshots").child("s279").child("end").child("buttons").child("back")), draw, click)
+        assert a.snapshots.dialog == .GoBack { id: 279 }
+        let _ = w.step_with(a, mut sh, ui.OutlineText {}, draw)
+        assert w.focused() == button_of("cancel") && w.rect_of(start) is .Some(_) == can
+        if can { w.input_with(mut a, .Activate(start), draw, click) } else { w.input_with(mut a, .Activate(button_of("cancel")), draw, click) }
+        assert a.snapshots.dialog == .None
+    }
+    let .Some(work) = a.work else { assert false; return }
+    assert work.options == "start 279"
+}
