@@ -27,7 +27,7 @@ try {
     Copy-Item "$job\bob.ps1", "$job\btrfs.cs" C:\bob
     icacls C:\bob /grant 'Users:(OI)(CI)M' | Out-Null
     net user bob 'Lab-pass-1' /add | Out-Null
-    Copy-Item "$job\snapshot.exe" $tool
+    Copy-Item "$job\wob-snapshot.exe" $tool
 
     # All users may read these files, and only an administrator may delete them.
     New-Item -ItemType Directory C:\victim\deep | Out-Null
@@ -69,13 +69,13 @@ try {
     Check 'the kernel behind the planted link is there' (Test-Path C:\Windows\System32\ntoskrnl.exe)
 
     # A program that someone moved here keeps the rights of where it was.
-    Copy-Item "$job\snapshot.exe" C:\bob\snapshot.exe
+    Copy-Item "$job\wob-snapshot.exe" C:\bob\wob-snapshot.exe
     Remove-Item $tool
-    [IO.File]::Move('C:\bob\snapshot.exe', $tool)
+    [IO.File]::Move('C:\bob\wob-snapshot.exe', $tool)
     icacls $tool /grant 'Users:M' | Out-Null
     Check 'no daily task for a program that others can change' ((Tool settings --daily on).event -eq 'error')
     Remove-Item $tool
-    Copy-Item "$job\snapshot.exe" $tool
+    Copy-Item "$job\wob-snapshot.exe" $tool
     icacls $folder /grant 'Users:M' | Out-Null
     Check 'and none in a folder that others can change' ((Tool settings --daily on).event -eq 'error')
     icacls $folder /remove:g Users | Out-Null

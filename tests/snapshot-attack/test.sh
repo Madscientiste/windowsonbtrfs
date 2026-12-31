@@ -10,7 +10,7 @@ VM="${1:?usage: test.sh VM}"
 RUN="${RUN_DIR:-$LAB/runs/$(date +%Y%m%d-%H%M%S)-$VM-snapshot-attack}"
 mkdir -p "$RUN/job"
 cp "$HERE"/job/* "$RUN/job/"
-"$ROOT/apps/recovery/build.sh" "$RUN/job/snapshot.exe"
+"$ROOT/apps/recovery/build.sh" "$RUN/job/wob-snapshot.exe"
 
 RUN_DIR="$RUN/vm" "$ROOT/tools/lab/vm.sh" run "$VM" "$RUN/job" >"$RUN/vm.log" 2>&1
 tr -d '\r' <"$RUN/vm/out/results.txt" | tee "$RUN/results.txt"

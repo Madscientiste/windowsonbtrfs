@@ -95,11 +95,11 @@ pub fn delete(which: &str, reporter: &Reporter) -> Result<()> {
         .iter()
         .filter(|s| s.id.to_string() == which || s.name == which);
     let snapshot = matching.next().with_context(|| {
-        format!("there is no snapshot \"{which}\". \"snapshot list\" shows them")
+        format!("there is no snapshot \"{which}\". \"wob-snapshot list\" shows them")
     })?;
     if matching.next().is_some() {
         bail!(
-            "two snapshots are named \"{which}\". Give the number from \"snapshot list\" instead"
+            "two snapshots are named \"{which}\". Give the number from \"wob-snapshot list\" instead"
         );
     }
     if let Some(why) = snapshot.locked {

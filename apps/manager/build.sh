@@ -15,7 +15,7 @@ mkdir -p "$CACHE/blood-home" "$CACHE/blood-ui-c"
 # Blood stops when two of them make the same cache.
 exec 9>"$CACHE/blood-home/lock"
 flock 9
-cp "$HERE"/*.blood "$HERE"/{package.lock,app.manifest} "$HERE/../installer/screens/crt.c" "$WORK/"
+cp "$HERE"/*.blood "$HERE"/{package.lock,app.manifest} "$HERE/../installer/screens/crt.c" "$HERE/load.c" "$WORK/"
 
 # package.lock has the hash of each library, so a changed one stops the build.
 HOME="$CACHE/blood-home" bash -c 'cd "$1" && "$2/blood" pkg fetch' - "$WORK" "$BLOOD_DIR" >/dev/null
@@ -32,7 +32,7 @@ msvc="$flags --target=x86_64-pc-windows-msvc"
 # mingw's headers don't go with the msvc target.
 mingw="$flags --target=x86_64-w64-windows-gnu -fms-extensions -std=c23 -isystem /usr/x86_64-w64-mingw32/include
     -D_UCRT -DWIN32_LEAN_AND_MEAN -DNOMINMAX -DUNICODE -D_UNICODE -DCOBJMACROS -I. -Iwin -Imac"
-clang $msvc -ffreestanding crt.c -o /tmp/ir/crt.obj
+for file in crt load; do clang $msvc -ffreestanding $file.c -o /tmp/ir/$file.obj; done
 for file in /tmp/ir/*.ll; do echo "clang $msvc $file -o $file.obj"; done | xargs -P 8 -d '\n' -I{} sh -c '{}'
 # The C part is always the same for one version of the library, so it is built once.
 if [ ! -d "/c/$UI" ]; then

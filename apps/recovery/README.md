@@ -1,13 +1,13 @@
 # Snapshots
 
-`snapshot.exe` takes, lists, keeps and deletes the snapshots of `C:`, from the running Windows. The boot menu lists
-them too, so a broken Windows can start again from one. Run it as administrator:
+`wob-snapshot.exe` takes, lists, keeps and deletes the snapshots of `C:`, from the running Windows. The boot menu lists
+them too, so a broken Windows can start again from one. [WoB Manager](../manager) is its window. Run it as administrator:
 
 ```bat
-snapshot take "Before the update"
-snapshot list
-snapshot delete 258
-snapshot keep
+wob-snapshot take "Before the update"
+wob-snapshot list
+wob-snapshot delete 258
+wob-snapshot keep
 ```
 
 `keep` is for after a start from a snapshot. It makes the Windows that runs now the one that starts by default.
@@ -24,7 +24,7 @@ yourself is never deleted by the daily run.
 
 ## The daily run
 
-`snapshot settings --daily on` makes a scheduled task that runs `snapshot daily` at midnight, or as soon as the computer
+`wob-snapshot settings --daily on` makes a scheduled task that runs `wob-snapshot daily` at midnight, or as soon as the computer
 is on again. It takes one snapshot a day, and the newest 7 stay. `--keep` changes that number. With less than 10 GB
 free on `C:`, the daily run takes and deletes nothing, because a deletion needs room too.
 
@@ -36,7 +36,7 @@ earlier never counts as one of ours.
 
 The driver only deletes a snapshot that is empty. So the program first deletes each file in it. It starts with the
 Windows kernel, and from then on the boot menu no longer offers this snapshot. When the deletion stops halfway,
-`snapshot list` says so, and you can delete it again to finish.
+`wob-snapshot list` says so, and you can delete it again to finish.
 
 Other users can work in a snapshot that was started, also during the deletion. So the program opens each file in its own
 folder, checks that it is still in the snapshot, and deletes it through that same handle. It never follows a link. When

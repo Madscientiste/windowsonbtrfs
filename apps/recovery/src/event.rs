@@ -96,7 +96,7 @@ fn in_words(event: &Event) -> String {
             lines.extend(snapshots.iter().map(|s| describe(s).trim_end().to_owned()));
             if !runs_normal {
                 lines.push(
-                    "A snapshot was started. To make this Windows the normal one: snapshot keep"
+                    "A snapshot was started. To make this Windows the normal one: wob-snapshot keep"
                         .into(),
                 );
             }

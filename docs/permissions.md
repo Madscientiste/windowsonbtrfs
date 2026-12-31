@@ -71,7 +71,7 @@ administrator started WSL. WSL 1 runs in the kernel and keeps its own rules.
 - **Devices, and the attributes `security.*` and `trusted.*`:** only root makes them. Other users don't see these
   attributes. POSIX ACLs (`system.posix_acl_*`) are for the file's owner, as in Linux.
 - **A snapshot:** only the owner of the subvolume, or root, takes one, as in Linux. A snapshot copies every file,
-  with the rights it has now. `snapshot.exe` runs as administrator for this. Only administrators can change the folder
+  with the rights it has now. `wob-snapshot.exe` runs as administrator for this. Only administrators can change the folder
   that holds the snapshots.
 - **A borrowed identity:** Windows lets any program get a token that only names another account, without its
   password. With such a token, the caller is nobody: the driver answers `0xC00000A5` ("bad impersonation level").

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Builds snapshot.exe, which takes and manages snapshots inside Windows, in the installer's container.
+# Builds wob-snapshot.exe, which takes and manages snapshots inside Windows, in the installer's container.
 # Usage: apps/recovery/build.sh OUT.exe
 set -euo pipefail
 OUT="$(realpath "${1:?usage: build.sh OUT.exe}")"

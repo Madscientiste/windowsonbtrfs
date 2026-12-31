@@ -9,14 +9,16 @@ const NAME: str = "WoB Manager"
 enum Page { Snapshots, Settings }
 
 @derive(Eq)
-enum Msg { Open(Page), CloseNote, Snapshots(SnapshotsMsg), Settings(SettingsMsg) }
+enum Msg { Open(Page), CloseNote, Start, Listen, Snapshots(SnapshotsMsg), Settings(SettingsMsg) }
 
 struct App {
     look: Look
+    demo: bool
     page: Page = .Snapshots
     work: Option<Work> = .None
     progress: str = ""
     note: Option<Note> = .None
+    job: Job = Job {}
     snapshots: SnapshotsPage = SnapshotsPage {}
     settings: SettingsPage = SettingsPage {}
 }
@@ -34,8 +36,12 @@ enum Heard { Nothing, Doing(str), Done(Note) }
 
 fn App.idle(a: App) -> bool { a.work is .None }
 
-fn on(mut a: App, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
-    let _ = a.act(move msg, mut cmds)
+/// What the window reads at the start, and again after each change.
+fn first_read() -> Work { Work { options: "list", doing: "Reading the snapshots...", failed: "We couldn't read the snapshots", quiet: true } }
+
+fn on(mut a: App, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> needs { Win } {
+    if msg == .Listen { a.listen(mut cmds) }
+    if a.act(move msg, mut cmds) { a.start(mut cmds) }
     cmds
 }
 
@@ -44,6 +50,8 @@ fn App.act(mut a: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) -> bool {
     let work: Option<Work> = match move msg {
         .Open(page) => { a.page = page; a.note = .None; .None }
         .CloseNote => { a.note = .None; .None }
+        .Listen => .None
+        .Start => .Some(first_read())
         .Snapshots(m) => a.snapshots.act(move m, a.idle(), mut cmds)
         .Settings(m) => a.settings.act(move m, a.idle())
     }
@@ -54,10 +62,48 @@ fn App.act(mut a: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) -> bool {
     true
 }
 
+fn App.start(mut a: App, mut cmds: ui.Cmds<Msg>) needs { Win } {
+    if a.demo { return }
+    let .Some(work) = a.work else { return }
+    if a.job.start(work.program, work.options) {
+        cmds.after(std.time.millis(100), .Listen)
+        return
+    }
+    a.note = .Some(Note { tone: .Bad, title: work.failed.clone(), text: "${work.program} has to be in the same folder as this app." })
+    a.work = .None
+}
+
+fn App.listen(mut a: App, mut cmds: ui.Cmds<Msg>) needs { Win } {
+    let ended = a.job.read()
+    let lines = std.mem.replace(mut a.job.lines, [])
+    for line in lines { a.hear_or_say(line) }
+    if !ended {
+        cmds.after(std.time.millis(100), .Listen)
+        return
+    }
+    let failed = a.job.close() != 0
+    let .Some(work) = std.mem.replace(mut a.work, .None) else { return }
+    if failed {
+        let why = if a.job.error == "" { "The program stopped without a reason. Try again." } else { a.job.error.clone() }
+        a.note = .Some(Note { tone: .Bad, title: work.failed.clone(), text: why })
+    }
+    if !work.quiet {
+        a.work = .Some(first_read())
+        a.start(mut cmds)
+    }
+}
+
+fn App.hear_or_say(mut a: App, line: [u8]) {
+    a.hear(line) catch { _ => {
+        a.note = .Some(Note { tone: .Bad, title: "We couldn't read the answer", text: "WoB Manager and its programs have to be of the same version. Install them again." })
+    } }
+}
+
 /// Every page hears every line, so a change on one page also shows on another. See apps/recovery/src/event.rs.
 fn App.hear(mut a: App, line: [u8]) fails { std.json.Bad } {
     let said = std.json.Cursor.new(line)
     let event = said.str_or("event", "")?
+    if event == "error" { a.job.error = said.str_or("message", "")? }
     a.settings.hear(event, line)?
     match a.snapshots.hear(event, line)? {
         .Nothing => {}

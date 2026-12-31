@@ -156,7 +156,8 @@ priv fn dialog_words(p: SnapshotsPage, look: Look, mut v: ui.View<Msg>) {
         .Delete { id } => if p.find(id) is .Some(i) {
             let s = p.all[i]
             let when = if s.taken == "" { "" } else { " from ${day(s.taken)}" }
-            ("Delete this snapshot?", "\"${s.title()}\"$when goes away for good. You can't go back to it after that. Deleting takes a few minutes.")
+            let newer = if s.kind == .Copy { " Its files that are newer than the snapshot go away too." } else { "" }
+            ("Delete this snapshot?", "\"${s.title()}\"$when goes away for good.$newer You can't go back to it after that. Deleting takes a few minutes.")
         } else { ("This snapshot is gone", "Something else deleted it.") }
         .Keep => ("Keep this Windows?", "The PC starts this Windows from now on. The one you used before stays in the list and in the boot menu.")
         _ => ("Take a snapshot", "It saves C: as it is now, with your apps and files. It takes a few seconds.")
@@ -224,11 +225,13 @@ priv const REFUSED: str = "\\/:*?\"<>|"
 
 /// Only to help while somebody types: the program decides. Windows refuses these in the name of a folder, and that is what a name becomes.
 fn bad_name(name: str) -> str {
+    let count: u64 = 0
     for c in name.chars() {
+        count += 1
         if c < 32u32 { return "A name can't contain a new line or a tab" }
         for no in REFUSED.chars() { if c == no { return "A name can't contain \\ / : * ? \" < > |" } }
     }
-    if name.len() > 80 { return "Use a shorter name" }
+    if count > 80 { return "Use a shorter name" }
     ""
 }
 

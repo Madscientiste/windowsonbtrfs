@@ -7,7 +7,7 @@ function Daily { @((Tool list).snapshots | Where-Object kind -EQ 'daily') }
 if (!(Test-Path "$job\first.txt")) {
     'x' | Set-Content "$job\first.txt"
     New-Item -ItemType Directory $folder | Out-Null
-    Copy-Item "$job\snapshot.exe" $tool
+    Copy-Item "$job\wob-snapshot.exe" $tool
     'before' | Set-Content C:\lab\state.txt
 
     $new = Tool take 'By hand Daily'

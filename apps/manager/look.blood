@@ -46,10 +46,6 @@ fn Look.new(dark: bool, accent: u32) -> Look {
     }
 }
 
-extern service Win {
-    fn appearance(@ptr mut words: [u32], count: u32) -> u32 = "blood_win_system_appearance"
-}
-
 /// Takes the mode and the accent colour from Windows' settings.
 fn Look.of_windows() -> Look needs { Win } {
     let words = Vec.filled<u32>(10, 0u32)

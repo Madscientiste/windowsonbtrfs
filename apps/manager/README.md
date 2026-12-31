@@ -5,7 +5,7 @@
 and shows the JSON lines that they print.
 
 - **`build.sh OUTDIR`** runs its tests and builds it.
-- **`wob-manager.exe --demo`** shows made-up data. The window has nothing else yet. Add `empty`, `copy`, `settings`, `take`, `delete`,
+- **`wob-manager.exe --demo`** shows made-up data and changes nothing. Add `empty`, `copy`, `settings`, `take`, `delete`,
   `deleting` or `error` to open that page.
 - **The names** are in one place each: the one that people see is in `shell.blood`, and the one of the file in `build.sh`.
 
