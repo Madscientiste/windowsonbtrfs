@@ -76,6 +76,48 @@ cp "$3/results.txt" "$RUN_DIR/out/""#;
 }
 
 #[test]
+fn status_shows_how_each_run_ended() {
+    let repo = Repository::new();
+    repo.write(".lab/logs/1700000000-1-test-killed.log", "PASS ok\n");
+    repo.write(".lab/logs/1700000001-2-test-live.log", "working\n");
+    let locks = repo.path().join(".lab/locks");
+    fs::create_dir_all(&locks).unwrap();
+    let screen = fs::File::create(locks.join("screen-2")).unwrap();
+    screen.try_lock().unwrap();
+    let mode = fs::Permissions::from_mode(0o755);
+    for (n, sh) in [("ok-err", "echo 'error: ok'"), ("qfail", "echo x; exit 1")] {
+        repo.write(
+            &format!("tests/{n}/test.toml"),
+            "summary=\"x\"\nlayer=\"quick\"\nargs=[]\n",
+        );
+        let p = format!("tests/{n}/test.sh");
+        repo.write(&p, &format!("#!/usr/bin/env bash\n{sh}\n"));
+        fs::set_permissions(repo.path().join(p), mode.clone()).unwrap();
+    }
+    assert_eq!(repo.wob(&["test", "ok-err"]).0, Some(0));
+    assert_eq!(repo.wob(&["test", "qfail"]).0, Some(1));
+    let (code, json) = repo.wob(&["status", "--json"]);
+    assert_eq!(code, Some(0), "{json}");
+    let v: serde_json::Value = serde_json::from_str(json.trim()).unwrap();
+    let runs = v["runs"].as_array().unwrap();
+    let st = |t: &str| {
+        runs.iter()
+            .find(|r| r["task"] == t)
+            .and_then(|r| r["state"].as_str())
+    };
+    assert_eq!(
+        [
+            st("test ok-err"),
+            st("test qfail"),
+            st("test live"),
+            st("test killed")
+        ],
+        [Some("pass"), Some("fail"), Some("running"), Some("unknown")],
+        "{json}"
+    );
+}
+
+#[test]
 fn help_for_a_program_that_reads_no_more_is_no_crash() {
     let (reader, writer) = std::io::pipe().unwrap();
     drop(reader);

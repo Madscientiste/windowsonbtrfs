@@ -17,7 +17,7 @@ cargo wob test --changed --dry-run # which tests your changes need, and why
 cargo wob test --changed --together # run them on your own driver
 cargo wob test same-name new-nodes --together # in one Windows
 cargo wob try -c 'Get-Volume'   # run a line of PowerShell in a throwaway Windows
-cargo wob status                # who uses the places for VMs, and what fills the lab
+cargo wob status                # VMs running now, lab space, and last 10 runs
 cargo wob vm list
 ```
 
@@ -68,7 +68,7 @@ ones go at the next run.
   runs stay separate. `finished` includes `ok`, `seconds`, `log`, and `rerun` (a quoted `cargo wob`
   command). `verdict` includes `before`, `now`, `ntfs`, and `rerun`. `hint` carries the suggested
   next command (`text`). `status` carries `lanes_used`, `lanes_limit`, `running`, `waiting`,
-  `disk`, `vms`, and `builds`.
+  `disk`, `vms`, `builds`, and `runs`.
 - **Plain output (no terminal, or `TERM=dumb`):** stays compact for logs and pipes. Each task
   prints its start line and log path at once. Passing tasks print one line with duration and log
   path (plus any `known:` lines, or full output for benchmarks). Failing tasks print their output
