@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Build the boot loader (quibble.efi) and its btrfs reader (btrfs.efi) on Linux.
 # Usage: system/bootloader/build.sh
-# Output: .lab/bootloader/
+# Output: .lab/bootloader/, with an empty boot.log for the boot partition
 # BUILD=NAME keeps a build apart, in .lab/bootloader-NAME/, so two people can build at once.
 # DEFINE=NAME=VALUE builds with that macro set, such as TEST_FAULT=20 (tests/README.md).
 # DRIVER_CERT=FILE is the certificate that signs our btrfs driver (default: the lab's test certificate).
@@ -26,14 +26,7 @@ fetch https://github.com/microsoft/Selawik/releases/download/1.01/Selawik_Releas
     3f62c51e05e3b5a1e6241cf92a371f0be2ea1183aa87b30718bbd40832a8d423 "$CACHE/selawik-1.01.zip"
 python3 -I -m zipfile -e "$CACHE/selawik-1.01.zip" "$CACHE/selawik"
 
-# The boot log shows this. A "+" marks a build of files that no commit has.
-# `cargo wob` builds a copy without git: there, the name of the build takes the place of the commit.
-if version="$(git -C "$ROOT" log -1 --format='%h %cs' 2>/dev/null)"; then
-    git -C "$ROOT" diff --quiet HEAD -- system/bootloader || version="${version/ /+ }"
-else
-    name="${BUILD:-unknown}"
-    version="${name#wob-}+ $(date +%F)"
-fi
+version="$(loader_version)"
 
 mkdir -p "$WORK" "$OUT"
 "$HERE/src/signatures/keys/embed.py" "$HERE"/src/signatures/keys/*.pem "$DRIVER_CERT" >"$WORK/sigkeys.cpp"
@@ -57,4 +50,6 @@ for f in "$WORK"/{quibble,btrfs}.efi; do
     fi
     cp "$f" "$OUT/"
 done
+# An empty boot log (docs/boot-log.md): 64 blocks of spaces. With this file there, the loader never has to make one.
+for _ in {1..64}; do printf '%2047s\n' ""; done >"$OUT/boot.log"
 echo "Built the boot loader in $OUT"

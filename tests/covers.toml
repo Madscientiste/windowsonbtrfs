@@ -190,6 +190,7 @@ files = [
 "tests/data-drive/" = ["shared-drive"]
 "tests/install/" = ["backup-start", "boot-manager-update", "secure-boot"]
 "tests/linux-disks/" = ["unplug"]
+"tests/loader-memory/" = ["loader-rules"]
 "tests/loader-signatures/" = ["loader-rules"]
 "tests/resize-cut/" = ["resize"]
 "tests/resize/" = ["resize-cut"]
