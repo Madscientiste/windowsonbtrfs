@@ -125,7 +125,7 @@ grep -q 'place.py --vms 2 SCRIPT' "$TMP/second.log" || fail "the error does not 
 timeout 10 "$PLACE" --vms 2 "$TMP/two-at-once.sh" "$TMP/second" || fail "a script could not use its 2 places"
 
 echo "== a VM without a place is seen, with the script that started it"
-bash -c 'exec -a qemu-system-test bash -c "sleep 60; :" -name lab-test' &
+bash -c 'exec -a qemu-system-test python3 -c "import time; time.sleep(60)" -name lab-test' &
 seen() {
     WOB_COUNT_VMS=1 python3 -I - "$TOOLS" $$ <<'PY'
 import sys
