@@ -8,9 +8,13 @@ mountvol S: /S
 $boot = 'S:\EFI\WindowsOnBtrfs'
 function Hash($name) { (Get-FileHash "$boot\$name").Hash }
 Check 'Secure Boot is on' (Confirm-SecureBootUEFI)
+$state = 'HKLM:\SYSTEM\CurrentControlSet\Control\SecureBoot\State'
 
 if (!(Test-Path "$job\before.txt")) {
     Hash 'loader.efi' | Set-Content "$job\before.txt"
+    # A loader from before version 0.2.0 doesn't tell Windows that Secure Boot is on. The updater has to see it anyway.
+    if (Test-Path $state) { Remove-Item -Recurse $state }
+    Check 'Windows does not know that Secure Boot is on' (!(Test-Path $state))
     Remove-Item "$boot\boot.log", "$boot\loader-old.efi" -ErrorAction SilentlyContinue
     $env:LOADER = "$env:TEMP\new"
     New-Item -ItemType Directory $env:LOADER | Out-Null
@@ -20,6 +24,7 @@ if (!(Test-Path "$job\before.txt")) {
     $done = $LASTEXITCODE -eq 0 -and $said -match '1 passed'
     $ErrorActionPreference = 'Stop'
     if (!$done) { Say $said }
+    Check 'the updater reads SecureBoot = 1 from the firmware' ($said -match 'SecureBoot = Some\(\[1\]\)')
     Check 'no key: nothing changes. With the key: the loader is signed and in place' $done
     Check 'the loader from before is the spare' ((Hash 'loader-old.efi') -eq (Get-Content "$job\before.txt"))
     Check 'the empty log is there' ((Get-Item "$boot\boot.log").Length -eq 131072)
@@ -38,4 +43,5 @@ if (!(Test-Path "$job\before.txt")) {
 $log = [IO.File]::ReadAllText("$boot\boot.log")
 Say (($log -split "`n" | Where-Object { $_ -match '^(loader|secure boot): |handed over' }) -join '; ')
 Check 'Windows started with the new loader' ($log.Contains("loader: $((Get-Content "$job\version.txt").Trim())") -and $log.Contains('handed over to Windows'))
+Check 'Windows knows now that Secure Boot is on' ((Get-ItemProperty $state).UEFISecureBootEnabled -eq 1)
 Say 'second done'

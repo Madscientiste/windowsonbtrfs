@@ -19,6 +19,8 @@ trap 'rm -rf "$PC" "$RUN/vm/disk.qcow2" "$RUN/vm/job.img" "$RUN/linux.img" "$RUN
 key() { uv run --quiet --no-project --with cryptography==47.0.0 python -I "$HERE/key.py" "$1"; }
 key "$RUN/linux/old/db" # one that the firmware doesn't trust
 key "$RUN/linux/root/var/lib/sbctl/keys/db"
+mkdir "$RUN/linux/root/db"
+echo "of another program" >"$RUN/linux/root/db/db.pem" # it is looked at first
 truncate -s 300M "$RUN/linux.img"
 mkfs.btrfs -q --rootdir "$RUN/linux" "$RUN/linux.img" >/dev/null
 

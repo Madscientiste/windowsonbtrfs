@@ -19,15 +19,14 @@ use windows_sys::{
             WindowsProgramming::GetFirmwareEnvironmentVariableW,
         },
     },
-    core::w,
+    core::{PCWSTR, w},
 };
 use wob_disk::windows::{check, enable_privilege, wide};
 
 use crate::{
     check::save,
-    firmware::certificates,
+    firmware::{certificates, is_on},
     release::{Release, sum},
-    trust::secure_boot,
 };
 
 /// The checksums of the release that the loader came from. Its signature changes the files themselves.
@@ -53,7 +52,7 @@ pub fn differs(release: &Release) -> Result<bool> {
 
 /// Secure Boot is on, and Windows doesn't have the key of this PC yet.
 pub fn needs_key() -> Result<bool> {
-    Ok(secure_boot() == Some(true) && pc_key()?.is_none())
+    Ok(secure_boot()? && pc_key()?.is_none())
 }
 
 /// Takes the key that this PC trusts into Windows. Without a folder, it looks on all disks.
@@ -64,7 +63,10 @@ pub fn import_key(folder: Option<&Path>) -> Result<()> {
         let Ok(certificate) = fs::read(place.join("db.pem")) else {
             continue;
         };
-        let certificate = decode(&certificate)?;
+        // Another program can have a db.pem too.
+        let Ok(certificate) = decode(&certificate) else {
+            continue;
+        };
         if trusted.contains(&certificate) {
             let key = fs::read(place.join("db.key"))
                 .with_context(|| format!("read the key in {}", place.display()))?;
@@ -80,11 +82,12 @@ pub fn install(release: &Release, folder: &Path) -> Result<()> {
     if !differs(release)? {
         return Ok(());
     }
-    let key = match secure_boot() {
-        Some(true) => Some(pc_key()?.context(
+    let key = if secure_boot()? {
+        Some(pc_key()?.context(
             "Secure Boot is on, and Windows doesn't have the key of this PC yet. Import the key first",
-        )?),
-        _ => pc_key().unwrap_or_default(),
+        )?)
+    } else {
+        pc_key().unwrap_or_default()
     };
     let new = |name: &str| -> Result<Vec<u8>> {
         let file = release.files.iter().find(|f| f.name == name);
@@ -188,26 +191,36 @@ fn tops() -> Vec<PathBuf> {
         .collect()
 }
 
-/// The certificates that the firmware accepts.
-fn trusted() -> Result<Vec<Vec<u8>>> {
+/// A variable of the firmware. None when it has no such one.
+fn variable(name: PCWSTR, owner: PCWSTR) -> Result<Option<Vec<u8>>> {
     enable_privilege("SeSystemEnvironmentPrivilege", "ask to read the firmware")?;
-    let mut list = vec![0u8; 1 << 16];
-    let size = unsafe {
-        GetFirmwareEnvironmentVariableW(
-            w!("db"),
-            w!("{d719b2cb-3d3a-4596-a3bc-dad00e67656f}"),
-            list.as_mut_ptr().cast(),
-            list.len() as u32,
-        )
-    };
+    let mut data = vec![0u8; 1 << 16];
+    let (to, most) = (data.as_mut_ptr().cast(), data.len() as u32);
+    let size = unsafe { GetFirmwareEnvironmentVariableW(name, owner, to, most) };
     if size == 0 {
         let error = io::Error::last_os_error();
         ensure!(
             error.raw_os_error() == Some(ERROR_ENVVAR_NOT_FOUND as i32),
-            "could not read which keys this PC trusts: {error}"
+            "could not read the settings of the firmware: {error}"
         );
+        return Ok(None);
     }
-    Ok(certificates(&list[..size as usize]))
+    data.truncate(size as usize);
+    Ok(Some(data))
+}
+
+const FIRMWARE: PCWSTR = w!("{8be4df61-93ca-11d2-aa0d-00e098032b8c}");
+
+/// Asks the firmware, not Windows: with a boot loader from before version 0.2.0, Windows doesn't know it.
+fn secure_boot() -> Result<bool> {
+    is_on(variable(w!("SecureBoot"), FIRMWARE)?.as_deref())
+        .context("this PC doesn't say whether Secure Boot is on, so its boot loader stays")
+}
+
+/// The certificates that the firmware accepts.
+fn trusted() -> Result<Vec<Vec<u8>>> {
+    let list = variable(w!("db"), w!("{d719b2cb-3d3a-4596-a3bc-dad00e67656f}"))?;
+    Ok(certificates(&list.unwrap_or_default()))
 }
 
 /// From the text that sbctl and openssl write.
@@ -397,6 +410,8 @@ mod tests {
         };
         let loader = || fs::read(boot_folder().unwrap().join("loader.efi")).unwrap();
         let before = loader();
+        let on = variable(w!("SecureBoot"), FIRMWARE).unwrap();
+        println!("the firmware says SecureBoot = {on:?}");
         assert!(differs(&release).unwrap() && needs_key().unwrap());
         let refused = install(&release, &folder).unwrap_err().to_string();
         assert!(refused.contains("Import the key first"), "{refused}");

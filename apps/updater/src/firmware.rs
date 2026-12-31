@@ -1,9 +1,19 @@
-//! The firmware's list of the certificates that it accepts. Pure code, tested on Linux.
+//! What the firmware says about Secure Boot. Pure code, tested on Linux.
 
 /// EFI_CERT_X509_GUID, as it is in memory.
 const X509: [u8; 16] = [
     0xa1, 0x59, 0xc0, 0xa5, 0xe4, 0x94, 0xa7, 0x4a, 0x87, 0xb5, 0xab, 0x15, 0x5c, 0x2b, 0xf0, 0x72,
 ];
+
+/// Whether Secure Boot is on, from the variable "SecureBoot". A firmware without that variable has no Secure Boot.
+/// None when the value is unclear: an unsigned boot loader may then not start.
+pub fn is_on(value: Option<&[u8]>) -> Option<bool> {
+    match value {
+        Some([1]) => Some(true),
+        Some([0]) | None => Some(false),
+        _ => None,
+    }
+}
 
 /// The certificates in the variable "db". A part that makes no sense ends the list.
 pub fn certificates(mut list: &[u8]) -> Vec<Vec<u8>> {
@@ -29,6 +39,16 @@ pub fn certificates(mut list: &[u8]) -> Vec<Vec<u8>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_a_clear_answer_counts() {
+        assert_eq!(is_on(Some(&[1])), Some(true));
+        assert_eq!(is_on(Some(&[0])), Some(false));
+        assert_eq!(is_on(None), Some(false));
+        for unclear in [&[][..], &[2], &[0, 0]] {
+            assert_eq!(is_on(Some(unclear)), None);
+        }
+    }
 
     fn part(kind: [u8; 16], head: usize, entries: &[&[u8]]) -> Vec<u8> {
         let each = 16 + entries[0].len();
