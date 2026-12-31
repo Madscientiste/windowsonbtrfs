@@ -46,9 +46,17 @@ start second
 check second
 start third
 check third
-# Windows can't open its disk without a driver, so it stops with a blue screen.
-if (start broken); then die "FAIL: Windows started with a driver that can't start"; fi
-grep -aq 'HV crash' "$RUN/vm/crash.log" || die "FAIL: Windows did not try the new driver, see $RUN/vm.log"
+# Windows can't open its disk without a driver, so it stops with a blue screen and restarts, again and again. The second
+# start of the boot loader shows it.
+(start broken) &
+broken=$!
+for _ in $(seq 180); do
+    sleep 1
+    [ "$(grep -ac '^LOADER-START' "$RUN/vm/serial.log")" -lt 2 ] || break
+done
+python3 -I "$ROOT/tools/lab/qmp.py" "$RUN/vm/qmp.sock" quit || true
+wait "$broken" || true
+[ "$(grep -ac '^LOADER-START' "$RUN/vm/serial.log")" -ge 2 ] || die "FAIL: Windows did not stop on the new driver, see $RUN/vm.log"
 # "Snapshots" is the last line of the menu, and its page opens on the newest one.
 start fourth up ret ret
 check fourth
