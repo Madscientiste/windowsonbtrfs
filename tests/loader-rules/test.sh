@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Checks the boot loader's rules for Secure Boot that need no Windows disk, on Linux:
 # which start options pass, which signers count, a second signature inside the first one,
-# the build's check of the driver certificate, and long names in messages.
+# the build's check of the driver certificate, long names in messages, and when Windows is told about Secure Boot.
 # Usage: tests/loader-rules/test.sh     (after the first build of the boot loader)
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -88,4 +88,10 @@ sed -n '/^char\* stpcpy_utf16(/,/^}/p' "$ROOT/system/bootloader/src/misc.cpp" >"
 g++ -g -fshort-wchar -fsanitize=address,undefined "-I$TMP" "$HERE/names.cpp" -o "$TMP/names"
 "$TMP/names" >"$TMP/names.txt" 2>"$TMP/names-error.txt" ||
     { head -5 "$TMP/names-error.txt" >&2; fail "a long name wrote past its message"; }
+
+echo "What Windows is told about Secure Boot."
+EFI="$LAB/cache/gnu-efi-4.0.4/inc"
+g++ -g -std=c++20 -fshort-wchar -w -fsanitize=address,undefined "-D__stdcall=__attribute__((ms_abi))" -isystem "$EFI" -isystem "$EFI/x86_64" \
+    -include "$HERE/../loader-memory/stubs/prelude.h" "-I$HERE/../loader-memory/stubs" "-I$ROOT/system/bootloader/src" "$HERE/state.cpp" -o "$TMP/state"
+"$TMP/state" || fail "Windows would be told about Secure Boot at the wrong time"
 echo PASS

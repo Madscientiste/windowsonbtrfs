@@ -116,8 +116,9 @@ with `KEEP=1` to look at the disks. A test makes small disks on top of a base VM
   copy must be refused. It takes about 2 minutes.
 - **`loader-rules/test.sh`:** checks the boot loader's rules that need no Windows disk, on Linux. Test
   mode must not pass in any spelling. A signer without the code signing use must be refused. A second
-  signature inside the first must count. A 250-letter name must stay inside its message. It takes about
-  15 seconds, and needs the boot loader's sources from one build.
+  signature inside the first must count. A 250-letter name must stay inside its message. Windows is only told about
+  Secure Boot when its build, its kernel's own code and its registry fit. It takes about 15 seconds, and needs the
+  boot loader's sources from one build.
 - **`loader-sleep/test.sh`:** runs the boot loader's check of a hibernated Windows' disk on Linux, in 15 cases. Any
   change and any doubt must stop the wake. It takes a few seconds, and needs the boot loader's sources from one build.
 - **`loader-damage/test.sh`:** runs the boot loader's btrfs reader on Linux, on two small disks that it damages in
@@ -154,8 +155,9 @@ with `KEEP=1` to look at the disks. A test makes small disks on top of a base VM
   find its files as they were.
 - **`secure-boot/test.sh VM`:** needs a VM with Secure Boot on, and tests my own loader. A good Windows must start. Then
   Windows asks for test mode, and the loader must ignore that. Windows also makes a driver without a
-  signature inside a boot driver, and the loader must find it in a catalog. Last, Linux changes one
-  byte of a boot driver, and the loader must refuse to start.
+  signature inside a boot driver, and the loader must find it in a catalog. Windows must say that Secure Boot is on,
+  and say that it is off after the firmware turned it off. Last, Linux changes one byte of a boot driver, and the
+  loader must refuse to start.
 - **`full-disk/job`:** fills the disk. Windows must say that there is no space, keep the
   older files, and work again after a delete.
 - **`snapshot/test.sh VM`:** takes snapshots, breaks Windows on purpose, then picks a
