@@ -1,12 +1,10 @@
 //! The Windows calls: the btrfs driver, the volume and the partition table.
 
 use std::{
-    ffi::c_void,
     fs::{File, OpenOptions},
     mem::{size_of, zeroed},
-    os::windows::{fs::OpenOptionsExt, io::AsRawHandle},
+    os::windows::fs::OpenOptionsExt,
     path::{Path, PathBuf},
-    ptr::null_mut,
 };
 
 use anyhow::{Context, Result, bail, ensure};
@@ -16,35 +14,15 @@ use windows_sys::Win32::{
 };
 use wob_disk::{
     superblock::{self, Superblock},
-    windows::{Layout, bytes, correct_table, enable_privilege, open_disk, read_at, request},
+    windows::{
+        Layout, bytes, correct_table, enable_privilege, fs_control, open_disk, read_at, request,
+    },
 };
 
 use crate::{
     driver::{self, Balance, Device},
     rules::{Place, State},
 };
-
-#[repr(C)]
-struct IoStatus {
-    status: isize,
-    information: usize,
-}
-
-#[link(name = "ntdll")]
-unsafe extern "system" {
-    fn NtFsControlFile(
-        file: *mut c_void,
-        event: *mut c_void,
-        apc: *mut c_void,
-        apc_context: *mut c_void,
-        io_status: *mut IoStatus,
-        code: u32,
-        input: *const c_void,
-        input_size: u32,
-        output: *mut c_void,
-        output_size: u32,
-    ) -> i32;
-}
 
 /// A btrfs volume, such as `C:`, and the driver that runs it.
 pub struct Volume {
@@ -73,27 +51,8 @@ impl Volume {
         Ok(Self { drive, root })
     }
 
-    /// Sends a request to the driver. Returns its status, and how many bytes came back.
     fn ask(&self, code: u32, input: &[u8], output: &mut [u8]) -> (i32, usize) {
-        let mut io = IoStatus {
-            status: 0,
-            information: 0,
-        };
-        let status = unsafe {
-            NtFsControlFile(
-                self.root.as_raw_handle(),
-                null_mut(),
-                null_mut(),
-                null_mut(),
-                &mut io,
-                code,
-                input.as_ptr().cast(),
-                input.len() as u32,
-                output.as_mut_ptr().cast(),
-                output.len() as u32,
-            )
-        };
-        (status, io.information)
+        fs_control(&self.root, code, input, output)
     }
 
     /// Asks with a larger answer each time, as long as the driver says it has more.
