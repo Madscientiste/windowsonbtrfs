@@ -137,8 +137,9 @@ A test that starts Windows more than once, or that checks the disk from Linux, k
   copy must be refused. It takes about 2 minutes.
 - **`loader-rules/test.sh`:** checks the boot loader's rules that need no Windows disk, on Linux. Test
   mode must not pass in any spelling. A signer without the code signing use must be refused. A second
-  signature inside the first must count. A 250-letter name must stay inside its message. It takes about
-  15 seconds, and needs the boot loader's sources from one build.
+  signature inside the first must count. A 250-letter name must stay inside its message. Windows is only told about
+  Secure Boot when its build, its kernel's own code and its registry fit. A damaged firmware table about the computer
+  is never passed on. It takes about 15 seconds, and needs the boot loader's sources from one build.
 - **`loader-damage/test.sh`:** runs the boot loader's btrfs reader on Linux, on two small disks that it damages in
   memory. With one bad copy of the index, every file must still be right. With no good copy left, the reader must
   give an error, never wrong data. It then reads disks with made-up contents, to catch crashes. It takes about
@@ -153,14 +154,19 @@ A test that starts Windows more than once, or that checks the disk from Linux, k
   exist while it links file 20. The serial port must say where that happened, and in which step. The screen shows the
   same, but only a person can check that picture. With a Windows folder that does not exist, a key at the error must
   bring back the firmware's menu. About 1 minute.
-- **`boot-log/test.sh VM`:** starts Windows with Microsoft's loader, then with ours and Secure Boot off. A build with
-  `DEFINE=TEST_FREEZE=20` then hangs while it links file 20. Its menu must start our normal loader as the older one, and
+- **`boot-log/test.sh VM`:** starts Windows with Microsoft's loader, also from the older loader in the menu with Secure
+  Boot on. Then my loader starts it itself, with Secure Boot off. A build with
+  `DEFINE=TEST_FREEZE=20` then hangs while it links file 20. Its menu must start my normal loader as the older one, and
   Windows must come. In a build with `DEFINE=TEST_EXIT`, the firmware refuses to end. The log must have the right last
-  step for each start. About 5 minutes.
-- **`boot-log-disk/test.sh [PART]`:** starts our loader in a small VM without Windows, about 25 times. The log must keep
+  step for each start. About 6 minutes.
+- **`boot-log-disk/test.sh [PART]`:** starts my loader in a small VM without Windows, about 25 times. The log must keep
   its size, and a full or read-only partition must not stop a start. The power is cut after each write, and `fsck.fat`
   must find no damage. After a failed start, the menu must say so and offer the older loader. With Secure Boot on, one
   without a signature must be refused. It takes about 3 minutes.
+- **`older-loader/test.sh`:** updates the boot loader on a small boot partition, with made-up loaders. The one from before
+  must stay as the only older one when it worked. When the boot log says that it froze or came back, the one before it
+  must stay. A test build never counts as one that worked. The older one has a signature when Secure Boot is on. The
+  same loader again, or a full partition, must change nothing else. A few seconds, without a VM.
 - **`failing-disk/test.sh VM`:** an NVMe disk refuses every write. When it comes back after 15 seconds, no save may
   have failed. When it stays away, or when one sector stays bad, the program must get an error. The same holds when the
   disk only once refuses to confirm what it kept. After such an error, Windows must not call any file safe. Linux must
@@ -173,8 +179,9 @@ A test that starts Windows more than once, or that checks the disk from Linux, k
   find its files as they were.
 - **`secure-boot/test.sh VM`:** needs a VM with Secure Boot on, and tests my own loader. A good Windows must start. Then
   Windows asks for test mode, and the loader must ignore that. Windows also makes a driver without a
-  signature inside a boot driver, and the loader must find it in a catalog. Last, Linux changes one
-  byte of a boot driver, and the loader must refuse to start.
+  signature inside a boot driver, and the loader must find it in a catalog. Windows must say that Secure Boot is on,
+  and say that it is off after the firmware turned it off. Last, Linux changes one byte of a boot driver, and the
+  loader must refuse to start.
 - **`full-disk/job`:** fills the disk. Windows must say that there is no space, keep the
   older files, and work again after a delete.
 - **`snapshot/test.sh VM`:** takes snapshots, breaks Windows on purpose, then picks a
@@ -182,6 +189,7 @@ A test that starts Windows more than once, or that checks the disk from Linux, k
 - **`boot-manager-update/test.sh VM`:** Windows writes a new boot manager on the boot partition, as it does for
   Secure Boot. My loader must still be there, and Windows must start twice more.
 - **`backup-start/test.sh VM`:** picks "backup start" in the boot menu. My own loader must start Windows alone.
+  Windows must then know the maker, the model and the BIOS version of the computer.
 - **`snapshot-asleep/test.sh VM`:** hibernates a snapshot, then writes 500 MB from the normal Windows. The snapshot
   must then start fresh. Its old session would write with an old idea of the disk.
 - **`snapshot-after-cut/test.sh VM`:** cuts the power while Windows writes safely, then starts

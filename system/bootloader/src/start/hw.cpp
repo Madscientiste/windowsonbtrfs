@@ -155,21 +155,10 @@ static EFI_STATUS add_acpi_config_data(EFI_BOOT_SERVICES* bs, CONFIGURATION_COMP
     if (!rsdp)
         return EFI_SUCCESS;
 
-    if (rsdp->revision == 0 || (rsdp->revision == 2 && version < _WIN32_WINNT_WINXP)) // ACPI 1.0
+    if (rsdp->revision == 0 || version < _WIN32_WINNT_WINXP) // ACPI 1.0
         addr = rsdp->rsdt_physical_address;
-    else if (rsdp->revision == 2) // ACPI 2.0
+    else // any later version, as winload does
         addr = rsdp->xsdt_physical_address;
-    else {
-        char s[255], *p;
-
-        p = stpcpy(s, "Unrecognized ACPI revision ");
-        p = hex_to_str(p, rsdp->revision);
-        p = stpcpy(p, "\n");
-
-        print_string(s);
-
-        return EFI_SUCCESS;
-    }
 
     {
         char s[255], *p;

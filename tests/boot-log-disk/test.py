@@ -123,6 +123,9 @@ def check(what, good):
 
 
 def missing():
+    disk, esp = new_disk("installed", open(f"{LOADER}/boot.log", "rb").read())
+    boot(disk, lambda n, vm: reached(esp, n + 1), starts=2)
+    check("the empty log of the installer is used", sorted(bootlog.blocks(bootlog.read(esp))) == [1, 2])
     disk, esp = new_disk("missing")
     boot(disk, lambda n, vm: reached(esp, n + 1), starts=3)
     found = bootlog.blocks(bootlog.read(esp))
