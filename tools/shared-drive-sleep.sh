@@ -15,9 +15,11 @@ OPENER="shared-drive-open-$uuid.service"
 DEVICE="/dev/disk/by-uuid/$uuid"
 # The kernel has this folder as long as anything holds the drive open, also in another mount namespace.
 KERNEL="/sys/fs/btrfs/$uuid"
-# The mounts. Beside it: .id (see users), .super (the superblock as Linux went to sleep), .changed (another system wrote).
-# Memory keeps these files during hibernation, and a restart removes them.
+# The mounts. Beside it, .trims: how btrfs trims, while that is stopped. .frozen: the drive is frozen, or soon.
+# .changed: another system wrote. Memory keeps these files during hibernation, and a restart removes them.
 STATE="/run/shared-drive-sleep/$uuid"
+# btrfs makes the ID of each file's file system from the UUID. Only its last 8 digits differ between subvolumes.
+printf -v ID %x $((0x${uuid:0:8} ^ 0x${uuid:19:4}${uuid:24:4}))
 FREEZE=/sys/power/freeze_filesystems
 
 die() {
@@ -25,33 +27,65 @@ die() {
     exit 1
 }
 
-# Each place that shows the drive: its path, the folder of the drive it shows, and its options.
+new_kernel() { printf '%s\n' 7.1 "$(uname -r)" | sort -VC; }
+
+disk() { echo "/dev/$(ls "$KERNEL/devices")"; }
+
+# Each place that shows the drive: its path, the folder of the drive it shows, and its options. Not a place that something
+# else covers, because its path leads to another file system.
 mounts() {
-    [ ! -d "$KERNEL" ] || findmnt -rn -t btrfs -S "/dev/$(ls "$KERNEL/devices")" -o TARGET,FSROOT,OPTIONS
+    local at rest
+    [ -d "$KERNEL" ] || return 0
+    findmnt -rn -t btrfs -S "$(disk)" -o TARGET,FSROOT,OPTIONS | while read -r at rest; do
+        [[ "$(stat -fc %i "$(printf %b "$at")")" != "$ID"???????? ]] || echo "$at $rest"
+    done
 }
+
+# on_drive CALL: sync, freeze, shutdown, thaw, or discard=no, sync or async. It opens one folder of the note, checks its
+# UUID, and uses only that open folder. After "shutdown", btrfs refuses everything and writes nothing more, not even its log.
+on_drive() {
+    local paths at
+    mapfile -t paths < <(while read -r at _; do printf '%b\n' "$at"; done <"$STATE")
+    # shellcheck disable=SC2016
+    perl -e '
+        my ($uuid, $call, @paths) = @ARGV;
+        my %number = (sync => 0x9408, freeze => 0xC0045877, thaw => 0xC0045878, shutdown => 0x8004587D);
+        my ($info, $without_log, $here, $key) = ("\0" x 1024, pack("L", 2), "", "discard");
+        for my $path (@paths) {
+            open(my $folder, "<", $path) or next;
+            next if !ioctl($folder, 0x8400941F, $info) || unpack("x16 H32", $info) ne $uuid;
+            if ($call =~ s/^discard=//) {
+                # fspick and fsconfig change this one option, and nothing of the mounts.
+                my ($change, $no) = (syscall(433, fileno($folder), $here, 8), "no$key");
+                exit 1 if $change < 0;
+                exit 1 if $call eq "no" ? syscall(431, $change, 0, $no, 0, 0) : syscall(431, $change, 1, $key, $call, 0);
+                exit(syscall(431, $change, 7, 0, 0, 0) != 0);
+            }
+            ioctl($folder, $number{$call}, $without_log) or die "$call: $!\n";
+            exit;
+        }
+        die "no folder shows the drive\n"' "${uuid//-/}" "$1" "${paths[@]}"
+}
+
+# After a change: whether the drive is still open as it was before. A drive that opened again has another number.
+is_old() { [ "$(stat -c %i "$KERNEL" 2>/dev/null)" = "$(cat "$STATE.changed")" ]; }
 
 # Notes the mounts. An older note is of a drive that did not open again yet, so it stays.
 remember() {
-    local at id
-    [ ! -s "$STATE" ] || return 0
     mkdir -p "${STATE%/*}"
-    mounts >"$STATE"
-    read -r at _ <"$STATE" || return 0
-    id="$(stat -fc %i "$(printf %b "$at")")"
-    echo "${id%????????}" >"$STATE.id"
+    [ -s "$STATE" ] || mounts >"$STATE"
 }
 
-# The number of each process that has a file or its working folder on the drive. btrfs gives each file an ID of its file
-# system. Only the last 8 digits differ between subvolumes.
+# The number of each process that has a file or its working folder on the drive.
 users() {
     find /proc/[0-9]*/{cwd,root,exe,fd,map_files} -lname '/*' -exec stat -fLc '%i %n' {} + 2>/dev/null |
-        awk -v id="$(cat "$STATE.id")" 'substr($1, 1, length($1) - 8) == id { split($2, part, "/"); print part[3] }' | sort -u
+        awk -v id="$ID" '$1 ~ "^" id "........$" { split($2, part, "/"); print part[3] }' | sort -u
 }
 
 # One process of each container that has the drive mounted for itself, so that "umount" here does not reach it.
 containers() {
     local pid
-    awk -v drive=" - btrfs /dev/$(ls "$KERNEL/devices") " '
+    awk -v drive=" - btrfs $(disk) " '
         !index($0, drive) { next }
         {
             here = $1 in ours
@@ -90,62 +124,92 @@ names() {
     echo "${list:-something that is no program, such as a disk mounted inside it}"
 }
 
-# In words of 8 bytes. Word 9 is the number of saves.
-superblock() { dd if="/dev/$(ls "$KERNEL/devices")" iflag=direct bs=4096 skip=16 count=1 2>/dev/null | od -An -v -tx8 -w4096; }
+# In words of 8 bytes. Word 9 is the number of saves, 12 the place of the log, and 17 the number of partitions.
+superblock() { dd if="$1" iflag=direct bs=4096 skip=16 count=1 2>/dev/null | od -An -v -tu8 -w4096; }
 
-# Makes btrfs refuse everything from now on, and write nothing more: BTRFS_IOC_SHUTDOWN, without saving its log.
-cut_off() {
-    # shellcheck disable=SC2016
-    perl -e 'open(my $drive, "<", $ARGV[0]) or die "$!\n"; my $how = pack("L", 2); ioctl($drive, 0x8004587D, $how) or die "$!\n"' "$1"
+fstrim_program() { readlink -e "$(command -v fstrim)"; }
+
+# A trim after waking up would follow the old memory, and wipe what the other system wrote. Freezing does not stop trims.
+# btrfs itself stops with "nodiscard". It never refuses the program fstrim, so nothing can start that one meanwhile.
+# discard_max_bytes of the disk is no way: once it is 0, Linux 7.1 and later take no other number until a restart.
+stop_trims() {
+    local program
+    [ -e "$STATE.trims" ] ||
+        findmnt -rn -t btrfs -S "$(disk)" -o FS-OPTIONS | sed -n '1s/^rw,.*\(discard[^,]*\).*/\1/p' >"$STATE.trims"
+    if program="$(fstrim_program)"; then
+        mountpoint -q "$program" || mount --bind /dev/null "$program" || return 1
+        pkill -x fstrim
+    fi
+    [ ! -s "$STATE.trims" ] || on_drive discard=no
+}
+
+allow_trims() {
+    local program mode
+    program="$(fstrim_program)" && mountpoint -q "$program" && umount "$program"
+    mode="$(cat "$STATE.trims" 2>/dev/null)"
+    [ -z "$mode" ] || [ -e "$STATE.changed" ] || on_drive "discard=$([ "$mode" = discard ] && echo sync || echo async)"
+    rm -f "$STATE.trims"
 }
 
 close_drive() {
-    local pids
+    local pids why=""
     systemctl stop "$OPENER" 2>/dev/null
     { echo 1 >"$FREEZE"; } 2>/dev/null
     [ -d "$KERNEL" ] || return 0
     remember
+    # The drive is open again already, but "open" was stopped before its end.
+    [ ! -e "$STATE.changed" ] || is_old || mv "$STATE.changed" "$STATE.before"
     ! unmount || return 0
     mapfile -t pids < <(
         users
         containers
     )
-    if [ "$(cat "$FREEZE" 2>/dev/null)" = 1 ]; then
-        echo "The drive stays open, because of: $(names "${pids[@]}"). It is frozen during hibernation."
-        return 0
+    # After a change, the drive is already read-only, and stays so.
+    if [ ! -e "$STATE.changed" ]; then
+        if ! new_kernel || [ "$(cat "$FREEZE" 2>/dev/null)" != 1 ]; then
+            why="this needs Linux 7.1 or later"
+        # Now, because the freeze itself gets little time.
+        elif [ -e "$STATE.frozen" ] || ! on_drive sync || ! stop_trims; then
+            why="the drive can't be protected"
+        fi
     fi
-    echo "No hibernation: this Linux can't protect the drive, which is in use by: $(names "${pids[@]}")." >&2
-    return 1
+    if [ -n "$why" ]; then
+        echo "No hibernation: $why. The drive is in use by: $(names "${pids[@]}")." >&2
+        return 1
+    fi
+    echo "The drive stays open, because of: $(names "${pids[@]}"). It is frozen during hibernation."
 }
 
 # Right before the computer sleeps. systemd has stopped the programs of the users, but not its own services. So freeze the
-# drive until after_sleep has compared it.
+# drive until it is compared.
 before_sleep() {
-    local at
-    [ -d "$KERNEL" ] && [ -s "$STATE" ] && [ ! -e "$STATE.changed" ] && [ ! -e "$STATE.super" ] || return 0
-    read -r at _ < <(mounts)
-    at="$(printf %b "$at")"
-    fsfreeze -f "$at" || die "can't freeze the drive. Only the kernel compares it after waking up."
-    superblock >"$STATE.super"
+    [ -d "$KERNEL" ] && [ -e "$STATE.trims" ] && [ ! -e "$STATE.changed" ] && [ ! -e "$STATE.frozen" ] || return 0
+    touch "$STATE.frozen"
+    on_drive freeze || {
+        rm -f "$STATE.frozen"
+        die "can't freeze the drive. Only the kernel compares it after waking up."
+    }
 }
 
-after_sleep() {
-    local at before now
-    [ -e "$STATE.super" ] || return 0
-    read -r at _ < <(mounts)
-    at="$(printf %b "$at")"
-    read -ra before <"$STATE.super"
-    read -ra now < <(superblock)
-    if [ "${before[*]}" != "${now[*]}" ]; then
+# Compares the drive with the memory of Linux, then thaws it. "open" does it when systemd stopped the hook.
+compare() {
+    local disk memory
+    [ -e "$STATE.frozen" ] || return 0
+    # systemd stops a slow hook, but its freeze goes on. This waits for it, and fails as the drive is frozen already.
+    on_drive freeze 2>/dev/null
+    read -ra disk < <(superblock "$(disk)")
+    memory="$(cat "$KERNEL/generation")"
+    # Frozen, the drive has no log.
+    if [ "${disk[9]:-} ${disk[12]:-}" != "$memory 0" ]; then
         # The kernel makes the drive read-only when the number of saves is another one. A Linux that lost power can leave
         # files in the log only, with the same number.
-        if [ ${#now[@]} = 0 ] || [ "${before[9]:-}" = "${now[9]}" ]; then
-            cut_off "$at" || die "the drive changed, and this Linux can't let go of it. It stays frozen until a restart."
+        if [ "${disk[9]:-$memory}" = "$memory" ]; then
+            on_drive shutdown || die "the drive changed, and stays frozen until a restart."
         fi
         stat -c %i "$KERNEL" >"$STATE.changed"
     fi
-    rm -f "$STATE.super"
-    fsfreeze -u "$at"
+    on_drive thaw || die "the drive stays frozen until a restart."
+    rm -f "$STATE.frozen"
 }
 
 # The processes that a desktop or a terminal session needs: the leader of each session and its first child, the
@@ -234,26 +298,33 @@ mount_again() {
     findmnt -rn -t btrfs -M "$1" >/dev/null
 }
 
+# Whether a program can save there. The folder does not exist, so this changes nothing. On a frozen drive it waits.
+can_save() { [[ "$(LC_ALL=C rmdir "$1/.shared-drive-sleep" 2>&1)" = *"No such file"* ]]; }
+
 open_drive() {
     local at folder options failed="" said=""
     [ -s "$STATE" ] || return 0
-    [ ! -e "$STATE.super" ] || die "the drive is still frozen. Restart Linux to open it."
-    # A USB drive can take a moment to come back.
+    compare
+    # The disk can take a moment to come back.
     for _ in {1..30}; do
         [ ! -b "$DEVICE" ] || break
         sleep 1
     done
+    if [ ! -b "$DEVICE" ]; then
+        allow_trims
+        die "the drive is missing, so it did not open again. No program was closed."
+    fi
     if [ -e "$STATE.changed" ]; then
-        [ -b "$DEVICE" ] || die "the drive is gone, so no program was closed."
-        # Another number means that somebody already opened it again by hand.
-        while [ "$(stat -c %i "$KERNEL" 2>/dev/null)" = "$(cat "$STATE.changed")" ] && ! unmount 2>/dev/null; do
+        while is_old && ! unmount 2>/dev/null; do
             end_programs
             sleep 2
         done
     fi
+    allow_trims
     while read -r at folder options <&3; do
         at="$(printf %b "$at")"
-        mount_again "$at" "$(printf %b "$folder")" "$(printf %b "$options")" || failed+=" $at"
+        mount_again "$at" "$(printf %b "$folder")" "$(printf %b "$options")" &&
+            { [[ "$options" = ro,* ]] || can_save "$at"; } || failed+=" $at"
     done 3<"$STATE"
     rm -f "$STATE" "$STATE".*
     [ -z "$failed" ] || die "the drive did not open again at$failed"
@@ -261,10 +332,17 @@ open_drive() {
 }
 
 install_unit() {
-    local udisks
-    [ -e "$FREEZE" ] || die "this needs Linux 6.16 or later"
+    local block other udisks
+    new_kernel || die "this needs Linux 7.1 or later"
     [ "$(lsblk -dno FSTYPE "$DEVICE" 2>/dev/null)" = btrfs ] || die "no btrfs has the UUID $uuid"
+    # With the disk below it, also when the drive is encrypted.
+    ! grep -q 'usb\|1' < <(lsblk -sno TRAN,HOTPLUG "$DEVICE") ||
+        die "this is a USB or removable drive. Only an internal drive works."
+    read -ra block < <(superblock "$DEVICE")
+    [ "${block[17]:-}" = 1 ] || die "this btrfs has more than one partition"
     ! grep -q '^/ ' < <(mounts) || die "this is the drive of the running Linux"
+    other="$(compgen -G '/etc/systemd/system/systemd-hibernate.service.requires/shared-drive-sleep@*' | grep -v "$uuid")"
+    [ -z "$other" ] || die "only one drive works. Remove the other one first: ${other##*/}"
     command -v perl >/dev/null || die "this needs perl"
     udisks="$(busctl get-property org.freedesktop.UDisks2 /org/freedesktop/UDisks2/Manager org.freedesktop.UDisks2.Manager \
         Version 2>/dev/null | tr -dc 0-9.)"
@@ -302,9 +380,7 @@ U
 
 remove_unit() {
     systemctl disable -q "shared-drive-sleep@$uuid.service"
-    rm -f "$HOOK"
-    # Another drive can still use them.
-    compgen -G '/etc/systemd/system/*.requires/shared-drive-sleep@*' >/dev/null || rm -f "$UNIT" "$PROGRAM"
+    rm -f "$HOOK" "$UNIT" "$PROGRAM"
     systemctl daemon-reload
     echo "Linux no longer closes the drive $uuid before it hibernates."
 }
@@ -314,6 +390,6 @@ install) install_unit ;;
 remove) remove_unit ;;
 close) close_drive ;;
 pre) before_sleep ;;
-post) after_sleep ;;
+post) compare ;;
 open) open_drive ;;
 esac
