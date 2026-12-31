@@ -202,6 +202,10 @@ files = [
 "tests/transactions/" = ["transactions-cut"]
 "tools/lab/lose-writes.py" = ["boot-log-disk", "hard-cut"]
 "tools/lab/lose-writes.sh" = ["hard-cut", "lab-trouble"]
+"tools/lab/place.py" = [
+    "boot", "boot-log-disk", "install", "install-laptop", "lab-places", "lab-trouble", "linux-hibernate",
+    "shared-drive-sleep", "unit",
+]
 "tools/lab/secure-boot.sh" = ["secure-boot"]
 "tools/lab/sign-efi.sh" = ["boot-log", "boot-log-disk", "install", "loader-fault", "secure-boot"]
 "tools/release.sh" = ["release"]

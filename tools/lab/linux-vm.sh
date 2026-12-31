@@ -35,6 +35,8 @@ make_linux() {
 }
 [ -f "$CACHE/base.cpio" ] || one_at_a_time linux-vm-2 make_linux
 [ "$DISK" != prepare ] || exit 0
+# This starts the script again, with the same number, once there is a place for a VM.
+[ "${WOB_PLACE:-}" = "$$" ] || LAB="$LAB" exec "$ROOT/tools/lab/place.py" "$0" "$@"
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 find_windows "$DISK"
