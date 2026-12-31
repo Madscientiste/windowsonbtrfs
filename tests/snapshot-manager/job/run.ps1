@@ -10,7 +10,9 @@ function Check($what, $ok) { Say "$(if ($ok) { 'ok' } else { 'FAIL' }): $what" }
 function Tool {
     $lines = @(& $tool --json @args)
     if (!$lines) { return $null }
-    $lines[-1] | ConvertFrom-Json
+    $last = $lines[-1] | ConvertFrom-Json
+    if ($last.event -eq 'error') { Say "it said: $($last.message)" }
+    $last
 }
 function Daily { @((Tool list).snapshots | Where-Object kind -EQ 'daily') }
 
