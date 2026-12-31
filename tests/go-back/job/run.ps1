@@ -90,6 +90,9 @@ switch ($step) {
         Say 'ok: Windows still runs when that program is closed'
 
         powercfg /h on
+        # At the lock screen, Windows ignores a restart that a program asks for. So don't lock after waking.
+        foreach ($kind in 'ac', 'dc') { powercfg "/set${kind}valueindex" scheme_current sub_none consolelock 0 }
+        powercfg /setactive scheme_current
         Check 'a choice waits while Windows hibernates' ([Firmware]::Write(1, $good))
         Say 'asleep done'
         Save
