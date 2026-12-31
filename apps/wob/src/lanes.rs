@@ -40,6 +40,11 @@ impl Lane {
             count: AtomicUsize::new(0),
             told: AtomicBool::new(false),
         };
+        if std::env::var_os("WOB_PLACE").is_some() {
+            bail!(
+                "wob takes a place for its VM by itself, and this script already has one: start it without tools/lab/place.py"
+            );
+        }
         let count = count.clamp(1, LIMIT);
         let locks = project.lab.join("locks");
         let lane = Self::wait_in(&locks, ui, count, vm_owners, &WAITING)?;
@@ -108,7 +113,11 @@ impl Lane {
             if lock.try_lock().is_ok() {
                 free.push((lock, path));
             } else {
-                held.push(fs::read_to_string(path)?.trim().parse().unwrap_or(0));
+                let owner = fs::read_to_string(path)?.trim().parse().unwrap_or(0);
+                // The VM of a script that is gone keeps the place busy, and counts by itself.
+                if owner == 0 || Path::new(&format!("/proc/{owner}")).exists() {
+                    held.push(owner);
+                }
             }
         }
         if free.len() < count || taken(&held, vms) + count > LIMIT {
@@ -282,6 +291,20 @@ mod tests {
         assert!(take(1, 1).is_none());
         drop(three);
         assert!(soon(|| take(1, 1)).is_some());
+    }
+
+    #[test]
+    fn a_vm_without_its_script_counts_once() {
+        let locks = tempfile::tempdir().unwrap();
+        let mut gone = std::process::Command::new("true").spawn().unwrap();
+        gone.wait().unwrap();
+        let path = locks.path().join("lane-1");
+        fs::write(&path, gone.id().to_string()).unwrap();
+        let held = File::open(path).unwrap();
+        held.lock().unwrap();
+        let take = |others| Lane::take(locks.path(), 1, &vec![vec![1]; others]).unwrap();
+        assert!(soon(|| take(3)).is_some());
+        assert!(take(4).is_none());
     }
 
     #[test]

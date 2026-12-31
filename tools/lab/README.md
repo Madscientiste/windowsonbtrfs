@@ -71,6 +71,7 @@ checkouts share the places, and `tools/wob` uses the same ones.
 - **More VMs at once:** ask for them at the start, such as `tools/lab/place.py --vms 2 ./my-script.sh`. Without that, the
   second VM stops with an error. A test asks with `vms = 2` in its `test.toml`.
 - **QEMU without `vm.sh`:** put `tools/lab/place.py` in front of the QEMU command.
+- **`wob` in your script:** `wob` takes its own place. Under `tools/lab/place.py`, it stops with an error.
 - **A program in the background,** such as a daemon: start it with `without_place` from `env.sh`. Otherwise it keeps the
   place for as long as it runs.
 - **Disk space:** a VM only starts with 25 GB free. To limit what the lab uses, write a number of GB in

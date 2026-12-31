@@ -20,7 +20,7 @@ import time
 from collections import Counter
 from pathlib import Path
 
-# apps/wob/src/lanes.rs shares these files and this number.
+# apps/wob/src/lanes.rs shares these files and this number. apps/wob/tests/places.rs checks that.
 LIMIT = 4
 FREE_GB = 25
 ROOT = Path(__file__).resolve().parents[2]
