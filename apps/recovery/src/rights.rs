@@ -35,7 +35,7 @@ impl Rights {
 }
 
 #[cfg(windows)]
-pub use real::{Descriptor, ONLY_ADMINISTRATORS_WRITE, read, set};
+pub use real::{Descriptor, ONLY_ADMINISTRATORS, ONLY_ADMINISTRATORS_WRITE, read, set};
 
 #[cfg(windows)]
 mod real {
@@ -58,6 +58,8 @@ mod real {
     /// folders in it get the same rights. A snapshot keeps the rights that C:\ has.
     pub const ONLY_ADMINISTRATORS_WRITE: &str =
         "O:BAD:P(A;OICI;FA;;;BA)(A;OICI;FA;;;SY)(A;OICI;0x1200a9;;;BU)";
+
+    pub const ONLY_ADMINISTRATORS: &str = "O:BAD:P(A;;FA;;;BA)(A;;FA;;;SY)";
 
     /// Rights as Windows wants them.
     pub struct Descriptor(pub PSECURITY_DESCRIPTOR);

@@ -28,7 +28,7 @@ switch ($Step) {
     # The folder was bob's own. Now bob can still read an old file, and nothing more.
     'locked' {
         $folder = Split-Path $At
-        foreach ($bad in { Fake $folder 'Another' }, { New-Item -ItemType Directory "$folder\x" }, { Move-Item $At "$At x" }) {
+        foreach ($bad in { Fake $folder 'Another' }, { New-Item -ItemType Directory "$folder\x" }, { Move-Item $At "$At x" }, { [IO.File]::OpenRead('C:\Windows\wob-snapshots.lock') }) {
             $worked = try { & $bad | Out-Null; $true } catch { $false }
             if ($worked) { throw "this worked: $bad" }
         }

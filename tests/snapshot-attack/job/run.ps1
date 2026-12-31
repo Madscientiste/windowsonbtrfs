@@ -53,6 +53,9 @@ try {
     $real = Tool take 'Real'
     Check 'a real snapshot is taken' ($real.event -eq 'taken')
     Bob-Now 'locked' $real.path
+    $held = [IO.File]::Open('C:\Windows\wob-snapshots.lock', 'Open', 'Read', 'None')
+    Check 'a second change gives up after a minute' ((Tool take 'Waits').event -eq 'error')
+    $held.Close()
     $all = (Tool list).snapshots
     Check 'none of the fakes counts as a daily or a half deleted one' (@($all | Where-Object kind -In 'daily', 'half_deleted').Count -eq 0)
     $names = $all.name
