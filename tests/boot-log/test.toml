@@ -1,0 +1,3 @@
+summary = "The boot loader writes each start in a log, and a start that freezes leaves its step and file there"
+layer = "features"
+args = ["{vm}"]
