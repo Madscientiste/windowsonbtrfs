@@ -2575,6 +2575,10 @@ NTSTATUS update_chunk_caches(device_extension* Vcb, PIRP Irp) {
     return STATUS_SUCCESS;
 }
 
+#ifdef COUNT_SPACE_SAVES
+LONG space_saves[2]; // of data chunks: all, and those that the same commit had saved already
+#endif
+
 NTSTATUS update_chunk_caches_tree(device_extension* Vcb, PIRP Irp) {
     LIST_ENTRY *le;
     NTSTATUS Status;
@@ -2590,6 +2594,16 @@ NTSTATUS update_chunk_caches_tree(device_extension* Vcb, PIRP Irp) {
 
         if (c->space_changed) {
             acquire_chunk_lock(c, Vcb);
+#ifdef COUNT_SPACE_SAVES
+            if (c->chunk_item->type & BTRFS_BLOCK_GROUP_DATA) {
+                InterlockedIncrement(&space_saves[0]);
+                if (c->saved_in == Vcb->superblock.generation)
+                    InterlockedIncrement(&space_saves[1]);
+                c->saved_in = Vcb->superblock.generation;
+            }
+#endif
+            // A later change, also one of this commit, sets it again.
+            c->space_changed = false;
             Status = update_chunk_cache_tree(Vcb, c, Irp);
             release_chunk_lock(c, Vcb);
 

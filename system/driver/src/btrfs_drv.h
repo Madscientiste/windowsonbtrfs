@@ -647,6 +647,9 @@ typedef struct {
     bool cache_loaded;
     bool changed;
     bool space_changed;
+#ifdef COUNT_SPACE_SAVES
+    uint64_t saved_in;
+#endif
     bool using_fst_bitmaps;
     bool page_file; // a page file has space here, so a balance leaves it alone
     uint64_t last_alloc;
@@ -1767,6 +1770,9 @@ NTSTATUS clear_free_space_cache(device_extension* Vcb, LIST_ENTRY* batchlist, PI
 NTSTATUS allocate_cache(device_extension* Vcb, bool* changed, PIRP Irp);
 NTSTATUS update_chunk_caches(device_extension* Vcb, PIRP Irp);
 NTSTATUS update_chunk_caches_tree(device_extension* Vcb, PIRP Irp);
+#ifdef COUNT_SPACE_SAVES
+extern LONG space_saves[2];
+#endif
 NTSTATUS add_space_entry(LIST_ENTRY* list, LIST_ENTRY* list_size, uint64_t offset, uint64_t size);
 NTSTATUS space_list_add(chunk* c, uint64_t address, uint64_t length,
                         LIST_ENTRY* rollback);
