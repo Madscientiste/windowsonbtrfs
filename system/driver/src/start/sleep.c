@@ -30,6 +30,7 @@ static KSPIN_LOCK sleep_lock;
 static KEVENT awake;
 static LONG asleep;  // set until the disks are checked
 static LONG naps;
+static LONG noted; // the boot loader has its note about this sleep
 static ULONGLONG slept_before;
 static bool checking, check_again;
 static LONG writers;
@@ -43,6 +44,7 @@ typedef struct {
     PDEVICE_OBJECT lower;
     PIO_WORKITEM drain_item;
     PIRP sleep_irp;
+    bool hibernates;
 } watcher_extension;
 
 static PDRIVER_DISPATCH real_dispatch[IRP_MJ_MAXIMUM_FUNCTION + 1];
@@ -317,6 +319,10 @@ static void __stdcall check_disks(PDEVICE_OBJECT DeviceObject, PVOID con) {
     UNUSED(DeviceObject);
     UNUSED(con);
 
+#ifdef CRASH_ON_WAKE // for tests/crash-dump/test.sh
+    KeBugCheckEx(0xE2, 0, 0, 0, 0); // the code of a crash that a person asked for
+#endif
+
     do {
         LONG nap = naps;
         KIRQL irql;
@@ -390,8 +396,10 @@ static void close_gate(void) {
     // Once the gate is closed, a save would wait for the end of sleep. So only the first device saves.
     lock_saving();
 
-    if (InterlockedCompareExchange(&asleep, 0, 0) == 0)
+    if (InterlockedCompareExchange(&asleep, 0, 0) == 0) {
+        InterlockedExchange(&noted, 0);
         save_volumes();
+    }
 
     KeAcquireSpinLock(&sleep_lock, &irql);
     naps++;
@@ -416,6 +424,15 @@ static void drain_writes(void) {
     }
 }
 
+static void stop_writes(bool hibernates) {
+    close_gate();
+    drain_writes();
+
+    // Each disk comes here, and one note per sleep is enough.
+    if (hibernates && InterlockedExchange(&noted, 1) == 0)
+        leave_sleep_note();
+}
+
 static NTSTATUS pass_power_irp(watcher_extension* ext, PIRP Irp) {
     PoStartNextPowerIrp(Irp);
     IoSkipCurrentIrpStackLocation(Irp);
@@ -429,8 +446,7 @@ static void __stdcall drain_and_pass(PDEVICE_OBJECT DeviceObject, PVOID con) {
 
     UNUSED(con);
 
-    close_gate();
-    drain_writes();
+    stop_writes(ext->hibernates);
     pass_power_irp(ext, ext->sleep_irp);
 }
 
@@ -478,12 +494,16 @@ static NTSTATUS watcher_dispatch(PDEVICE_OBJECT DeviceObject, PIRP Irp) {
             if (state == PowerSystemWorking)
                 wake_up();
             else if (state < PowerSystemShutdown && check_item) {
-                if (KeGetCurrentIrql() < DISPATCH_LEVEL) {
-                    close_gate();
-                    drain_writes();
+                // In hybrid sleep, Windows also saves its session, for when the power fails.
+                bool hibernates = state == PowerSystemHibernate ||
+                                  IrpSp->Parameters.Power.SystemPowerStateContext.TargetSystemState == PowerSystemHibernate;
+
+                if (KeGetCurrentIrql() == PASSIVE_LEVEL) {
+                    stop_writes(hibernates);
                 } else {
                     IoMarkIrpPending(Irp);
                     ext->sleep_irp = Irp;
+                    ext->hibernates = hibernates;
                     IoQueueWorkItem(ext->drain_item, drain_and_pass, CriticalWorkQueue, NULL);
                     return STATUS_PENDING;
                 }

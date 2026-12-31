@@ -62,8 +62,7 @@ says second 1
 
 fw_vars() { uvx --quiet --from virt-firmware==26.12.1 virt-fw-vars --inplace "$RUN/vm/vars.fd" "$@" 2>/dev/null; }
 fw_vars --set-false SecureBootEnable
-mdel -i "$RUN/vm/job.img@@1M" ::/job/done # or Windows skips the job
-"$ROOT/tools/lab/vm.sh" again "$RUN/vm" >>"$RUN/vm.log" 2>&1 || die "FAIL: Windows did not start with Secure Boot off; see $RUN/vm.log"
+NEW_JOB=1 "$ROOT/tools/lab/vm.sh" again "$RUN/vm" >>"$RUN/vm.log" 2>&1 || die "FAIL: Windows did not start with Secure Boot off; see $RUN/vm.log"
 tr -d '\0\r' <"$RUN/vm/out/options.txt" >"$RUN/options.txt"
 says third 0
 grep -i '^third:.*TESTSIGNING' "$RUN/options.txt" || die "FAIL: Windows did not start in test mode with Secure Boot off"

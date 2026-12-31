@@ -23,9 +23,7 @@ start() {
     local name="$1"
     shift
     rm -f "$RUN/vm/qmp.sock"
-    # The first run left this marker, which tells the runner that the job is over.
-    mdel -i "$RUN/vm/job.img@@1M" ::/job/done 2>/dev/null || true
-    "$ROOT/tools/lab/vm.sh" again "$RUN/vm" >>"$RUN/vm.log" 2>&1 &
+    NEW_JOB=1 "$ROOT/tools/lab/vm.sh" again "$RUN/vm" >>"$RUN/vm.log" 2>&1 &
     pid=$!
     python3 "$HERE/keys.py" "$RUN/vm" "$RUN/$name" "$@"
 }

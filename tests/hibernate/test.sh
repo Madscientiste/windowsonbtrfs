@@ -95,6 +95,7 @@ power_cut resume 'RESUMED ' 600 "$ROOT/tools/lab/vm.sh" again "$RUN/vm"
 read -r _ secret _ pid_after <<<"$heard"
 [ "$(printf %s "$secret" | sha256sum | cut -c1-64)" = "${hash,,}" ] || die "the secret after the resume is not the one from before"
 [ "$pid_after" = "$pid" ] || die "another process answered after the resume"
+[ "$(boot_log "$RUN/vm/disk.qcow2" | grep '^session: ')" = "session: woken" ] || die "the boot log does not say that Windows was woken"
 echo "resume: the job (process $pid) went on with the secret from before, and the power was cut at once"
 [ "$header" != HIBR ] || die "the session can still be resumed after the cut, on a disk that moved on"
 

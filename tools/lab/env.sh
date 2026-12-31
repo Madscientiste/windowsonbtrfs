@@ -125,15 +125,21 @@ loader_of() { cat "$LAB/vms/$1/loader-dir" 2>/dev/null || echo "$LAB/bootloader$
 
 # can_replace VM: stops if the base VM exists, except when the same BUILD made it and no other VM is made from it.
 can_replace() {
-    local dir="$LAB/vms/$1" disk backing
+    local dir="$LAB/vms/$1" other
     [ -e "$dir" ] || return 0
     [ -n "${BUILD:-}" ] || die "$1 already exists. Give your build a name with BUILD=NAME, or remove that VM if you made it"
     [ "$(cat "$dir/build" 2>/dev/null)" = "$BUILD" ] || die "$1 already exists, and BUILD=$BUILD did not make it"
-    for disk in "$LAB"/vms/*/disk.qcow2; do
-        [ -e "$disk" ] || continue
-        backing="$(qemu-img info -U --output=json "$disk" | jq -r '."full-backing-filename" // empty')" || die "can't read $disk"
-        [ ! "$backing" -ef "$dir/disk.qcow2" ] ||
-            die "$(basename "$(dirname "$disk")") is made from $1: remove it first"
+    other="$(made_from "$dir/disk.qcow2" "$LAB"/vms/*/disk.qcow2)"
+    [ -z "$other" ] || die "$(basename "$(dirname "$other")") is made from $1: remove it first"
+}
+
+# made_from DISK OTHER...: prints the first of the other disks that needs DISK.
+made_from() {
+    local other backing
+    for other in "${@:2}"; do
+        [ -e "$other" ] || continue
+        backing="$(qemu-img info -U --output=json "$other" | jq -r '."full-backing-filename" // empty')" || die "can't read $other"
+        [ ! "$backing" -ef "$1" ] || { echo "$other" && return; }
     done
 }
 
@@ -162,6 +168,17 @@ find_windows() {
     unlink "$head"
     # shellcheck disable=SC2034  # for the scripts that source this
     read -r WIN_NUMBER WIN_START WIN_SIZE ESP_START ESP_SIZE <<<"$found"
+}
+
+# boot_log DISK.qcow2: prints the log of our boot loader (docs/boot-log.md). The VM must be off.
+boot_log() {
+    local esp
+    esp="$(mktemp)"
+    find_windows "$1"
+    qemu-img convert -O raw --image-opts \
+        "driver=raw,offset=$ESP_START,size=$ESP_SIZE,file.driver=qcow2,file.file.filename=$1" "$esp"
+    mtype -i "$esp" ::/EFI/WindowsOnBtrfs/boot.log || true
+    unlink "$esp"
 }
 
 # put_quibble ESP DIR INI: installs the Quibble build in DIR on ESP, a FAT partition for mtools.

@@ -139,11 +139,13 @@ A run before a release still gives each test its own Windows.
   install in the free space, start from its own entry in the firmware's list, and leave the Linux as it was.
   That Linux spans two partitions and has crashed, so its last file is only in its log. Windows must
   show that Linux disk once, read its files, and be refused when it writes.
+  It must also be set to small crash dumps, and keep another choice over a restart.
   With `SECURE_BOOT=1`, Secure Boot is on from the first start of the new Windows. Windows must then accept my
   driver because of the policy on its boot partition, without test mode.
   It needs the first half of that policy: run `tools/lab/policy-template.sh VM` once before.
   With `VENTOY=1`, a real Ventoy starts my ISO, and the answers come from the `wob` folder beside it.
   `install/ventoy.sh` makes that stick.
+  With `UNREADABLE=1`, a part of one file of WoB Manager on my stick gives a read error. Windows must be installed and start without it.
 - **`install-laptop/test.sh [VM]`:** the same installation on a computer with two disks. The first disk holds
   an older Windows on NTFS and a free space. The second disk holds an Arch Linux and the only boot
   partition, which all systems share. The new Windows must reach the desktop, the Linux must not change,
@@ -215,6 +217,8 @@ A run before a release still gives each test its own Windows.
   signature inside the first must count. A 250-letter name must stay inside its message. Windows is only told about
   Secure Boot when its build, its kernel's own code and its registry fit. A damaged firmware table about the computer
   is never passed on. It takes about 15 seconds, and needs the boot loader's sources from one build.
+- **`loader-sleep/test.sh`:** runs the boot loader's check of a hibernated Windows' disk on Linux, in 15 cases. Any
+  change and any doubt must stop the wake. It takes a few seconds, and needs the boot loader's sources from one build.
 - **`loader-damage/test.sh`:** runs the boot loader's btrfs reader on Linux, on two small disks that it damages in
   memory. With one bad copy of the index, every file must still be right. With no good copy left, the reader must
   give an error, never wrong data. It then reads disks with made-up contents, to catch crashes. It takes about
@@ -310,6 +314,16 @@ A run before a release still gives each test its own Windows.
   more, which gives another file with the same code. `LOADER_DIR=FOLDER` tries another boot loader. With
   `NEW_LOADER_DIR=FOLDER` too, a new loader comes first, and at the end each one goes back alone. It took 38 minutes on a
   busy computer.
+- **`changed-while-asleep/test.sh VM [--untouched | --log]`:** Windows hibernates while it writes, and
+  Linux then adds 200 files to its disk. Windows must start fresh, and the 200 files must stay whole. The boot log must
+  show that the boot loader saw the change before it woke Windows. With `--untouched` Linux adds nothing, and Windows
+  must go on where it was. With `--log` Linux makes one safe write and crashes, so the change is only in its log.
+- **`crash-dump/test.sh VM [wake | taken | shared]`:** Windows gets blue screens on purpose, and each one must leave a good
+  crash dump. They come right after a start, long after a second hibernation, and after Linux took the blocks of the page
+  file during hibernation. No dump may land in Linux's file, or in a page file that a snapshot shares. `wake` and
+  `taken` crash Windows right after waking up, before our driver looks at the disk. They want a VM with a driver from
+  `DEFINE=CRASH_ON_WAKE system/driver/build.sh`. `shared` wants `DEFINE=CRASH_ON_SHARED`: Windows crashes at the start,
+  while a snapshot still shares its page file. The snapshot must not change.
 - **`windows-update/test.sh VM`:** installs a real monthly Windows update (a 5 GB download),
   restarts, and compares the version number. Run it on an NTFS VM too, to know that the update is good.
 - **`resize/test.sh VM [GIB]`:** shrinks `C:` to 25 GiB with `wob-resize`, while two programs write
@@ -344,6 +358,8 @@ A run before a release still gives each test its own Windows.
   move together or not at all, and the list of changes must be right.
 - **`lab-trouble/test.sh`:** kills the programs that the lab scripts use, such as QEMU and `btrfs check`. Each script must
   say so in words that `wob prove` knows. Small stand-ins take their place.
+- **`lab-files/test.sh`:** reads and changes files with `tools/lab/files.sh` on a small made-up disk. It must refuse a VM
+  that runs, a base VM of somebody else, and a disk that another one needs.
 - **`one-file/test.sh`:** runs small tests in PowerShell on Linux, such as one that prints `FAIL: two`. Each must tell
   the host exactly what it found.
 - **`sysmain/job`:** lists volumes the way SysMain does, and C: must be in the list. Windows must show C:

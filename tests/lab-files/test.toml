@@ -1,0 +1,3 @@
+summary = "files.sh reads and changes files of a stopped VM, and refuses a disk that somebody else needs"
+layer = "quick"
+args = []

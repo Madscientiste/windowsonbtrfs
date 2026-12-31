@@ -9,7 +9,9 @@
 #                                      boot a throwaway copy of the base VM, run
 #                                      JOBDIR/run.ps1 inside it, copy its out/ back.
 #                                      Each DISK (a raw image) is attached as an extra drive.
-#   tools/lab/vm.sh again RUNDIR [DISK]...   boot a VM that "run" made once more, with its disk as it is
+#   tools/lab/vm.sh again RUNDIR [DISK]...   boot a VM that "run" made once more, with its disk as it is.
+#                                      NEW_JOB=1 runs a job that has ended again. After a power cut it runs by itself.
+#                                      Before it, tools/lab/files.sh can give the job other files.
 #   tools/lab/vm.sh shot DIR OUT.png         screenshot of the VM running from DIR
 #
 # Watch any running VM with a VNC viewer on 127.0.0.1:5900+VNC (default VNC=1, port 5901).
@@ -186,6 +188,13 @@ cmd_run() {
     boot_run "$run" "$@"
 }
 
+cmd_again() {
+    local job="${1:?rundir}/job.img@@1M"
+    # Windows skips the job when this file exists.
+    [ -z "${NEW_JOB:-}" ] || ! mdir -i "$job" ::/job/done >/dev/null 2>&1 || mdel -i "$job" ::/job/done
+    boot_run "$@"
+}
+
 # boot_run RUNDIR [DISK]...: boots a run's VM until it shuts down, then copies its out/ back.
 boot_run() {
     local run
@@ -244,7 +253,7 @@ case "${1:-}" in
     install) shift; find_ovmf; cmd_install "$@" ;;
     resume) shift; find_ovmf; cmd_resume "$@" ;;
     run) shift; find_ovmf; cmd_run "$@" ;;
-    again) shift; find_ovmf; boot_run "$@" ;;
+    again) shift; find_ovmf; cmd_again "$@" ;;
     shot) shift; cmd_shot "$@" ;;
     *) sed -n '2,/^set /{/^set /d;p}' "$0"; exit 1 ;;
 esac
