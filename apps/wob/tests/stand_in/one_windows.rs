@@ -243,10 +243,8 @@ fn prove_takes_no_answer_from_an_unclear_shared_run() {
         sharing(&repository, name, GOOD);
     }
     repository.write("tests/a/says-after-alone.txt", &format!("{BAD}\n"));
-    repository.write(
-        "tests/b/says-after-a.txt",
-        &GOOD.replace("PASS", "LOSE\nPASS"),
-    );
+    let lost = format!("{}\n", GOOD.replace("PASS", "LOSE\nPASS"));
+    repository.write("tests/b/says-after-a.txt", &lost);
     repository.write("system/driver/driver.c", "good\n");
     let (code, text) = repository.wob(&["prove", "a", "b", "--together", "--jobs", "1"]);
     assert_eq!(code, Some(1), "{text}");
