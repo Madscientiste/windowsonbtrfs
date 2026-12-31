@@ -14,6 +14,9 @@ waking up, it opens the drive again, so Linux reads it fresh.
 - **A program uses it, and nothing changed:** nothing. The program goes on.
 - **The drive was not open before:** it stays closed.
 - **The drive is gone after waking up:** nothing is closed. The journal says that the drive is missing.
+- **Linux can't protect the drive:** the computer does not hibernate, and the screen says nothing. With
+  `suspend-then-hibernate` it does not suspend either, so a laptop stays on. Look before you put it in a bag. This shows
+  the reason: `journalctl -b -u 'shared-drive-*' -u 'systemd-*hib*' | grep 'No hibernation'`
 
 **Example:** you play music from the drive in Arch, hibernate, and save a song in Windows. Back in Arch, the music
 player is closed, and the new song is in the folder. Your other windows are as you left them.
@@ -84,8 +87,9 @@ as hibernation.
 - **Other ways to hibernate:** only `systemctl hibernate` and what uses systemd, such as the menu of a desktop, call the
   script. After any other way, the drive is not protected.
 - **A disk image on the drive:** while one is mounted, or open as a loop device, Linux does not hibernate, and the journal
-  names it. It would hang otherwise. An image that is read-only is fine. A swap file on the drive, and any network block
-  device (`nbd`, `ublk`) while a program uses the drive, also stop the hibernation.
+  names it. It would hang otherwise. An image that is read-only is fine. One that a FUSE program shows counts as one on
+  the drive. A swap file on the drive, and any network block device (`nbd`, `ublk`) while a program uses the drive, also
+  stop the hibernation.
 - **A drive inside a container, or a read-only image that is mounted:** the script does not close them. A changed drive stays
   read-only until the container stops or the image is unmounted. That can include an app from Flatpak.
 - **A balance of btrfs that runs while a program uses the drive:** Linux does not hibernate, because the freeze would wait for
