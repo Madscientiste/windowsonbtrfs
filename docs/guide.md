@@ -4,8 +4,17 @@ How to install Windows on btrfs, update it, go back to a snapshot, change the si
 Boot. The last part says what to do [when Windows doesn't start](#when-windows-doesnt-start).
 
 > [!WARNING]
-> **Virtual machines only.** One real laptop runs it, but don't try it on a computer you need. This guide uses the project's test
-> lab, which runs Windows in a virtual machine (VM) on your Linux computer.
+> **Be careful with your data.** This is experimental, and it may lose files. I test it heavily so that things don't go
+> wrong, but with data you can never be safe enough. Before you install it on the computer you use every day, back up your
+> important files on another disk, and check that you can restore them.
+
+Since 29 December 2026, I use it every day on my laptop, a Lenovo Yoga Pro 7 (14IMH9). It has an Intel Core Ultra 7
+155H, 32 GB of memory and two NVMe disks. It starts three systems: Arch Linux, a Windows 11 on NTFS, and a Windows 11
+on btrfs.
+
+This guide uses a virtual machine (VM) on a Linux computer, so you can try everything without a risk for your disks.
+For a real computer, [the installer's page](../apps/installer/README.md) says how to make the USB stick and what it
+does.
 
 ## Install
 
@@ -224,15 +233,16 @@ The order matters:
    the policy.
 
 In the lab, two commands do all of this. The first one makes the policy's first half in the VM `win11`, once. Install
-`xxd` before, which often comes with the editor Vim. Without it, the second command stops, and the error does not say why.
+`xxd` before, which often comes with the editor Vim. Without it, the second command stops, and the error does not say
+why.
 
 ```sh
 tools/lab/policy-template.sh win11
 SECURE_BOOT=1 tests/install/test.sh win11-btrfs-sb
 ```
 
-These keys are for test VMs only. [The installer's page](../apps/installer/README.md#secure-boot-and-the-first-start) says which
-files go on a stick.
+These keys are for test VMs only. [The installer's page](../apps/installer/README.md#secure-boot-and-the-first-start)
+says which files go on a stick.
 
 ## When Windows doesn't start
 
