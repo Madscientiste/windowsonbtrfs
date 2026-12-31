@@ -41,13 +41,14 @@ The [usage guide](docs/guide.md#install) shows how to install Windows on btrfs i
 
    `--mine` builds both, and makes a virtual machine (VM) that has them. Without it, a test uses an older build.
 
-5. Let Git check each commit. This needs Docker, and one command per clone:
+5. Check your commits before each push. This needs Docker:
 
    ```sh
-   git config core.hooksPath .githooks
+   tools/check/push.py
    ```
 
-   It takes a few seconds, and only looks at the files you commit. `tools/check/check.sh --all` checks every file. The
+   It checks the code, and looks for private text and for an AI as an author. Git can run it by itself, but
+   [read this first](tools/check/README.md#the-hooks) if you have hooks of your own. The
    [page of the checks](tools/check/README.md) says what to do when one fails.
 
 6. Write commit messages like `fix(driver): keep the messages about one disk in order`.
