@@ -46,12 +46,16 @@ kill -9 "${holders[0]}"
 until_true test -e "$TMP/fifth"
 until_true grep -q '^a place is free' "$TMP/fifth.log"
 
-echo "== a command that needs 2 places does not start with 1"
+echo "== a command that needs 2 places does not start with 1, and a later one does not go before it"
 "$PLACE" --vms 2 touch "$TMP/two" 2>"$TMP/two.log" &
 until_true grep -q '^waiting' "$TMP/two.log"
 [ ! -e "$TMP/two" ] || fail "it started with 1 place"
+"$PLACE" touch "$TMP/later" 2>"$TMP/later.log" &
+until_true grep -q '^waiting' "$TMP/later.log"
+[ ! -e "$TMP/later" ] || fail "a later command went first"
 kill "${holders[1]}"
 until_true test -e "$TMP/two"
+until_true test -e "$TMP/later"
 kill "${holders[@]:2}"
 
 echo "== 12 VMs that start at the same moment, from vm.sh and linux-vm.sh"
