@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Checks the boot loader's rules for Secure Boot that need no Windows disk, on Linux:
 # which start options pass, which signers count, a second signature inside the first one,
-# the build's check of the driver certificate, long names in messages, and when Windows is told about Secure Boot.
+# the build's check of the driver certificate, long names in messages, when Windows is told about Secure Boot,
+# and whose systems the menu shows.
 # Usage: tests/loader-rules/test.sh     (after the first build of the boot loader)
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -102,4 +103,9 @@ build state
 echo "What Windows is told about the computer."
 build smbios
 "$TMP/smbios" || fail "Windows would get a wrong table about the computer"
+
+echo "Who made a system in the menu."
+gcc -g -c -fsanitize=address,undefined "$ROOT/system/bootloader/src/btrfs/owner.c" -o "$TMP/owner.o"
+g++ -g -std=c++20 -fsanitize=address,undefined "-I$ROOT/system/bootloader/src" "$HERE/owner.cpp" "$TMP/owner.o" -o "$TMP/owner"
+"$TMP/owner" || fail "the menu would show a system of the wrong user, or hide a good one"
 echo PASS
