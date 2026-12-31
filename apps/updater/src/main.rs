@@ -1,13 +1,15 @@
-//! Finds new versions of Windows on btrfs. Only a release that the maintainer signed counts.
+//! Finds and installs new versions of Windows on btrfs. Only a release that the maintainer signed counts.
 
-// The next change installs a version, and uses the rest.
-#![allow(dead_code)]
+// The rules are tested on Linux too, where nothing calls them.
+#![cfg_attr(not(windows), allow(dead_code))]
 
 #[cfg(windows)]
 mod check;
 #[cfg(windows)]
 mod driver;
 mod event;
+#[cfg(windows)]
+mod install;
 mod key;
 mod release;
 #[cfg(windows)]
@@ -20,10 +22,11 @@ use std::{io::Write, process::ExitCode};
 use clap::{Parser, Subcommand};
 
 use event::Event;
+use release::Version;
 
 #[derive(Parser)]
 #[command(
-    about = "Find new versions of Windows on btrfs. Run it as administrator. It answers in JSON"
+    about = "Find and install new versions of Windows on btrfs. Run it as administrator. It answers in JSON"
 )]
 struct Cli {
     #[command(subcommand)]
@@ -41,6 +44,8 @@ enum Command {
         #[arg(long)]
         now: bool,
     },
+    /// Take a snapshot, and install a version that the last check found
+    Install { version: Version },
     /// Show or change whether it asks GitHub once a day
     Settings {
         #[arg(long, value_name = "on|off", value_parser = clap::builder::BoolishValueParser::new())]
@@ -77,6 +82,7 @@ fn say(event: &Event) {
 fn run(command: &Command) -> anyhow::Result<Event> {
     match *command {
         Command::Check { now } => check::check(now),
+        Command::Install { version } => return install::install(version),
         Command::Settings { check } => {
             if let Some(on) = check {
                 check::turn(on)?;

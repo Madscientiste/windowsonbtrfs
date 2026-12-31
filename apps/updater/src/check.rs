@@ -14,8 +14,8 @@ use windows_sys::Win32::{
     Foundation::ERROR_FILE_NOT_FOUND,
     System::LibraryLoader::{LOAD_LIBRARY_SEARCH_SYSTEM32, SetDefaultDllDirectories},
     System::Registry::{
-        HKEY_LOCAL_MACHINE, REG_QWORD, RRF_RT_REG_MULTI_SZ, RRF_RT_REG_QWORD, RegGetValueW,
-        RegSetKeyValueW,
+        HKEY_LOCAL_MACHINE, REG_QWORD, REG_SZ, RRF_RT_REG_MULTI_SZ, RRF_RT_REG_QWORD,
+        RRF_RT_REG_SZ, RegGetValueW, RegSetKeyValueW,
     },
 };
 use wob_disk::{
@@ -157,7 +157,7 @@ pub fn state() -> Result<Updates> {
             _ => vec![],
         },
         driver: driver.and_then(|file| Some(file.file_name()?.to_str()?.to_owned())),
-        restart: waits_for_restart()?,
+        restart: waits_for_restart()? || driver::waits(),
     })
 }
 
@@ -255,4 +255,32 @@ fn known(programs: Version, driver: Option<&str>) -> Result<Vec<Release>> {
     }
     all.sort_unstable_by_key(|new| std::cmp::Reverse(new.version));
     Ok(all)
+}
+
+/// Windows' list of installed apps shows the version. apps/setup makes this entry, and a PC without it stays without.
+pub fn tell_windows(version: Version) {
+    let key = wide(r"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\WindowsOnBtrfsManager");
+    let (name, text) = (wide("DisplayVersion"), wide(&version.to_string()));
+    unsafe {
+        let there = RegGetValueW(
+            HKEY_LOCAL_MACHINE,
+            key.as_ptr(),
+            name.as_ptr(),
+            RRF_RT_REG_SZ,
+            null_mut(),
+            null_mut(),
+            null_mut(),
+        );
+        if there == 0 {
+            let size = size_of_val(&text[..]) as u32;
+            RegSetKeyValueW(
+                HKEY_LOCAL_MACHINE,
+                key.as_ptr(),
+                name.as_ptr(),
+                REG_SZ,
+                text.as_ptr().cast(),
+                size,
+            );
+        }
+    }
 }
