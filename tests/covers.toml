@@ -136,8 +136,8 @@ files = [
     "shrink-while-reading", "transactions", "transactions-cut",
 ]
 "system/driver/src/files/dirctrl.c" = [
-    "driver-requests", "features", "link-list", "linux-disks", "linux-permissions", "list-while-deleting", "same-name",
-    "transactions",
+    "driver-requests", "features", "link-list", "linux-disks", "linux-permissions", "list-one-handle",
+    "list-while-deleting", "same-name", "transactions",
 ]
 "system/driver/src/files/fastio.c" = ["features", "growing-file", "transactions"]
 "system/driver/src/files/fileinfo.c" = [

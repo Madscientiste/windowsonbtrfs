@@ -408,6 +408,8 @@ A run before a release still gives each test its own Windows.
   must find both disks sound.
 - **`same-name`:** four programs create the same file at once. Exactly one may
   succeed each time.
+- **`list-one-handle`:** four threads list one folder of 500 files at the same time. First each thread asks for names of
+  its own, and must get only those. Then they share each list, and together they must get each name once.
 - **`list-while-deleting`:** lists a folder in four threads for 20 seconds. Other threads make, rename and
   delete junctions, symbolic links, folders and pipes in it. All of them must keep going. Each list must have the 100
   junctions that stay, with the right kind of link, and `btrfs check` must find no error.
