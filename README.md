@@ -10,9 +10,9 @@ Windows can't start from btrfs by itself, so the project comes with its own inst
 [Report a problem](CONTRIBUTING.md#report-a-bug-or-suggest-an-idea)
 
 > [!WARNING]
-> **This is experimental, and it may lose files.** Since 29 December 2026, I use it every day on my laptop, a
-> Lenovo Yoga Pro 7, beside Arch Linux and another Windows. I test it heavily, but with data you can never be safe enough. Before you install it on the
-> computer you use every day, make a solid backup of your important files on another disk.
+> **This is experimental, and it may lose files.** Since 29 December 2026, I use it every day on my laptop, a Lenovo
+> Yoga Pro 7, beside Arch Linux and another Windows. I test it heavily, but with data you can never be safe enough.
+> Before you install it on the computer you use every day, make a solid backup of your important files on another disk.
 
 ## Screenshots
 
