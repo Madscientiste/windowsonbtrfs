@@ -3,7 +3,7 @@
 [A drive that Linux and Windows both write](shared-drive.md) needs care when Linux hibernates. Linux keeps the drive's
 list of files in memory. If Windows changes the drive meanwhile, that memory is old after waking up.
 
-`tools/shared-drive-sleep.sh` solves this for Linux with systemd. It closes the drive before Linux hibernates. After
+`shared-drive-sleep.sh` solves this for Linux with systemd. It closes the drive before Linux hibernates. After
 waking up, it opens the drive again, so Linux reads it fresh.
 
 ## What you see
@@ -24,13 +24,23 @@ player is closed, and the new song is in the folder. Your other windows are as y
 ## Switch it on
 
 It needs Linux 7.1 or later, and `perl`. For a drive that you open in a file manager, it needs udisks 2.11 or later.
-It works for one internal drive, on one partition. `install` refuses a USB or removable drive, and says why.
 
-1. Find the UUID of the drive: `lsblk -f`.
-2. Install it: `sudo tools/shared-drive-sleep.sh install 0b1c...`
-3. Check it: `systemctl is-enabled shared-drive-sleep@0b1c....service` prints `enabled`.
+Run `sudo ./shared-drive-setup.sh install`. [This page](shared-drive.md#switch-it-on) says where to get it. It asks which
+drive, and checks at the end that systemd uses the script. Run it again to update it, also over a copy that you installed by
+hand.
 
-To undo it, run `sudo tools/shared-drive-sleep.sh remove 0b1c...`. This removes the three files that `install` made:
+**It works for one internal drive.** `install` changes nothing and says why when:
+
+- the drive is a USB or removable one,
+- the btrfs is on more than one partition, or Windows can't read it: encryption, LVM and RAID,
+- it holds the system of a Linux or a Windows,
+- it is read-only now, or Linux can't open it for writing. The script never forces that.
+
+A hibernated Windows leaves no sign on the drive, so `install` can't see it. That is safe: our driver [looks for changes
+when Windows wakes up](shared-drive.md#when-windows-sleeps-or-hibernates).
+
+To undo it, first stop Windows from writing to the drive. Then run `sudo ./shared-drive-setup.sh remove`. It deletes
+`.shared-with-windows` from the drive first, then the three files that `install` made in Linux:
 
 - `/usr/local/lib/shared-drive-sleep.sh`
 - `/etc/systemd/system/shared-drive-sleep@.service`

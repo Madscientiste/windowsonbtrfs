@@ -29,6 +29,8 @@ cp "$LAB/bootloader-release-$version/btrfs.efi" "$OUT/files/"
 cp "$LAB/bootloader-release-$version/quibble.efi" "$OUT/files/loader.efi"
 apps/installer/licences.sh "$OUT/licences"
 (cd "$OUT" && zip -q -r files/licences.zip licences)
+# For people with Linux too. Windows never needs it, so it is not in update.json.
+tar -czf "$OUT/files/shared-drive-linux.tar.gz" --owner=0 --group=0 -C tools shared-drive-setup.sh shared-drive-sleep.sh
 
 for name in btrfs.efi btrfs.sys loader.efi wob-manager.exe wob-setup.exe wob-snapshot.exe wob-update.exe; do
     jq -n --arg name "$name" --argjson size "$(stat -c %s "$OUT/files/$name")" \

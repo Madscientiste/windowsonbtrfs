@@ -45,24 +45,54 @@ if [ "$case" = refuse ]; then
     insmod usb-storage.ko.zst
     truncate -s 300M /tmp/{one,two,three}
     for i in one two three; do losetup -f /tmp/$i; done
+    mount /dev/vdc1 /mnt
+    mark=/mnt/.shared-with-windows
     within 20 test -b /dev/sda
-    refuses() { # refuses NAME DEVICE TEXT [remove]
+    refuses() { # refuses NAME DEVICE TEXT
         udevadm settle
-        ./shared-drive-sleep.sh "${4:-install}" "$(blkid -s UUID -o value "$2")" >/tmp/refused 2>&1
+        ./shared-drive-setup.sh install "$(blkid -s UUID -o value "$2")" >/tmp/refused 2>&1
         cat /tmp/refused >/dev/ttyS0
         either REFUSES "$1" "not $1" grep "$3" /tmp/refused
+    }
+    stand_in() { # stand_in PROGRAM LINE
+        printf '#!/bin/sh\n%s\n' "$2" >"/usr/local/bin/$1"
+        chmod 755 "/usr/local/bin/$1"
     }
     lsblk -o NAME,FSTYPE,HOTPLUG,TRAN >/dev/ttyS0
     mkfs.btrfs -qf /dev/sda
     refuses usb /dev/sda 'USB or removable'
     mkfs.btrfs -qf -d single -m raid1 /dev/loop0 /dev/loop1
     refuses several /dev/loop0 'more than one partition'
-    ./shared-drive-sleep.sh install "$uuid" >/dev/ttyS0 2>&1
     mkfs.btrfs -qf /dev/loop2
+    refuses no-partition /dev/loop2 'encryption, LVM or RAID'
+    mkdir -p /mnt/@/etc
+    touch /mnt/@/etc/os-release
+    refuses linux-system /dev/vdc1 'a whole system.*/@/etc/os-release'
+    rm -r /mnt/@
+    mount -o remount,ro /mnt
+    refuses read-only /dev/vdc1 'read-only now'
+    mount -o remount,rw /mnt
+    # Windows may only write when all of it worked, so a failure must also take the file of an older installation away.
+    touch "$mark"
+    # shellcheck disable=SC2016
+    stand_in systemctl '[ "$1" != enable ] && exec /usr/bin/systemctl "$@"'
+    refuses no-unit /dev/vdc1 'did not take the unit'
+    either MARK "gone after a failure" "left after a failure" test ! -e "$mark"
+    rm /usr/local/bin/systemctl
+    hash -r
+    # By hand, from the list. The disk of this Linux is a btrfs too.
+    n="$(lsblk -rno FSTYPE,UUID | awk '$1 == "btrfs" && !seen[$2]++ { print $2 }' | grep -n "$uuid" | cut -d: -f1)"
+    echo "$n" | ./shared-drive-setup.sh install >/tmp/chosen 2>&1
+    cat /tmp/chosen >/dev/ttyS0
+    either LIST "installed the drive" "did not install the drive" grep "$uuid" "$mark"
     refuses second /dev/loop2 'only one drive'
-    refuses other-remove /dev/loop2 'not installed' remove
-    printf '#!/bin/sh\necho 7.0.14-arch1-1\n' >/usr/local/bin/uname
-    chmod 755 /usr/local/bin/uname
+    echo n | ./shared-drive-setup.sh remove
+    either MARK "stays without a yes" "gone without a yes" test -e "$mark"
+    # The file goes first, so what stops here leaves the protection.
+    mount -o remount,ro /mnt
+    echo y | ./shared-drive-setup.sh remove
+    either PROTECTION "stays with the file" "gone before the file" systemctl is-enabled "shared-drive-sleep@$uuid.service"
+    stand_in uname 'echo 7.0.14-arch1-1'
     refuses old-kernel /dev/vdc1 'needs Linux 7.1'
     systemctl poweroff
     exit
@@ -103,7 +133,9 @@ sums "$at" linux/big >/tmp/linux.sums
 may_trim="$(trims)"
 trims_as_before() { [ "$(trims)" = "$may_trim" ]; }
 echo "trims: $may_trim" >/dev/ttyS0
-./shared-drive-sleep.sh install "$uuid" >/dev/ttyS0 2>&1
+# The second time is an update.
+for _ in 1 2; do ./shared-drive-setup.sh install "$uuid" >/dev/ttyS0 2>&1; done
+either MARK written missing grep "$uuid" "$at/.shared-with-windows"
 as_ada --unit=bystander sleep 7777
 case "$case" in
 busy*)
@@ -318,7 +350,12 @@ fi
 either BYSTANDER runs ended runs 'sleep 7777'
 [[ "$case" != *udisks* ]] || either EJECT ok refused runuser -u ada -- udisksctl unmount -b /dev/vdc1
 systemctl --failed --no-legend --plain | sed 's/^/STEP FAILED-UNIT /' >/dev/ttyS0
-./shared-drive-sleep.sh remove "$uuid"
-left() { find /etc/systemd /usr/local /usr/lib/systemd/system-sleep -name 'shared-drive-sleep*' | grep .; }
-either REMOVE failed clean left
+echo y | ./shared-drive-setup.sh remove >/dev/ttyS0 2>&1
+left() { find /etc/systemd /usr/local /usr/lib/systemd/system-sleep "$at" -name 'shared-drive-sleep*' -o -name .shared-with-windows | grep .; }
+if [ "$case" = busy-missing ]; then
+    # Its small file can't be deleted now, so the protection has to stay.
+    either REMOVE "waits for the drive" "left the drive alone" systemctl is-enabled "shared-drive-sleep@$uuid.service"
+else
+    either REMOVE failed clean left
+fi
 systemctl poweroff
