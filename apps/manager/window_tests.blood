@@ -1,22 +1,81 @@
 /// Tests without Windows: the pages are laid out in memory, and nothing starts a program.
 namespace manager
 
-test "a second change waits for the first one" {
-    let a = App { look: Look.new(true, 0x60cdff) }
-    a.hear(std.bytes.of_str("{\"event\":\"list\",\"daily\":true,\"keep\":5}").view_of())?
-    assert a.settings.daily && a.settings.keep == 5
-    assert a.act(.Settings(.More)) && !a.act(.Settings(.Daily(false)))
-    let .Some(work) = a.work else { return }
-    assert work.options == "settings --keep 6"
+priv fn click(mut a: App, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
+    let _ = a.act(move msg, mut cmds)
+    cmds
 }
 
-test "the navigation shows only icons in a narrow window" {
-    let a = App { look: Look.new(false, 0x005fb8) }
+test "reads what wob-snapshot.exe says" {
+    let a = App { look: Look.new(true, 0x60cdff) }
+    a.hear(std.bytes.of_str("{\"event\":\"list\",\"runs_normal\":false,\"free\":12300000000,\"daily\":true,\"keep\":5,\"snapshots\":[{\"id\":290,\"name\":\"2026-12-05 09.30 Before\",\"kind\":\"by_hand\",\"taken\":\"2026-12-05 09.30\",\"label\":\"Before\",\"running\":false,\"read_only\":true,\"locked\":null}]}").view_of())?
+    assert !a.snapshots.runs_normal && a.settings.daily && a.settings.keep == 5 && a.snapshots.all.len() == 1
+    assert a.snapshots.all[0].title() == "Before"
+    assert a.snapshots.all[0].about() == "5 December 2026, 09:30  -  Taken by hand"
+    assert a.snapshots.all[0].locked == ""
+    assert size(a.snapshots.free) == "12 GB"
+}
+
+test "a name that Windows refuses is refused at once" {
+    assert bad_name("Before the update") == ""
+    assert bad_name("") == ""
+    assert bad_name("a/b") != "" && bad_name("say \"hi\"") != ""
+}
+
+test "delete asks first, and Cancel has the focus" {
+    let a = App.demo(Look.new(false, 0x005fb8), "list")
+    let w = ui.Scene.open<Msg>(512, 900.0, 680.0)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(a, mut sh, ui.OutlineText {}, draw)
+    let delete = ui.key("root").child("body").child("page").child("list").child("s279").child("delete")
+    w.input_with(mut a, .Activate(delete), draw, click)
+    assert a.snapshots.dialog == .Delete { id: 279 } && a.idle()
+    let _ = w.step_with(a, mut sh, ui.OutlineText {}, draw)
+    assert w.focused() == button_of("cancel")
+    w.input_with(mut a, .Activate(button_of("cancel")), draw, click)
+    assert a.snapshots.dialog == .None && a.idle()
+    let _ = w.step_with(a, mut sh, ui.OutlineText {}, draw)
+    w.input_with(mut a, .Activate(delete), draw, click)
+    let _ = w.step_with(a, mut sh, ui.OutlineText {}, draw)
+    w.input_with(mut a, .Activate(button_of("do")), draw, click)
+    assert a.snapshots.dialog == .None && a.work is .Some(_)
+}
+
+test "the Windows that runs has no delete button" {
+    let a = App.demo(Look.new(false, 0x005fb8), "copy")
+    let w = ui.Scene.open<Msg>(512, 900.0, 680.0)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(a, mut sh, ui.OutlineText {}, draw)
+    let list = ui.key("root").child("body").child("page").child("list")
+    assert w.rect_of(list.child("s290").child("words")) is .Some(_)
+    assert w.rect_of(list.child("s290").child("delete")) is .None
+    assert w.rect_of(list.child("s5").child("delete")) is .None
+    assert w.rect_of(list.child("s279").child("delete")) is .Some(_)
+}
+
+test "a second change waits for the first one" {
+    let a = App.demo(Look.new(false, 0x005fb8), "list")
+    let cmds = ui.Cmds.new<Msg>()
+    assert a.act(.Settings(.Daily(false)), mut cmds)
+    assert !a.act(.Settings(.More), mut cmds) && !a.act(.Snapshots(.AskTake), mut cmds)
+    let .Some(first) = a.work else { return }
+    assert first.options == "settings --daily off"
+    a.work = .None
+    a.snapshots.name = " Before "
+    assert a.act(.Snapshots(.Take), mut cmds)
+    let .Some(second) = a.work else { return }
+    assert second.options == "take -- \"Before\""
+}
+
+test "the navigation opens a page, and shows only icons in a narrow window" {
+    let a = App.demo(Look.new(false, 0x005fb8), "list")
     let sh = ui.FakeShell {}
     let w = ui.Scene.open<Msg>(512, 1040.0, 700.0)
     let _ = w.step_with(a, mut sh, ui.OutlineText {}, draw)
     let nav = ui.key("root").child("body").child("nav").child("Settings")
     assert w.rect_of(nav.child("shown").child("label")) is .Some(_)
+    w.input_with(mut a, .Activate(nav.child("hit")), draw, click)
+    assert a.page == .Settings
     let small = ui.Scene.open<Msg>(512, 600.0, 500.0)
     let _ = small.step_with(a, mut sh, ui.OutlineText {}, draw)
     assert small.rect_of(nav.child("shown").child("label")) is .None

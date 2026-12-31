@@ -6,40 +6,45 @@ namespace manager
 const NAME: str = "WoB Manager"
 
 @derive(Copy, Eq)
-enum Page { Settings }
+enum Page { Snapshots, Settings }
 
 @derive(Eq)
-enum Msg { Open(Page), CloseNote, Settings(SettingsMsg) }
+enum Msg { Open(Page), CloseNote, Snapshots(SnapshotsMsg), Settings(SettingsMsg) }
 
 struct App {
     look: Look
-    page: Page = .Settings
+    page: Page = .Snapshots
     work: Option<Work> = .None
     progress: str = ""
     note: Option<Note> = .None
+    snapshots: SnapshotsPage = SnapshotsPage {}
     settings: SettingsPage = SettingsPage {}
 }
 
 /// A program that a page wants to run, and how to tell the user.
-struct Work { program: str = "wob-snapshot.exe", options: str, doing: str, failed: str }
+struct Work { program: str = "wob-snapshot.exe", options: str, doing: str, failed: str, quiet: bool = false }
 
 @derive(Copy, Eq)
 enum Tone { Good, Bad }
 
 struct Note { tone: Tone, title: str, text: str }
 
+/// What a page makes of a line of a program.
+enum Heard { Nothing, Doing(str), Done(Note) }
+
 fn App.idle(a: App) -> bool { a.work is .None }
 
 fn on(mut a: App, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
-    let _ = a.act(move msg)
+    let _ = a.act(move msg, mut cmds)
     cmds
 }
 
 /// Does what does not need Windows. Gives back true when the program in `work` has to start.
-fn App.act(mut a: App, move msg: Msg) -> bool {
+fn App.act(mut a: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) -> bool {
     let work: Option<Work> = match move msg {
         .Open(page) => { a.page = page; a.note = .None; .None }
         .CloseNote => { a.note = .None; .None }
+        .Snapshots(m) => a.snapshots.act(move m, a.idle(), mut cmds)
         .Settings(m) => a.settings.act(move m, a.idle())
     }
     if work is .None { return false }
@@ -54,6 +59,11 @@ fn App.hear(mut a: App, line: [u8]) fails { std.json.Bad } {
     let said = std.json.Cursor.new(line)
     let event = said.str_or("event", "")?
     a.settings.hear(event, line)?
+    match a.snapshots.hear(event, line)? {
+        .Nothing => {}
+        .Doing(text) => a.progress = text.clone()
+        .Done(note) => a.note = .Some(note.clone())
+    }
 }
 
 fn draw(a: App, mut v: ui.View<Msg>) {
@@ -65,10 +75,12 @@ fn draw(a: App, mut v: ui.View<Msg>) {
             let layer = v.style(ui.Style { bg: .Some(look.layer), border_w: 1.0, border: .Some(look.line), radius: 8.0 })
             v.col("page", ui.Box { h: .Fill, gap: 16.0, pad: ui.Insets.xy(24.0, 20.0), style: layer }) { mut v =>
                 match a.page {
+                    .Snapshots => a.snapshots.draw(a, mut v)
                     .Settings => a.settings.draw(a, mut v)
                 }
             }
         }
+        if a.page == .Snapshots { a.snapshots.draw_dialog(look, mut v) }
     }
 }
 
@@ -76,6 +88,7 @@ fn draw(a: App, mut v: ui.View<Msg>) {
 priv fn navigation(a: App, mut v: ui.View<Msg>) {
     let wide = v.width() >= 800.0
     v.col("nav", ui.Box { w: .Fixed(if wide { 200.0 } else { 48.0 }), h: .Fill, gap: 4.0, pad: ui.Insets.xy(4.0, 8.0) }) { mut v =>
+        entry(a, .Snapshots, "Snapshots", "camera", wide, mut v)
         v.spacer("rest", .Fill, .Fill)
         entry(a, .Settings, "Settings", "gearshape", wide, mut v)
     }
@@ -106,6 +119,7 @@ fn App.status(a: App, mut v: ui.View<Msg>) {
     let look = a.look
     if a.note is .Some(n) { bar(mut v, look, "note", n.tone, false, n.title, n.text, .Some(("Close", .CloseNote))) }
     let .Some(work) = a.work else { return }
+    if work.quiet && a.snapshots.loaded { return }
     v.row("work", ui.Box { gap: 12.0, align: .Center }) { mut v =>
         ui.kit.spinner(mut v, "ring", 20.0, look.accent)
         say(mut v, "text", if a.progress == "" { work.doing } else { a.progress }, .Body, look.text)

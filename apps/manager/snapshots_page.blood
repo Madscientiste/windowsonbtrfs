@@ -1,0 +1,245 @@
+/// The page with the snapshots: see them, take one, delete one, and keep the Windows that runs.
+namespace manager
+
+priv const BACK: str = "To go back to a snapshot, restart the PC and choose Snapshots in the boot menu. A snapshot never changes: Windows starts a copy of it."
+
+@derive(Copy, Eq)
+enum Kind { First, Copy, Daily, ByHand, HalfDeleted }
+
+struct Snapshot { id: u64, kind: Kind, taken: str, label: str, running: bool, locked: str }
+
+@derive(Eq)
+enum Dialog { None, Take, Delete { id: u64 }, Keep }
+
+@derive(Eq)
+enum SnapshotsMsg { AskTake, AskDelete(u64), AskKeep, Typed(str), Cancel, Take, Delete(u64), Keep }
+
+struct SnapshotsPage {
+    dialog: Dialog = .None
+    name: str = ""
+    loaded: bool = false
+    all: Vec<Snapshot> = []
+    runs_normal: bool = true
+    free: u64 = 0
+    paused: bool = false
+}
+
+fn SnapshotsPage.find(p: SnapshotsPage, id: u64) -> Option<u64> {
+    for i in 0..p.all.len() { if p.all[i].id == id { return .Some(i) } }
+    .None
+}
+
+fn in_dialog(name: str) -> ui.Id { ui.key("root").child("dialog").child("center").child("middle").child("panel").child(name) }
+fn name_field() -> ui.Id { in_dialog("name") }
+fn button_of(name: str) -> ui.Id { in_dialog("buttons").child(name) }
+
+/// Gives back the program that has to run now, or nothing.
+fn SnapshotsPage.act(mut p: SnapshotsPage, move msg: SnapshotsMsg, idle: bool, mut cmds: ui.Cmds<Msg>) -> Option<Work> {
+    let work = match move msg {
+        .Typed(name) => { p.name = name.clone(); return .None }
+        .Cancel => { p.dialog = .None; return .None }
+        // One change at a time.
+        _ if !idle => return .None
+        .AskTake => { p.name = ""; p.dialog = .Take; cmds.focus(name_field()); return .None }
+        .AskDelete(id) => { p.dialog = .Delete { id }; cmds.focus(button_of("cancel")); return .None }
+        .AskKeep => { p.dialog = .Keep; cmds.focus(button_of("cancel")); return .None }
+        .Take => {
+            if bad_name(p.name) != "" { return .None }
+            Work { options: "take -- \"${p.name.trim()}\"", doing: "Taking the snapshot...", failed: "We couldn't take the snapshot" }
+        }
+        .Delete(id) => Work { options: "delete $id", doing: "Deleting the snapshot...", failed: "We couldn't delete the snapshot" }
+        .Keep => Work { options: "keep", doing: "Keeping this Windows...", failed: "We couldn't keep this Windows" }
+    }
+    p.dialog = .None
+    .Some(move work)
+}
+
+fn SnapshotsPage.hear(mut p: SnapshotsPage, event: str, line: [u8]) -> Heard fails { std.json.Bad } {
+    let said = std.json.Cursor.new(line)
+    match event {
+        "list" => {
+            let all: Vec<Snapshot> = []
+            p.runs_normal = said.bool_or("runs_normal", true)?
+            p.free = said.u64_or("free", 0)?
+            p.paused = said.bool_or("paused", false)?
+            p.loaded = true
+            let list = said.field("snapshots")?
+            while list.next_elem()? is .Some(s) {
+                let kind: Kind = match s.str_or("kind", "")? {
+                    "first" => .First
+                    "copy" => .Copy
+                    "daily" => .Daily
+                    "half_deleted" => .HalfDeleted
+                    _ => .ByHand
+                }
+                all.push(Snapshot {
+                    id: s.u64_or("id", 0)?, kind, taken: s.str_or("taken", "")?, label: s.str_or("label", "")?
+                    running: s.bool_or("running", false)?, locked: s.str_or("locked", "")?
+                })
+            }
+            p.all = move all
+            .Nothing
+        }
+        "progress" => .Doing("Deleting the snapshot... ${thousands(said.u64_or("files", 0)?)} files are gone. You can keep using the PC.")
+        "taken" => .Done(Note { tone: .Good, title: "Snapshot taken", text: "" })
+        "deleted" => .Done(Note { tone: .Good, title: "Snapshot deleted", text: "" })
+        "kept" => .Done(Note { tone: .Good, title: "The PC starts this Windows from now on", text: "" })
+        _ => .Nothing
+    }
+}
+
+fn SnapshotsPage.draw(p: SnapshotsPage, a: App, mut v: ui.View<Msg>) {
+    let look = a.look
+    let idle = a.idle()
+    v.row("head", ui.Box { gap: 8.0, align: .Center }) { mut v =>
+        say(mut v, "title", "Snapshots", .Title, look.text)
+        v.describe_heading()
+        button(mut v, look, "take", "Take a snapshot", .Accent, idle, false, .Snapshots(.AskTake))
+    }
+    say(mut v, "back", BACK, .Body, look.soft)
+    if p.loaded && !p.runs_normal {
+        bar(mut v, look, "copy", .Good, true, "You're using a snapshot", "The next start uses your normal Windows again. If this one works better, keep it.",
+            if idle { .Some(("Keep this Windows", .Snapshots(.AskKeep))) } else { .None })
+    }
+    if p.paused {
+        bar(mut v, look, "full", .Good, true, "Daily snapshots are paused", "C: has only ${size(p.free)} free. They start again when 10 GB are free.", .None)
+    }
+    a.status(mut v)
+    if p.loaded && p.all.len() < 2 {
+        v.col("empty", ui.Box { h: .Fill, gap: 8.0, align: .Center, justify: .Center }) { mut v =>
+            let middle = v.style(ui.Style { font: ui.Font { align: .Center, ..font(.Subtitle) }, color: .Some(look.text) })
+            v.text_box("title", "No snapshots yet", .Fill, .Hug, middle)
+            let body = v.style(ui.Style { font: ui.Font { align: .Center, ..font(.Body) }, color: .Some(look.soft) })
+            v.text_box("text", "Take one before a risky change, such as an update or a new driver.", .Fill, .Hug, body)
+        }
+    } else {
+        v.scroll("list", ui.Box { h: .Fill, gap: 4.0 }) { mut v =>
+            for i in 0..p.all.len() { row(p.all[i], look, idle, mut v) }
+        }
+    }
+    if p.loaded { say(mut v, "free", "${size(p.free)} free on C:", .Caption, look.soft) }
+}
+
+priv fn row(s: Snapshot, look: Look, idle: bool, mut v: ui.View<Msg>) {
+    let card = card_style(mut v, look)
+    v.row("s${s.id}", ui.Box { gap: 16.0, align: .Center, style: card }) { mut v =>
+        let icon = match s.kind {
+            .First | .Copy => "display"
+            .Daily => "calendar"
+            .ByHand => "camera"
+            .HalfDeleted => "exclamationmark.triangle"
+        }
+        symbol(mut v, "icon", icon, 20.0, look.text)
+        v.col("words", ui.Box {}) { mut v =>
+            say(mut v, "title", s.title(), .Body, look.text)
+            say(mut v, "about", s.about(), .Caption, look.soft)
+            if s.locked != "" && !s.running { say(mut v, "why", s.locked, .Caption, look.soft) }
+        }
+        if s.running {
+            let st = v.style(ui.Style { font: font(.Strong), color: .Some(look.accent) })
+            v.text("runs", "Runs now", st)
+        } else if s.locked == "" {
+            button(mut v, look, "delete", "Delete", .Standard, idle, false, .Snapshots(.AskDelete(s.id)))
+            // A screen reader says this after the word on the button.
+            v.describe(if idle { 0 } else { ui.DISABLED }, "${s.title()}, ${s.about()}")
+        }
+    }
+}
+
+fn SnapshotsPage.draw_dialog(p: SnapshotsPage, look: Look, mut v: ui.View<Msg>) {
+    if p.dialog == .None { return }
+    dialog(mut v, look, .Snapshots(.Cancel)) { mut v => dialog_words(p, look, mut v) }
+}
+
+priv fn dialog_words(p: SnapshotsPage, look: Look, mut v: ui.View<Msg>) {
+    let (title, text): (str, str) = match p.dialog {
+        .Delete { id } => if p.find(id) is .Some(i) {
+            let s = p.all[i]
+            let when = if s.taken == "" { "" } else { " from ${day(s.taken)}" }
+            ("Delete this snapshot?", "\"${s.title()}\"$when goes away for good. You can't go back to it after that. Deleting takes a few minutes.")
+        } else { ("This snapshot is gone", "Something else deleted it.") }
+        .Keep => ("Keep this Windows?", "The PC starts this Windows from now on. The one you used before stays in the list and in the boot menu.")
+        _ => ("Take a snapshot", "It saves C: as it is now, with your apps and files. It takes a few seconds.")
+    }
+    say(mut v, "title", title, .Subtitle, look.text)
+    v.describe_heading()
+    say(mut v, "text", text, .Body, look.text)
+    v.describe_live_polite()
+    let bad = bad_name(p.name)
+    if p.dialog is .Take {
+        say(mut v, "label", "Name, such as \"Before the update\"", .Body, look.text)
+        let st = v.style(ui.Style {
+            font: font(.Body), color: .Some(look.text), bg: .Some(look.control), radius: 4.0, border_w: 1.0
+            border: .Some(if bad == "" { look.edge } else { look.bad }), pad: ui.Insets.xy(11.0, 5.0)
+        })
+        v.field("name", "Name", p.name, ui.FieldSpec { h: .Fixed(32.0), style: st }, { move t => .Snapshots(.Typed(move t)) })
+        v.key(.Enter, ui.Mods {}, .Snapshots(.Take))
+        if bad != "" { say(mut v, "bad", bad, .Caption, look.bad); v.describe_live_polite() }
+    }
+    v.row("buttons", ui.Box { gap: 8.0, pad: ui.Insets { left: 0.0, top: 12.0, right: 0.0, bottom: 0.0, specified: true } }) { mut v =>
+        match p.dialog {
+            .Delete { id } => button(mut v, look, "do", "Delete", .Standard, true, true, .Snapshots(.Delete(id)))
+            .Keep => button(mut v, look, "do", "Keep this Windows", .Accent, true, true, .Snapshots(.Keep))
+            _ => button(mut v, look, "do", "Take a snapshot", .Accent, bad == "", true, .Snapshots(.Take))
+        }
+        button(mut v, look, "cancel", "Cancel", if p.dialog is .Delete { id: _ } { .Accent } else { .Standard }, true, true, .Snapshots(.Cancel))
+    }
+}
+
+fn Snapshot.title(s: Snapshot) -> str {
+    if s.label != "" { return s.label.clone() }
+    match s.kind {
+        .First => "Windows"
+        .Daily => "Daily snapshot"
+        _ => "Snapshot without a name"
+    }
+}
+
+fn Snapshot.about(s: Snapshot) -> str {
+    let kind = match s.kind {
+        .First => return "The first Windows on this PC"
+        .Daily if s.label == "" => return day(s.taken)
+        .Copy => "A copy that was started"
+        .Daily => "Daily"
+        .ByHand => "Taken by hand"
+        .HalfDeleted => "Only half deleted. Delete it again to finish"
+    }
+    if s.taken == "" { kind } else { "${day(s.taken)}  -  $kind" }
+}
+
+priv const MONTHS: [str; 12] = [
+    "January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December",
+]
+
+/// "2026-12-05 09.30" becomes "5 December 2026, 09:30".
+fn day(t: str) -> str {
+    if t.len() != 16 { return t.clone() }
+    let month = std.text.parse_u64(t[5..7]) ?? 0
+    if month < 1 || month > 12 { return t.clone() }
+    let date = std.text.parse_u64(t[8..10]) ?? 0
+    "$date ${MONTHS[month - 1]} ${t[0..4]}, ${t[11..13]}:${t[14..16]}"
+}
+
+priv const REFUSED: str = "\\/:*?\"<>|"
+
+/// Only to help while somebody types: the program decides. Windows refuses these in the name of a folder, and that is what a name becomes.
+fn bad_name(name: str) -> str {
+    for c in name.chars() {
+        if c < 32u32 { return "A name can't contain a new line or a tab" }
+        for no in REFUSED.chars() { if c == no { return "A name can't contain \\ / : * ? \" < > |" } }
+    }
+    if name.len() > 80 { return "Use a shorter name" }
+    ""
+}
+
+fn thousands(n: u64) -> str {
+    if n < 1000 { "$n" } else {
+        let rest = "${n % 1000}"
+        "${n / 1000} ${"000"[0..3 - rest.len()]}$rest"
+    }
+}
+
+fn size(bytes: u64) -> str {
+    let tenths = bytes / 100000000u64
+    if tenths >= 100 { "${tenths / 10} GB" } else { "${tenths / 10}.${tenths % 10} GB" }
+}
