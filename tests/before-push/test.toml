@@ -1,0 +1,3 @@
+summary = "The check before a push finds private text, an AI as an author and bad code, and never shows the private text"
+layer = "quick"
+args = []
