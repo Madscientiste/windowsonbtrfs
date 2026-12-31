@@ -3,6 +3,28 @@
 How fast Windows is on btrfs, against the same Windows on NTFS. [The test page](../README.md) says how to run the two
 scripts in this folder.
 
+## Measure your computer
+
+This needs only Windows. Put [`real-computer.ps1`](real-computer.ps1) and [`compare.ps1`](compare.ps1) in one folder on the
+disk that you want to measure. Plug the computer in, close big programs, and run this in a terminal in that folder:
+
+```bat
+powershell -ExecutionPolicy Bypass -File real-computer.ps1
+```
+
+It takes about a minute, and saves the numbers in a file such as `speed 2026-12-31 21.14.05.json`. Do this after each update,
+and keep the files. Then compare an old one with a new one:
+
+```bat
+powershell -ExecutionPolicy Bypass -File compare.ps1 "speed 2026-12-31 21.14.05.json" "speed 2027-01-20 18.30.12.json"
+```
+
+- **It marks** each number that is more than 10 percent slower with `SLOWER`. Two runs without any change can differ too,
+  so run the new one once more before you believe it.
+- **It warns** when only one of the two was plugged in, or had memory integrity on. Both change the speed a lot.
+- **The file holds** the version of Windows on btrfs or "NTFS", the date, those two states, the build of Windows and the
+  numbers. It has no name of the computer or its user, and nothing about the disk.
+
 ## In a virtual machine
 
 The same Windows 11 on NTFS and on btrfs, on the [server](#the-test-computers). Each number is the median of three

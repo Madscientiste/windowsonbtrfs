@@ -1,0 +1,2 @@
+summary = "Compare two saved results of the speed test, and mark what became slower"
+layer = "quick"

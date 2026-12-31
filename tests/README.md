@@ -456,4 +456,5 @@ A run before a release still gives each test its own Windows.
 - **`benchmark/test.sh ROUNDS VM VM...`:** compares the speed of the same Windows in several
   VMs. Run nothing else on the machine during it.
 - **`benchmark/real-computer.ps1`:** measures one disk of a real computer in about a minute. Run it in Windows, from a
-  folder on that disk. It removes its own files.
+  folder on that disk. It removes its own files, and saves the numbers for `compare.ps1`.
+- **`benchmark-compare/test.sh`:** compares two saved results. Only what became more than 10 percent slower may be marked.
