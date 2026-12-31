@@ -5,7 +5,7 @@ Windows shows every btrfs of Linux read-only. One drive can be shared for writin
 ## Switch it on
 
 1. **In Linux:** note the label and the UUID of the partition, with `lsblk -f`.
-2. **In Windows:** link your account to your Linux user, as [this page](permissions.md#linked-accounts) says.
+2. **In Windows:** link your account to your Linux user, as [this page](../permissions.md#linked-accounts) says.
 3. **In Windows, as administrator:** run `tools\share-drive.ps1 -Label shared -Uuid 0b1c...`.
 
 The script refuses a drive whose label and UUID don't both match. It also refuses the drive of Windows, a btrfs on

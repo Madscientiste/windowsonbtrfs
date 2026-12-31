@@ -1,6 +1,6 @@
 # Writes files until the power goes. After the next start, each file that Windows had called safe must be there, whole.
 # A file's number decides its content.
-function Content($n) {
+function FileBytes($n) {
     $random = [Random]::new($n)
     $bytes = New-Object byte[] ($random.Next(1, 400) * 1000)
     $random.NextBytes($bytes)
@@ -10,7 +10,7 @@ function Content($n) {
 function Change {
     $first = $Round * 100000
     for ($n = $first; ; $n++) {
-        $bytes = Content $n
+        $bytes = FileBytes $n
         # Programs have two ways to ask for a safe save: a flush at the end, or a write-through file.
         if ($n % 2) {
             $file = [IO.File]::Create("$Dir\a$n.bin")
@@ -36,7 +36,7 @@ function Check {
     function Hash($bytes) { [BitConverter]::ToString($sha.ComputeHash($bytes)) }
     $safe = Get-Safe
     $lost = @(foreach ($n in $safe) {
-        try { $same = (Hash ([IO.File]::ReadAllBytes("$Dir\a$n.bin"))) -eq (Hash (Content ([int]$n))) } catch { $same = $false }
+        try { $same = (Hash ([IO.File]::ReadAllBytes("$Dir\a$n.bin"))) -eq (Hash (FileBytes ([int]$n))) } catch { $same = $false }
         if (-not $same) { $n }
     })
     if ($lost) { Fail "$($lost.Count) of $($safe.Count) safe files are lost or damaged, such as $($lost[0])" }
