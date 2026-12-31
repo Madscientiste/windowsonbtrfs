@@ -9,6 +9,7 @@ priv fn click(mut a: App, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg
 priv fn demo(scene: str) -> App { App.demo(Look.new(false, 0x005fb8), scene) }
 priv fn window() -> ui.Id { ui.key("root").child("window") }
 priv fn page(name: str) -> ui.Id { window().child("body").child("page").child(name).child("center").child("column") }
+priv fn drive_end(id: str) -> ui.Id { page("settings").child("d$id").child("end") }
 priv fn open_dots(card: ui.Id) -> ui.Id { card.child("end").child("buttons").child("more").child("hit") }
 
 test "reads what wob-snapshot.exe says" {
@@ -329,7 +330,7 @@ test "looking for updates never stops the other pages" {
     assert a.idle()
     a.updates.hear_answer(std.bytes.of_str("{\"event\":\"error\",\"message\":\"no internet\"}").view_of())
     assert a.updates.error == "no internet" && a.note is .None
-    a.updates.hear_answer(std.bytes.of_str("{\"event\":\"updates\",\"ready\":true,\"on\":false,\"version\":\"0.1.0\",\"checked\":null,\"new\":[{\"version\":\"0.2.0\",\"changes\":[\"Faster.\",\"Safer.\"],\"size\":4}],\"driver\":null,\"restart\":true}").view_of())
+    a.updates.hear_answer(std.bytes.of_str("{\"event\":\"updates\",\"ready\":true,\"on\":false,\"version\":\"0.1.0\",\"checked\":null,\"new\":[{\"version\":\"0.2.0\",\"changes\":[\"Faster.\",\"Safer.\"],\"size\":4}],\"driver\":null,\"drives\":[],\"restart\":true}").view_of())
     assert !a.updates.on && a.updates.restart && a.updates.driver == "" && !a.updates.waiting()
     assert a.updates.all.len() == 1 && a.updates.all[0].changes[1] == "Safer."
 }
@@ -350,7 +351,7 @@ test "Docker and memory integrity: a question first, then a restart, and a way b
 
     for (state, key, options) in [("restart", "restart", "restart"), ("on", "off", "hypervisor off")] {
         let b = demo("settings")
-        b.hear(std.bytes.of_str("{\"event\":\"updates\",\"new\":[],\"hypervisor\":\"$state\"}").view_of())?
+        b.hear(std.bytes.of_str("{\"event\":\"updates\",\"new\":[],\"drives\":[],\"hypervisor\":\"$state\"}").view_of())?
         let w = ui.Scene.open<Msg>(1024, 1040.0, 700.0)
         let _ = w.step_with(b, mut sh, ui.OutlineText {}, draw)
         assert w.rect_of(card.child("on")) is .None
@@ -365,10 +366,35 @@ test "a PC that can't have Docker gets the reason and no button" {
     let sh = ui.FakeShell {}
     for state in ["no", ""] {
         let a = demo("settings")
-        a.updates.hear_answer(std.bytes.of_str("{\"event\":\"updates\",\"new\":[],\"hypervisor\":\"$state\",\"hypervisor_why\":\"Secure Boot is off.\"}").view_of())
+        a.updates.hear_answer(std.bytes.of_str("{\"event\":\"updates\",\"new\":[],\"drives\":[],\"hypervisor\":\"$state\",\"hypervisor_why\":\"Secure Boot is off.\"}").view_of())
         let w = ui.Scene.open<Msg>(1024, 1040.0, 700.0)
         let _ = w.step_with(a, mut sh, ui.OutlineText {}, draw)
         assert a.updates.hypervisor.why == "Secure Boot is off." && w.rect_of(card) is .Some(_) == (state == "no")
         for key in ["on", "restart", "off"] { assert w.rect_of(card.child("end").child(key)) is .None }
     }
+}
+
+test "Windows writes to a drive of Linux only after Linux is ready and a question" {
+    let a = demo("settings")
+    a.hear(std.bytes.of_str("{\"event\":\"updates\",\"new\":[],\"drives\":[{\"uuid\":\"u1\",\"label\":\"shared\",\"letter\":\"D\",\"linux\":true,\"on\":false},{\"uuid\":\"u2\",\"label\":\"\",\"letter\":\"E\",\"linux\":false,\"on\":false},{\"uuid\":\"u3\",\"label\":\"old\",\"letter\":\"F\",\"linux\":false,\"on\":true}]}").view_of())?
+    assert a.updates.shared.all[0].name() == "shared (D:)" && a.updates.shared.all[1].name() == "Drive E:"
+    let sh = ui.FakeShell {}
+    let w = ui.Scene.open<Msg>(1024, 1040.0, 900.0)
+    let _ = w.step_with(a, mut sh, ui.OutlineText {}, draw)
+    assert w.rect_of(drive_end("u2").child("on")) is .None && w.rect_of(drive_end("u2").child("guide")) is .Some(_)
+    assert w.rect_of(drive_end("u3").child("on")) is .None && w.rect_of(drive_end("u3").child("off")) is .Some(_)
+    w.input_with(mut a, .Activate(drive_end("u1").child("on")), draw, click)
+    assert a.updates.shared.ask == "u1" && a.idle()
+    let _ = w.step_with(a, mut sh, ui.OutlineText {}, draw)
+    assert w.focused() == button_of("cancel")
+    w.input_with(mut a, .Activate(button_of("do")), draw, click)
+    let .Some(on) = a.work else { assert false; return }
+    assert on.program == UPDATER && on.options == "share on u1" && a.updates.shared.ask == ""
+
+    a.work = .None
+    let again = ui.Scene.open<Msg>(1024, 1040.0, 900.0)
+    let _ = again.step_with(a, mut sh, ui.OutlineText {}, draw)
+    again.input_with(mut a, .Activate(drive_end("u3").child("off")), draw, click)
+    let .Some(off) = a.work else { assert false; return }
+    assert off.options == "share off u3"
 }

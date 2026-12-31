@@ -39,9 +39,10 @@ windows() {
     sed "s/^/windows $1: /" "$RUN/windows-$1.txt"
 }
 
-mkdir -p "$TMP/job" "$TMP/sys/@/.snapshots/1/snapshot/etc"
-cp "$HERE/job/"*.ps1 "$ROOT/tools/share-drive.ps1" "$TMP/job/"
-echo 'ID=arch' >"$TMP/sys/@/.snapshots/1/snapshot/etc/os-release"
+mkdir -p "$TMP/job" "$TMP/sys"
+cp "$HERE/job/"*.ps1 "$TMP/job/"
+"$ROOT/apps/updater/build.sh" "$TMP/job/wob-update.exe"
+echo 'Linux closes the drive 01234567-89ab-cdef-0123-456789abcdef' >"$TMP/sys/.shared-with-windows"
 disk "$TMP/shared.raw" shared 3G
 disk "$TMP/linuxsys.raw" linuxsys 300M "$TMP/sys"
 {
@@ -49,10 +50,13 @@ disk "$TMP/linuxsys.raw" linuxsys 300M "$TMP/sys"
     ASLEEP=1 RUN_DIR="$RUN/vm" "$ROOT/tools/lab/vm.sh" run "$VM" "$TMP/job" "$TMP/shared.raw" "$TMP/linuxsys.raw" >"$RUN/vm.log" 2>&1 ||
         echo "FAIL: the first Windows run failed; see $RUN/vm.log"
     windows 1
-    grep -q '^ENABLE ' "$RUN/windows-1.txt" || echo "FAIL: share-drive.ps1 did not share the drive"
-    grep -q '^REFUSED linuxsys: .*snapshot.etc.os-release' "$RUN/windows-1.txt" || echo "FAIL: a Linux system was not refused"
-    grep -q '^REFUSED wrong label' "$RUN/windows-1.txt" || echo "FAIL: a wrong label was not refused"
-    grep -q '^OFF write refused: .*protect' "$RUN/windows-1.txt" || echo "FAIL: the drive stayed writable after -Off"
+    grep -q '^ENABLE ' "$RUN/windows-1.txt" || echo "FAIL: the drive was not shared"
+    grep -q '^ENABLE shared . linux=True on=True' "$RUN/windows-1.txt" || echo "FAIL: the list does not say that Windows may write"
+    grep -q '^OFF shared . linux=True on=False' "$RUN/windows-1.txt" || echo "FAIL: the list does not say that Windows may only read"
+    grep -q '^REFUSED linuxsys: set up Linux first' "$RUN/windows-1.txt" || echo "FAIL: a drive that Linux does not protect was not refused"
+    grep -q '^REFUSED no drive: no internal' "$RUN/windows-1.txt" || echo "FAIL: a wrong UUID was not refused"
+    [ "$(grep -c '^LOST 1' "$RUN/windows-1.txt")" = 2 ] || echo "FAIL: a drive without its Linux half, or without a disk, was not turned off"
+    grep -q '^OFF write refused: .*protect' "$RUN/windows-1.txt" || echo "FAIL: the drive stayed writable after \"off\""
     grep -q '^READY' "$RUN/windows-1.txt" || echo "FAIL: Windows did not hibernate"
     linux asleep
     "$ROOT/tools/lab/vm.sh" again "$RUN/vm" "$TMP/shared.raw" "$TMP/linuxsys.raw" >>"$RUN/vm.log" 2>&1 ||

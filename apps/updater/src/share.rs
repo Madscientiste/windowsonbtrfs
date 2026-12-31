@@ -1,0 +1,205 @@
+//! One btrfs drive that Windows and Linux both write. Our driver opens every drive but C: read-only, unless its key in the
+//! registry says otherwise. Linux has to protect the drive first: docs/features/shared-drive.md.
+
+use std::{
+    fs::{self, File, OpenOptions},
+    mem::offset_of,
+    os::windows::{fs::OpenOptionsExt, io::AsRawHandle},
+    ptr::null_mut,
+};
+
+use anyhow::{Context, Result, ensure};
+use windows_sys::Win32::{
+    Storage::FileSystem::{
+        BusType1394, BusTypeSd, BusTypeUsb, FILE_FLAG_BACKUP_SEMANTICS, FILE_READ_ATTRIBUTES,
+        GetVolumeInformationByHandleW,
+    },
+    System::{
+        Ioctl::{
+            FSCTL_DISMOUNT_VOLUME, IOCTL_STORAGE_QUERY_PROPERTY, PropertyStandardQuery,
+            STORAGE_DEVICE_DESCRIPTOR, STORAGE_PROPERTY_QUERY, StorageDeviceProperty,
+        },
+        Registry::{HKEY_LOCAL_MACHINE, REG_DWORD, RegSetKeyValueW},
+    },
+};
+use wob_disk::windows::{enable_privilege, fs_control, open_disk, request, wide};
+
+use crate::{event::Drive, trust::number};
+
+/// tools/shared-drive-setup.sh leaves it at the top of the drive, with the UUID in it, once Linux protects the drive.
+const MARK: &str = ".shared-with-windows";
+const READ_ONLY: &str = "Readonly";
+// From btrfsioctl.h of the driver.
+const GET_DEVICES: u32 = 0x0022_20BA;
+const GET_UUID: u32 = 0x0022_20E2;
+
+struct Volume {
+    letter: char,
+    root: File,
+    uuid: String,
+}
+
+/// Each btrfs drive with a letter, but not the Windows that runs.
+fn volumes() -> impl Iterator<Item = Volume> {
+    ('D'..='Z').filter_map(|letter| {
+        let root = OpenOptions::new()
+            .access_mode(FILE_READ_ATTRIBUTES)
+            .custom_flags(FILE_FLAG_BACKUP_SEMANTICS)
+            .open(format!(r"{letter}:\"))
+            .ok()?;
+        let mut id = [0; 16];
+        if fs_control(&root, GET_UUID, &[], &mut id).0 != 0 {
+            return None;
+        }
+        let hex = format!("{:032x}", u128::from_be_bytes(id));
+        let uuid = [
+            &hex[..8],
+            &hex[8..12],
+            &hex[12..16],
+            &hex[16..20],
+            &hex[20..],
+        ]
+        .join("-");
+        Some(Volume { letter, root, uuid })
+    })
+}
+
+impl Volume {
+    /// On one partition of a disk that stays in the PC. The Linux half takes no other one.
+    fn can_be_shared(&self) -> bool {
+        let mut devices = [0; 4096];
+        if fs_control(&self.root, GET_DEVICES, &[], &mut devices).0 != 0 {
+            return false;
+        }
+        // btrfs_device: the place of the next one, which the last one doesn't have, and the number of the disk.
+        let field =
+            |at: usize| u32::from_le_bytes(devices[at..at + 4].try_into().expect("4 bytes"));
+        field(0) == 0 && open_disk(field(40), false).is_ok_and(|disk| is_internal(&disk))
+    }
+
+    fn label(&self) -> String {
+        let mut label = [0u16; 261];
+        unsafe {
+            GetVolumeInformationByHandleW(
+                self.root.as_raw_handle(),
+                label.as_mut_ptr(),
+                label.len() as u32,
+                null_mut(),
+                null_mut(),
+                null_mut(),
+                null_mut(),
+                0,
+            );
+        }
+        wob_disk::windows::text(&label)
+    }
+
+    /// Windows reads its settings again when it opens the drive the next time. What is not saved yet, it saves first.
+    fn open_again(self) -> Result<()> {
+        // Our own open folder would keep the old settings in use.
+        drop(self.root);
+        enable_privilege("SeManageVolumePrivilege", "open the drive again")?;
+        let status = OpenOptions::new()
+            .read(true)
+            .open(format!(r"\\.\{}:", self.letter))
+            .map(|volume| fs_control(&volume, FSCTL_DISMOUNT_VOLUME, &[], &mut []).0);
+        ensure!(
+            matches!(status, Ok(0)),
+            "the setting is saved, but Windows still uses the drive as before. Restart Windows"
+        );
+        Ok(())
+    }
+}
+
+fn is_internal(disk: &File) -> bool {
+    let query = STORAGE_PROPERTY_QUERY {
+        PropertyId: StorageDeviceProperty,
+        QueryType: PropertyStandardQuery,
+        AdditionalParameters: [0],
+    };
+    let mut said = [0u8; 1024];
+    let asked = request(
+        disk,
+        IOCTL_STORAGE_QUERY_PROPERTY,
+        Some((&query, size_of_val(&query))),
+        Some((&mut said, 1024)),
+        "",
+    );
+    let bus = offset_of!(STORAGE_DEVICE_DESCRIPTOR, BusType);
+    let bus = i32::from_le_bytes(said[bus..bus + 4].try_into().expect("4 bytes"));
+    asked.is_ok()
+        && said[offset_of!(STORAGE_DEVICE_DESCRIPTOR, RemovableMedia)] == 0
+        && ![BusTypeUsb, BusType1394, BusTypeSd].contains(&bus)
+}
+
+fn key(uuid: &str) -> String {
+    format!(r"SYSTEM\CurrentControlSet\Services\btrfs\{uuid}")
+}
+
+fn is_on(uuid: &str) -> bool {
+    number(&key(uuid), READ_ONLY) == Some(0)
+}
+
+fn set_read_only(uuid: &str, value: u32) -> Result<()> {
+    let error = unsafe {
+        RegSetKeyValueW(
+            HKEY_LOCAL_MACHINE,
+            wide(&key(uuid)).as_ptr(),
+            wide(READ_ONLY).as_ptr(),
+            REG_DWORD,
+            (&raw const value).cast(),
+            4,
+        )
+    };
+    ensure!(
+        error == 0,
+        "Windows did not save the setting (error {error})"
+    );
+    Ok(())
+}
+
+pub fn drives() -> Vec<Drive> {
+    volumes()
+        .filter(Volume::can_be_shared)
+        .map(|volume| Drive {
+            label: volume.label(),
+            letter: volume.letter,
+            // A copy of the file on another drive has the wrong UUID.
+            linux: fs::read_to_string(format!(r"{}:\{MARK}", volume.letter))
+                .is_ok_and(|note| note.contains(&volume.uuid)),
+            on: is_on(&volume.uuid),
+            uuid: volume.uuid,
+        })
+        .collect()
+}
+
+pub fn on(uuid: &str) -> Result<()> {
+    let uuid = &uuid.to_lowercase();
+    let drive = drives()
+        .into_iter()
+        .find(|drive| drive.uuid == *uuid)
+        .with_context(|| format!("no internal btrfs drive of this PC has the UUID {uuid}"))?;
+    ensure!(
+        drive.linux,
+        "set up Linux first, or files can get lost when it hibernates. The guide of WoB Manager says how"
+    );
+    set_read_only(uuid, 0)?;
+    open_again(uuid)
+}
+
+/// It asks nothing of the drive, so it also works when that one or its file is gone.
+pub fn off(uuid: &str) -> Result<()> {
+    let uuid = &uuid.to_lowercase();
+    ensure!(
+        number(&key(uuid), READ_ONLY).is_some(),
+        "Windows never wrote to a drive with the UUID {uuid}"
+    );
+    set_read_only(uuid, 1)?;
+    open_again(uuid)
+}
+
+fn open_again(uuid: &str) -> Result<()> {
+    volumes()
+        .find(|volume| volume.uuid == uuid)
+        .map_or(Ok(()), Volume::open_again)
+}

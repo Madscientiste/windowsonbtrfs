@@ -56,7 +56,8 @@ change() { # change CASE UUID
         return
     fi
     mkdir -p "$TMP/job"
-    cp "$HERE/windows/run.ps1" "$ROOT/tools/share-drive.ps1" "$TMP/job/"
+    cp "$HERE/windows/run.ps1" "$TMP/job/"
+    "$ROOT/apps/updater/build.sh" "$TMP/job/wob-update.exe"
     echo "$2" >"$TMP/job/uuid.txt"
     echo "$step" >"$TMP/job/step.txt"
     MEM=4G RUN_DIR="$RUN/$1-vm" "$ROOT/tools/lab/vm.sh" run "$WINDOWS" "$TMP/job" "$TMP/shared.raw" >"$RUN/$1-windows.log" 2>&1 &

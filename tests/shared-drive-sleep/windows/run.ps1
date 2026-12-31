@@ -1,4 +1,4 @@
-# The Windows of test.sh: shares the drive with tools/share-drive.ps1, then writes files on it, with our driver.
+# The Windows of test.sh: shares the drive with "wob-update share on", then writes files on it, with our driver.
 $ErrorActionPreference = 'Stop'
 $job = Split-Path -Parent $MyInvocation.MyCommand.Path
 $port = New-Object System.IO.Ports.SerialPort COM1, 115200
@@ -13,7 +13,8 @@ function Drive {
 }
 
 Drive | Out-Null
-& "$job\share-drive.ps1" -Label shared -Uuid (Get-Content "$job\uuid.txt")
+$said = & "$job\wob-update.exe" share on (Get-Content "$job\uuid.txt") | ConvertFrom-Json
+if ($said.event -eq 'error') { throw $said.message }
 $d = Drive
 $step = Get-Content "$job\step.txt"
 if ($step -eq 'cut') {

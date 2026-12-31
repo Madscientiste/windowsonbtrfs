@@ -44,4 +44,17 @@ pub struct Updates {
     pub hypervisor_why: Option<String>,
     /// Smart App Control is on or in its trial. Turning the hypervisor on turns it off.
     pub smart_app_control: bool,
+    /// The btrfs drives that Windows and Linux could both write.
+    pub drives: Vec<Drive>,
+}
+
+#[derive(Serialize)]
+pub struct Drive {
+    pub uuid: String,
+    pub label: String,
+    pub letter: char,
+    /// Linux protects the drive when it hibernates.
+    pub linux: bool,
+    /// Windows may write to it.
+    pub on: bool,
 }
