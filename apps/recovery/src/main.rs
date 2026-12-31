@@ -20,7 +20,6 @@ use event::{Event, Reporter};
 
 #[derive(Parser)]
 #[command(about = "Take and manage snapshots of C:. Run it as administrator")]
-#[command(args_conflicts_with_subcommands = true, arg_required_else_help = false)]
 struct Cli {
     #[command(subcommand)]
     command: Option<Command>,
@@ -80,4 +79,22 @@ fn run(cli: Cli, reporter: &Reporter) -> anyhow::Result<()> {
 #[cfg(not(windows))]
 fn run(_: Cli, _: &Reporter) -> anyhow::Result<()> {
     anyhow::bail!("this program only works in Windows")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_old_commands_still_work() {
+        let read = |args: &str| Cli::try_parse_from(args.split(' ')).unwrap();
+        assert_eq!(read("snapshot Before").label.as_deref(), Some("Before"));
+        assert_eq!(read("snapshot -n Whole").name.as_deref(), Some("Whole"));
+        assert!(read("snapshot --keep").keep);
+        for args in ["snapshot --json take Before", "snapshot take Before --json"] {
+            let cli = read(args);
+            assert!(cli.json && cli.label.is_none());
+            assert!(matches!(cli.command, Some(Command::Take { label: Some(l) }) if l == "Before"));
+        }
+    }
 }
