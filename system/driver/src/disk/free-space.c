@@ -2602,6 +2602,8 @@ NTSTATUS update_chunk_caches_tree(device_extension* Vcb, PIRP Irp) {
                 c->saved_in = Vcb->superblock.generation;
             }
 #endif
+            // A later change, also one of this commit, sets it again.
+            c->space_changed = false;
             Status = update_chunk_cache_tree(Vcb, c, Irp);
             release_chunk_lock(c, Vcb);
 

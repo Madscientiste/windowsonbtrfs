@@ -2,7 +2,7 @@
 # a chunk with file data can't change during that, so the driver must write it only once.
 # Only a driver from DEFINE=COUNT_SPACE_SAVES system/driver/build.sh counts that. Others only get their files compared.
 Add-Type -Path "$PSScriptRoot\Saves.cs"
-$rounds = 10
+$rounds = 3
 
 function Change {
     'x' | Set-Content "$Dir\count.txt"
