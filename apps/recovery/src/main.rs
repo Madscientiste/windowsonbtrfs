@@ -83,6 +83,10 @@ enum Command {
 }
 
 fn main() -> ExitCode {
+    #[cfg(windows)]
+    if !windows::libraries_from_system32() {
+        return ExitCode::FAILURE;
+    }
     let cli = Cli::parse();
     let reporter = Reporter { json: cli.json };
     match run(cli, &reporter) {
