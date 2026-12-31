@@ -2445,6 +2445,24 @@ fail:
     return Status;
 }
 
+// Whether a file may get a name in this folder. A path can also go through a plain file, which has no list of names.
+static NTSTATUS check_new_place(file_ref* dir, ACCESS_MASK want, ccb* ccb, PIRP Irp) {
+    SECURITY_SUBJECT_CONTEXT subjcont;
+    NTSTATUS Status;
+
+    if (dir->fcb->type != BTRFS_FT_DIR)
+        return STATUS_INVALID_PARAMETER;
+
+    SeCaptureSubjectContext(&subjcont);
+
+    if (may_add_to(dir, &subjcont, false, want, ccb->options & FILE_OPEN_FOR_BACKUP_INTENT, Irp->RequestorMode, Irp, &Status))
+        Status = STATUS_SUCCESS;
+
+    SeReleaseSubjectContext(&subjcont);
+
+    return Status;
+}
+
 static NTSTATUS set_rename_information(device_extension* Vcb, PIRP Irp, PFILE_OBJECT FileObject, PFILE_OBJECT tfo, bool ex) {
     FILE_RENAME_INFORMATION_EX* fri = Irp->AssociatedIrp.SystemBuffer;
     fcb* fcb = FileObject->FsContext;
@@ -2633,21 +2651,22 @@ static NTSTATUS set_rename_information(device_extension* Vcb, PIRP Irp, PFILE_OB
         goto end;
     }
 
-    SeCaptureSubjectContext(&subjcont);
-
-    if (!may_add_to(related, &subjcont, false, fcb->type == BTRFS_FT_DIR ? FILE_ADD_SUBDIRECTORY : FILE_ADD_FILE,
-                    ccb->options & FILE_OPEN_FOR_BACKUP_INTENT, Irp->RequestorMode, Irp, &Status)) {
-        SeReleaseSubjectContext(&subjcont);
-        TRACE("SeAccessCheck failed, returning %08lx\n", Status);
+    Status = check_new_place(related, fcb->type == BTRFS_FT_DIR ? FILE_ADD_SUBDIRECTORY : FILE_ADD_FILE, ccb, Irp);
+    if (!NT_SUCCESS(Status))
         goto end;
-    }
-
-    SeReleaseSubjectContext(&subjcont);
 
     if (has_open_children(fileref)) {
         WARN("trying to rename file with open children\n");
         Status = STATUS_ACCESS_DENIED;
         goto end;
+    }
+
+    // A folder inside itself would be a loop. Every move holds fileref_lock, so the folders above can't change here.
+    for (file_ref* up = related; up; up = up->parent) {
+        if (up->fcb == fileref->fcb) {
+            Status = STATUS_INVALID_PARAMETER;
+            goto end;
+        }
     }
 
     // The undo folders are the driver's own: nothing moves in or out, and nothing takes their name.
@@ -3394,16 +3413,9 @@ static NTSTATUS set_link_information(device_extension* Vcb, PIRP Irp, PFILE_OBJE
         }
     }
 
-    SeCaptureSubjectContext(&subjcont);
-
-    if (!may_add_to(related, &subjcont, false, FILE_ADD_FILE,
-                    ccb->options & FILE_OPEN_FOR_BACKUP_INTENT, Irp->RequestorMode, Irp, &Status)) {
-        SeReleaseSubjectContext(&subjcont);
-        TRACE("SeAccessCheck failed, returning %08lx\n", Status);
+    Status = check_new_place(related, FILE_ADD_FILE, ccb, Irp);
+    if (!NT_SUCCESS(Status))
         goto end;
-    }
-
-    SeReleaseSubjectContext(&subjcont);
 
     if (fcb->subvol != parfcb->subvol) {
         WARN("can't create hard link over subvolume boundary\n");

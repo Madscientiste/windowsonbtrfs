@@ -1,0 +1,3 @@
+#!/bin/sh
+# A hook of systemd. The drive is gone after waking up.
+[ "$1" = pre ] || echo 1 >"$(readlink -f /sys/block/vdc/device/..)/remove"

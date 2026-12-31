@@ -1,0 +1,224 @@
+//! What a snapshot is, and which ones may go. Pure code, tested on Linux.
+
+use std::{collections::HashSet, fmt, path::PathBuf};
+
+use serde::{Serialize, Serializer};
+
+/// The top of the disk. The first Windows lives there, and so does the folder with the snapshots.
+pub const TOP: u64 = 5;
+
+/// A local time as the names of our snapshots write it: "2026-12-30 18.30". The boot menu reads it too.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct Stamp {
+    pub year: u16,
+    pub month: u16,
+    pub day: u16,
+    pub hour: u16,
+    pub minute: u16,
+}
+
+impl fmt::Display for Stamp {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        let Self {
+            year,
+            month,
+            day,
+            hour,
+            minute,
+        } = self;
+        write!(f, "{year:04}-{month:02}-{day:02} {hour:02}.{minute:02}")
+    }
+}
+
+impl Serialize for Stamp {
+    fn serialize<S: Serializer>(&self, to: S) -> Result<S::Ok, S::Error> {
+        to.collect_str(self)
+    }
+}
+
+/// Splits the name of one of our snapshots into its time and its label.
+pub fn parse_name(name: &str) -> Option<(Stamp, &str)> {
+    let (time, rest) = name.split_at_checked(16)?;
+    let label = if rest.is_empty() {
+        rest
+    } else {
+        rest.strip_prefix(' ')?
+    };
+    let number = |from: usize, to: usize| time.get(from..to)?.parse().ok();
+    let stamp = Stamp {
+        year: number(0, 4)?,
+        month: number(5, 7)?,
+        day: number(8, 10)?,
+        hour: number(11, 13)?,
+        minute: number(14, 16)?,
+    };
+    // Written back, it has to be the same: this finds "2026/12-30" and "+026-12-30".
+    let real = (1..=12).contains(&stamp.month) && (1..=31).contains(&stamp.day);
+    (real && stamp.to_string() == time).then_some((stamp, label))
+}
+
+/// The label as it goes into the name of a folder.
+pub fn check_label(label: &str) -> Result<&str, String> {
+    let label = label.trim().trim_end_matches('.');
+    if let Some(bad) = label
+        .chars()
+        .find(|c| c.is_control() || r#"\/:*?"<>|"#.contains(*c))
+    {
+        return Err(format!(
+            "a label can't contain {bad:?}, because it becomes the name of a folder"
+        ));
+    }
+    if label.chars().count() > 80 {
+        return Err("the label is too long: use at most 80 characters".into());
+    }
+    Ok(label)
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Kind {
+    /// The first Windows of the disk.
+    First,
+    /// The driver makes one when a snapshot starts, so that the snapshot itself never changes.
+    Copy,
+    Daily,
+    ByHand,
+    /// Its deletion stopped halfway.
+    HalfDeleted,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct Snapshot {
+    pub id: u64,
+    pub name: String,
+    pub kind: Kind,
+    pub taken: Option<Stamp>,
+    pub label: String,
+    pub running: bool,
+    pub read_only: bool,
+    /// Why it can't be deleted, or nothing when it can.
+    pub locked: Option<&'static str>,
+    #[serde(skip)]
+    pub path: PathBuf,
+}
+
+/// What Windows says about a folder that holds a snapshot.
+pub struct Found {
+    pub id: u64,
+    pub name: String,
+    pub path: PathBuf,
+    pub read_only: bool,
+    pub in_daily: bool,
+    pub half_deleted: bool,
+}
+
+impl Snapshot {
+    pub fn new(found: Found, running: u64) -> Self {
+        let Found {
+            id,
+            name,
+            path,
+            read_only,
+            in_daily,
+            half_deleted,
+        } = found;
+        let (taken, label) = match parse_name(&name) {
+            Some((stamp, label)) => (Some(stamp), label.to_owned()),
+            None => (None, name.clone()),
+        };
+        let kind = if id == TOP {
+            Kind::First
+        } else if half_deleted {
+            Kind::HalfDeleted
+        } else if !read_only {
+            Kind::Copy
+        } else if in_daily && taken.is_some() && label.is_empty() {
+            Kind::Daily
+        } else {
+            Kind::ByHand
+        };
+        Self {
+            id,
+            name,
+            kind,
+            taken,
+            label,
+            running: id == running,
+            read_only,
+            locked: None,
+            path,
+        }
+    }
+}
+
+/// The list finds a snapshot inside the running copy twice: below the top of the disk, and below `C:`.
+pub fn once(mut found: Vec<Found>) -> Vec<Found> {
+    let mut seen = HashSet::new();
+    found.retain(|f| seen.insert(f.id));
+    found
+}
+
+/// Fills in which ones can't be deleted. `runs_normal`: the Windows that runs now is the one that starts by default.
+/// The driver can't say which one that is. But a snapshot never is: only a Windows that ran can become it.
+pub fn lock(all: &mut [Snapshot], runs_normal: bool) {
+    let paths: Vec<_> = all.iter().map(|s| s.path.clone()).collect();
+    for s in all {
+        s.locked = if s.running {
+            Some("It is the Windows that runs now.")
+        } else if s.id == TOP {
+            Some("The snapshots are inside this Windows, so it has to stay.")
+        } else if paths.iter().any(|p| *p != s.path && p.starts_with(&s.path)) {
+            Some("Other snapshots are inside it. Delete those first.")
+        } else if !s.read_only && s.kind != Kind::HalfDeleted && !runs_normal {
+            Some(
+                "It may be the Windows that starts by default. Keep the one that runs now first, or restart without a snapshot.",
+            )
+        } else {
+            None
+        };
+    }
+}
+
+/// The newest first. The Windows without a date come before them, and the one that runs now is on top.
+pub fn sort(all: &mut [Snapshot]) {
+    all.sort_by_key(|s| std::cmp::Reverse((s.running, s.taken.is_none(), s.taken, s.id)));
+}
+
+/// The driver needs room to write, also for a deletion. With less, the daily run only finishes what is half deleted.
+pub const ROOM: u64 = 10_000_000_000;
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum Daily {
+    Take,
+    /// There is one of today already.
+    Done,
+    DiskFull,
+}
+
+pub fn daily(all: &[Snapshot], now: Stamp, free: u64) -> Daily {
+    let today = |t: Stamp| (t.year, t.month, t.day) == (now.year, now.month, now.day);
+    if free < ROOM {
+        Daily::DiskFull
+    } else if all
+        .iter()
+        .any(|s| s.kind == Kind::Daily && s.taken.is_some_and(today))
+    {
+        Daily::Done
+    } else {
+        Daily::Take
+    }
+}
+
+/// The daily ones that are older than the newest `keep`, and what an earlier run left half deleted. The numbers tell the
+/// order: the clock can be wrong.
+pub fn too_old(all: &[Snapshot], keep: usize) -> Vec<&Snapshot> {
+    let mut daily: Vec<_> = all.iter().filter(|s| s.kind == Kind::Daily).collect();
+    daily.sort_by_key(|s| std::cmp::Reverse(s.id));
+    let half = all.iter().filter(|s| s.kind == Kind::HalfDeleted);
+    let old = daily.into_iter().skip(keep.max(1));
+    half.chain(old).filter(|s| s.locked.is_none()).collect()
+}
+
+#[cfg(test)]
+#[path = "tests.rs"]
+mod tests;
