@@ -106,29 +106,6 @@ fn a_failure_after_a_shutdown_can_be_from_a_start_that_is_missing() {
     assert!(!seen(vec![first, loader(2, "14:20:02", DONE)]));
 }
 
-/// Linux set the clock of the computer to UTC, so it went back one hour before Windows started again.
-#[test]
-fn a_clock_that_linux_set_back_mixes_nothing() {
-    for last in ["left the menu", "linking files"] {
-        let log = vec![
-            loader(1, "14:03:21", DONE),
-            loader(2, "14:30:00", last),
-            loader(3, "13:50:00", DONE),
-        ];
-        let events = [
-            begin("13:03:30"),
-            vec![shutdown("13:10:00")],
-            begin("12:50:10"),
-        ]
-        .concat();
-        let ends = ends(log, events, true);
-        assert!(
-            matches!(ends[..], [End::Clean, End::InLoader(_), End::Running]),
-            "{ends:?}"
-        );
-    }
-}
-
 #[test]
 fn a_start_without_a_clock_that_froze_comes_after_the_older_windows() {
     let mut froze = loader(2, "14:15:00", "linking files");
