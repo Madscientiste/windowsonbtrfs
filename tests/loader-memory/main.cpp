@@ -257,9 +257,10 @@ int main(int argc, char** argv) {
     rt.GetTime = get_time;
     st.BootServices = &bs;
     st.RuntimeServices = &rt;
-    EFI_CONFIGURATION_TABLE about = smbios_entry(argc > 4);
-    st.ConfigurationTable = &about;
-    st.NumberOfTableEntries = 1;
+    static RSDP_DESCRIPTOR acpi = { .revision = 1, .rsdt_physical_address = 0x111000, .xsdt_physical_address = 0x222000 };
+    EFI_CONFIGURATION_TABLE about[] = { smbios_entry(argc > 4), { ACPI_20_TABLE_GUID, &acpi } };
+    st.ConfigurationTable = about;
+    st.NumberOfTableEntries = 2;
     if (!setjmp(finished))
         test_boot(&st, new_file(argv[1], {}), malloc((size_t)width * height * 4), width, height,
                   34, &reg, &pe);
