@@ -15,8 +15,9 @@ use windows_sys::Win32::{
     },
     System::{
         Registry::{
-            HKEY_LOCAL_MACHINE, KEY_ALL_ACCESS, REG_OPTION_NON_VOLATILE, REG_OPTION_VOLATILE,
-            RRF_RT_REG_SZ, RegCloseKey, RegCreateKeyExW, RegGetValueW,
+            HKEY_LOCAL_MACHINE, KEY_ALL_ACCESS, KEY_READ, REG_OPTION_NON_VOLATILE,
+            REG_OPTION_VOLATILE, RRF_RT_REG_SZ, RegCloseKey, RegCreateKeyExW, RegGetValueW,
+            RegOpenKeyExW, RegQueryValueExW,
         },
         SystemInformation::GetLocalTime,
     },
@@ -192,6 +193,35 @@ pub fn registry_text(key: &str, name: &str) -> Option<String> {
     };
     let text = String::from_utf16_lossy(&text[..size.min(1024) as usize / 2]);
     (error == 0).then(|| text.trim_end_matches('\0').to_owned())
+}
+
+/// Whether a key is there, or a value in it. Below HKEY_LOCAL_MACHINE.
+pub fn registry_has(key: &str, value: Option<&str>) -> bool {
+    let mut open = null_mut();
+    if unsafe {
+        RegOpenKeyExW(
+            HKEY_LOCAL_MACHINE,
+            wide(key).as_ptr(),
+            0,
+            KEY_READ,
+            &mut open,
+        )
+    } != 0
+    {
+        return false;
+    }
+    let there = value.is_none_or(|value| unsafe {
+        RegQueryValueExW(
+            open,
+            wide(value).as_ptr(),
+            null(),
+            null_mut(),
+            null_mut(),
+            null_mut(),
+        ) == 0
+    });
+    unsafe { RegCloseKey(open) };
+    there
 }
 
 /// What is free on C:, and how big it is.

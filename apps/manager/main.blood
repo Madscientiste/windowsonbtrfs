@@ -31,6 +31,7 @@ fn App.demo(look: Look, scene: str) -> App {
         "settings" => a.page = .Settings
         "take" => { a.page = .Snapshots; a.snapshots.dialog = .Take; a.snapshots.name = "Before the update" }
         "back" => { a.page = .Snapshots; a.snapshots.dialog = .GoBack { id: 279 } }
+        "restart" => { a.page = .Snapshots; a.snapshots.can_start_once = true; a.snapshots.restart_waits = true; a.snapshots.dialog = .GoBack { id: 279 } }
         "delete" => { a.page = .Snapshots; a.snapshots.dialog = .Delete { id: 279 } }
         "keep" => a.snapshots.dialog = .Keep
         "deleting" => { a.page = .Snapshots; a.work = .Some(Work { options: "", doing: "Deleting the snapshot... 48 210 files are gone. You can keep using the PC.", failed: "" }) }

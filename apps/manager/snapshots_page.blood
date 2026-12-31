@@ -10,7 +10,7 @@ struct Snapshot { id: u64, kind: Kind, taken: str, label: str, running: bool, ou
 enum Dialog { None, Take, Delete { id: u64 }, GoBack { id: u64 }, Keep }
 
 @derive(Eq)
-enum SnapshotsMsg { AskTake, AskDelete(u64), AskGoBack(u64), AskKeep, Typed(str), Cancel, Take, Delete(u64), Keep, Daily(bool), Days(u64), Unfold }
+enum SnapshotsMsg { AskTake, AskDelete(u64), AskGoBack(u64), AskKeep, Typed(str), Cancel, Take, Delete(u64), GoBack(u64), Keep, Daily(bool), Days(u64), Unfold }
 
 struct SnapshotsPage {
     dialog: Dialog = .None
@@ -21,6 +21,10 @@ struct SnapshotsPage {
     free: u64 = 0
     size: u64 = 0
     paused: bool = false
+    /// The boot loader can start a snapshot without the boot menu. An older one can't.
+    can_start_once: bool = false
+    /// An update or a program waits for a restart.
+    restart_waits: bool = false
     daily: bool = false
     keep: u64 = 7
     /// The card of the daily ones is open.
@@ -49,6 +53,7 @@ fn SnapshotsPage.act(mut p: SnapshotsPage, move msg: SnapshotsMsg, idle: bool, m
             Work { options: "take -- \"${p.name.trim()}\"", doing: "Taking the snapshot...", failed: "We couldn't take the snapshot" }
         }
         .Delete(id) => Work { options: "delete $id", doing: "Deleting the snapshot...", failed: "We couldn't delete the snapshot" }
+        .GoBack(id) => Work { options: "start $id", doing: "Restarting the PC...", failed: "We couldn't restart the PC" }
         .Keep => Work { options: "keep", doing: "Keeping this Windows...", failed: "We couldn't keep this Windows" }
         .Daily(on) => Work { options: "settings --daily ${if on { "on" } else { "off" }}", doing: "Changing the setting...", failed: "We couldn't change the setting" }
         .Days(n) => Work { options: "settings --keep $n", doing: "Changing the setting...", failed: "We couldn't change the setting" }
@@ -66,6 +71,8 @@ fn SnapshotsPage.hear(mut p: SnapshotsPage, event: str, line: [u8]) -> Heard fai
             p.free = said.u64_or("free", 0)?
             p.size = said.u64_or("size", 0)?
             p.paused = said.bool_or("paused", false)?
+            p.can_start_once = said.bool_or("can_start_once", false)?
+            p.restart_waits = said.bool_or("restart_waits", false)?
             p.daily = said.bool_or("daily", false)?
             p.keep = said.u64_or("keep", 7)?
             p.loaded = true
@@ -89,6 +96,7 @@ fn SnapshotsPage.hear(mut p: SnapshotsPage, event: str, line: [u8]) -> Heard fai
         "progress" => .Doing("Deleting the snapshot... ${thousands(said.u64_or("files", 0)?)} files are gone. You can keep using the PC.")
         "taken" => .Done("Snapshot taken")
         "deleted" => .Done("Snapshot deleted")
+        "restarting" => .Doing("Restarting the PC... If a program asks you to save your work, do that first.")
         "kept" => .Done("The PC starts this Windows from now on")
         _ => .Nothing
     }
@@ -239,7 +247,11 @@ fn SnapshotsPage.draw_dialog(p: SnapshotsPage, a: App, mut v: ui.View<Msg>) {
         }
         .GoBack { id } => {
             let .Some(i) = p.find(id) else { return }
-            draw_go_back(p.all[i].in_words(a.now), look, mut v)
+            let what = p.all[i].in_words(a.now)
+            if !p.can_start_once { draw_go_back(what, look, mut v); return }
+            let text: Vec<str> = ["Save your work first. The PC restarts, and starts this snapshot once.", LATER]
+            if p.restart_waits { text.push("An update or a program also waits for a restart. Windows finishes that now too.") }
+            ask(mut v, look, "Go back to this snapshot?", what, text, "Restart now", .Snapshots(.GoBack(id)))
         }
     }
 }
@@ -257,7 +269,9 @@ priv fn ask(mut v: ui.View<Msg>, look: Look, title: str, what: str, text: [str],
     })
 }
 
-/// Only the boot menu can start a snapshot today, so this says how.
+priv const LATER: str = "Files that are newer stay in the Windows you use now. To return to it, restart once more. To stay in the snapshot, open WoB Manager there and choose \"Keep this Windows\"."
+
+/// For an older boot loader: only its menu can start a snapshot, so this says how.
 priv fn draw_go_back(what: str, look: Look, mut v: ui.View<Msg>) {
     dialog(mut v, look, .Snapshots(.Cancel), { mut v =>
         say(mut v, "title", "Go back to this snapshot", .Subtitle, look.text)
@@ -266,7 +280,7 @@ priv fn draw_go_back(what: str, look: Look, mut v: ui.View<Msg>) {
         v.describe_live_polite()
         say(mut v, "one", "1.  Restart the PC.", .Body, look.text)
         say(mut v, "two", "2.  In the boot menu, choose Snapshots, and then this one.", .Body, look.text)
-        say(mut v, "files", "Files that are newer stay in the Windows you use now. To return to it, restart once more. To stay in the snapshot, open WoB Manager there and choose \"Keep this Windows\".", .Body, look.soft)
+        say(mut v, "files", LATER, .Body, look.soft)
     }, { mut v =>
         v.spacer("left", .Fill, .Fixed(0.0))
         button(mut v, look, "cancel", "Close", .Accent, true, true, .Snapshots(.Cancel))

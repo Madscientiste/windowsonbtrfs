@@ -19,6 +19,11 @@ pub enum Event<'a> {
         settings: Settings,
         /// Daily snapshots are on, but the disk is too full for them.
         paused: bool,
+        /// The build of the boot loader that started this Windows. An older one doesn't say it.
+        loader: Option<String>,
+        can_start_once: bool,
+        /// An update or a program waits for a restart.
+        restart_waits: bool,
         snapshots: &'a [Snapshot],
     },
     /// The files that are deleted so far.
@@ -35,6 +40,8 @@ pub enum Event<'a> {
         name: &'a str,
     },
     Kept,
+    /// The PC restarts now, unless a program or the user stops it.
+    Restarting,
     /// The daily run took nothing, and why.
     Skipped {
         reason: &'static str,
@@ -124,6 +131,7 @@ fn in_words(event: &Event) -> String {
         Event::Taken { path, .. } => path.clone(),
         Event::Deleted { name } => format!("deleted {name}"),
         Event::Kept => "kept".into(),
+        Event::Restarting => "the PC restarts, and starts the snapshot once".into(),
         Event::Skipped { reason } => format!("no daily snapshot: {reason}"),
         Event::Settings(s) => {
             let daily = if s.daily { "on" } else { "off" };

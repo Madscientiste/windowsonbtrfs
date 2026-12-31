@@ -12,4 +12,5 @@ fn draw_settings(a: App, mut v: ui.View<Msg>) {
     section(mut v, look, "about", "About")
     let version = if a.version == "" { "This copy has no version number" } else { "Version ${a.version}" }
     card(mut v, look, "app", "info.circle", NAME, version) { mut v => button(mut v, look, "guide", "Open the guide", .Link, true, false, .Guide) }
+    if a.loader != "" { card(mut v, look, "loader", "power", "Boot loader", "Build ${a.loader}") { mut v => {} } }
 }

@@ -10,8 +10,11 @@ mod flow;
 mod list;
 #[cfg(windows)]
 mod node;
+mod once;
 #[cfg(windows)]
 mod remove;
+#[cfg(windows)]
+mod restart;
 mod rights;
 mod rules;
 #[cfg(windows)]
@@ -58,6 +61,14 @@ enum Command {
     Delete { snapshot: String },
     /// Make the Windows that runs now the one that starts by default
     Keep,
+    /// Restart the PC, and start a snapshot once. The start after it is a normal one
+    Start {
+        /// The number or the name in the list
+        snapshot: String,
+        /// How many seconds the restart may take, for tests
+        #[arg(long, hide = true, default_value_t = 300)]
+        wait: u64,
+    },
     /// Take the snapshot of today, and delete the daily ones that are too old. The scheduled task runs this
     Daily,
     /// Show or change the settings
@@ -87,6 +98,7 @@ fn main() -> ExitCode {
 
 #[cfg(windows)]
 fn run(cli: Cli, reporter: &Reporter) -> anyhow::Result<()> {
+    flow::forget_choice();
     match cli.command {
         None if cli.keep => flow::keep(reporter),
         None => flow::take(cli.label, cli.name, reporter),
@@ -94,6 +106,7 @@ fn run(cli: Cli, reporter: &Reporter) -> anyhow::Result<()> {
         Some(Command::List) => flow::list(reporter),
         Some(Command::Delete { snapshot }) => flow::delete(&snapshot, reporter),
         Some(Command::Keep) => flow::keep(reporter),
+        Some(Command::Start { snapshot, wait }) => flow::start(&snapshot, wait, reporter),
         Some(Command::Daily) => flow::daily(reporter),
         Some(Command::Settings { daily, keep }) => flow::settings(daily, keep, reporter),
     }

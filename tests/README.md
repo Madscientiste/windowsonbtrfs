@@ -270,6 +270,9 @@ A run before a release still gives each test its own Windows.
 - **`manager/test.sh VM`:** installs, repairs and removes WoB Manager with its setup file. Then it does the same as
   `snapshot-manager` in the window, by its controls and by keyboard.
   The window must answer within a second during a deletion.
+- **`go-back/test.sh VM`:** starts a snapshot with `wob-snapshot start`, without a hand on the boot menu. Windows must be
+  normal again after it, also when the snapshot can't start. A damaged choice, a deleted snapshot, a cancelled restart
+  and a hibernated Windows must all lead to the normal Windows. A normal user can't make a choice. About 10 minutes.
 - **`snapshot-attack/test.sh VM`:** a normal user plants links and own subvolumes in the folder of the snapshots. The
   snapshot program, which has all rights, must change nothing outside a snapshot.
 - **`boot-manager-update/test.sh VM`:** Windows writes a new boot manager on the boot partition, as it does for

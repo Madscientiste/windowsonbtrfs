@@ -7,8 +7,22 @@ them too, so a broken Windows can start again from one. [WoB Manager](../manager
 wob-snapshot take "Before the update"
 wob-snapshot list
 wob-snapshot delete 258
+wob-snapshot start 258
 wob-snapshot keep
 ```
+
+`start` restarts the PC and starts that snapshot once, without a choice in the boot menu. The start after it is normal again,
+also when the snapshot can't start. It leaves the choice in a variable of the firmware, `src/once.rs` has its form. The boot
+loader deletes it before it uses it. A boot loader from before this feature leaves no word about itself, so `start` refuses
+then, and WoB Manager explains the boot menu instead.
+
+- **Only an administrator** can write that variable. The boot loader takes nothing from it but the number of a snapshot that
+  its own menu shows.
+- **The restart is an ordinary one.** A program with unsaved work can stop it. Then `start` takes the choice back after 5
+  minutes. Each other command takes it back too, and so does opening WoB Manager.
+- **What stays possible:** a person cancels the restart, and restarts within those 5 minutes in another way. When something
+  ended `wob-snapshot` before, a left choice stays until WoB Manager opens. The snapshot then starts once.
+
 
 `keep` is for after a start from a snapshot. It makes the Windows that runs now the one that starts by default.
 
