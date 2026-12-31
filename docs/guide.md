@@ -285,10 +285,19 @@ backup start doesn't need the policy. For the normal start, install again in the
 
 ### Windows says that Secure Boot is unsupported
 
-This happens when Secure Boot is on, but Windows only ever started with the backup entry. Start it once with the
-normal entry. Keep Secure Boot on, and check first that the policy file is in place.
+There are five causes:
 
-The other cause is an older Windows. Run `winver`: the number after the dot must be 8521 or more. If not, update Windows.
+- **The computer has no Secure Boot at all.** Its firmware is too old, or starts Windows in the old BIOS way. Windows then says
+  this with every loader.
+- **Windows only ever started with the backup start.** Start it once with the normal entry. Check first that the policy
+  file is in place. Keep Secure Boot on: with it off, Windows could decide for good to refuse the btrfs driver in a normal
+  start. If Windows stops on an error screen, restart and choose the backup start.
+- **An older Windows.** Run `winver`: the number after the dot must be 8521 or more. If not, update Windows. The boot
+  loader prints "this loader does not know its kernel" here too, but a newer loader doesn't help.
+- **An update of Windows that the boot loader doesn't know yet.** The loader prints the same line, and the number is 8521 or
+  more. Everything else works. Update the boot loader.
+- **A Windows with another kernel than build 26100.** The loader prints nothing about it. Everything else works. Windows 11
+  25H2 is not one of them: `winver` shows 26200, but its kernel is build 26100.
 
 ### Get your files out
 

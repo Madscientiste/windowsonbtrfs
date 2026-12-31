@@ -4089,7 +4089,7 @@ static EFI_STATUS boot(EFI_HANDLE image_handle, EFI_BOOT_SERVICES* bs, EFI_FILE_
 
     std::visit([&](auto&& e) {
         Status = initialize_extension_block(store, *e, version, build, revision);
-        report_secure_boot(*e, store->code_integrity, build, revision);
+        report_secure_boot(*e, store->code_integrity, build, _CR(images.Flink, image, list_entry)->img);
     }, extension_block);
 
     if (EFI_ERROR(Status)) {

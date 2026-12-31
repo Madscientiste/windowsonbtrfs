@@ -87,11 +87,21 @@ At each start, the loader reads the state from the firmware and passes it to the
 `HKLM\SYSTEM\CurrentControlSet\Control\SecureBoot\State` from it. Programs that ask the kernel get the same answer.
 
 - **Only the state:** the loader doesn't have Microsoft's Secure Boot policy, and tells Windows that there is none.
-- **Only kernel 26100.8521 and later:** the data moved twice inside build 26100. Kernels 26100.8328 to 26100.8457 look
-  for it 8 bytes earlier and would crash with code 0x145. Older kernels and other builds get nothing, as before.
-- **After an update of Windows:** newer revisions of 26100 get the data too. The newest one we checked is 26100.10248.
-  Each change so far only made the block longer. If that happens again, Windows reads zeros and says "Unsupported".
-  A change of another kind could stop Windows with our loader.
+- **Only a kernel that looks in the right place:** Windows updates moved this data twice, and a kernel that finds other
+  data there can crash with code 0x145. The loader looks for the kernel's own instruction that holds the place. It
+  passes the state only when it finds that instruction once, with the place 0x88. Otherwise it prints a line, and
+  Windows says "Unsupported". Other builds than 26100 get nothing.
+
+  | Kernel | Place | Size of the block |
+  | --- | --- | --- |
+  | up to 26100.8246 | 0x70 | 0x78 |
+  | 26100.8328 to 26100.8457 | 0x80 | 0x88 |
+  | 26100.8521 to 26100.10248 | 0x88 | 0x90 |
+
+- **What the check can't see:** an update could keep the place and change what the data means. Windows could then stop
+  at each start with our loader, also with the backup start or with Secure Boot off. Two ways out: start a snapshot from
+  before the update, or put an older loader back from Linux, in `EFI/WindowsOnBtrfs` on the boot partition. It must be
+  one from before the loader passed this state: one with which Windows says "Unsupported".
 - **Not in every Windows:** the loader passes nothing when `CustomKernelSignerLockedEnabled` is missing. Windows would
   then write 0 there, and Microsoft's loader would refuse our driver. The value is missing in a Windows that only
   ever started with our loader. [The driver policy](../system/driver/policy/README.md) says more about it.
