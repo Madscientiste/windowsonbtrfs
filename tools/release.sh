@@ -73,8 +73,8 @@ trap 'git tag -d "$tag" >/dev/null 2>&1' EXIT
 git push -q --atomic origin "$dev:refs/heads/main" "refs/tags/$tag" || {
     # The connection can also drop after GitHub took it.
     there="$(git ls-remote origin "refs/tags/$tag")" ||
-        die "GitHub doesn't answer. Look there if $tag exists before you try again"
-    [ -n "$there" ] || die "GitHub refused it. Nothing changed"
+        die "GitHub doesn't answer. Later, run: tools/release.sh page $tag. If that says it is no release tag, release again"
+    [ "${there%%[[:space:]]*}" = "$(git rev-parse "refs/tags/$tag")" ] || die "GitHub did not take $tag. Nothing changed"
 }
 trap - EXIT
 make_page "$tag"

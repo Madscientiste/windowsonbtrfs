@@ -116,8 +116,8 @@ Two branches never go away:
 - **`main`** is the last release. It is what a visitor sees first.
 
 A release moves `main` to the same commit as `dev`, and puts a version tag on it, such as `v0.2.0`. Only this
-tag holds the version of the project. The numbers in the `Cargo.toml` files are not used for it. Only the maintainer makes a
-release, with one command:
+tag holds the version of the project. The numbers in the `Cargo.toml` files are not used for it, and the driver shows the version
+of WinBtrfs. Only the maintainer makes a release, with one command:
 
 ```sh
 tools/release.sh            # shows the last release, and what is new on dev

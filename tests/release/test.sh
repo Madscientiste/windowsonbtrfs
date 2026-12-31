@@ -15,11 +15,18 @@ export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.com GIT_COMMITTER_NAME=t GIT
 mkdir "$TMP/bin"
 cat >"$TMP/bin/gh" <<'SH'
 #!/usr/bin/env bash
-[ "$1" != auth ] || exit 0
+[ "$1" != auth ] || exit "${SIGNED_OUT:-0}"
 [ ! -e "$TMP/gh-broken" ] || exit 1
 { echo "$@"; cat; } >"$TMP/page"
 SH
-chmod +x "$TMP/bin/gh"
+# DROP=1: the connection drops after a push. SILENT=1: GitHub doesn't answer a question.
+cat >"$TMP/bin/git" <<SH
+#!/usr/bin/env bash
+[ "\$1" != ls-remote ] || [ -z "\${SILENT:-}" ] || exit 1
+"$(command -v git)" "\$@" || exit
+[ "\$1" != push ] || [ -z "\${DROP:-}" ]
+SH
+chmod +x "$TMP/bin/gh" "$TMP/bin/git"
 export TMP PATH="$TMP/bin:$PATH"
 
 git init -q --bare "$TMP/github"
@@ -54,6 +61,7 @@ release n minor || fail "a no is an error"
 release y minor || fail "the first release"
 [ "$(at main)" = "$(at dev)" ] && [ "$(at v0.1.0)" = "$(at dev)" ] || fail "main, dev and v0.1.0 differ"
 says '--prerelease' page
+says "--repo $TMP/github" page
 
 release y patch || fail "nothing new is an error"
 says 'dev has nothing new'
@@ -90,6 +98,20 @@ before="$(at main)"
 [ "$(at main)" = "$before" ] && [ -z "$(git tag --list v1.1.0)" ] || fail "a refused push left something"
 rm "$TMP/github/hooks/update"
 
+! SIGNED_OUT=1 release y minor || fail "it goes on without gh"
+says 'not signed in'
+[ -z "$(git tag --list v1.1.0)" ] || fail "it made a tag without gh"
+
+DROP=1 release y minor || fail "it gives up, but GitHub took the push"
+[ "$(at v1.1.0)" = "$(at dev)" ] && [ "$(at main)" = "$(at dev)" ] || fail "no v1.1.0"
+says '- fix: five' page
+commit "fix: six"
+! DROP=1 SILENT=1 release y patch || fail "no answer is no error"
+says 'tools/release.sh page v1.1.1'
+release y page v1.1.1 || fail "it can't make the page after a lost connection"
+says '- fix: six' page
+
+commit "fix: seven"
 git push -q origin "$(git commit-tree -p origin/main -m stray 'HEAD^{tree}'):refs/heads/main"
 before="$(at main)"
 ! release y minor || fail "it ignores a commit that only main has"
