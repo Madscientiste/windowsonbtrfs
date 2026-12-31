@@ -43,13 +43,14 @@ build() {
     echo reader >"$LAB/bootloader-$1/btrfs.efi"
     for _ in {1..64}; do printf '%2047s\n' ''; done >"$LAB/bootloader-$1/boot.log"
 }
-update() { # update NAME: puts it in the VM, then copies the partition's files to $TMP/now
+folder=WindowsOnBtrfs
+update() { # update NAME: puts it in the VM, then copies the files of the loader's folder to $TMP/now
     qemu-img convert -O qcow2 "$TMP/disk.raw" "$LAB/vms/vm/disk.qcow2"
     BUILD="$1" "$TMP/root/tools/lab/update-bootloader.sh" vm >"$TMP/log" 2>&1 || fail "the update to $1 stopped: $(cat "$TMP/log")"
     qemu-img convert -O raw "$LAB/vms/vm/disk.qcow2" "$TMP/disk.raw"
     rm -rf "$TMP/now" "$LAB/vms/vm/disk.qcow2"
     mkdir "$TMP/now"
-    mcopy -i "$esp" "::/EFI/WindowsOnBtrfs/*.*" "$TMP/now/"
+    mcopy -i "$esp" "::/EFI/$folder/*.*" "$TMP/now/"
 }
 start=0
 logged() { # logged NAME HOW: the next start in the boot log is one of this loader, as in logs/HOW.txt
@@ -100,6 +101,12 @@ update third
 holds third second
 logged third worked
 
+log=::/EFI/WindowsOnBtrfs/boot.log
+head -c 65536 /dev/zero | mcopy -o -i "$esp" - "$log"
+update third
+cmp -s "$TMP/now/boot.log" "$LAB/bootloader-third/boot.log" || fail "a boot log of the wrong size stayed"
+logged third worked
+
 echo keys >"$LAB/vms/vm/secure-boot"
 [ "$(tail -c 9 "$TMP/now/loader.efi")" != SIGNATURE ] || fail "the loader has a signature before Secure Boot is on"
 update fourth
@@ -129,6 +136,16 @@ mdel -i "$esp" ::/EFI/WindowsOnBtrfs/boot.log
 head -c 131072 /dev/zero | mcopy -i "$esp" - ::/more
 update sixth
 [ "$(ls "$TMP/now")" = $'freeldr.ini\nloader.efi' ] || fail "a full partition got more than the new loader"
+
+# A computer without our installer: the loader takes Microsoft's place, and its log is beside it.
+mkfs.fat -F 32 -S 512 --offset 2048 "$TMP/disk.raw" 51200 >/dev/null 2>&1
+mmd -i "$esp" ::/EFI ::/EFI/Boot ::/EFI/Microsoft ::/EFI/Microsoft/Boot
+echo microsoft | mcopy -i "$esp" - ::/EFI/Microsoft/Boot/bootmgfw.efi
+for folder in Boot Microsoft/Boot; do
+    update first
+    cmp -s "$TMP/now/boot.log" "$LAB/bootloader-first/boot.log" || fail "there is no empty boot log in EFI/$folder"
+done
+
 # The version that build.sh gives a loader.
 root="$TMP/root"
 mkdir -p "$root/system/bootloader"

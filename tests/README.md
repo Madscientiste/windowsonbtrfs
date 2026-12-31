@@ -239,13 +239,14 @@ A run before a release still gives each test its own Windows.
   Windows must come. In a build with `DEFINE=TEST_EXIT`, the firmware refuses to end. The log must have the right last
   step for each start. About 6 minutes.
 - **`boot-log-disk/test.sh VM [PART]`:** starts the loader of this VM in a small VM without Windows, about 25 times. The
-  log must keep its size, and a full or read-only partition must not stop a start. The power is cut after each write,
-  and `fsck.fat` must find no damage. After a failed start, the menu must say so and offer the older loader. With Secure
+  log must keep its size. When it is missing, read-only or of another size, the start must go on, and no byte of the
+  disk may change. The power is cut after each write, and `fsck.fat` must find no damage. After a failed start, the menu must say so and offer the older loader. With Secure
   Boot on, one without a signature must be refused. It takes about 3 minutes.
 - **`older-loader/test.sh`:** updates the boot loader on a small boot partition, with made-up loaders. The one from before
   must stay as the only older one when it worked. When the boot log says that it froze or came back, the one before it
   must stay. A test build never counts as one that worked. The older one has a signature when Secure Boot is on. The
-  same loader again, or a full partition, must change nothing else. A few seconds, without a VM.
+  same loader again, or a full partition, must change nothing else. An empty boot log must come where none is, or where
+  one has the wrong size, also on a computer without my installer's folder. A few seconds, without a VM.
 - **`failing-disk/test.sh VM`:** an NVMe disk refuses every write. When it comes back after 15 seconds, no save may
   have failed. When it stays away, or when one sector stays bad, the program must get an error. The same holds when the
   disk only once refuses to confirm what it kept. After such an error, Windows must not call any file safe. Linux must
