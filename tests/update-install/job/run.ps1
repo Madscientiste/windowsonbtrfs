@@ -84,7 +84,7 @@ function Second {
     Wait-For 'Restart the PC to finish the update' | Out-Null
     Shot 'installed'
     Stop-Process $program
-    Check 'its snapshot is there' ((Snapshots).Count -eq 1)
+    Check 'its snapshot is there' (@(Snapshots).Count -eq 1)
     Check 'the next start takes the new driver, and the old one stays' ((Next-Driver) -eq 'btrfs-0.2.0.sys' -and (Test-Path "$drivers\$old"))
     $note = Get-Content "$drivers\btrfs-update.sha256"
     $sums = $old, 'btrfs-0.2.0.sys' | ForEach-Object { "$((Get-FileHash "$drivers\$_").Hash.ToLower())  $_" }
