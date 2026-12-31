@@ -12,17 +12,18 @@ f = qmp.connect(os.path.join(sys.argv[1], "qmp.sock"))
 f_out = os.path.abspath(sys.argv[2])
 
 
-def hmp(line):
-    return qmp.cmd(f, "human-monitor-command", **{"command-line": line})
+def save(start, size, name):
+    # Not the command of the same name in the monitor: that one refuses 4 GB, and its error is only a text.
+    qmp.cmd(f, "pmemsave", val=start, size=size, filename=name)
 
 
 qmp.cmd(f, "stop")
-regs = hmp("info registers")
+regs = qmp.cmd(f, "human-monitor-command", **{"command-line": "info registers"})
 size = qmp.cmd(f, "query-memory-size-summary")["base-memory"]
 below = min(size, 0x80000000)  # q35 puts what goes over 2 GB at 4 GB
 print("cr3", re.search(r"CR3=(\w+)", regs).group(1))
 print("idt", re.search(r"IDT=\s+(\w+)", regs).group(1))
 print("gs", re.search(r"GS =\w+ (\w+)", regs).group(1))
-hmp(f'pmemsave 0 {below} "{f_out}.low"')
+save(0, below, f"{f_out}.low")
 if size > below:
-    hmp(f'pmemsave 0x100000000 {size - below} "{f_out}.high"')
+    save(0x100000000, size - below, f"{f_out}.high")
