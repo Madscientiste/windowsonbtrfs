@@ -9,9 +9,12 @@ use crate::rules::{Kind, Snapshot};
 #[serde(tag = "event", rename_all = "snake_case")]
 pub enum Event<'a> {
     List {
+        /// Of the release that this program comes from.
+        version: Option<&'static str>,
         /// The Windows that runs now is the one that starts by default.
         runs_normal: bool,
         free: u64,
+        size: u64,
         #[serde(flatten)]
         settings: Settings,
         /// Daily snapshots are on, but the disk is too full for them.
@@ -95,9 +98,9 @@ fn in_words(event: &Event) -> String {
         Event::List {
             runs_normal,
             free,
-            settings: _,
             paused,
             snapshots,
+            ..
         } => {
             let mut lines =
                 vec!["    id  taken             kind                   label".to_owned()];

@@ -9,6 +9,7 @@
 #include <string.h>
 #include <unistd.h>
 #include "btrfs.h"
+#include "owner.h"
 
 int mkdir(const char* path, unsigned int mode); // sys/stat.h and btrfs.h use the same names
 EFI_STATUS EFIAPI efi_main(EFI_HANDLE image, EFI_SYSTEM_TABLE* table);
@@ -255,6 +256,19 @@ static void find_places(void) {
 
 static void die(const char* why) { printf("FAIL: %s\n", why); exit(1); }
 
+// Every system on the disk belongs to one person, so the menu may leave out none of them.
+static void owners(void) {
+    EFI_SUBVOL_INFO list[16];
+    UINTN count = 16;
+    if (EFI_ERROR(subvols->ListSubvols(subvols, &count, list)) || count != 2)
+        die("the list does not have the normal Windows and its snapshot");
+    for (UINTN i = 0; i < count; i++) {
+        if (list[i].owner != SUBVOL_OURS)
+            die("the menu would hide or doubt a good system");
+    }
+    printf("the normal Windows and its snapshot both count as ours\n");
+}
+
 static walk_result good;
 
 static void must_match(const char* what) {
@@ -460,7 +474,9 @@ int main(int argc, char** argv) {
     verbose = !strcmp(argv[2], "list");
     if (!read_disk(!strcmp(argv[2], "copy") ? argv[3] : NULL, &good) || good.errors)
         die("the good disk could not be read");
-    if (!strcmp(argv[2], "metadata"))
+    if (!strcmp(argv[2], "owners"))
+        owners();
+    else if (!strcmp(argv[2], "metadata"))
         metadata();
     else if (!strcmp(argv[2], "both"))
         both();

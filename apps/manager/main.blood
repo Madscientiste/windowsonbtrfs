@@ -1,7 +1,7 @@
 /// The one window for the tools of Windows on btrfs. It starts our programs, and shows what they say.
 namespace manager
 
-/// Made-up data, for pictures and for work on the pages: `--demo [list|empty|copy|settings|take|delete|deleting|error]`.
+/// Made-up data, for pictures and for work on the pages: `--demo [home|snapshots|open|...] [light|dark]`.
 fn App.demo(look: Look, scene: str) -> App {
     let copy = scene == "copy"
     let all: Vec<Snapshot> = []
@@ -11,45 +11,105 @@ fn App.demo(look: Look, scene: str) -> App {
         locked: if copy { "The snapshots are inside this Windows, so it has to stay." } else { "It is the Windows that runs now." }
     })
     if scene != "empty" {
-        all.push(Snapshot { id: 281, kind: .Daily, taken: "2026-12-30 00.00", label: "", running: false, locked: "" })
+        all.push(Snapshot { id: 281, kind: .Daily, taken: "2026-12-31 00.00", label: "", running: false, locked: "" })
         all.push(Snapshot { id: 279, kind: .ByHand, taken: "2026-12-29 18.05", label: "Before the graphics driver", running: false, locked: "" })
-        for d in 0..6u64 { all.push(Snapshot { id: 278 - d, kind: .Daily, taken: "2026-12-${29 - d} 00.00", label: "", running: false, locked: "" }) }
+        for d in 0..6u64 { all.push(Snapshot { id: 278 - d, kind: .Daily, taken: "2026-12-${30 - d} 00.00", label: "", running: false, locked: "" }) }
         all.push(Snapshot { id: 260, kind: .ByHand, taken: "2026-12-05 21.05", label: "First start", running: false, locked: "" })
     }
+    if scene == "others" {
+        all.push(Snapshot { id: 270, kind: .Copy, taken: "2026-12-28 10.40", label: "Copy of First start", running: false, locked: "" })
+        all.push(Snapshot { id: 262, kind: .HalfDeleted, taken: "2026-12-04 00.00", label: "Daily snapshot", running: false, locked: "" })
+    }
     let a = App {
-        look, demo: true, settings: SettingsPage { daily: true }
-        snapshots: SnapshotsPage { loaded: true, runs_normal: !copy, free: 184300000000u64, all: move all }
+        look, demo: true, now: Clock { year: 2026, month: 12, day: 31 }, version: "0.1.0"
+        snapshots: SnapshotsPage { loaded: true, runs_normal: !copy, free: 184300000000u64, size: 498000000000u64, daily: true, all: move all }
     }
     match scene {
+        "snapshots" => a.page = .Snapshots
+        "others" => a.page = .Snapshots
+        "open" => { a.page = .Snapshots; a.snapshots.open = true }
         "settings" => a.page = .Settings
-        "take" => { a.snapshots.dialog = .Take; a.snapshots.name = "Before the update" }
-        "delete" => a.snapshots.dialog = .Delete { id: 279 }
-        "deleting" => a.work = .Some(Work { options: "", doing: "Deleting the snapshot... 48 210 files are gone. You can keep using the PC.", failed: "" })
+        "take" => { a.page = .Snapshots; a.snapshots.dialog = .Take; a.snapshots.name = "Before the update" }
+        "back" => { a.page = .Snapshots; a.snapshots.dialog = .GoBack { id: 279 } }
+        "delete" => { a.page = .Snapshots; a.snapshots.dialog = .Delete { id: 279 } }
+        "keep" => a.snapshots.dialog = .Keep
+        "deleting" => { a.page = .Snapshots; a.work = .Some(Work { options: "", doing: "Deleting the snapshot... 48 210 files are gone. You can keep using the PC.", failed: "" }) }
         "error" => {
+            a.page = .Snapshots
             a.snapshots.free = 3200000000u64
             a.snapshots.paused = true
-            a.note = .Some(Note { tone: .Bad, title: "We couldn't delete the snapshot", text: "The disk is full. Free some space on C:, then delete the snapshot again." })
+            a.note = .Some(Note { title: "We couldn't delete the snapshot", text: "The disk is full. Free some space on C:, then delete the snapshot again." })
         }
         _ => {}
     }
     a
 }
 
+/// The guide opens in the user's browser. Explorer starts it, so that it has no administrator rights.
+fn open_guide() needs { Win } {
+    let command = wide("explorer.exe https://github.com/Madscientiste/windowsonbtrfs/blob/main/docs/guide.md#go-back-to-a-snapshot")
+    let folder = Vec.filled<u16>(260, 0u16)
+    let length = Win.windows_folder(mut folder, 260)
+    let program: Vec<u16> = []
+    for i in 0..length.to_u64() { program.push(folder[i]) }
+    for c in wide("\\explorer.exe") { program.push(c) }
+    let started = Started {}
+    if Win.start_named(program, mut command, 0, 0, 0, 0, 0, 0, Startup { flags: 0, input: 0, output: 0, errors: 0 }, mut started) != 0 {
+        let _ = Win.close(started.thread)
+        let _ = Win.close(started.process)
+    }
+}
+
+/// The loop of ui.Window.run_with, and two things that need the window itself: where the button of a menu is, and the
+/// title bar and Mica in the colours of the app.
+priv fn run(mut window: ui.Window, mut scene: ui.Scene<Msg>, mut a: App) needs { ui.WindowHost, Win } {
+    let shown = a.look.dark
+    let (driver, pump) = ui.engine.RunDriver.begin(mut window, mut scene, 16)
+    loop {
+        match move pump {
+            .Done => break
+            .Draw => {
+                if a.menu != .None && scene.rect_of(a.opener) is .Some(r) { a.anchor = r }
+                if a.look.dark != shown {
+                    shown = a.look.dark
+                    let _ = window.set_theme(theme_of(a.look))
+                }
+                draw(a, mut scene.draft)
+                let (next, then) = ui.engine.RunDriver.after_draw(move driver, mut window, mut scene, 16)
+                driver = move next
+                pump = move then
+            }
+            .On { msg } => {
+                let cmds = on(mut a, move msg, ui.dispatch_prepare(mut scene))
+                ui.dispatch_commit(mut scene, move cmds)
+                pump = .Draw
+            }
+        }
+    }
+}
+
+priv fn theme_of(look: Look) -> ui.tokens.Theme { if look.dark { .Dark } else { .Light } }
+
 pub fn main() -> u8 {
     provide { ui.WindowHost, Win, std.sys.SystemEnv } {
+        // Before the window: each library that Windows loads from now on comes from System32.
+        if Win.libraries_from(0x800u32) == 0 { return 2u8 }
         let args = std.os.args()
-        let look = Look.of_windows()
-        let theme: ui.tokens.Theme = if look.dark { .Dark } else { .Light }
-        let a = if args.len() > 0 && args[0] == "--demo" { App.demo(look, if args.len() > 1 { args[1] } else { "list" }) }
-            else { App { look, demo: false } }
-        let window = ui.Window.open(1040.0, 700.0, NAME, theme, ui.SurfaceMode.Standard {})
+        let demo = args.len() > 0 && args[0] == "--demo"
+        let theme: Theme = if !demo || args.len() < 3 { Theme.read() } else if args[2] == "dark" { .Dark } else { .Light }
+        let look = Look.of_windows(theme)
+        let a = if demo { App.demo(look, if args.len() > 1 { args[1] } else { "home" }) } else { App { look, demo: false, work: .Some(first_read()) } }
+        a.theme = theme
+        a.follow()
+        let window = ui.Window.open(1100.0, 720.0, NAME, theme_of(look), ui.SurfaceMode.Standard { unified_toolbar: true })
         if !window.is_open() { return 2u8 }
         defer window.close()
-        let _ = window.set_min_size(560.0, 420.0)
-        let scene = ui.Scene.new<Msg>(1040.0, 700.0)
-        // The loop has no "start" event, so the first read of the list is a timer that has run out.
+        let _ = window.set_min_size(500.0, 420.0)
+        let scene = ui.Scene.new<Msg>(1100.0, 720.0)
+        // The loop has no "start" event, so these are timers that have run out.
+        scene.later.push(ui.engine.Later<Msg> { due_ns: 0, msg: .Follow })
         if !a.demo { scene.later.push(ui.engine.Later<Msg> { due_ns: 0, msg: .Start }) }
-        window.run_with(mut scene, mut a, 16, draw, on)
+        run(mut window, mut scene, mut a)
         0u8
     }
 }

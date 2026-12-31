@@ -216,13 +216,15 @@ A run before a release still gives each test its own Windows.
   mode must not pass in any spelling. A signer without the code signing use must be refused. A second
   signature inside the first must count. A 250-letter name must stay inside its message. Windows is only told about
   Secure Boot when its build, its kernel's own code and its registry fit. A damaged firmware table about the computer
-  is never passed on. It takes about 15 seconds, and needs the boot loader's sources from one build.
+  is never passed on. The menu leaves out a system that a normal user made, and keeps every good one. An older loader
+  still finds the names of the snapshots. It takes about 15 seconds, and needs the boot loader's sources from one build.
 - **`loader-sleep/test.sh`:** runs the boot loader's check of a hibernated Windows' disk on Linux, in 15 cases. Any
   change and any doubt must stop the wake. It takes a few seconds, and needs the boot loader's sources from one build.
 - **`loader-damage/test.sh`:** runs the boot loader's btrfs reader on Linux, on two small disks that it damages in
   memory. With one bad copy of the index, every file must still be right. With no good copy left, the reader must
-  give an error, never wrong data. It then reads disks with made-up contents, to catch crashes. It takes about
-  20 seconds, and needs the boot loader's sources from one build.
+  give an error, never wrong data. It then reads disks with made-up contents, to catch crashes. When a person
+  owns `C:\`, the menu must still show their snapshots. It takes about 20 seconds, and needs the boot loader's sources
+  from one build.
 - **`loader-memory/test.sh DISK`:** runs the boot loader's own start on Linux, with the boot files of a VM's disk. The
   compiler watches each memory access, and the loader must never read or write outside its own memory. It must also
   print the same when the memory first holds other garbage. At the end, it must take back the services that it gave to
@@ -268,7 +270,8 @@ A run before a release still gives each test its own Windows.
   snapshot in the boot menu. The old state must be back.
 - **`snapshot-manager/test.sh VM`:** takes, lists and deletes snapshots with `wob-snapshot.exe`, and keeps one that was
   started. It moves the clock through eight days: the daily run must delete the oldest daily one, and nothing else.
-- **`manager/test.sh VM`:** does the same in WoB Manager, by its controls and by keyboard.
+- **`manager/test.sh VM`:** installs, repairs and removes WoB Manager with its setup file. Then it does the same as
+  `snapshot-manager` in the window, by its controls and by keyboard.
   The window must answer within a second during a deletion.
 - **`snapshot-attack/test.sh VM`:** a normal user plants links and own subvolumes in the folder of the snapshots. The
   snapshot program, which has all rights, must change nothing outside a snapshot.

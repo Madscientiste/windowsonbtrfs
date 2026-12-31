@@ -176,14 +176,34 @@ fn december(days: &[u16]) -> Vec<Snapshot> {
 #[test]
 fn one_a_day() {
     let all = december(&[28, 29]);
-    assert_eq!(daily(&all, stamp("2026-12-30 00.00"), ROOM), Daily::Take);
-    assert_eq!(daily(&all, stamp("2026-12-29 23.59"), ROOM), Daily::Done);
+    let daily = |now, free| daily(&all, true, stamp(now), free);
+    assert_eq!(daily("2026-12-30 00.00", ROOM), Daily::Take);
+    assert_eq!(daily("2026-12-29 23.59", ROOM), Daily::Done);
     // The one by hand of that day does not count.
-    assert_eq!(daily(&all, stamp("2026-12-01 23.59"), ROOM), Daily::Take);
-    assert_eq!(
-        daily(&all, stamp("2026-12-30 00.00"), ROOM - 1),
-        Daily::DiskFull
-    );
+    assert_eq!(daily("2026-12-01 23.59", ROOM), Daily::Take);
+    assert_eq!(daily("2026-12-30 00.00", ROOM - 1), Daily::DiskFull);
+}
+
+#[test]
+fn the_daily_run_does_nothing_in_a_snapshot() {
+    let all = december(&[28, 29]);
+    for free in [ROOM, ROOM - 1] {
+        assert_eq!(
+            daily(&all, false, stamp("2026-12-30 00.00"), free),
+            Daily::NotNormal
+        );
+    }
+}
+
+#[test]
+fn a_low_number_costs_two_a_day() {
+    let days: Vec<u16> = (1..=30).collect();
+    let mut all = december(&days);
+    let ids = |all: &[Snapshot]| too_old(all, 7).iter().map(|s| s.id).collect::<Vec<_>>();
+    assert_eq!(ids(&all), [301, 302]);
+    // One that can't go does not hold up the next ones.
+    all[0].locked = Some("");
+    assert_eq!(ids(&all), [302, 303]);
 }
 
 #[test]
@@ -195,7 +215,7 @@ fn only_the_oldest_daily_ones_go() {
             .collect::<Vec<_>>()
     };
     assert_eq!(old(&[20, 21, 22, 23, 24, 25, 26], 7), [0; 0]);
-    assert_eq!(old(&[27, 20, 21, 22, 23, 24, 25, 26, 19], 7), [20, 19]);
+    assert_eq!(old(&[27, 20, 21, 22, 23, 24, 25, 26, 19], 7), [19, 20]);
     // Even with a broken setting, the newest stays.
     assert_eq!(old(&[20, 21], 0), [20]);
 }
