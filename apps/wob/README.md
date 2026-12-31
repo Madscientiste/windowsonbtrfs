@@ -13,6 +13,7 @@ cargo wob test boot features --jobs 2 # run two, side by side
 cargo wob test power-cut -- 10  # with 10 power cuts
 cargo wob test power-cut --mine # on the driver and boot loader of your files
 cargo wob prove defender --ntfs # show that a driver fix works
+cargo wob test same-name new-nodes --together # in one Windows
 cargo wob try -c 'Get-Volume'   # run a line of PowerShell in a throwaway Windows
 cargo wob vm list
 ```
@@ -30,6 +31,10 @@ desktop.
 
 **When a test fails:** it runs a second time, to show whether it always fails. A test that only passes at the second try
 is told as such, and it still counts as a failure. `--once` leaves the second try out.
+
+**Several tests in one Windows:** `--together` starts Windows once for all the tests that allow it. A test that did not
+pass there runs again alone, so no other test can be to blame.
+[The page of the tests](../../tests/README.md#several-tests-in-one-windows) has the rules.
 
 **A disk that is almost full:** no VM starts with less than 25 GB free. For a limit on the lab as a whole, write it in
 GB in `.lab/disk-limit`, with the other folders that count. The worktrees always count, and each folder must exist.
@@ -61,7 +66,7 @@ output is plain text.
 - **`source.rs`, `builds.rs`:** the files of a build, and the VM made from it.
 - **`lanes.rs`:** the 4 places for VMs, shared by every `wob` on the computer.
 - **`runner.rs`:** starts a script of the lab, and keeps its output in `.lab/logs/`.
-- **`shared.rs`, `timeline.rs`:** a test in one file, and everything it said, with one clock.
+- **`shared.rs`, `timeline.rs`:** tests that share a Windows, and everything they said, with one clock.
 - **`host/`:** what a computer needs, with one file per operating system.
 - **`project.rs`:** finds the repository, its tests and its VMs.
 

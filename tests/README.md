@@ -64,6 +64,25 @@ has one that stops before its end. `timeline.jsonl` in the folder of the run kee
 
 A test that starts Windows more than once, or that checks the disk from Linux, keeps its `test.sh`.
 
+## Several tests in one Windows
+
+```sh
+cargo wob test same-name new-nodes link-list --together
+```
+
+Only a test in one file can do this. Windows starts once and runs them one after the other, in your order. The disk is
+checked once, at the end. The right test gets the blame:
+
+- **A test that failed** runs again alone. When it passes there, it still counts as a failure.
+- **A test that did not run,** because Windows stopped before it, runs alone too. That is its first try.
+- **A disk check that failed** can come from any of them. So each test runs again alone, with its own check.
+
+**Something left behind is a failure.** Before and after each test, `wob` lists the user's files, programs, apps,
+services, tasks, users and the driver's settings. The test's own folder stays until the end. A file that is gone can't
+be checked, and the disk check comes after the last test.
+
+A run before a release still gives each test its own Windows.
+
 ## What each test does
 
 - **`install/test.sh [VM]`:** starts my USB stick in a VM, on a disk that already holds a Linux. Windows must
@@ -247,15 +266,15 @@ A test that starts Windows more than once, or that checks the disk from Linux, k
   After the restart, the files must be whole, and the same shrink must work.
 - **`random-writes/test.sh VM [SECONDS]`:** four programs change files at random, and compare
   each file with a copy in memory. Then again after a reboot.
-- **`growing-file/test.sh VM [SECONDS]`:** two threads make the same file longer at the same moment, over and
+- **`growing-file`:** two threads make the same file longer at the same moment, over and
   over, while a third one saves it. The file must keep the longer size, and each block must reach the disk. The bad
   moments are so short that only a driver from `DEFINE=SLOW_SIZE=20 system/driver/build.sh` shows them: that one
   waits 20 microseconds there.
-- **`new-nodes/test.sh VM [SECONDS]`:** three threads create pipes for Linux, while a fourth one takes
+- **`new-nodes`:** three threads create pipes for Linux, while a fourth one takes
   snapshots. No snapshot may hold a file without its name.
-- **`shrink-while-reading/test.sh VM [SECONDS]`:** 16 programs open, read, shorten and close the same
+- **`shrink-while-reading`:** 16 programs open, read, shorten and close the same
   files, over and over. No program may get stuck, and what was cut off must come back as zeros.
-- **`changing-memory/job`:** writes files while another thread changes the same memory. Windows must
+- **`changing-memory`:** writes files while another thread changes the same memory. Windows must
   still be able to read every block.
 - **`ntfs-checks/test.sh VM`:** tries each Windows file that insists on the name "NTFS". The checks are
   written in `system/driver/ntfs-checks.toml`. Run it on the NTFS VM too, to know that the checks are right.
@@ -316,7 +335,7 @@ A test that starts Windows more than once, or that checks the disk from Linux, k
   all of them when Windows had confirmed the transaction. For the first cut, one transaction makes
   all its changes and they are saved. So the next start always has one to undo. The other cuts come
   at random.
-- **`link-list/job`:** makes 600 links, then compares the volume's hidden list of links with a walk
+- **`link-list`:** makes 600 links, then compares the volume's hidden list of links with a walk
   through all folders. The setup of a new Windows reads that list.
 - **`below-a-file`:** asks for new names below a plain file, such as `plain.txt\x`: create, rename, link, streams, and
   in a transaction. It also moves folders into themselves. Each must be refused, most of them with

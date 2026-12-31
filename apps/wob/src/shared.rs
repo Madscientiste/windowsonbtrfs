@@ -8,7 +8,7 @@ use std::{
     process::{self, Command},
     sync::atomic::{AtomicU32, Ordering},
     thread,
-    time::{Duration, SystemTime, UNIX_EPOCH},
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
 use anyhow::Result;
@@ -30,6 +30,13 @@ pub struct Shared<'a> {
     pub seconds: Option<u64>,
     /// What the user types to run it again.
     pub rerun: Option<String>,
+}
+
+/// What went wrong for all the tests together.
+enum Trouble {
+    /// The answer of each test when none of them is to blame.
+    Windows(Answer),
+    Disk(String),
 }
 
 impl Shared<'_> {
@@ -67,11 +74,8 @@ impl Shared<'_> {
         let trouble = trouble?;
         told.host("end")?;
 
-        let judge = |name: &&str| match (told.timeline.answer(name), &trouble) {
-            (Answer::Passed, Some(why)) => Answer::Failed(why.clone()),
-            (answer, _) => answer,
-        };
-        let answers: Vec<_> = names.iter().map(judge).collect();
+        let answers = names.iter().map(|name| told.timeline.answer(name));
+        let answers = blame(answers.collect(), trouble);
         for (name, answer) in names.iter().zip(&answers) {
             if let Answer::Failed(why) | Answer::Unclear(why) = answer {
                 told.host(format!("{name}: {why}"))?;
@@ -104,7 +108,7 @@ impl Shared<'_> {
         project: &Project,
         run: &Path,
         told: &mut Told,
-    ) -> Result<Option<String>> {
+    ) -> Result<Option<Trouble>> {
         let text = |path: PathBuf| path.to_string_lossy().into_owned();
         let vm = run.join("vm");
         let mut windows = Script::new(
@@ -113,11 +117,13 @@ impl Shared<'_> {
             vec!["run".into(), self.vm.clone(), text(run.join("job"))],
         );
         windows.env.push(("RUN_DIR", text(vm.clone())));
-        windows
-            .env
-            .push(("RUN_TIMEOUT", format!("{}s", 600 + self.asked())));
-        if let Some(trouble) = told.follow(project, &windows, &vm)? {
-            return Ok(Some(trouble));
+        // Windows is never silent for 10 minutes, on top of the seconds that the tests ask for.
+        let limit = env::var("WOB_SILENCE").map(|text| text.parse());
+        let silence = Duration::from_secs(limit.unwrap_or(Ok(600))? + self.asked());
+        let trouble = told.follow(project, &windows, &vm, silence)?;
+        let again = || Answer::Failed("FAIL Windows started again".into());
+        if let Some(trouble) = trouble.or(told.timeline.restarted.then(again)) {
+            return Ok(Some(Trouble::Windows(trouble)));
         }
         let of_btrfs = format!("vms/{}/freeldr.ini", self.vm);
         if !project.lab.join(of_btrfs).is_file() {
@@ -140,7 +146,7 @@ impl Shared<'_> {
         let last = error.or(lines.last()).map_or("", String::as_str);
         let why = format!("FAIL disk check: {last}");
         told.host(&why)?;
-        Ok(Some(why))
+        Ok(Some(Trouble::Disk(why)))
     }
 
     /// The seconds that the tests ask for.
@@ -148,6 +154,25 @@ impl Shared<'_> {
         let seconds = |test: &&Test| self.seconds.or(test.about.seconds);
         self.tests.iter().filter_map(seconds).sum()
     }
+}
+
+/// Trouble of all the tests always leaves a failure behind, and what is unclear never becomes a pass.
+fn blame(mut answers: Vec<Answer>, trouble: Option<Trouble>) -> Vec<Answer> {
+    let failed = |answer: &Answer| matches!(answer, Answer::Failed(_));
+    let silent = matches!(trouble, Some(Trouble::Windows(Answer::Unclear(_))));
+    let blamed = |answer| failed(answer) || silent && matches!(answer, Answer::Unclear(_));
+    let any_blamed = answers.iter().any(blamed);
+    for answer in answers.iter_mut().filter(|answer| !failed(answer)) {
+        *answer = match (&trouble, &answer) {
+            (Some(Trouble::Disk(why)), _) => Answer::Failed(why.clone()),
+            (Some(Trouble::Windows(all)), _) if !any_blamed => all.clone(),
+            // Another one stopped Windows, so this one has no result yet.
+            (Some(Trouble::Windows(_)), Answer::Passed) => Answer::DidNotRun,
+            (None, Answer::DidNotRun) => Answer::Unclear("unclear: it said nothing".into()),
+            _ => continue,
+        };
+    }
+    answers
 }
 
 /// Keeps each moment in the timeline, and shows it.
@@ -175,8 +200,14 @@ impl Told<'_> {
         Ok(())
     }
 
-    /// Reads the serial port until the VM stops.
-    fn follow(&mut self, project: &Project, windows: &Script, vm: &Path) -> Result<Option<String>> {
+    /// Reads the serial port until the VM stops. Stops the VM itself when Windows says nothing for too long.
+    fn follow(
+        &mut self,
+        project: &Project,
+        windows: &Script,
+        vm: &Path,
+        silence: Duration,
+    ) -> Result<Option<Answer>> {
         let mut port = Port {
             path: vm.join("serial.log"),
             ..Default::default()
@@ -187,9 +218,11 @@ impl Told<'_> {
                 let ok = windows.run(project, &record);
                 ok.map(|ok| (ok, record.lines()))
             });
+            let mut heard = Instant::now();
             loop {
                 let done = script.is_finished();
                 for line in port.lines()? {
+                    heard = Instant::now();
                     if let Some(moment) = self.timeline.serial(&line)? {
                         let line = moment.line();
                         self.show(&line)?;
@@ -198,18 +231,36 @@ impl Told<'_> {
                 if done {
                     break;
                 }
+                if self.timeline.silent.is_none() && heard.elapsed() > silence {
+                    let text = format!(
+                        "unclear: Windows said nothing for {} s. A busy computer does that too. \
+                         To prove a fix for a freeze, let the test itself Fail after some seconds",
+                        silence.as_secs()
+                    );
+                    self.host(&text)?;
+                    self.timeline.silent = Some(text);
+                    let qmp = project.root.join("tools/lab/qmp.py");
+                    let quit = Command::new(qmp)
+                        .arg(vm.join("qmp.sock"))
+                        .arg("quit")
+                        .output()?;
+                    self.host(String::from_utf8_lossy(&quit.stdout).trim())?;
+                }
                 thread::sleep(Duration::from_millis(50));
             }
             script.join().expect("the thread of the VM does not panic")
         })?;
         fs::write(vm.with_file_name("vm.log"), lines.join("\n"))?;
+        if let Some(silent) = &self.timeline.silent {
+            return Ok(Some(Answer::Unclear(silent.clone())));
+        }
         if ok {
             return Ok(None);
         }
         let last = lines.last().map_or("it printed nothing", String::as_str);
         let why = format!("FAIL {last}");
         self.host(&why)?;
-        Ok(Some(why))
+        Ok(Some(Answer::Failed(why)))
     }
 }
 

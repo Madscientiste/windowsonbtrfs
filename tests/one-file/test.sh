@@ -11,9 +11,10 @@ mkdir "$TMP/job" "$TMP/bin"
 cat >"$TMP/start.ps1" <<'PS'
 $port = New-Module -AsCustomObject { function Open {} function Close {} function Write($text) { [Console]::Out.Write($text) } }
 function New-Object { if ("$args" -like '*SerialPort*') { $port } else { Microsoft.PowerShell.Utility\New-Object @args } }
+New-Item -ItemType Directory /tmp/lab/before | Out-Null
 & /tmp/t/job/run-tests.ps1 /tmp/t
 PS
-for file in "$ROOT"/tools/lab/guest/*.ps1; do sed 's|C:\\lab|/tmp/lab|g' "$file" >"$TMP/job/${file##*/}"; done
+for file in "$ROOT"/tools/lab/guest/*.ps1; do sed 's|C:\\lab\\|/tmp/lab/|g; s|C:\\lab|/tmp/lab|g' "$file" >"$TMP/job/${file##*/}"; done
 
 names=()
 # try NAME: makes a test of what comes in.
@@ -32,6 +33,8 @@ try dies <<<'function Change { Pass "one"; exit 0 }'
 try indented <<<'function Change { Pass "one" }
     function  Check { Fail "two" }'
 
+try leaves <<<'function Change { Pass "one"; New-Item /tmp/lab/left | Out-Null }'
+
 image="wob-check:$(sha256sum "$ROOT/tools/check/Dockerfile" | cut -c 1-12)"
 docker image inspect "$image" >/dev/null 2>&1 || docker build -q -t "$image" - <"$ROOT/tools/check/Dockerfile" >/dev/null
 docker run --rm --network none --user "$(id -u):$(id -g)" -e HOME=/tmp -v "$TMP:/tmp/t" "$image" \
@@ -49,13 +52,14 @@ says() {
         failed=1
     fi
 }
-says good "START Change" "PASS one" "PASS two" "END Change 2 0" DONE
-says colon "START Change" "PASS one" "FAIL: two" "END Change 1 0" DONE
-says spaces "START Change" "PASS one" "FAILED two" "END Change 1 0" DONE
-says lines "START Change" "PASS one" "FAIL two" "END Change 1 1" DONE
+says good "START Change" "PASS one" "PASS two" "END Change 2 0" "DONE 0"
+says colon "START Change" "PASS one" "FAIL: two" "END Change 1 0" "DONE 0"
+says spaces "START Change" "PASS one" "FAILED two" "END Change 1 0" "DONE 0"
+says lines "START Change" "PASS one" "FAIL two" "END Change 1 1" "DONE 0"
 says throws "START Change" "FAIL Change stopped: two" "END Change 0 1" "START Check" "PASS it looked" "END Check 1 0" \
-    "START Clean" "NOTE it cleaned" "END Clean 0 0" DONE
-says dies "START Change" "PASS one" DONE
-says indented "START Change" "PASS one" "END Change 1 0" "START Check" "FAIL two" "END Check 0 1" DONE
+    "START Clean" "NOTE it cleaned" "END Clean 0 0" "DONE 0"
+says dies "START Change" "PASS one" "DONE 0"
+says indented "START Change" "PASS one" "END Change 1 0" "START Check" "FAIL two" "END Check 0 1" "DONE 0"
+says leaves "START Change" "PASS one" "END Change 1 0" "FAIL left behind: file /tmp/lab/left is new" "DONE 1"
 [ "$failed" = 0 ] || die "FAIL: a test told something else"
 echo "PASS: ${#names[@]} small tests"

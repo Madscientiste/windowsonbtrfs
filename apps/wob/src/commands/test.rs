@@ -70,13 +70,18 @@ fn run_all(
     args: &TestArgs,
     title: &str,
 ) -> Result<bool> {
+    let (sharing, alone): (Vec<&Test>, Vec<&Test>) = tests
+        .iter()
+        .partition(|test| args.together && test.can_share());
+    let mut groups: Vec<_> = alone.chunks(1).collect();
+    groups.extend((!sharing.is_empty()).then_some(&sharing[..]));
     let shown = if args.jobs > 1 {
-        side_by_side(project, ui, tests, vm, args)?
+        side_by_side(project, ui, &groups, vm, args)?
     } else {
-        let run = |test: &&Test| run_one(project, ui, test, vm, args);
-        tests.iter().map(run).collect::<Result<_>>()?
+        let run = |group: &&[&Test]| run_group(project, ui, group, vm, args);
+        groups.iter().map(run).collect::<Result<Vec<_>>>()?
     };
-    Ok(tell(ui, tests, &shown, title))
+    Ok(tell(ui, &groups.concat(), &shown.concat(), title))
 }
 
 fn choose<'a>(all: &'a [Test], args: &TestArgs) -> Result<Vec<&'a Test>> {
@@ -149,22 +154,22 @@ fn list(ui: &dyn Ui, tests: &[Test]) {
 fn side_by_side(
     project: &Project,
     ui: &dyn Ui,
-    tests: &[&Test],
+    groups: &[&[&Test]],
     vm: &str,
     args: &TestArgs,
-) -> Result<Vec<Shown>> {
-    let mut shown = vec![Shown::Failed; tests.len()];
+) -> Result<Vec<Vec<Shown>>> {
+    let mut shown = vec![Vec::new(); groups.len()];
     let mut error = None;
     let broken = AtomicBool::new(false);
-    let work = |(index, test): (usize, &&Test)| {
+    let work = |(index, group): (usize, &&[&Test])| {
         if broken.load(Ordering::SeqCst) {
             return None;
         }
-        let done = run_one(project, ui, test, vm, args);
+        let done = run_group(project, ui, group, vm, args);
         broken.fetch_or(done.is_err(), Ordering::SeqCst);
         Some((index, done))
     };
-    let items = tests.iter().enumerate().collect();
+    let items = groups.iter().enumerate().collect();
     lanes::each(args.jobs, items, work, |done| {
         let Some((index, done)) = done else {
             return;
@@ -203,6 +208,57 @@ fn tell(ui: &dyn Ui, tests: &[&Test], shown: &[Shown], title: &str) -> bool {
     ok
 }
 
+/// Several tests share one Windows. One that did not pass there runs again alone, so that no other test can be to blame.
+fn run_group(
+    project: &Project,
+    ui: &dyn Ui,
+    group: &[&Test],
+    vm: &str,
+    args: &TestArgs,
+) -> Result<Vec<Shown>> {
+    if let [test] = group {
+        return Ok(vec![run_one(project, ui, test, vm, args)?]);
+    }
+    project.check_vm(vm)?;
+    let together = Shared {
+        task: "tests together".into(),
+        tests: group.to_vec(),
+        vm: vm.into(),
+        seconds: None,
+        rerun: Some(rerun_command(group, args)),
+    };
+    let answers = {
+        let _lane = Lane::wait(project, ui, 1)?;
+        together.run(project, ui)?.0
+    };
+    let alone = |(test, answer): (&&Test, Answer)| {
+        if stop::requested() {
+            bail!("stopped");
+        }
+        match answer {
+            Answer::Passed => Ok(Shown::Passed),
+            // It has no result yet, so this is its first try.
+            Answer::DidNotRun => run_one(project, ui, test, vm, args),
+            _ if args.once => Ok(Shown::Failed),
+            _ => {
+                let task = format!("test {} alone", test.name);
+                let _lane = Lane::wait(project, ui, 1)?;
+                let run = Alone {
+                    task,
+                    vm,
+                    extra: &args.extra,
+                    rerun: Some(rerun_command(&[test], args)),
+                };
+                match start(project, ui, test, run)?.0 {
+                    Answer::Passed => Ok(Shown::SecondTry),
+                    _ => Ok(Shown::Failed),
+                }
+            }
+        }
+    };
+    group.iter().zip(answers).map(alone).collect()
+}
+
 fn run_one(
     project: &Project,
     ui: &dyn Ui,
@@ -223,7 +279,7 @@ fn run_one(
             task,
             vm,
             extra: &args.extra,
-            rerun: Some(rerun_command(&test.name, args)),
+            rerun: Some(rerun_command(&[test], args)),
         };
         let (answer, _) = start(project, ui, test, run)?;
         if stop::requested() {
@@ -277,8 +333,12 @@ pub fn start(project: &Project, ui: &dyn Ui, test: &Test, run: Alone) -> Result<
     Ok((if ok { Answer::Passed } else { failed }, run))
 }
 
-fn rerun_command(name: &str, args: &TestArgs) -> String {
-    let mut sub = vec!["test", name];
+fn rerun_command(tests: &[&Test], args: &TestArgs) -> String {
+    let mut sub = vec!["test"];
+    sub.extend(tests.iter().map(|test| test.name.as_str()));
+    if tests.len() > 1 {
+        sub.push("--together");
+    }
     if args.vm != DEFAULT_VM {
         sub.extend(["--vm", args.vm.as_str()]);
     }

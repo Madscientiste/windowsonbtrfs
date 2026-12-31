@@ -77,6 +77,9 @@ pub struct TestArgs {
     /// Don't run a failed test a second time
     #[arg(long)]
     pub once: bool,
+    /// Run the tests that can share a Windows in one, one after the other
+    #[arg(long)]
+    pub together: bool,
     /// More arguments for the test itself
     #[arg(last = true)]
     pub extra: Vec<String>,
