@@ -261,9 +261,15 @@ fn merge(loader: Vec<LoaderStart>, windows: Vec<WindowsStart>, same_newest: bool
     let mut partner = vec![None; loader.len()];
     for (w, start) in windows.iter().enumerate() {
         let newest = |l: usize| same_newest && w + 1 == windows.len() && l + 1 == loader.len();
-        let mut fits = (0..loader.len())
+        let fits = (0..loader.len())
             .filter(|&l| partner[l].is_none() && same_start(&loader[l], start, newest(l)));
-        if let Some(l) = fits.next_back() {
+        // A loader that froze did not start this Windows. Of the others, the latest time fits best, because the loader reads
+        // the clock just before Windows does. The clock can go back after that, or a time can be missing.
+        let how_well = |&l: &usize| {
+            let handed_over = loader[l].end() == LoaderEnd::HandedOver;
+            (handed_over, newest(l), loader[l].time, l)
+        };
+        if let Some(l) = fits.max_by_key(how_well) {
             partner[l] = Some(w);
         }
     }

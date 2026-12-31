@@ -188,6 +188,7 @@ pub fn in_short(starts: &[Start], i: usize, zone: &TimeZone, private: &Private) 
         End::Running => "Windows runs now".into(),
         End::Clean if is_newest(starts, i) => format!("Windows wrote {at} that it shuts down"),
         End::Clean => format!("Windows shut down {at}"),
+        End::Hibernated if is_newest(starts, i) => format!("Windows wrote {at} that it hibernates"),
         End::Hibernated => format!("Windows hibernated {at}"),
         End::Crashed(crash) => format!("Windows crashed {after}: {}", crash_name(crash)),
         End::Cut { .. } if start.shut_down() => {

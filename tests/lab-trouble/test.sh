@@ -51,6 +51,46 @@ expect() {
 disk="$TMP/disk.qcow2"
 echo true >"$TMP/linux.sh"
 
+# Two runs at once that need the same new file: one makes it, and the other waits.
+mkdir "$TMP/makers"
+cat >"$TMP/makers/docker" <<'SH'
+#!/usr/bin/env bash
+cd "$LAB/cache/linux-vm-2"
+echo linux >>"$LAB/made"
+touch base.cpio.new
+sleep 0.5
+mv base.cpio.new base.cpio
+SH
+cat >"$TMP/makers/curl" <<'SH'
+#!/usr/bin/env bash
+while [ "$1" != -o ]; do shift; done
+echo download >>"$LAB/made"
+echo text >"$2"
+sleep 0.5
+SH
+cat >"$TMP/makers/git" <<'SH'
+#!/usr/bin/env bash
+case "$*" in
+    *clone*) echo source >>"$LAB/made"; mkdir -p "${@: -1}"; sleep 0.5 ;;
+    *) echo commit ;;
+esac
+SH
+chmod +x "$TMP/makers/"*
+twice() { # twice WHAT COMMAND...
+    local new="$TMP/new-$1" runs=() run
+    mkdir "$new"
+    for _ in 1 2; do
+        LAB="$new" PATH="$TMP/makers:$PATH" "${@:2}" >>"$new/log" 2>&1 &
+        runs+=($!)
+    done
+    for run in "${runs[@]}"; do wait "$run" || fail "two runs made one $1 at once: $(cat "$new/log")"; done
+    [ "$(cat "$new/made")" = "$1" ] || fail "the $1 was made twice"
+}
+in_env() { bash -euc '. "$0"; "$@"' "$TMP/root/tools/lab/env.sh" "$@"; }
+twice linux "$TMP/root/tools/lab/linux-vm.sh" prepare
+twice download in_env fetch https://example.com "$(echo text | sha256sum | cut -c1-64)" "$TMP/file"
+twice source in_env source_at name https://example.com tag commit
+
 FAKE_QEMU='echo EXIT-CODE 3' expect 3 "" linux-vm.sh "$disk" "$TMP/linux.sh"
 FAKE_QEMU='kill -9 $$' expect 1 "QEMU exit 137" linux-vm.sh "$disk" "$TMP/linux.sh"
 RUN_TIMEOUT=1s FAKE_QEMU='exec sleep 9' expect 1 "QEMU exit 124" linux-vm.sh "$disk" "$TMP/linux.sh"

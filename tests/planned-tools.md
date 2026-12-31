@@ -1,13 +1,10 @@
 # Tools for faster and smaller tests
 
-**Proposed on 30 December 2026.** Shaade has not approved this page yet, and [some
-decisions](requirements.md#open-decisions-for-shaade) are open.
-
-These are new `wob` commands. Each gain is calculated, not measured.
+Ideas for new `wob` commands. None of them exists yet, and each gain is calculated, not measured.
 
 ## Why
 
-- **Space:** on our server, the lab, the scratch folders and the worktrees reach their limit of 120 GB.
+- **Space:** on my server, the lab, the scratch folders and the worktrees reach their limit of 120 GB.
 - **Time:** 13 of the 21 tests of the `features` layer take 44 minutes, one after the other. For the `damage` layer,
   10 of 21 take 61 minutes.
 - **What repeats:** each test starts Windows, signs in and stops, which takes 45 to 90 seconds.
@@ -16,7 +13,7 @@ Building the driver takes 15 seconds, so it is not the problem.
 
 ## The rule: each layer trusts the one below
 
-Shaade's rule (2026-12-30): a layer is tested once, in its own place. The layer above starts from its finished result
+My rule: a layer is tested once, in its own place. The layer above starts from its finished result
 and doesn't test it again. A test loads only what it needs, and a stand-in plays the rest.
 
 | Layer | Its own test | The next layer then trusts |
@@ -49,8 +46,9 @@ never touches a base in use, a running VM, or something without a maker's name.
 
 ### 2. `wob test --jobs 4`: run a set side by side
 
-`wob` already waits when 4 VMs run on the server. This option starts several tests from one command. At the end it prints one line for each layer, and the path of the
-log only for a failure: `features: 20 passed, 1 failed: resize, "disk check found errors"`.
+`wob` already waits when 4 VMs run on the server. This option starts several tests from one command. At the end it
+prints one line for each layer, and the path of the log only for a failure: `features: 20 passed, 1 failed: resize,
+"disk check found errors"`.
 
 - **Gain:** the 44 minutes become about 19.
 - **Risk:** a busy server makes timing tests fail. So a failed test runs once more, alone, and both results are shown.
@@ -72,7 +70,7 @@ Each `test.toml` names the files that it covers. The command picks those tests f
 
 ### 5. `wob vm save`: VMs with programs inside
 
-It keeps one Windows with Chrome, VS Code and VLC, and a fresh one from our newest installer. `wob vm renew` makes
+It keeps one Windows with Chrome, VS Code and VLC, and a fresh one from the newest installer. `wob vm renew` makes
 them again.
 
 - **Gain:** about 5 minutes for each run of `tests/apps`, for 2 to 5 GB of space.
@@ -82,12 +80,12 @@ them again.
 ### 6. `wob test --together`: several tests in one Windows
 
 Starting Windows costs more than many tests, and a real computer never does one thing at a time. So tests share one
-Windows, one after the other or at the same moment. Shaade asked for this on 30 December 2026.
+Windows, one after the other or at the same moment.
 
 - **Power cuts, sleep and disk errors can be shared too.** Several programs write, then one power cut hits all of them.
   After the restart, each test checks its own files. One cut then says much more than today.
-- **Real programs run beside the tests:** Chrome, VS Code, VLC and FL Studio, from the prepared VM of tool 5. A game needs
-  a real graphics card, so that one stays on the laptop.
+- **Real programs run beside the tests:** Chrome, VS Code, VLC and FL Studio, from the prepared VM of tool 5. A game
+  needs a real graphics card, so that one stays on the laptop.
 - **Each test cleans up.** `wob` compares files, programs and settings before and after it. What a test leaves behind
   is a failure of that test.
 - **Its own Windows** is only for a test that changes how Windows starts, such as `secure-boot`.
@@ -100,8 +98,9 @@ host did, such as "power cut". It also holds the driver, the tests, their order 
 
 ### 8. `wob replay RUN`: find what broke
 
-A failed test already prints the command that runs it again. This one repeats a whole run. It takes the timeline of a failed run and does the same again: the same tests, order, random numbers and moment of the
-cut. Then it makes the run smaller by itself:
+A failed test already prints the command that runs it again. This one repeats a whole run. It takes the timeline of a
+failed run and does the same again: the same tests, order, random numbers and moment of the cut. Then it makes the run
+smaller by itself:
 
 1. Each test runs alone. If one fails, the bug is there.
 2. If none fails, it tries half of them together, then half of that. The answer is the smallest group that still fails,
@@ -119,7 +118,7 @@ An unclear result counts as "no".
 
 ## Not now
 
-- **Compressing the base VMs** saves about 16 GB. But all agents share them, and nobody may change one that another agent
-  made. The other ways to save space come first.
+- **Compressing the base VMs** saves about 16 GB. But all agents share them, and nobody may change one that another
+  agent made. The other ways to save space come first.
 - **Saving a running Windows** and going on from there saves about 35 seconds for each start. But the old driver is
-  inside, it hides mistakes at the start, and our QEMU 6.2 can't save its NVMe disk.
+  inside, it hides mistakes at the start, and my server's QEMU 6.2 can't save its NVMe disk.
