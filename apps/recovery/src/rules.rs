@@ -96,6 +96,8 @@ pub struct Snapshot {
     pub label: String,
     pub running: bool,
     pub read_only: bool,
+    /// It has the owner of `C:\`, or an administrator made it.
+    pub ours: bool,
     /// Why it can't be deleted, or nothing when it can.
     pub locked: Option<&'static str>,
     #[serde(skip)]
@@ -109,6 +111,7 @@ pub struct Found {
     pub path: PathBuf,
     pub read_only: bool,
     pub in_daily: bool,
+    pub ours: bool,
     pub half_deleted: bool,
 }
 
@@ -120,6 +123,7 @@ impl Snapshot {
             path,
             read_only,
             in_daily,
+            ours,
             half_deleted,
         } = found;
         let (taken, label) = match parse_name(&name) {
@@ -145,6 +149,7 @@ impl Snapshot {
             label,
             running: id == running,
             read_only,
+            ours,
             locked: None,
             path,
         }
@@ -217,6 +222,25 @@ pub fn too_old(all: &[Snapshot], keep: usize) -> Vec<&Snapshot> {
     let half = all.iter().filter(|s| s.kind == Kind::HalfDeleted);
     let old = daily.into_iter().skip(keep.max(1));
     half.chain(old).filter(|s| s.locked.is_none()).collect()
+}
+
+/// Whether a scheduled task, as Windows writes it, runs our daily command in this program with all rights. Only an
+/// administrator can make one that does.
+pub fn is_our_task(task: &str, program: &str) -> bool {
+    let task = task.to_lowercase();
+    let part = |name: &str| {
+        let (_, rest) = task.split_once(&format!("<{name}>"))?;
+        let (part, rest) = rest.split_once(&format!("</{name}>"))?;
+        (!rest.contains(&format!("<{name}>"))).then(|| part.trim())
+    };
+    // These can hide a part that Windows does not use.
+    let hidden = task.contains("<!") || task.contains("<data");
+    let program = program.replace('&', "&amp;").to_lowercase();
+    !hidden
+        && !task.contains("<enabled>false")
+        && part("principals").is_some_and(|p| p.contains("<userid>s-1-5-18</userid>"))
+        && part("command") == Some(&program)
+        && part("arguments") == Some("daily")
 }
 
 #[cfg(test)]

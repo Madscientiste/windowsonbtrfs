@@ -12,6 +12,7 @@ fn found(id: u64, path: &str, read_only: bool) -> Found {
         in_daily: path.starts_with("top/Snapshots/Daily"),
         path,
         read_only,
+        ours: true,
         half_deleted: false,
     }
 }
@@ -229,4 +230,31 @@ fn the_daily_run_finishes_a_deletion() {
     // A full disk keeps all daily ones, and still finishes this one.
     let old: Vec<_> = too_old(&all, usize::MAX).iter().map(|s| s.id).collect();
     assert_eq!(old, [400]);
+}
+
+#[test]
+fn only_our_own_task_counts() {
+    const PROGRAM: &str = r"C:\Program Files\Windows on btrfs\wob-snapshot.exe";
+    let task = |user: &str, program: &str, more: &str| {
+        format!(
+            "<Task>{more}<Principals><Principal id=\"System\">\r\n<UserId>{user}</UserId></Principal></Principals>\
+             <Actions><Exec><Command>{program}</Command>\r\n<Arguments>daily</Arguments></Exec></Actions></Task>"
+        )
+    };
+    let bob = "S-1-5-21-1-2-3-1001";
+    let small = PROGRAM.to_lowercase();
+    assert!(is_our_task(&task("S-1-5-18", &small, ""), PROGRAM));
+    assert!(!is_our_task(&task(bob, PROGRAM, ""), PROGRAM));
+    assert!(!is_our_task(&task("S-1-5-18", "cmd.exe", ""), PROGRAM));
+    let off = "<Settings><Enabled>false</Enabled></Settings>";
+    assert!(!is_our_task(&task("S-1-5-18", PROGRAM, off), PROGRAM));
+    let fake = "<Principals><UserId>S-1-5-18</UserId></Principals>";
+    for hidden in [
+        format!("<Data>{fake}</Data>"),
+        format!("<!--{fake}-->"),
+        fake.into(),
+    ] {
+        assert!(!is_our_task(&task(bob, PROGRAM, &hidden), PROGRAM));
+    }
+    assert!(!is_our_task("", PROGRAM));
 }
