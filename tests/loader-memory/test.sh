@@ -10,7 +10,7 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 use_btrfs_progs
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
-fail() { echo "FAIL: $*" >&2; exit 1; }
+fail() { echo "FAIL: $*" >&2 && exit 1; }
 
 mkdir "$TMP/build" "$TMP/files"
 "$HERE/build.sh" "$TMP/build"
@@ -25,7 +25,7 @@ fi
 for garbage in 165 90; do
     ASAN_OPTIONS=detect_leaks=0 UBSAN_OPTIONS=halt_on_error=1 timeout 60 \
         "$TMP/build/test" "$FILES" "$garbage" >"$TMP/$garbage.txt" 2>"$TMP/$garbage-error.txt" ||
-        { tail -5 "$TMP/$garbage.txt"; grep -m1 -A6 'ERROR\|runtime error' "$TMP/$garbage-error.txt"; fail "the loader stopped"; }
+        fail "the loader stopped"$'\n'"$(tail -5 "$TMP/$garbage.txt")"$'\n'"$(grep -m1 -A6 'ERROR\|runtime error' "$TMP/$garbage-error.txt")"
 done
 diff "$TMP/165.txt" "$TMP/90.txt" || fail "the loader used memory that it never set"
 loaded="$(grep -c '^Loaded ' "$TMP/165.txt")"

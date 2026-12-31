@@ -1,2 +1,37 @@
 summary = "Try the file features that Windows programs use"
 layer = "features"
+
+[[known]]
+check = "name with 200 Japanese characters"
+says = "The filename, directory name, or volume label syntax is incorrect."
+page = "docs/roadmap.md"
+
+[[known]]
+check = "change journal (search and backup tools)"
+says = "Error 1: Incorrect function."
+page = "docs/roadmap.md"
+
+[[known]]
+check = "shadow copy (restore points, backups)"
+says = "code 4"
+page = "docs/alternatives.md"
+
+[[known]]
+check = "NTFS compression"
+says = "a.txt: The parameter is incorrect."
+page = "docs/alternatives.md"
+
+[[known]]
+check = "file encryption (EFS)"
+says = "Incorrect function."
+page = "docs/alternatives.md"
+
+[[known]]
+check = "resize the partition (query)"
+says = "No MSFT_Partition objects found with property 'DriveLetter' equal to 'C'."
+page = "docs/roadmap.md"
+
+[[known]]
+check = "chkdsk"
+says = "The type of the file system is RAW. CHKDSK is not available for RAW drives."
+page = "docs/alternatives.md"

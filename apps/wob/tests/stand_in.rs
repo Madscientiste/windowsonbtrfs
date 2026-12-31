@@ -8,6 +8,12 @@ use std::{
     time::SystemTime,
 };
 
+#[path = "stand_in/results.rs"]
+mod results;
+
+#[path = "stand_in/disk.rs"]
+mod disk;
+
 const SCRIPTS: &[(&str, &str)] = &[
     (
         "tools/lab/env.sh",
@@ -15,7 +21,10 @@ const SCRIPTS: &[(&str, &str)] = &[
     ),
     ("tools/lab/sign-efi.sh", ""),
     ("tools/lab/update-bootloader.sh", ""),
-    ("tools/lab/vm.sh", ""),
+    (
+        "tools/lab/vm.sh",
+        r#"mkdir -p "$RUN_DIR/out"; cp "$3/results.txt" "$RUN_DIR/out/""#,
+    ),
     ("tools/lab/linux-vm.sh", ""),
     ("tools/lab/loaded-driver.cs", ""),
     ("tools/lab/answer/lab-runner.ps1", ""),
@@ -108,15 +117,15 @@ impl Repository {
     }
 
     fn wob(&self, args: &[&str]) -> (Option<i32>, String) {
-        self.start(args, "")
+        self.start(args, &[])
     }
 
     /// The test starts another `wob` while it runs.
     fn wob_inside(&self, args: &[&str]) -> (Option<i32>, String) {
-        self.start(args, "1")
+        self.start(args, &[("INSIDE", "1")])
     }
 
-    fn start(&self, args: &[&str], inside: &str) -> (Option<i32>, String) {
+    fn start(&self, args: &[&str], env: &[(&str, &str)]) -> (Option<i32>, String) {
         let Output {
             status,
             stdout,
@@ -125,9 +134,11 @@ impl Repository {
             .current_dir(self.path())
             .env("LAB", self.path().join(".lab"))
             .env("WOB_COUNT_VMS", "0")
-            .env("INSIDE", inside)
+            .env("WOB_FREE_GB", "0")
+            .env("INSIDE", "")
             .env("WOB", env!("CARGO_BIN_EXE_wob"))
             .env_remove("DEFINE")
+            .envs(env.iter().copied())
             .args(args)
             .output()
             .unwrap();
@@ -391,4 +402,95 @@ fn a_test_gives_its_exit_code_and_keeps_only_its_logs() {
         assert!(vm.join("serial.log").is_file());
         assert!(!vm.join("disk.qcow2").exists());
     }
+}
+
+#[test]
+fn piped_output_keeps_logs_benchmarks_errors_and_quoted_rerun() {
+    let repo = Repository::new();
+    let mode = fs::Permissions::from_mode(0o755);
+    let add = |name: &str, layer: &str, script: &str| {
+        let about = format!("summary=\"x\"\nlayer=\"{layer}\"\nargs=[]\n");
+        repo.write(&format!("tests/{name}/test.toml"), &about);
+        let path = format!("tests/{name}/test.sh");
+        repo.write(&path, &format!("#!/usr/bin/env bash\n{script}\n"));
+        fs::set_permissions(repo.path().join(path), mode.clone()).unwrap();
+    };
+    add("bench", "speed", "echo 'NTFS 100 MB/s'");
+    let lost = r#"mkdir -p "$RUN_DIR/vm"; touch "$RUN_DIR/vm/disk.qcow2"; chmod 555 "$RUN_DIR/vm"
+echo 'FAIL: real reason'; exit 1"#;
+    add("lost", "quick", lost);
+    let (code, text) = repo.wob(&["test", "bench"]);
+    assert_eq!(code, Some(0), "{text}");
+    assert!(
+        text.contains("test bench: started (log:") && text.contains("NTFS 100 MB/s"),
+        "{text}"
+    );
+
+    let (code, text) = repo.wob(&["test", "lost"]);
+    assert_eq!(code, Some(2), "{text}");
+    assert!(
+        text.contains("FAIL: real reason") && text.contains("again: cargo wob test lost"),
+        "{text}"
+    );
+    for e in fs::read_dir(repo.path().join(".lab/runs")).unwrap() {
+        let _ = fs::set_permissions(e.unwrap().path().join("vm"), mode.clone());
+    }
+
+    let (code, text) = repo.wob(&["test", "fix", "--", "two words", "$(x)"]);
+    assert_eq!(code, Some(1), "{text}");
+    assert!(
+        text.contains("again: cargo wob test fix -- 'two words' '$(x)'"),
+        "{text}"
+    );
+}
+
+#[test]
+fn tty_shows_output_without_stderr_and_falls_back_on_dumb_term() {
+    let repo = Repository::new();
+    repo.write(
+        "tests/col/test.toml",
+        "summary=\"x\"\nlayer=\"quick\"\nargs=[]\n",
+    );
+    let sh = "#!/usr/bin/env bash\nprintf '\\033[2JFAIL: bad\\007\\n'\nsleep 0.3\nexit 1\n";
+    repo.write("tests/col/test.sh", sh);
+    let mode = fs::Permissions::from_mode(0o755);
+    fs::set_permissions(repo.path().join("tests/col/test.sh"), mode).unwrap();
+    let run = |term, args| {
+        let cmd = format!("'{}' {args}", env!("CARGO_BIN_EXE_wob"));
+        let mut c = Command::new("script");
+        c.args(["-qec", &cmd, "/dev/null"]).current_dir(repo.path());
+        let out = c.env("TERM", term).env("NO_COLOR", "1").output().unwrap();
+        String::from_utf8_lossy(&out.stdout).into_owned()
+    };
+    let no_err = run("xterm-256color", "test other 2>/dev/null");
+    assert!(no_err.contains("[PASS]") && no_err.contains("test other"));
+    let args = "test col -- 10 'two  words' 'a much longer argument here'";
+    let live = run("xterm-256color", args);
+    assert!(
+        live.contains("test col") && live.contains("                    0s"),
+        "{live:?}"
+    );
+    assert!(live.contains(&format!("cargo wob {args}")), "{live:?}");
+    let dumb = run("dumb", "test col");
+    assert!(dumb.contains("test col: started (log:") && dumb.contains("FAIL: bad"));
+    assert!(!dumb.contains('\x1b') && !dumb.contains('\x07'), "{dumb:?}");
+}
+
+#[test]
+fn dumb_term_prove_strips_control_codes() {
+    let repo = Repository::new();
+    let test = fs::read_to_string(repo.path().join("tests/fix/test.sh")).unwrap();
+    let dirty = test.replace("the bug", "\x1b[2J\x07the bug");
+    repo.write("tests/fix/test.sh", &dirty);
+    repo.write("system/driver/driver.c", "still bad\n");
+    let out = Command::new("script")
+        .args(["-qec", concat!(env!("CARGO_BIN_EXE_wob"), " prove fix")])
+        .arg("/dev/null")
+        .current_dir(repo.path())
+        .envs([("TERM", "dumb"), ("WOB_COUNT_VMS", "0")])
+        .env("LAB", repo.path().join(".lab"))
+        .output();
+    let text = String::from_utf8(out.unwrap().stdout).unwrap();
+    assert!(text.contains("the bug is there"), "{text}");
+    assert!(!text.contains(['\x1b', '\x07']), "{text:?}");
 }

@@ -128,7 +128,7 @@ static void add_number(uint64_t n, unsigned int digits) {
 
     for (size_t len = end - s; len < digits; len++)
         add("0");
-    add({s, (size_t)(end - s)});
+    add({ s, (size_t)(end - s) });
 }
 
 static void add_step(std::string_view what, std::string_view more) {
@@ -152,7 +152,7 @@ static void add_time() {
         return;
     add("time: ");
     add_number(now.Year, 4);
-    for (auto [mark, n] : {std::pair{"-", now.Month}, {"-", now.Day}, {" ", now.Hour}, {":", now.Minute}, {":", now.Second}}) {
+    for (auto [mark, n] : { std::pair{ "-", now.Month }, { "-", now.Day }, { " ", now.Hour }, { ":", now.Minute }, { ":", now.Second } }) {
         add(mark);
         add_number(n, 2);
     }
@@ -321,7 +321,7 @@ void bootlog_error(const char* what, EFI_STATUS Status) {
     p = stpcpy(s, what);
     p = stpcpy(p, " returned ");
     p = stpcpy(p, error_string(Status));
-    bootlog_fact("error", {s, (size_t)(p - s)});
+    bootlog_fact("error", { s, (size_t)(p - s) });
     if (begun)
         save();
 }

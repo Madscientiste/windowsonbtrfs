@@ -38,8 +38,17 @@ The [usage guide](docs/guide.md#install) shows how to install Windows on btrfs i
 
    `--mine` builds both, and makes a virtual machine (VM) that has them. Without it, a test uses an older build.
 
-5. Write commit messages like `fix(driver): keep the messages about one disk in order`.
-6. Open a pull request and fill in its template. Say what you did not test. If there is an issue, name it on the first line.
+5. Let Git check each commit. This needs Docker, and one command per clone:
+
+   ```sh
+   git config core.hooksPath .githooks
+   ```
+
+   It takes a few seconds, and only looks at the files you commit. `tools/check/check.sh --all` checks every file. The
+   [page of the checks](tools/check/README.md) says what to do when one fails.
+
+6. Write commit messages like `fix(driver): keep the messages about one disk in order`.
+7. Open a pull request and fill in its template. Say what you did not test. If there is an issue, name it on the first line.
 
 ## Comments
 
