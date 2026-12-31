@@ -6,19 +6,23 @@ pub const SCRIPTS: &[(&str, &str)] = &[
         "tools/lab/vm.sh",
         // For a test with a `test.ps1`, `says.txt` has what it sends. When it shares, `shared.txt` comes first.
         // STOP ends Windows, FREEZE makes it silent, LOSE loses a line, and AGAIN counts from 1.
+        // `says-after-a.txt` takes its place when the test "a" ran before it, on the bad driver only.
         r#"mkdir -p "$RUN_DIR/out"; touch "$RUN_DIR/disk.qcow2"
-echo "sha256 $(sha256sum <"$LAB/vms/$2/btrfs.sys")" >"$RUN_DIR/out/driver.txt"
+[ -e "$LAB/silent" ] || echo "sha256 $(sha256sum <"$LAB/vms/$2/btrfs.sys")" >"$RUN_DIR/out/driver.txt"
 [ -f "$3/plan.txt" ] || { cp "$3/results.txt" "$RUN_DIR/out/"; exit; }
+bad=; ! grep -q bad "$LAB/vms/$2/btrfs.sys" || bad=yes
 sed 's/ .*//' "$3/plan.txt" | tr '\n' ' ' >>"$LAB/shared"; echo >>"$LAB/shared"
-n=0
+n=0; ran=
 while read -r name _; do
     says="$3/$name/shared.txt"
     [ -e "$says" ] && [ "$(wc -l <"$3/plan.txt")" != 1 ] || says="$3/$name/says.txt"
+    [ -z "$bad" ] || for one in $ran alone; do [ ! -f "$3/$name/says-after-$one.txt" ] || says="$3/$name/says-after-$one.txt"; done
+    ran="$ran $name"
     while read -r line; do
         case "$line" in
             "") ;;
             STOP) echo "error: Windows crashed"; exit 1 ;;
-            FREEZE) until [ -e "$RUN_DIR/quit" ]; do sleep 0.1; done; exit 1 ;;
+            FREEZE) timeout 20 sh -c 'until [ -e "$1" ]; do sleep 0.1; done' - "$RUN_DIR/quit"; exit 1 ;;
             LOSE) n=$((n + 1)) ;;
             AGAIN) n=0 ;;
             *) n=$((n + 1)); echo "WOB $n $name $line" >>"$RUN_DIR/serial.log" ;;
@@ -131,6 +135,34 @@ fn tests_share_a_windows_and_the_right_one_is_blamed() {
     assert_eq!(shared(&repository), "a b c; a; b; c; ");
 }
 
+#[test]
+fn tests_that_share_a_windows_prove_a_fix_without_wrong_blame() {
+    let repository = Repository::new();
+    for name in ["a", "b", "c", "d"] {
+        sharing(&repository, name, GOOD);
+    }
+    repository.write("tests/a/says-after-alone.txt", &format!("{BAD}\n"));
+    repository.write("tests/c/says-after-a.txt", &format!("{BAD}\n"));
+    // d fails for a reason of its own.
+    repository.write("tests/d/says-after-alone.txt", &BAD.replace("two", "three"));
+    repository.write("system/driver/driver.c", "good\n");
+    let prove = ["prove", "a", "b", "c", "d", "--together", "--jobs", "1"];
+    let (code, text) = repository.wob(&prove);
+    assert_eq!(code, Some(1), "{text}");
+    assert!(text.contains("a: proven"), "{text}");
+    assert!(text.contains("b: PROVES NOTHING"), "{text}");
+    assert!(text.contains("c: UNCLEAR"), "{text}");
+    assert!(
+        text.contains(r#"d: proven. before: "FAIL three""#),
+        "{text}"
+    );
+    assert!(
+        text.contains("it only fails beside other tests: FAIL two"),
+        "{text}"
+    );
+    assert_eq!(shared(&repository), "a b c d; a; c; d; a b c d; ");
+}
+
 /// Each of these three tests is fine alone, and something went wrong when they ran together.
 #[test]
 fn trouble_of_a_shared_run_is_never_a_pass() {
@@ -218,4 +250,36 @@ fn prove_says_why_a_test_in_one_file_is_unclear() {
         assert_eq!(code, Some(2), "{text}");
         assert!(text.contains("a takes one number after --"), "{text}");
     }
+}
+
+#[test]
+fn prove_takes_no_answer_from_an_unclear_shared_run() {
+    let repository = Repository::new();
+    for name in ["a", "b"] {
+        sharing(&repository, name, GOOD);
+    }
+    repository.write("tests/a/says-after-alone.txt", &format!("{BAD}\n"));
+    let lost = format!("{}\n", GOOD.replace("PASS", "LOSE\nPASS"));
+    repository.write("tests/b/says-after-a.txt", &lost);
+    repository.write("system/driver/driver.c", "good\n");
+    let (code, text) = repository.wob(&["prove", "a", "b", "--together", "--jobs", "1"]);
+    assert_eq!(code, Some(1), "{text}");
+    assert!(text.contains("a: proven"), "{text}");
+    assert!(text.contains("b: UNCLEAR"), "{text}");
+
+    // `last` goes after the others, and those keep my order.
+    shared(&repository);
+    let last = "summary = 'x'\nlayer = 'features'\nlast = 'why'\n";
+    repository.write("tests/a/test.toml", last);
+    sharing(&repository, "c", GOOD);
+    let all = ["prove", "c", "a", "b", "--together", "--jobs", "1"];
+    repository.wob(&all);
+    let order = shared(&repository);
+    assert!(order.starts_with("c b a; "), "{order}");
+    assert!(order.ends_with("c b a; "), "{order}");
+
+    // Without the name of its driver, a shared run is no answer either.
+    repository.write(".lab/silent", "");
+    let (_, text) = repository.wob(&all);
+    assert!(text.contains("c: UNCLEAR"), "{text}");
 }
