@@ -111,7 +111,7 @@ typedef struct {
 
     LOADER_PARAMETER_CI_EXTENSION_24H2 code_integrity;
     SMBIOS3_TABLE_HEADER smbios;
-    wchar_t smbios_version[128];
+    bios_lines bios_version;
 
     union {
         uint8_t bgc;
@@ -956,8 +956,10 @@ static void fix_extension_block_mapping(T& extblock, LIST_ENTRY* mappings) {
         extblock.SMBiosEPSHeader = (decltype(extblock.SMBiosEPSHeader))find_virtual_address(extblock.SMBiosEPSHeader, mappings);
 
     if constexpr (requires { T::SmbiosVersion; }) {
-        if (extblock.SmbiosVersion.Buffer)
-            extblock.SmbiosVersion.Buffer = (wchar_t*)find_virtual_address(extblock.SmbiosVersion.Buffer, mappings);
+        for (auto line : { &extblock.AcpiBiosVersion, &extblock.SmbiosVersion, &extblock.EfiVersion }) {
+            if (line->Buffer)
+                line->Buffer = (wchar_t*)find_virtual_address(line->Buffer, mappings);
+        }
     }
 
     if constexpr (requires { T::AttachedHives; })
@@ -4101,7 +4103,7 @@ static EFI_STATUS boot(EFI_HANDLE image_handle, EFI_BOOT_SERVICES* bs, EFI_FILE_
     std::visit([&](auto&& e) {
         Status = initialize_extension_block(store, *e, version, build, revision);
         report_secure_boot(*e, store->code_integrity, build, _CR(images.Flink, image, list_entry)->img);
-        report_smbios(*e, store->smbios, store->smbios_version, build);
+        report_smbios(*e, store->smbios, store->bios_version, build);
     }, extension_block);
 
     if (EFI_ERROR(Status)) {
