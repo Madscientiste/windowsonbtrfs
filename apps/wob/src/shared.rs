@@ -113,6 +113,9 @@ impl Shared<'_> {
             vec!["run".into(), self.vm.clone(), text(run.join("job"))],
         );
         windows.env.push(("RUN_DIR", text(vm.clone())));
+        windows
+            .env
+            .push(("RUN_TIMEOUT", format!("{}s", 600 + self.asked())));
         if let Some(trouble) = told.follow(project, &windows, &vm)? {
             return Ok(Some(trouble));
         }
@@ -138,6 +141,12 @@ impl Shared<'_> {
         let why = format!("FAIL disk check: {last}");
         told.host(&why)?;
         Ok(Some(why))
+    }
+
+    /// The seconds that the tests ask for.
+    fn asked(&self) -> u64 {
+        let seconds = |test: &&Test| self.seconds.or(test.about.seconds);
+        self.tests.iter().filter_map(seconds).sum()
     }
 }
 

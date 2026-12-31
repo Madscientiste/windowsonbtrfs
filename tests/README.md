@@ -57,6 +57,7 @@ result, also when `Change` failed or died. `Clean` always runs, and takes back w
 
 They get `$Dir` (that folder) and `$Seconds` (from `test.toml`, or the number after `--`).
 They answer with `Pass TEXT`, `Fail TEXT` and `Note TEXT`. `Must TEXT { ... }` passes when its block throws no error.
+A program that ends with an error code throws nothing, and `$false` is no error either: check those with `Pass` and `Fail`.
 
 The lines go over the serial port with a number, so a lost line is no pass. A test without one `Pass` has failed, and so
 has one that stops before its end. `timeline.jsonl` in the folder of the run keeps every line with its time.
@@ -266,6 +267,8 @@ A test that starts Windows more than once, or that checks the disk from Linux, k
   move together or not at all, and the list of changes must be right.
 - **`lab-trouble/test.sh`:** kills the programs that the lab scripts use, such as QEMU and `btrfs check`. Each script must
   say so in words that `wob prove` knows. Small stand-ins take their place.
+- **`one-file/test.sh`:** runs small tests in PowerShell on Linux, such as one that prints `FAIL: two`. Each must tell
+  the host exactly what it found.
 - **`sysmain/job`:** lists volumes the way SysMain does, and C: must be in the list. Windows must show C:
   once, as a started device. SysMain must run after two boots and after 5 restarts. It fails without
   former patch 41, which makes the boot volume a device that Windows knows.
