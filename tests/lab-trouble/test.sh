@@ -5,7 +5,7 @@
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 TMP="$(mktemp -d)"
-trap 'rm -rf "$TMP"' EXIT
+trap 'pkill -f "swtpm.*$TMP" || true; rm -rf "$TMP"' EXIT
 export TMPDIR="$TMP"
 fail() { echo "FAIL: $*" >&2; exit 1; }
 
@@ -118,10 +118,28 @@ FAKE_QEMU="$(job_ends out/status.txt)" RUN_DIR="$TMP/killed" expect 1 "the job n
 FAKE_QEMU="$(job_ends job/done)" RUN_DIR="$TMP/no-status" expect 1 "the job never finished" vm.sh run base "$TMP/job"
 FAKE_QEMU="$(job_ends out/status.txt)" RUN_DIR="$TMP/asleep" ASLEEP=1 expect 0 "" vm.sh run base "$TMP/job"
 FAKE_QEMU="$(job_ends out/status.txt job/done)" RUN_DIR="$TMP/whole" expect 0 "" vm.sh run base "$TMP/job"
-expect 1 "at most 4 extra disks" vm.sh again "$TMP/whole" 1 2 3 4 5
-! pgrep -f "swtpm.*$TMP" >"$TMP/log" || fail "a TPM stays, although its VM never came: $(cat "$TMP/log")"
+# The real TPM, but its number comes late, as on a busy computer.
+mkdir "$TMP/late"
+cat >"$TMP/late/swtpm" <<SH
+#!/usr/bin/env bash
+"$(command -v swtpm)" "\${@/%tpm.pid/tpm.late}"
+(sleep 1; mv "$TMP/whole/tpm.late" "$TMP/whole/tpm.pid") >/dev/null 2>&1 &
+SH
+chmod +x "$TMP/late/swtpm"
+PATH="$TMP/late:$PATH" expect 1 "at most 4 extra disks" vm.sh again "$TMP/whole" 1 2 3 4 5
+# soon COMMAND...: waits up to 10 seconds for it.
+soon() {
+    for _ in {1..200}; do
+        ! "$@" || return 0
+        sleep 0.05
+    done
+    return 1
+}
+no_tpm() { ! pgrep -f "swtpm.*$TMP" >"$TMP/log"; }
+soon no_tpm || fail "a TPM stays, although its VM never came: $(cat "$TMP/log")"
 swtpm socket --tpm2 --tpmstate dir="$TMP/whole/tpm" --ctrl type=unixio,path="$TMP/whole/tpm.sock" \
     --pid file="$TMP/whole/tpm.pid" --daemon
+soon [ -s "$TMP/whole/tpm.pid" ]
 running="$(cat "$TMP/whole/tpm.pid")"
 mkdir "$TMP/no-tpm"
 printf '#!/bin/sh\nexit 1\n' >"$TMP/no-tpm/swtpm"
