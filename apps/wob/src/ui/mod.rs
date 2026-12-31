@@ -1,3 +1,4 @@
+mod advice;
 mod json;
 mod plain;
 mod prove;
