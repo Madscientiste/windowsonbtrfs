@@ -13,14 +13,20 @@ snapshot keep
 `keep` is for after a start from a snapshot. It makes the Windows that runs now the one that starts by default.
 
 - **`--json`** makes it print one JSON object per line, for other programs. The names are in `src/event.rs`.
-- **The rules** are in `src/rules.rs`: what each snapshot is, and what may be deleted. They are pure code, tested on
-  Linux.
+- **The rules** are in `src/rules.rs`: what may be deleted, and which daily ones go. They are pure code, tested on Linux.
 - **`build.sh OUT.exe`** builds it.
 
 ## Where the snapshots are
 
 They are all in `Snapshots`, at the top of the disk. The driver shows this top as the hidden folder `C:\$Root` when
-Windows runs from a copy of a snapshot.
+Windows runs from a copy of a snapshot. The daily ones are in `Snapshots\Daily`. So a snapshot that you name "Daily"
+yourself is never deleted by the daily run.
+
+## The daily run
+
+`snapshot settings --daily on` makes a scheduled task that runs `snapshot daily` at midnight, or as soon as the computer
+is on again. It takes one snapshot a day, and the newest 7 stay. `--keep` changes that number. With less than 10 GB
+free on `C:`, the daily run takes and deletes nothing, because a deletion needs room too.
 
 ## Why a deletion takes minutes
 

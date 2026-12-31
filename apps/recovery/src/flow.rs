@@ -14,7 +14,8 @@ use crate::{
     event::{Event, Reporter},
     list::Disk,
     remove,
-    rules::{self, Snapshot},
+    rules::{self, Daily, Snapshot},
+    task,
     windows::{self, Place},
 };
 
@@ -43,6 +44,7 @@ pub fn list(reporter: &Reporter) -> Result<()> {
     reporter.say(&Event::List {
         runs_normal: disk.runs_normal,
         free: windows::free_space()?,
+        settings: task::settings()?,
         snapshots: &disk.snapshots,
     });
     Ok(())
@@ -53,7 +55,7 @@ pub fn take(label: Option<String>, name: Option<String>, reporter: &Reporter) ->
     let label = rules::check_label(&label).map_err(|e| anyhow!(e))?;
     let name = name.unwrap_or_else(|| format!("{} {label}", windows::now()).trim_end().to_owned());
     let _turn = wait_for_turn()?;
-    let path = Place::find()?.take(&name)?;
+    let path = Place::find()?.take(&name, false)?;
     reporter.say(&Event::Taken {
         path: windows::show(&path),
     });
@@ -100,5 +102,45 @@ pub fn keep(reporter: &Reporter) -> Result<()> {
     Place::find()?;
     windows::keep()?;
     reporter.say(&Event::Kept);
+    Ok(())
+}
+
+pub fn daily(reporter: &Reporter) -> Result<()> {
+    let _turn = wait_for_turn()?;
+    let disk = Disk::read()?;
+    let now = windows::now();
+    match rules::daily(&disk.snapshots, now, windows::free_space()?) {
+        Daily::DiskFull => {
+            reporter.say(&Event::Skipped {
+                reason: "C: has less than 10 GB free",
+            });
+            return Ok(());
+        }
+        Daily::Done => reporter.say(&Event::Skipped {
+            reason: "there is one of today already",
+        }),
+        // When this fails, no old one goes.
+        Daily::Take => {
+            let path = Place::find()?.take(&now.to_string(), true)?;
+            reporter.say(&Event::Taken {
+                path: windows::show(&path),
+            });
+        }
+    }
+    let disk = Disk::read()?;
+    for old in rules::too_old(&disk.snapshots, task::settings()?.keep as usize) {
+        remove(old, reporter)?;
+    }
+    Ok(())
+}
+
+pub fn settings(daily: Option<bool>, keep: Option<u32>, reporter: &Reporter) -> Result<()> {
+    if let Some(keep) = keep {
+        task::set_keep(keep)?;
+    }
+    if let Some(on) = daily {
+        task::set_daily(on)?;
+    }
+    reporter.say(&Event::Settings(task::settings()?));
     Ok(())
 }

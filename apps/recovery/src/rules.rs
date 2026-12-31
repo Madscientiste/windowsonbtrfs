@@ -177,6 +177,40 @@ pub fn sort(all: &mut [Snapshot]) {
     all.sort_by_key(|s| std::cmp::Reverse((s.running, s.taken.is_none(), s.taken, s.id)));
 }
 
+/// The driver needs room to write, also for a deletion. With less, the daily run changes nothing.
+pub const ROOM: u64 = 10_000_000_000;
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum Daily {
+    Take,
+    /// There is one of today already.
+    Done,
+    DiskFull,
+}
+
+pub fn daily(all: &[Snapshot], now: Stamp, free: u64) -> Daily {
+    let today = |t: Stamp| (t.year, t.month, t.day) == (now.year, now.month, now.day);
+    if free < ROOM {
+        Daily::DiskFull
+    } else if all
+        .iter()
+        .any(|s| s.kind == Kind::Daily && s.taken.is_some_and(today))
+    {
+        Daily::Done
+    } else {
+        Daily::Take
+    }
+}
+
+/// The daily ones that are older than the newest `keep`, and what an earlier run left half deleted.
+pub fn too_old(all: &[Snapshot], keep: usize) -> Vec<&Snapshot> {
+    let mut daily: Vec<_> = all.iter().filter(|s| s.kind == Kind::Daily).collect();
+    daily.sort_by_key(|s| std::cmp::Reverse(s.taken));
+    let half = all.iter().filter(|s| s.kind == Kind::HalfDeleted);
+    let old = daily.into_iter().skip(keep.max(1));
+    half.chain(old).filter(|s| s.locked.is_none()).collect()
+}
+
 #[cfg(test)]
 #[path = "tests.rs"]
 mod tests;

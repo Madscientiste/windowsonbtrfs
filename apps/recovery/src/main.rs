@@ -12,6 +12,8 @@ mod list;
 mod remove;
 mod rules;
 #[cfg(windows)]
+mod task;
+#[cfg(windows)]
 mod windows;
 
 use std::process::ExitCode;
@@ -54,6 +56,17 @@ enum Command {
     Delete { snapshot: String },
     /// Make the Windows that runs now the one that starts by default
     Keep,
+    /// Take the snapshot of today, and delete the daily ones that are too old. The scheduled task runs this
+    Daily,
+    /// Show or change the settings
+    Settings {
+        /// Take one snapshot each day
+        #[arg(long, value_name = "on|off", value_parser = clap::builder::BoolishValueParser::new())]
+        daily: Option<bool>,
+        /// How many of the daily ones stay
+        #[arg(long, value_name = "NUMBER", value_parser = clap::value_parser!(u32).range(1..=99))]
+        keep: Option<u32>,
+    },
 }
 
 fn main() -> ExitCode {
@@ -79,6 +92,8 @@ fn run(cli: Cli, reporter: &Reporter) -> anyhow::Result<()> {
         Some(Command::List) => flow::list(reporter),
         Some(Command::Delete { snapshot }) => flow::delete(&snapshot, reporter),
         Some(Command::Keep) => flow::keep(reporter),
+        Some(Command::Daily) => flow::daily(reporter),
+        Some(Command::Settings { daily, keep }) => flow::settings(daily, keep, reporter),
     }
 }
 

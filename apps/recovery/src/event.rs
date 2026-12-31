@@ -10,6 +10,8 @@ pub enum Event<'a> {
         /// The Windows that runs now is the one that starts by default.
         runs_normal: bool,
         free: u64,
+        #[serde(flatten)]
+        settings: Settings,
         snapshots: &'a [Snapshot],
     },
     /// The files that are deleted so far.
@@ -24,9 +26,22 @@ pub enum Event<'a> {
         freed: u64,
     },
     Kept,
+    /// The daily run took nothing, and why.
+    Skipped {
+        reason: &'static str,
+    },
+    Settings(Settings),
     Error {
         message: String,
     },
+}
+
+#[derive(Clone, Copy, Serialize)]
+pub struct Settings {
+    /// Windows takes one snapshot each day.
+    pub daily: bool,
+    /// How many of the daily ones stay.
+    pub keep: u32,
 }
 
 pub struct Reporter {
@@ -59,6 +74,7 @@ impl Reporter {
             Event::List {
                 runs_normal,
                 free,
+                settings: _,
                 snapshots,
             } => {
                 println!("    id  taken             kind                   label");
@@ -81,6 +97,11 @@ impl Reporter {
                 println!("deleted {name}: {:.1} GB more free", *freed as f64 / 1e9)
             }
             Event::Kept => println!("kept"),
+            Event::Skipped { reason } => println!("no daily snapshot: {reason}"),
+            Event::Settings(s) => {
+                let daily = if s.daily { "on" } else { "off" };
+                println!("daily snapshots: {daily}, the last {} stay", s.keep);
+            }
             Event::Error { message } => eprintln!("error: {message}"),
         }
     }

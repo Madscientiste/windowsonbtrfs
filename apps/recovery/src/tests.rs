@@ -129,3 +129,58 @@ fn the_running_one_is_first_then_the_newest() {
     );
     assert!(stamp("2026-12-28 10.00") < stamp("2026-12-29 09.00"));
 }
+
+/// Daily ones of these days of December, and one by hand of the first day.
+fn december(days: &[u16]) -> Vec<Snapshot> {
+    let daily = days.iter().map(|day| {
+        found(
+            300 + u64::from(*day),
+            &format!("top/Snapshots/Daily/2026-12-{day:02} 09.00"),
+            true,
+        )
+    });
+    let hand = found(299, "top/Snapshots/2026-12-01 08.00 Daily", true);
+    let mut all: Vec<_> = daily.chain([hand]).map(|f| Snapshot::new(f, TOP)).collect();
+    lock(&mut all, true);
+    all
+}
+
+#[test]
+fn one_a_day() {
+    let all = december(&[28, 29]);
+    assert_eq!(daily(&all, stamp("2026-12-30 00.00"), ROOM), Daily::Take);
+    assert_eq!(daily(&all, stamp("2026-12-29 23.59"), ROOM), Daily::Done);
+    // The one by hand of that day does not count.
+    assert_eq!(daily(&all, stamp("2026-12-01 23.59"), ROOM), Daily::Take);
+    assert_eq!(
+        daily(&all, stamp("2026-12-30 00.00"), ROOM - 1),
+        Daily::DiskFull
+    );
+}
+
+#[test]
+fn only_the_oldest_daily_ones_go() {
+    let old = |days: &[u16], keep| {
+        too_old(&december(days), keep)
+            .iter()
+            .map(|s| s.id - 300)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(old(&[20, 21, 22, 23, 24, 25, 26], 7), [0; 0]);
+    assert_eq!(old(&[27, 20, 21, 22, 23, 24, 25, 26, 19], 7), [20, 19]);
+    // Even with a broken setting, the newest stays.
+    assert_eq!(old(&[20, 21], 0), [20]);
+}
+
+#[test]
+fn the_daily_run_finishes_a_deletion() {
+    let mut all = december(&[29]);
+    let mut half = found(400, "top/Snapshots/2026-12-05 10.00 x", false);
+    half.half_deleted = true;
+    all.push(Snapshot::new(half, TOP));
+    lock(&mut all, false);
+    assert_eq!(
+        too_old(&all, 7).iter().map(|s| s.id).collect::<Vec<_>>(),
+        [400]
+    );
+}

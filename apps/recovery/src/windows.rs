@@ -125,8 +125,13 @@ impl Place {
     }
 
     /// Takes a snapshot of the Windows that runs now. Returns its folder.
-    pub fn take(&self, name: &str) -> Result<PathBuf> {
-        fs::create_dir_all(&self.folder).with_context(|| format!("make {}", show(&self.folder)))?;
+    pub fn take(&self, name: &str, daily: bool) -> Result<PathBuf> {
+        let folder = if daily {
+            self.folder.join("Daily")
+        } else {
+            self.folder.clone()
+        };
+        fs::create_dir_all(&folder).with_context(|| format!("make {}", show(&folder)))?;
         let windows = open_dir(Path::new(DRIVE), FILE_TRAVERSE)?;
         let name_utf16: Vec<u8> = name.encode_utf16().flat_map(u16::to_le_bytes).collect();
         // btrfs_create_snapshot in btrfsioctl.h: the handle, read-only, posix, then the name with its length.
@@ -135,11 +140,11 @@ impl Place {
         input.extend(0u32.to_le_bytes());
         input.extend((name_utf16.len() as u16).to_le_bytes());
         input.extend(name_utf16);
-        let folder_open = open_dir(&self.folder, FILE_ADD_SUBDIRECTORY)?;
+        let folder_open = open_dir(&folder, FILE_ADD_SUBDIRECTORY)?;
         match fs_control(&folder_open, CREATE_SNAPSHOT, &input, &mut []).0 {
             STATUS_OBJECT_NAME_COLLISION => bail!("a snapshot named \"{name}\" exists already"),
             status if status < 0 => bail!("the driver took no snapshot (status {status:#010x})"),
-            _ => Ok(self.folder.join(name)),
+            _ => Ok(folder.join(name)),
         }
     }
 }
