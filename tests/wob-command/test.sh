@@ -5,7 +5,10 @@ set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
-fail() { echo "FAIL: $*" >&2; cat "$TMP/log" >&2; exit 1; }
+fail() {
+    echo "FAIL: $*" >&2
+    cat "$TMP/log" >&2; exit 1
+}
 
 export LAB="$TMP/lab"
 mkdir -p "$TMP/bin" "$TMP/docker" "$TMP/rust" "$TMP/root/tools/lab" "$TMP/root/tools/check" "$TMP/root/apps/wob/src"
