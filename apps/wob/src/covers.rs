@@ -68,7 +68,7 @@ impl Covers {
         if !known {
             names.extend(&self.whole);
         }
-        let tests = expand(&names, all)?;
+        let mut tests = expand(&names, all)?;
         let list = || tests.iter().cloned().collect::<Vec<_>>().join(", ");
         let layers = self.whole.join(", ");
         let why = match (weak, known, core) {
@@ -77,6 +77,9 @@ impl Covers {
             (.., true) => format!("everything goes through it: {}", list()),
             _ => list(),
         };
+        // They take seconds, and need no line.
+        let quick = all.iter().filter(|test| test.about.layer == Layer::Quick);
+        tests.extend(quick.map(|test| test.name.clone()));
         Ok(Pick { tests, why })
     }
 }
@@ -114,8 +117,11 @@ mod tests {
 
     use super::*;
 
-    fn names(pick: &Pick) -> Vec<&str> {
-        pick.tests.iter().map(String::as_str).collect()
+    /// Without the quick tests.
+    fn names<'a>(pick: &Pick, all: &'a [Test]) -> Vec<&'a str> {
+        let slow = all.iter().filter(|test| test.about.layer != Layer::Quick);
+        let picked = slow.filter(|test| pick.tests.contains(&test.name));
+        picked.map(|test| test.name.as_str()).collect()
     }
 
     #[test]
@@ -127,6 +133,14 @@ mod tests {
         for path in paths.chain(&covers.weak) {
             assert!(project.root.join(path).exists(), "{path} is gone");
             covers.pick(path, &all).unwrap();
+        }
+        let lines = covers.tests.values().flatten();
+        let named: BTreeSet<_> = lines.chain(&covers.core.tests).collect();
+        let slow = |test: &&Test| [Layer::Features, Layer::Damage].contains(&test.about.layer);
+        for test in all.iter().filter(slow) {
+            // This one tests Linux, and none of the files here.
+            let known = named.contains(&test.name) || test.name == "linux-hibernate";
+            assert!(known, "{FILE} has no line with {}", test.name);
         }
     }
 
@@ -147,7 +161,10 @@ mod tests {
         assert!(whole(&new) && new.why.starts_with("not in"), "{}", new.why);
 
         let known = "tools/share-drive.ps1";
-        assert_eq!(names(&covers.pick(known, &all).unwrap()), ["shared-drive"]);
+        assert_eq!(
+            names(&covers.pick(known, &all).unwrap(), &all),
+            ["shared-drive"]
+        );
         covers.weak.push(known.into());
         let weak = covers.pick(known, &all).unwrap();
         assert!(whole(&weak) && weak.why.starts_with("only a guess"));
@@ -159,9 +176,10 @@ mod tests {
         let all = project.tests().unwrap();
         let covers = Covers::read(&project).unwrap();
         let own = covers.pick("tests/boot/job/run.ps1", &all).unwrap();
-        assert_eq!(names(&own), ["boot"]);
+        assert_eq!(names(&own, &all), ["boot"]);
+        assert!(own.tests.contains("unit"), "the quick tests always run");
         let shared = covers.pick("tests/data-drive/verify.sh", &all).unwrap();
-        assert_eq!(names(&shared), ["data-drive", "shared-drive"]);
+        assert_eq!(names(&shared, &all), ["data-drive", "shared-drive"]);
         assert!(covers.pick("docs/new.md", &all).unwrap().tests.is_empty());
         let core = covers.pick("system/driver/src/files/read.c", &all).unwrap();
         assert!(core.tests.contains("power-cut") && core.tests.contains("growing-file"));
