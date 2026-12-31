@@ -29,6 +29,7 @@ Each command below replaces a script of your own, and waits for room when it sta
 | give a test more arguments | `tools/wob test NAME -- ARG...`, never its `test.sh` by hand, except where a page says so |
 | show that a driver fix works | `tools/wob prove NAME --ntfs` |
 | run a few lines in a throwaway Windows | `tools/wob try -c 'Get-Volume'` |
+| restart, hibernate or cut the power in it, or be a normal user | `tools/wob try FILE.ps1`, with [its functions](apps/wob/README.md) |
 | start VMs from a script | `tools/lab/place.py ./script.sh`, or `--vms 2` for 2 at once. The script must not call `tools/wob`, which takes a place by itself |
 | check code, texts and authors before a push | `tools/check/push.py` |
 | check the text of a pull request or an issue | `tools/check/push.py --text body.md` |
@@ -51,6 +52,8 @@ Each command below replaces a script of your own, and waits for room when it sta
   from it, it stops and names them: remove those first.
 - **A fix gets a test** that fails without it. For a driver fix, `tools/wob prove TEST --ntfs` shows it. Say what you did
   not check.
+- **Stop at the limit:** [each zone has one](tests/README.md#how-much-testing-is-enough), for tests, repeats and reviews.
+  Start no extra run "to be sure". Still unsure at the limit? Say it in one line.
 - **Clean up:** `tools/wob` removes the disks of a run, also when it fails. After a script of your own, check it
   yourself.
 
@@ -83,7 +86,7 @@ All worktrees and all agents on a computer use the same `.lab` folder, in the ma
 
 - **Users can have only Windows:** somebody with only Windows must be able to install and update everything. Never make a
   step for users need a Linux.
-- **Pull requests:** fill in the template, and get a fresh review of the last commit. At most 700 changed lines: see
+- **Pull requests:** fill in the template, and get the reviews of its zone. At most 700 changed lines: see
   [the rule and its two exceptions](CONTRIBUTING.md#keep-it-small).
 - **Before each push:** run `tools/check/push.py`. The repository is public, and a push can't be taken back.
 - **Draft first:** keep a branch on your computer until it has something to show. Open a draft pull request right after

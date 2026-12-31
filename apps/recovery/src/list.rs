@@ -16,7 +16,7 @@ use wob_disk::windows::wide;
 use crate::{
     node::{Entry, Node},
     remove::{KERNEL, MARK},
-    rights::is_trusted,
+    rights::{Rights, is_trusted},
     rules::{self, Found, Snapshot, TOP},
     windows::{DRIVE, KEPT, Place, registry_text},
 };
@@ -47,6 +47,7 @@ impl Disk {
             path: place.top.clone(),
             read_only: false,
             in_daily: false,
+            ours: true,
             half_deleted: false,
         });
         let mut snapshots: Vec<_> = rules::once(found)
@@ -85,29 +86,32 @@ impl Search {
             .entries()
             .context("read the folder with the snapshots")?
         {
-            let node = match folder.child(&name, READ_CONTROL) {
-                Err(error) if error.kind() == ErrorKind::NotFound => continue,
-                other => other.context("open a snapshot")?,
+            // Another user can hold a file here, and then nobody can open it. That must not stop the rest.
+            let Ok(node) = folder.child(&name, READ_CONTROL) else {
+                continue;
             };
             let path = at.join(OsString::from_wide(&name));
             let name = String::from_utf16_lossy(&name);
             let Some(id) = node.snapshot() else {
                 if name == "Daily" && !in_daily {
-                    self.folder(&folder, &at, &name, true)?;
+                    let _ = self.folder(&folder, &at, &name, true);
                 }
                 continue;
             };
-            let owner = node.rights().context("read the owner of a snapshot")?.owner;
+            let Ok(Rights { owner, .. }) = node.rights() else {
+                continue;
+            };
             // A normal user can make a subvolume that looks like one of ours, but can't give it away.
             let ours = owner == self.owner || is_trusted(&owner);
             // The boot menu looks for this file too. Without it, this is no Windows, and none of our business.
-            let half_deleted = node.find(KERNEL, 0)?.is_none();
-            if half_deleted && (!ours || node.find(&[MARK], 0)?.is_none()) {
+            let has = |parts| matches!(node.find(parts, 0), Ok(Some(_)));
+            let half_deleted = !has(KERNEL);
+            if half_deleted && (!ours || !has(&[MARK])) {
                 continue;
             }
             let read_only = node.is_read_only();
             if !read_only {
-                self.folder(&node, &path, "Snapshots", false)?;
+                let _ = self.folder(&node, &path, "Snapshots", false);
             }
             self.found.push(Found {
                 id,
@@ -115,6 +119,7 @@ impl Search {
                 path,
                 read_only,
                 in_daily: in_daily && ours,
+                ours,
                 half_deleted,
             });
         }

@@ -126,6 +126,13 @@ impl Script {
             }
         }
         stop::unwatch(child.id());
+        let seconds = start.elapsed().as_secs();
+        writeln!(
+            log,
+            "wob: {} ({seconds}s)",
+            if ok { "passed" } else { "failed" }
+        )?;
+        log.flush()?;
         // They are large, and the logs say what happened. KEEP=1 leaves them for a closer look.
         if env::var_os("KEEP").is_none() {
             remove_disks(&run_dir).with_context(|| format!("clean {}", run_dir.display()))?;
@@ -133,7 +140,7 @@ impl Script {
         ui.emit(&Event::Finished {
             task,
             ok,
-            seconds: start.elapsed().as_secs(),
+            seconds,
             log: &log_text,
             rerun: self.rerun.as_deref(),
         });

@@ -37,19 +37,29 @@ def find_lab():
     return Path(subprocess.run(git, check=True, capture_output=True, text=True).stdout.strip()).parent / ".lab"
 
 
-def lock(path):
-    """The open file with its lock, or None when another program has it. The command inherits the file, and so the lock."""
+def open_lock(path):
     try:
-        file = os.open(path, os.O_RDWR | os.O_CREAT, 0o666)
+        return os.open(path, os.O_RDWR | os.O_CREAT, 0o666)
     except OSError as error:
         die(f"can't write {path}: {error.strerror}")
+
+
+def is_ours(file):
     try:
         fcntl.flock(file, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        return True
     except BlockingIOError:
-        os.close(file)
-        return None
-    os.set_inheritable(file, True)
-    return file
+        return False
+
+
+def lock(path):
+    """The open file with its lock, or None when another program has it. The command inherits the file, and so the lock."""
+    file = open_lock(path)
+    if is_ours(file):
+        os.set_inheritable(file, True)
+        return file
+    os.close(file)
+    return None
 
 
 def parent(pid):
@@ -127,11 +137,12 @@ def take(locks, count):
 
 def wait(locks, count):
     start = time.monotonic()
-    queue, told = None, False
+    # It stays open during the whole wait: that is how `wob status` sees who waits.
+    queue, first, told = open_lock(locks / "queue"), False, False
     while True:
         # The first in line keeps the queue. Otherwise a program that starts one VM after the other goes before it.
-        queue = queue or lock(locks / "queue")
-        if queue and take(locks, count):
+        first = first or is_ours(queue)
+        if first and take(locks, count):
             os.close(queue)
             break
         if not told and time.monotonic() - start > 1:

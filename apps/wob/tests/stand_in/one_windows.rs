@@ -31,6 +31,8 @@ while read -r name _; do
 done <"$3/plan.txt""#,
     ),
     ("tools/lab/guest/run-tests.ps1", ""),
+    ("tools/lab/guest/try.ps1", ""),
+    ("tools/lab/guest/words.ps1", ""),
     (
         "tools/lab/check-disk.sh",
         r#"[ ! -e "$LAB/broken-disk" ] || { echo "error: a bad block"; exit 1; }
@@ -282,4 +284,58 @@ fn prove_takes_no_answer_from_an_unclear_shared_run() {
     repository.write(".lab/silent", "");
     let (_, text) = repository.wob(&all);
     assert!(text.contains("c: UNCLEAR"), "{text}");
+}
+
+/// Each line of the script is one start of Windows: what it asks for at the end.
+const TRY: &str = r#"#!/usr/bin/env bash
+set -e
+vm="$2"; [ "$1" = again ] || { vm="$RUN_DIR"; mkdir -p "$vm/out"; cp -r "$3" "$vm/job"; }
+echo x >>"$vm/starts"; n="$(wc -l <"$vm/starts")"
+sleep 0.2 # the words of the start before must be gone
+[ ! -e "$vm/quit" ]
+asks="$(tail -c +4 "$vm/job/script.ps1" | sed -n "$n p")"
+echo "start $n: $asks, with $(cat "$vm/job/notes.txt")" >>"$vm/out/output.txt"
+case "$asks" in
+    NOTHING) exit ;;
+    CRASH) exit 1 ;;
+    FAIL*) echo "$asks" >>"$vm/out/output.txt"; asks=END ;;
+esac
+printf 'BdsDxe\n\nWOB TRY %s\n' "${asks:-HIBERNATE}" >"$vm/serial.log"
+[ "$asks" = CUT-POWER ] || exit 0
+timeout 10 sh -c 'until [ -e "$1" ]; do sleep 0.05; done' - "$vm/quit" || echo "FAIL nobody cut the power" >>"$vm/out/output.txt"
+rm -f "$vm/quit"
+"#;
+
+#[test]
+fn a_try_can_start_windows_more_than_once() {
+    let repository = Repository::new();
+    repository.write("tools/lab/vm.sh", TRY);
+    repository.write("notes.txt", "a note");
+    let tries = |script: &str, more: &[&str]| {
+        repository.write("try.ps1", script);
+        repository.wob(&[&["try", "try.ps1", "--with", "notes.txt"], more].concat())
+    };
+    let (code, text) = tries("CUT-POWER\nHIBERNATE\nEND\n", &["--out", "kept"]);
+    assert_eq!(code, Some(0), "{text}");
+    let said = "start 1: CUT-POWER, with a note\nstart 2: HIBERNATE, with a note\nstart 3: END, with a note";
+    assert!(text.contains(said), "{text}");
+    let kept = repository.path().join("kept/output.txt");
+    assert_eq!(fs::read_to_string(kept).unwrap().trim(), said);
+
+    let (code, text) = tries("END\n", &["--out", "kept"]);
+    assert_eq!(code, Some(2), "{text}");
+    assert!(text.contains("kept exists already"), "{text}");
+    for (script, code, told) in [
+        ("CUT-POWER\nFAIL one\n", 1, "FAIL one"),
+        ("CUT-POWER\nCRASH\n", 1, "start 2: CRASH"),
+        ("NOTHING\n", 2, "Windows stopped before the script ended"),
+        ("", 2, "more than 20 starts"),
+    ] {
+        let (given, text) = tries(script, &[]);
+        assert_eq!(given, Some(code), "{text}");
+        assert!(text.contains(told), "{text}");
+    }
+    let (code, text) = tries("END\n", &["--with", "tools/lab/guest/words.ps1"]);
+    assert_eq!(code, Some(2), "{text}");
+    assert!(text.contains("has a words.ps1 of its own"), "{text}");
 }
