@@ -127,6 +127,12 @@ A run before a release still gives each test its own Windows.
   Each Linux turn runs `btrfs check`, a scrub, and compares every file's hash and owner.
 - **`linux-hibernate/test.sh`:** a Linux with Arch's kernel hibernates with a btrfs mounted, and another writes to it.
   With `/sys/power/freeze_filesystems` 1, the drive must turn read-only and lose nothing. About 2 minutes.
+- **`shared-drive-sleep/test.sh [CASE]...`:** an Arch with systemd and udisks hibernates with
+  `tools/shared-drive-sleep.sh` installed, and another Linux writes to the shared drive. The new files must show, the
+  disk check must be clean, and only the programs that use the drive may end. 23 cases: the drive is free, busy,
+  absent, or missing after waking up, changed or not, held by a container, or changed just before a power cut. Trims must
+  not touch it. When the script can't protect it, such as with a mounted disk image, Arch must not hibernate. With
+  `WINDOWS=VM`, a Windows with our driver makes the change. About 19 minutes.
 - **`linux-disk-asleep/test.sh VM`:** Windows hibernates, then a real Linux changes files on its own disk, and Windows
   wakes up. The session must go on, because Windows only reads that disk, and the changes must show. A file that was
   open during sleep must give an error, not old data. The test also writes to the bare disk as an administrator, and
@@ -217,6 +223,12 @@ A run before a release still gives each test its own Windows.
   older files, and work again after a delete.
 - **`snapshot/test.sh VM`:** takes snapshots, breaks Windows on purpose, then picks a
   snapshot in the boot menu. The old state must be back.
+- **`snapshot-manager/test.sh VM`:** takes, lists and deletes snapshots with `wob-snapshot.exe`, and keeps one that was
+  started. It moves the clock through eight days: the daily run must delete the oldest daily one, and nothing else.
+- **`manager/test.sh VM`:** does the same in WoB Manager, by its controls and by keyboard.
+  The window must answer within a second during a deletion.
+- **`snapshot-attack/test.sh VM`:** a normal user plants links and own subvolumes in the folder of the snapshots. The
+  snapshot program, which has all rights, must change nothing outside a snapshot.
 - **`boot-manager-update/test.sh VM`:** Windows writes a new boot manager on the boot partition, as it does for
   Secure Boot. My loader must still be there, and Windows must start twice more.
 - **`backup-start/test.sh VM`:** picks "backup start" in the boot menu. My own loader must start Windows alone.
@@ -337,6 +349,9 @@ A run before a release still gives each test its own Windows.
   at random.
 - **`link-list`:** makes 600 links, then compares the volume's hidden list of links with a walk
   through all folders. The setup of a new Windows reads that list.
+- **`below-a-file`:** asks for new names below a plain file, such as `plain.txt\x`: create, rename, link, streams, and
+  in a transaction. It also moves folders into themselves. Each must be refused, most of them with
+  the exact error of NTFS, and the files must stay whole. Run it with `tools/lab/vm.sh run VM tests/below-a-file/job`.
 - **`same-name`:** four programs create the same file at once. Exactly one may
   succeed each time.
 - **`same-hash-names/test.sh VM`:** btrfs keeps the names of a folder that share a hash in one item of the disk index,

@@ -9,6 +9,7 @@ Start with the [README](../README.md) of the project. These pages go further.
 - **[Roadmap](roadmap.md):** what works, what doesn't, what I plan, and what I skip.
 - **[Instead of NTFS' tools](alternatives.md):** what to use when a tool such as `chkdsk` doesn't work on btrfs.
 - **[A drive for Linux and Windows](features/shared-drive.md):** share one btrfs drive that both write.
+- **[Hibernate with that drive](features/shared-drive-sleep.md):** let Linux close it before it hibernates.
 
 ## Work on it
 
@@ -55,7 +56,8 @@ apps/            what a person runs
   wob/             the one command, for development
   installer/       the USB stick, with its screens in screens/
   resize/          grow or shrink the Windows partition
-  recovery/        take a snapshot
+  recovery/        take, list, keep and delete snapshots
+  manager/         WoB Manager, the window for these tools
   logs/            say how the last starts of Windows went
 system/          what runs under Windows
   driver/          btrfs driver, real source code
