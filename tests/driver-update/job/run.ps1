@@ -107,8 +107,10 @@ switch ($step) {
     7 { Update new; Update new '-Undo'; Update new }
     8 {
         Hold (Get-Content "$job\new.txt")[1]
+        $port = New-Object System.IO.Ports.SerialPort COM1, 115200
+        $port.Open()
         Update new
-        Say 'waits for the power cut'
+        $port.WriteLine('CUT')
         Start-Sleep 600
     }
     9 { Save }

@@ -58,11 +58,11 @@ start() {
 next() {
     start "$1" env NEW_JOB=1 "$ROOT/tools/lab/vm.sh" again "$RUN/vm"
 }
-# cut NAME: like next, but the power goes as soon as the job waits for that. The new driver must then be on the disk.
+# cut NAME: like next, but the power goes as soon as the update is done. The new driver must then be on the disk.
 cut() {
     while kill -0 $$ 2>/dev/null; do
-        sleep 1
-        [[ "$("$ROOT/tools/lab/files.sh" "$RUN/vm" job get out/log.txt 2>/dev/null | tr -d '\0')" != *"$1: waits for the power cut"* ]] || break
+        sleep 0.1
+        ! grep -aqs "^CUT" "$RUN/vm/serial.log" || break
     done && python3 -I "$ROOT/tools/lab/qmp.py" "$RUN/vm/qmp.sock" quit &
     # ASLEEP=1, because the job of this start never ends.
     start "$1" env NEW_JOB=1 ASLEEP=1 "$ROOT/tools/lab/vm.sh" again "$RUN/vm"
