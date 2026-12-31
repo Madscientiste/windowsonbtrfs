@@ -5,38 +5,55 @@ use std::{
     os::windows::fs::OpenOptionsExt,
     path::Path,
     thread::sleep,
-    time::Duration,
+    time::{Duration, Instant},
 };
 
-use anyhow::{Context, Result, anyhow, bail};
+use anyhow::{Context, Result, anyhow, bail, ensure};
+
+use windows_sys::Win32::Storage::FileSystem::{
+    FILE_WRITE_DATA, READ_CONTROL, WRITE_DAC, WRITE_OWNER,
+};
 
 use crate::{
     event::{Event, Reporter},
     list::Disk,
+    node::Node,
     remove,
+    rights::{self, Descriptor, ONLY_ADMINISTRATORS},
     rules::{self, Daily, Snapshot},
     task,
     windows::{self, Place},
 };
 
+const A_MINUTE: Duration = Duration::from_secs(60);
+
 /// Two changes at the same time could count the same snapshot twice, so the second one waits. Windows opens the file
 /// again when the first program ends, also when it crashes.
-fn wait_for_turn() -> Result<File> {
+fn wait_for_turn(limit: Duration) -> Result<File> {
     // Only an administrator can write in this folder.
-    let file = Path::new(r"C:\Windows\wob-snapshots.lock");
-    loop {
+    let path = Path::new(r"C:\Windows\wob-snapshots.lock");
+    let start = Instant::now();
+    let file = loop {
         match OpenOptions::new()
-            .write(true)
+            .access_mode(FILE_WRITE_DATA | READ_CONTROL | WRITE_DAC | WRITE_OWNER)
             .create(true)
             .truncate(false)
+            .write(true)
             .share_mode(0)
-            .open(file)
+            .open(path)
         {
             // 32: another program has it open
-            Err(error) if error.raw_os_error() == Some(32) => sleep(Duration::from_millis(500)),
-            other => return other.with_context(|| format!("open {}", file.display())),
+            Err(error) if error.raw_os_error() == Some(32) => ensure!(
+                start.elapsed() < limit,
+                "another change of the snapshots is still busy. Try again when it is done"
+            ),
+            other => break other.with_context(|| format!("open {}", path.display()))?,
         }
-    }
+        sleep(Duration::from_millis(500));
+    };
+    // Another user who may read the file could hold it, and all of us would wait.
+    rights::set(&file, &Descriptor::new(ONLY_ADMINISTRATORS)?).context("protect the lock")?;
+    Ok(file)
 }
 
 pub fn list(reporter: &Reporter) -> Result<()> {
@@ -56,20 +73,22 @@ pub fn take(label: Option<String>, name: Option<String>, reporter: &Reporter) ->
     let label = label.unwrap_or_default();
     let label = rules::check_label(&label).map_err(|e| anyhow!(e))?;
     let name = name.unwrap_or_else(|| format!("{} {label}", windows::now()).trim_end().to_owned());
-    let _turn = wait_for_turn()?;
+    let _turn = wait_for_turn(A_MINUTE)?;
     take_named(name, false, reporter)
 }
 
 fn take_named(name: String, daily: bool, reporter: &Reporter) -> Result<()> {
     let path = Place::find()?.take(&name, daily)?;
-    let id = windows::snapshot_id(&path)?.context("the driver said yes, but took no snapshot")?;
+    let id = Node::open(&path, 0)?
+        .snapshot()
+        .context("the driver said yes, but took no snapshot")?;
     let path = windows::show(&path);
     reporter.say(&Event::Taken { id, name, path });
     Ok(())
 }
 
 pub fn delete(which: &str, reporter: &Reporter) -> Result<()> {
-    let _turn = wait_for_turn()?;
+    let _turn = wait_for_turn(A_MINUTE)?;
     let disk = Disk::read()?;
     let mut matching = disk
         .snapshots
@@ -90,10 +109,9 @@ pub fn delete(which: &str, reporter: &Reporter) -> Result<()> {
 }
 
 fn remove(snapshot: &Snapshot, reporter: &Reporter) -> Result<()> {
-    remove::remove(&snapshot.path, &mut |files| {
+    remove::remove(snapshot, &mut |files| {
         reporter.say(&Event::Progress { files })
-    })
-    .context("the snapshot is only half deleted. Delete it again to finish")?;
+    })?;
     reporter.say(&Event::Deleted {
         name: &snapshot.name,
     });
@@ -101,7 +119,7 @@ fn remove(snapshot: &Snapshot, reporter: &Reporter) -> Result<()> {
 }
 
 pub fn keep(reporter: &Reporter) -> Result<()> {
-    let _turn = wait_for_turn()?;
+    let _turn = wait_for_turn(A_MINUTE)?;
     Place::find()?;
     windows::keep()?;
     reporter.say(&Event::Kept);
@@ -109,15 +127,16 @@ pub fn keep(reporter: &Reporter) -> Result<()> {
 }
 
 pub fn daily(reporter: &Reporter) -> Result<()> {
-    let _turn = wait_for_turn()?;
+    let _turn = wait_for_turn(60 * A_MINUTE)?;
     let disk = Disk::read()?;
     let now = windows::now();
+    let mut keep = task::settings()?.keep as usize;
     match rules::daily(&disk.snapshots, now, windows::free_space()?) {
         Daily::DiskFull => {
             reporter.say(&Event::Skipped {
                 reason: "C: has less than 10 GB free",
             });
-            return Ok(());
+            keep = usize::MAX;
         }
         Daily::Done => reporter.say(&Event::Skipped {
             reason: "there is one of today already",
@@ -128,9 +147,17 @@ pub fn daily(reporter: &Reporter) -> Result<()> {
         }
     }
     let disk = Disk::read()?;
-    for old in rules::too_old(&disk.snapshots, task::settings()?.keep as usize) {
-        remove(old, reporter)?;
+    let mut failed = vec![];
+    for old in rules::too_old(&disk.snapshots, keep) {
+        if let Err(error) = remove(old, reporter) {
+            failed.push(format!("{}: {error:#}", old.name));
+        }
     }
+    ensure!(
+        failed.is_empty(),
+        "not all old snapshots are deleted. {}",
+        failed.join(". ")
+    );
     Ok(())
 }
 

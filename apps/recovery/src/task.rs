@@ -1,17 +1,28 @@
 //! The settings, and the scheduled task that takes the daily snapshots.
 
-use std::{fs, os::windows::process::CommandExt, path::Path, process::Command};
+use std::{
+    fs,
+    os::windows::process::CommandExt,
+    path::{Path, PathBuf},
+    process::Command,
+};
 
 use anyhow::{Context, Result, ensure};
-use windows_sys::Win32::System::Registry::{
-    HKEY_LOCAL_MACHINE, REG_DWORD, RRF_RT_REG_DWORD, RegGetValueW, RegSetKeyValueW,
+use windows_sys::Win32::{
+    Storage::FileSystem::READ_CONTROL,
+    System::Registry::{
+        HKEY_LOCAL_MACHINE, REG_DWORD, RRF_RT_REG_DWORD, RegGetValueW, RegSetKeyValueW,
+    },
 };
 use wob_disk::windows::wide;
 
-use crate::event::Settings;
+use crate::{
+    event::Settings,
+    node::Node,
+    windows::{SETTINGS, registry_text, show},
+};
 
 const TASK: &str = "Windows on btrfs daily snapshot";
-const KEY: &str = r"SOFTWARE\WindowsOnBtrfs";
 const KEEP: &str = "DailySnapshotsToKeep";
 const DEFAULT_KEEP: u32 = 7;
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
@@ -50,7 +61,7 @@ pub fn settings() -> Result<Settings> {
     let error = unsafe {
         RegGetValueW(
             HKEY_LOCAL_MACHINE,
-            wide(KEY).as_ptr(),
+            wide(SETTINGS).as_ptr(),
             wide(KEEP).as_ptr(),
             RRF_RT_REG_DWORD,
             std::ptr::null_mut(),
@@ -72,7 +83,7 @@ pub fn set_keep(keep: u32) -> Result<()> {
     let error = unsafe {
         RegSetKeyValueW(
             HKEY_LOCAL_MACHINE,
-            wide(KEY).as_ptr(),
+            wide(SETTINGS).as_ptr(),
             wide(KEEP).as_ptr(),
             REG_DWORD,
             (&raw const keep).cast(),
@@ -86,6 +97,34 @@ pub fn set_keep(keep: u32) -> Result<()> {
     Ok(())
 }
 
+/// The path of this program. The task runs with all rights, so nobody else may be able to put another program there.
+fn safe_program() -> Result<PathBuf> {
+    let program = std::env::current_exe()?.canonicalize()?;
+    let key = r"SOFTWARE\Microsoft\Windows\CurrentVersion";
+    let safe = registry_text(key, "ProgramFilesDir").context("Windows has no Program Files")?;
+    let small = |path: &Path| PathBuf::from(show(path).to_lowercase());
+    let end = small(&Path::new(&safe).canonicalize()?);
+    ensure!(
+        small(&program).starts_with(&end),
+        "daily snapshots need this program in {safe}. Copy it there first"
+    );
+    for at in program.ancestors() {
+        let open = Node::open(at, READ_CONTROL)
+            .and_then(|node| node.rights())
+            .with_context(|| format!("read who can change {}", show(at)))?
+            .others_can_change();
+        ensure!(
+            !open,
+            "other users can change {}. Make a new folder in {safe} as administrator, and copy this program there. Don't move it: then it keeps its old rights",
+            show(at)
+        );
+        if small(at) == end {
+            break;
+        }
+    }
+    Ok(program)
+}
+
 pub fn set_daily(on: bool) -> Result<()> {
     if !on {
         let gone =
@@ -96,18 +135,8 @@ pub fn set_daily(on: bool) -> Result<()> {
         );
         return Ok(());
     }
-    let program = std::env::current_exe()?;
-    // The task runs with all rights. In another folder, any program could replace this one, and get them too.
-    let safe = std::env::var_os("ProgramFiles").context("Windows has no Program Files folder")?;
-    ensure!(
-        program.starts_with(&safe),
-        "daily snapshots need this program in {}. Move it there first",
-        Path::new(&safe).display()
-    );
-    let xml = XML.replace(
-        "PROGRAM",
-        &program.display().to_string().replace('&', "&amp;"),
-    );
+    let program = safe_program()?;
+    let xml = XML.replace("PROGRAM", &show(&program).replace('&', "&amp;"));
     // Not in a Temp folder: there, another user could change the file before Windows reads it.
     let file = Path::new(r"C:\Windows\wob-daily-snapshot.xml");
     let utf16: Vec<u8> = format!("\u{feff}{xml}")
