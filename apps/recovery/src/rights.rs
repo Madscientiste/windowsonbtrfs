@@ -50,41 +50,11 @@ mod real {
         Foundation::LocalFree,
         Security::{Authorization::*, *},
     };
-    use wob_disk::windows::wide;
+    pub use wob_disk::rights::{Descriptor, ONLY_ADMINISTRATORS_WRITE};
 
     use super::{Allow, Rights};
 
-    /// Everyone may still read an old file of a snapshot, when they could read it in the Windows of that day. New
-    /// folders in it get the same rights. A snapshot keeps the rights that C:\ has.
-    pub const ONLY_ADMINISTRATORS_WRITE: &str =
-        "O:BAD:P(A;OICI;FA;;;BA)(A;OICI;FA;;;SY)(A;OICI;0x1200a9;;;BU)";
-
     pub const ONLY_ADMINISTRATORS: &str = "O:BAD:P(A;;FA;;;BA)(A;;FA;;;SY)";
-
-    /// Rights as Windows wants them.
-    pub struct Descriptor(pub PSECURITY_DESCRIPTOR);
-
-    impl Descriptor {
-        pub fn new(text: &str) -> io::Result<Self> {
-            let mut made = null_mut();
-            let text = wide(text);
-            done(unsafe {
-                ConvertStringSecurityDescriptorToSecurityDescriptorW(
-                    text.as_ptr(),
-                    SDDL_REVISION_1,
-                    &mut made,
-                    null_mut(),
-                )
-            })?;
-            Ok(Self(made))
-        }
-    }
-
-    impl Drop for Descriptor {
-        fn drop(&mut self) {
-            unsafe { LocalFree(self.0) };
-        }
-    }
 
     /// Only for the file or folder itself. The tools of Windows would go through all snapshots in it.
     pub fn set(file: &File, rights: &Descriptor) -> io::Result<()> {

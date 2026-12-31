@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Installs Windows on btrfs from the USB stick, in the free space of a disk that already holds a Linux.
 # Windows must reach the desktop, start from its own entry in the firmware's list, and leave the Linux as it was,
-# also when somebody opens the Linux files in Windows.
+# also when somebody opens the Linux files in Windows. WoB Manager must be there, with the daily snapshots on.
 # Usage: tests/install/test.sh [VM]     (needs apps/installer/build.sh first)
 #   VM: keeps the result as a base VM with this name
 # VENTOY=1 starts our ISO from a Ventoy stick, instead of our own stick.
@@ -185,6 +185,14 @@ grep -q '^fast startup: 0' "$RUN/beside/out/start.txt" || die "FAIL: the install
 grep -qF 'driver object: \FileSystem\CsvFs' "$RUN/beside/out/start.txt" || die "FAIL: the driver has another name, so apps like Windows Terminal don't start"
 grep -q 'writing was refused' "$RUN/beside/out/results.txt" || die "FAIL: Windows and the Linux disk, see $RUN/beside/out"
 grep -q '^linux user 1000: lab' "$RUN/beside/out/start.txt" || die "FAIL: the account is not linked to Linux's first user"
+diff - <(tr -d '\r' <"$RUN/beside/out/manager.txt") <<'READY' || die "FAIL: WoB Manager is not ready to use"
+daily snapshots: True, keeps 7
+start menu: wob-manager.exe
+licence: True
+others can change C:\Snapshots: False
+others can change C:\Snapshots\Daily: False
+others can change C:\Program Files\Windows on btrfs: False
+READY
 if [ -n "${SECURE_BOOT:-}" ]; then
     grep -q '^secure boot: True' "$RUN/beside/out/start.txt" || die "FAIL: Secure Boot is off, see $RUN/beside/out/start.txt"
     ! grep -qi TESTSIGNING "$RUN/beside/out/start.txt" || die "FAIL: Windows runs in test mode"
