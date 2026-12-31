@@ -8,16 +8,19 @@ mod check;
 #[cfg(windows)]
 mod driver;
 mod event;
+mod firmware;
 #[cfg(windows)]
 mod install;
 mod key;
+#[cfg(windows)]
+mod loader;
 mod release;
 #[cfg(windows)]
 mod trust;
 #[cfg(windows)]
 mod web;
 
-use std::{io::Write, process::ExitCode};
+use std::{io::Write, path::PathBuf, process::ExitCode};
 
 use clap::{Parser, Subcommand};
 
@@ -46,6 +49,11 @@ enum Command {
     },
     /// Take a snapshot, and install a version that the last check found
     Install { version: Version },
+    /// Take the Secure Boot key of this PC into Windows, so that it can sign a new boot loader
+    ImportKey {
+        /// With db.key and db.pem in it. Without one, it looks on all disks
+        folder: Option<PathBuf>,
+    },
     /// Show or change whether it asks GitHub once a day
     Settings {
         #[arg(long, value_name = "on|off", value_parser = clap::builder::BoolishValueParser::new())]
@@ -80,12 +88,15 @@ fn say(event: &Event) {
 
 #[cfg(windows)]
 fn run(command: &Command) -> anyhow::Result<Event> {
-    match *command {
-        Command::Check { now } => check::check(now),
-        Command::Install { version } => return install::install(version),
+    match command {
+        Command::Check { now } => check::check(*now),
+        Command::Install { version } => return install::install(*version),
+        Command::ImportKey { folder } => {
+            loader::import_key(folder.as_deref()).and_then(|()| check::state())
+        }
         Command::Settings { check } => {
             if let Some(on) = check {
-                check::turn(on)?;
+                check::turn(*on)?;
             }
             check::state()
         }

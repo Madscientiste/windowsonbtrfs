@@ -171,7 +171,7 @@ WoB Manager looks for a new version once a day, when you open it. It never insta
 2. Choose **Install**. It takes the snapshot "Before the update" first, and goes on only when that worked.
 3. Restart the PC. The page then says which driver runs.
 
-An update changes the driver and the programs. The boot loader stays as it is.
+An update changes the boot loader, the driver and the programs. The boot loader from before stays as a spare.
 
 **If Windows doesn't start after that:** [go back](#go-back-to-a-snapshot) to "Before the update".
 

@@ -75,11 +75,14 @@ fn an_old_note_on_a_new_page_does_not_count() {
 fn a_release_has_each_of_our_files_once() {
     let parse = |note: &str| Release::parse(note.as_bytes(), version("0.2.0"));
     assert!(parse(GOOD_NOTE).is_ok());
+    assert_eq!(parse(GOOD_NOTE).unwrap().loader_sums(), "");
     let more = GOOD_NOTE.replace(
         "\"files\":[",
-        r#""later":1,"files":[{"name":"loader.efi","size":9,"sha256":"00"},"#,
+        r#""later":1,"files":[{"name":"later.exe","size":7,"sha256":"00"},{"name":"loader.efi","size":9,"sha256":"22"},{"name":"btrfs.efi","size":8,"sha256":"11"},"#,
     );
-    assert_eq!(parse(&more).unwrap().size, 15);
+    let more = parse(&more).unwrap();
+    assert_eq!(more.size, 32);
+    assert_eq!(more.loader_sums(), "11  btrfs.efi\n22  loader.efi\n");
     for (from, to) in [
         ("on btrfs", "on ext4"),
         ("btrfs.sys", "BTRFS.SYS"),

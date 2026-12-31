@@ -284,6 +284,8 @@ A run before a release still gives each test its own Windows.
   the boot loader that people have now, because an update leaves the boot loader as it is.
 - **`update/test.sh VM`:** looks for new versions on a small server in the VM. Only one with a right signature counts.
 - **`update-install/test.sh VM`:** installs one, refuses wrong ones, and goes back from a driver that can't start.
+- **`loader-update/test.sh VM`:** needs a VM with Secure Boot. It takes the PC's key from a Linux disk, signs a new boot
+  loader in Windows, and starts with it. Without the key, nothing may change.
 - **`update-cut/test.sh VM`:** cuts the power at many moments of an update. Windows must start after each one.
 - **`snapshot-attack/test.sh VM`:** a normal user plants links and own subvolumes in the folder of the snapshots. The
   snapshot program, which has all rights, must change nothing outside a snapshot.

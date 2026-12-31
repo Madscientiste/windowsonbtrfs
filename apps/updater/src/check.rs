@@ -27,6 +27,7 @@ use crate::{
     driver,
     event::Updates,
     key::{KEY, VERSION},
+    loader,
     release::{self, NOTE, PROGRAMS, Release, SIGNATURE, Version},
     web,
 };
@@ -157,6 +158,7 @@ pub fn state() -> Result<Updates> {
             _ => vec![],
         },
         driver: driver.and_then(|file| Some(file.file_name()?.to_str()?.to_owned())),
+        needs_key: loader::needs_key().unwrap_or(false),
         restart: waits_for_restart()? || driver::waits(),
     })
 }
