@@ -30,6 +30,7 @@
 #include "smbios.h"
 #include "fault.h"
 #include "bootlog.h"
+#include "once.h"
 #include "sleepnote.h"
 #include "spare.h"
 #include "peload.h"
@@ -5268,34 +5269,13 @@ static void remove_boot_note() {
 }
 
 static EFI_STATUS leave_boot_note(const char* arc_name, uint64_t subvol) {
-    static const char prefix[] = "btrfs(";
     struct {
         uint8_t uuid[16];
         uint64_t subvol;
     } note = {};
 
-    if (strnicmp(arc_name, prefix, sizeof(prefix) - 1))
+    if (!read_disk_id(arc_name, note.uuid))
         return EFI_UNSUPPORTED;
-
-    const char* s = arc_name + sizeof(prefix) - 1;
-
-    for (unsigned int digits = 0; digits < 32; s++) {
-        uint8_t v;
-
-        if (*s >= '0' && *s <= '9')
-            v = *s - '0';
-        else if (*s >= 'a' && *s <= 'f')
-            v = *s - 'a' + 10;
-        else if (*s >= 'A' && *s <= 'F')
-            v = *s - 'A' + 10;
-        else if (*s == '-')
-            continue;
-        else
-            return EFI_INVALID_PARAMETER;
-
-        note.uuid[digits / 2] = (uint8_t)(note.uuid[digits / 2] << 4 | v);
-        digits++;
-    }
 
     note.subvol = subvol;
 
@@ -6144,6 +6124,8 @@ EFI_STATUS EFIAPI efi_main(EFI_HANDLE ImageHandle, EFI_SYSTEM_TABLE* SystemTable
     if (EFI_ERROR(Status))
         return Status;
 
+    once_take();
+    once_leave_mark();
     bootlog_open();
     bootlog_step("preparing the screen");
     have_csm = check_for_csm(systable->BootServices);

@@ -1,0 +1,2 @@
+summary = "The boot loader starts a chosen snapshot once, and ignores a choice that it can't trust or remove"
+layer = "quick"

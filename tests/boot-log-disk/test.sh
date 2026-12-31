@@ -5,6 +5,7 @@
 #   cut_later: the power goes after each write of a start. fsck.fat must find no error, and no older start may be lost.
 #   failed, good: after a start that failed, the menu says so and offers the older loader. After a good one, it does not.
 #   remembered: neither a start that ended in the menu nor a good one of another loader makes it forget the failure.
+#   snapshot: a snapshot that failed does not make the menu offer the older loader.
 #   secure: with Secure Boot on, the older loader only starts with a good signature.
 # Usage: tests/boot-log-disk/test.sh VM [PART]...      (it only takes the boot loader of VM)
 # STARTS=70 makes "many" start 70 times (default 4).
