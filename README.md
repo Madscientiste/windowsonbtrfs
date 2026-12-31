@@ -23,10 +23,10 @@ Windows can't start from btrfs by itself, so the project comes with its own inst
 
 Other screenshots, from my laptop:
 
-| Everyday use | Windows Update |
-| :---: | :---: |
-| <img src="docs/images/laptop-desktop.png" width="400" alt="The Windows desktop. The properties of drive C: say that its file system is Btrfs, while Intel's Wi-Fi driver installs"> | <img src="docs/images/laptop-updates.png" width="400" alt="The update history says that the update of December 2026 was installed, and lists 50 driver updates"> |
-| `C:` is btrfs, and Intel's Wi-Fi driver installs on it | The update of December 2026 and 50 driver updates |
+| Drive `C:` on btrfs | Windows Update | Windows Security |
+| :---: | :---: | :---: |
+| <img src="docs/images/laptop-desktop.png" width="400" alt="The properties of drive C: say that its file system is Btrfs, while Intel's Wi-Fi driver installs"> | <img src="docs/images/laptop-updates.png" width="400" alt="The update history says that the update of December 2026 was installed, and lists 50 driver updates"> | <img src="docs/images/laptop-security.png" width="400" alt="The page Device security, with a green check for core isolation and for the security processor"> |
+| Windows names the file system, while Intel's Wi-Fi driver installs | The update of December 2026 and 50 driver updates | Core isolation and the security chip (TPM) have a green check |
 
 ## Why I made this
 
