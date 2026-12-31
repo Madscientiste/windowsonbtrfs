@@ -150,7 +150,8 @@ make each shutdown a hibernation, and Linux could then change the disk under the
   Windows. For that, the driver leaves the checksum of the first superblock in a firmware variable, right before
   hibernation. Any change to the disk changes that checksum, also one that is only in Linux's log. When Quibble can't
   tell, Windows starts fresh too. After a wake, the driver compares it once more.
-- **An older driver** leaves no checksum. Quibble then wakes Windows without this check, and only the driver compares.
+- **No checksum:** an older driver leaves none, and Windows may have hibernated before this Quibble was installed. Quibble
+  then wakes Windows without this check, and only the driver compares.
 
 ## The boot menu and snapshots
 

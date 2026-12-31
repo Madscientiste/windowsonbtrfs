@@ -5569,7 +5569,7 @@ static EFI_STATUS handle_saved_session(EFI_BOOT_SERVICES* bs, EFI_HANDLE image_h
         if (Status == EFI_NOT_FOUND || Status == EFI_END_OF_FILE)
             begin_sleep_note(fs_handle);
         else
-            remove_sleep_note(fs_handle);
+            doubt_sleep_note(fs_handle);
         return EFI_SUCCESS;
     }
 
