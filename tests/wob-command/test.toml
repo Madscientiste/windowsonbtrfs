@@ -1,0 +1,3 @@
+summary = "tools/wob runs with Rust or with Docker, and builds each version of its code once. Needs no Windows"
+layer = "quick"
+args = []

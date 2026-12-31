@@ -113,7 +113,7 @@ machine. These VMs use Windows' test mode, which also loads the driver later tha
 1. `system/driver/build.sh` builds the driver in a container. `system/bootloader/build.sh` builds the boot loader, which
    the next step needs too.
 2. `tools/lab/update-driver.sh win11-btrfs` makes the base VM `win11-btrfs-patched` with both.
-   `cargo wob prove` and `--mine` do this once, then use `tools/lab/swap-driver.sh`: a small Linux writes the next driver
+   `tools/wob prove` and `--mine` do this once, then use `tools/lab/swap-driver.sh`: a small Linux writes the next driver
    into the same file, without starting Windows. The tests `install` and `install-laptop` keep the installer's own way.
 3. `tools/lab/btrfs-progs/build.sh` builds a `btrfs check` without a false error on snapshots.
    `tools/lab/check-disk.sh` uses it.
