@@ -1,0 +1,2 @@
+summary = "A path below a plain file gives the same error as on NTFS, and never crashes Windows"
+layer = "features"
