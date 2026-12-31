@@ -67,6 +67,7 @@ add_executable(btrfs src/btrfs/btrfs.c
     src/btrfs/check.c
     src/btrfs/crc32c.c
     src/btrfs/misc.c
+    src/btrfs/owner.c
     libs/zlib/adler32.c
     libs/zlib/deflate.c
     libs/zlib/inffast.c

@@ -12,15 +12,15 @@ crates/disk/src/backup.rs	rustfmt=11
 crates/disk/src/gpt.rs	rustfmt=1
 crates/disk/src/windows.rs	rustfmt=1
 system/bootloader/build.sh	shellcheck=1 shfmt=1
-system/bootloader/src/btrfs/btrfs.c	copied-lines=100 lines=3210
+system/bootloader/src/btrfs/btrfs.c	copied-lines=100 lines=3264
 system/bootloader/src/btrfs/crc32c.c	copied-lines=36
 system/bootloader/src/btrfs/misc.c	copied-lines=466 lines=571
-system/bootloader/src/btrfs/quibbleproto.h	copied-lines=93
-system/bootloader/src/menu/menu.cpp	copied-lines=26 lines=1271
+system/bootloader/src/btrfs/quibbleproto.h	copied-lines=100
+system/bootloader/src/menu/menu.cpp	copied-lines=26 lines=1288
 system/bootloader/src/menu/picker.cpp	lines=632
 system/bootloader/src/menu/print.cpp	lines=840
 system/bootloader/src/misc.cpp	copied-lines=541 lines=976
-system/bootloader/src/quibbleproto.h	copied-lines=93
+system/bootloader/src/quibbleproto.h	copied-lines=100
 system/bootloader/src/signatures/keys/check-driver-cert.sh	shellcheck=1 shfmt=1
 system/bootloader/src/signatures/sigcheck.cpp	lines=613
 system/bootloader/src/start/apiset.cpp	copied-lines=165
