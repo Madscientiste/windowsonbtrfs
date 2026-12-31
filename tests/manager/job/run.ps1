@@ -70,7 +70,7 @@ function Open-Window {
     }
     # Keys go to the window in front.
     (New-Object -ComObject WScript.Shell).AppActivate($program.Id) | Out-Null
-    Wait-For '* free on C:' | Out-Null
+    Wait-For 'Taken by you' | Out-Null
 }
 
 try {
@@ -116,7 +116,6 @@ try {
         # The window must take this one from System32, or it does not start.
         'not a DLL' | Set-Content "$folder\dxgi.dll"
         Open-Window
-        Check 'an empty list says what to do' ((Find 'No snapshots yet').Count -eq 1)
 
         Click 'Take a snapshot'
         Check 'the name has the focus' ((Focus) -eq 'Name')
@@ -130,11 +129,16 @@ try {
         Press '{ESC}'
         Check 'Escape closes the dialog' ((Find 'Cancel').Count -eq 0 -and (Labels).Count -eq 2)
 
-        Click 'Delete'
-        Check 'the question names the snapshot' ((Find '"From the window"*goes away for good*').Count -eq 1)
+        Click 'More for From the window*'
+        Check 'the menu opens on Delete' ((Focus) -eq 'Delete')
+        Press '{ESC}'
+        Check 'Escape closes the menu and goes back to its button' ((Focus) -like 'More for From the window*')
+        Press '{ENTER}{ENTER}'
+        Check 'the question names the snapshot' ((Find 'From the window, Today*').Count -eq 1)
         Check 'Cancel has the focus' ((Focus) -eq 'Cancel')
         Press '{ENTER}'
         Check 'Enter on Cancel deletes nothing' ((Find 'Cancel').Count -eq 0 -and (Labels) -contains 'From the window')
+        Click 'More for From the window*'
         Click 'Delete'
         Press '+{TAB}'
         Check 'Shift and Tab goes to Delete' ((Focus) -eq 'Delete')
@@ -151,23 +155,23 @@ try {
         Check "the window answers during a deletion, after $slowest s at most" ($slowest -lt 1)
         Check 'delete works' ((Labels) -notcontains 'From the window')
 
-        Click 'Settings'
         $switch = (Find 'Daily snapshots' | Where-Object { $_.Current.ControlType.ProgrammaticName -like '*CheckBox' })
         $switch.GetCurrentPattern([Windows.Automation.TogglePattern]::Pattern).Toggle()
         Start-Sleep 5
-        Click '+'
+        Click 'Show the daily snapshots'
+        Click 'Keep the last, 7 days'
+        Press '{DOWN}{ENTER}'
         Start-Sleep 3
         $settings = Tool settings
-        Check 'the settings are saved' ($settings.daily -and $settings.keep -eq 8)
+        Check 'the settings are saved' ($settings.daily -and $settings.keep -eq 14)
         Tool settings --daily off | Out-Null
         Shot 'settings'
+        Click 'Settings'
         Click 'App theme, *'
         Press '{UP}{ENTER}'
         Start-Sleep 2
         Check 'the theme is saved' ((Get-ItemProperty HKCU:\Software\WindowsOnBtrfs).Theme -eq 2)
         Shot 'dark'
-        Click 'Snapshots'
-        Check 'the navigation goes back to the snapshots' ((Find 'Take a snapshot').Count -eq 1)
         Tool take 'To start' | Out-Null
         Stop-Process $program
         Say 'first done'

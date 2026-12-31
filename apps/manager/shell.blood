@@ -10,13 +10,13 @@ enum Page { Snapshots, Settings }
 
 /// What a menu is about.
 @derive(Copy, Eq)
-enum MenuOf { None, Theme }
+enum MenuOf { None, Snapshot(u64), Keep, Theme }
 
 @derive(Eq)
 enum Msg {
     Open(Page), CloseNote, Start, Listen, Follow, Theme(Theme)
     OpenMenu(MenuOf, ui.Id), MoveInMenu(bool), CloseMenu
-    Snapshots(SnapshotsMsg), Settings(SettingsMsg)
+    Snapshots(SnapshotsMsg)
 }
 
 struct App {
@@ -36,8 +36,8 @@ struct App {
     /// Which line of the menu has the focus.
     line: u64 = 0
     theme: Theme = .Windows
+    now: Clock = Clock {}
     snapshots: SnapshotsPage = SnapshotsPage {}
-    settings: SettingsPage = SettingsPage {}
 }
 
 /// A program that a page wants to run, and how to tell the user.
@@ -67,9 +67,10 @@ fn on(mut a: App, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> needs 
     cmds
 }
 
-/// The colours can change while the window is open.
+/// The colours and the day can change while the window is open.
 fn App.follow(mut a: App) needs { Win } {
     a.look = Look.of_windows(a.theme)
+    if !a.demo { Win.clock(mut a.now) }
 }
 
 /// Does what does not need Windows. Gives back true when the program in `work` has to start.
@@ -99,8 +100,13 @@ fn App.act(mut a: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) -> bool {
             .None
         }
         .CloseMenu => { a.close_menu(mut cmds); .None }
-        .Snapshots(m) => a.snapshots.act(move m, a.idle(), mut cmds)
-        .Settings(m) => a.settings.act(move m, a.idle())
+        .Snapshots(m) => {
+            let from_menu = a.menu != .None
+            a.menu = .None
+            let work = a.snapshots.act(move m, a.idle(), mut cmds)
+            if from_menu && a.snapshots.dialog == .None { cmds.focus(a.opener) }
+            move work
+        }
     }
     if work is .None { return false }
     a.note = .None
@@ -120,6 +126,8 @@ fn App.menu_items(a: App) -> Vec<MenuItem> {
     let items: Vec<MenuItem> = []
     match a.menu {
         .None => {}
+        .Snapshot(id) => items.push(MenuItem { icon: "trash", label: "Delete", chosen: false, msg: .Snapshots(.AskDelete(id)) })
+        .Keep => for n in a.snapshots.choices() { items.push(MenuItem { icon: "", label: days(n), chosen: n == a.snapshots.keep, msg: .Snapshots(.Days(n)) }) }
         .Theme => {
             let all: [Theme; 3] = [.Windows, .Light, .Dark]
             for t in all { items.push(MenuItem { icon: "", label: t.name(), chosen: t == a.theme, msg: .Theme(t) }) }
@@ -170,7 +178,6 @@ fn App.hear(mut a: App, line: [u8]) fails { std.json.Bad } {
     let said = std.json.Cursor.new(line)
     let event = said.str_or("event", "")?
     if event == "error" { a.job.error = said.str_or("message", "")? }
-    a.settings.hear(event, line)?
     match a.snapshots.hear(event, line)? {
         .Nothing => {}
         .Doing(text) => a.progress = text.clone()
@@ -194,7 +201,7 @@ fn draw(a: App, mut v: ui.View<Msg>) {
                 v.col("page", ui.Box { h: .Fill }) { mut v => draw_page(a, mut v) }
             }
         }
-        a.snapshots.draw_dialog(look, mut v)
+        a.snapshots.draw_dialog(a, mut v)
         if a.menu != .None { draw_menu(mut v, look, a.menu_items(), a.anchor) }
     }
 }
@@ -216,7 +223,7 @@ priv fn draw_page(a: App, mut v: ui.View<Msg>) {
             v.col("column", ui.Box { max_w: PAGE, gap: 2.0 }) { mut v =>
                 match a.page {
                     .Snapshots => a.snapshots.draw(a, mut v)
-                    .Settings => a.settings.draw(a, mut v)
+                    .Settings => draw_settings(a, mut v)
                 }
             }
         }

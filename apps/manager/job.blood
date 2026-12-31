@@ -29,6 +29,9 @@ struct Startup {
 @repr(C) @derive(Copy)
 struct Started { process: u64 = 0, thread: u64 = 0, process_id: u32 = 0, thread_id: u32 = 0 }
 
+@repr(C) @derive(Copy, Eq)
+struct Clock { year: u16 = 0, month: u16 = 0, week_day: u16 = 0, day: u16 = 0, hour: u16 = 0, minute: u16 = 0, second: u16 = 0, ms: u16 = 0 }
+
 extern service Win {
     fn appearance(@ptr mut words: [u32], count: u32) -> u32 = "blood_win_system_appearance"
     fn open_file(@ptr name: [u16], access: u32, share: u32, security: u64, how: u32, flags: u32, template: u64) -> u64 = "CreateFileW"
@@ -44,6 +47,7 @@ extern service Win {
     fn system_colour(part: i32) -> u32 = "GetSysColor"
     fn read_setting(root: u64, @ptr key: [u16], @ptr name: [u16], kinds: u32, kind: u64, mut value: u32, mut size: u32) -> i32 = "RegGetValueW"
     fn save_setting(root: u64, @ptr key: [u16], @ptr name: [u16], kind: u32, mut value: u32, size: u32) -> i32 = "RegSetKeyValueW"
+    fn clock(mut now: Clock) = "GetLocalTime"
 }
 
 /// Windows text: UTF-16, ended by a zero.

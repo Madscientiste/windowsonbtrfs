@@ -8,8 +8,9 @@ and shows the JSON lines that they print.
   btrfs already. [Its page](../setup/README.md) says how.
 - **`build.sh OUTDIR`** runs the tests of the window, and builds only that.
 - **`icon.ico`** comes from `icon.svg`: make a picture of each size with `rsvg-convert`, then join them with ImageMagick.
-- **`wob-manager.exe --demo`** shows made-up data and changes nothing. Add `empty`, `copy`, `settings`, `take`, `delete`,
-  `deleting` or `error` to open that page, and then `light` or `dark`.
+- **`wob-manager.exe --demo SCENE light`** shows made-up data and changes nothing. `SCENE` is `list`, `open`,
+  `others`, `settings`, `take`, `back`, `delete`, `keep`, `deleting`, `error`, `empty` or `copy`. The last word is `light` or
+  `dark`.
 - **The names** are in one place each: the one that people see is in `shell.blood`, and the one of the file in `build.sh`.
 
 ## The design
@@ -19,7 +20,7 @@ the model.
 
 - **`look.blood`:** the colours and the sizes of text. They follow Windows' theme, accent colour and contrast themes, also
   when these change while the window is open.
-- **`controls.blood`:** the buttons, switches, menus, messages and dialogs.
+- **`controls.blood`:** the cards, buttons, menus and dialogs. A page draws nothing by itself.
 - **The background:** Windows draws Mica behind the window, where the window itself is clear. Without a graphics card, or
   with transparency off, Windows draws one colour.
 - **No message after a success:** the page shows the change. A screen reader still says it. An error stays in a bar until
@@ -27,12 +28,12 @@ the model.
 
 ## Add a page
 
-A page is one file, such as `settings_page.blood`, with these parts:
+A page is one file, such as `snapshots_page.blood`, with these parts:
 
 - **a struct:** what the page knows.
 - **`act`:** takes a click. It gives back the program that has to run now, as a `Work`, or nothing.
 - **`hear`:** takes a line of a program. Every page hears every line.
 - **`draw`:** draws the page, below its title.
 
-Then add it in `shell.blood`: to `Page`, `Msg` and `App`, and with one line each in `act`, `hear`, `draw` and `navigation`.
-Only one program runs at a time. All pages show it, and their other buttons are off until it ends.
+Then add it in `shell.blood`: to `Page`, `Msg` and `App`, and with one line each in `act`, `hear`, `draw_page` and
+`navigation`. Only one program runs at a time. All pages show it, and their other buttons are off until it ends.
