@@ -103,3 +103,5 @@ as hibernation.
   restart down.
 - **A window manager with its own rules:** the script knows the desktop by its place in systemd (`session.slice`), its
   Wayland or X11 socket, and `xinit`. A panel or a tool started by hand counts as a normal program.
+
+`tests/shared-drive-sleep` shows each case with Arch's kernel 7.3.11 and a real systemd, in a virtual machine.
