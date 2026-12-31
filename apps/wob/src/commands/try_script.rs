@@ -87,7 +87,7 @@ pub fn run(project: &Project, ui: &dyn Ui, args: &TryArgs) -> Result<bool> {
             (false, None) => break false,
             (true, None) => bail!("Windows stopped before the script ended"),
         }
-        vm.task = format!("try, start {start}");
+        vm.task = format!("try start {start}");
         vm.args = vec!["again".into(), run.to_string_lossy().into_owned()];
     };
 
