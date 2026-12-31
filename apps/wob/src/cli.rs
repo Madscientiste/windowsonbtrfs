@@ -55,15 +55,22 @@ pub enum Part {
     Installer,
 }
 
-#[derive(Args)]
+#[derive(Args, Clone)]
 pub struct TestArgs {
     /// Names of the tests
     pub names: Vec<String>,
     /// Run all the tests of a layer, or of more, such as quick,features. The quickest layer goes first
     #[arg(long, value_delimiter = ',', conflicts_with_all = ["names", "extra"])]
     pub layer: Vec<Layer>,
+    /// Run the tests that your changes since origin/dev can break, on your own driver as --mine does. With
+    /// --layer, only those of that layer
+    #[arg(long, conflicts_with_all = ["names", "extra"])]
+    pub changed: bool,
+    /// Only show what --changed would run, and why
+    #[arg(long, requires = "changed")]
+    pub dry_run: bool,
     /// Go on with the next layer after a failure
-    #[arg(long, requires = "layer")]
+    #[arg(long, conflicts_with = "names")]
     pub keep_going: bool,
     /// VM to run it in
     #[arg(long, default_value = DEFAULT_VM)]
