@@ -115,8 +115,9 @@ Two branches never go away:
 - **`dev`** gets each pull request.
 - **`main`** is the last release. It is what a visitor sees first.
 
-A release moves `main` to the same commit as `dev`, and puts a version tag on it, such as `v0.2.0`. The tags are the only
-place that holds a version. Only the maintainer makes a release, with one command:
+A release moves `main` to the same commit as `dev`, and puts a version tag on it, such as `v0.2.0`. Only this
+tag holds the version of the project. The numbers in the `Cargo.toml` files are not used for it. Only the maintainer makes a
+release, with one command:
 
 ```sh
 tools/release.sh            # shows the last release, and what is new on dev

@@ -15,6 +15,7 @@ export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.com GIT_COMMITTER_NAME=t GIT
 mkdir "$TMP/bin"
 cat >"$TMP/bin/gh" <<'SH'
 #!/usr/bin/env bash
+[ "$1" != auth ] || exit 0
 [ ! -e "$TMP/gh-broken" ] || exit 1
 { echo "$@"; cat; } >"$TMP/page"
 SH
@@ -30,10 +31,11 @@ git add tools
 git commit -q -m "feat: start"
 git remote add origin "$TMP/github"
 git push -q origin main main:dev
-git switch -q -c dev
+# New work comes from another computer, so the command must fetch it.
+git clone -q -b dev "$TMP/github" "$TMP/other"
 commit() {
-    git commit -q --allow-empty -m "$1"
-    git push -q origin dev
+    git -C "$TMP/other" commit -q --allow-empty -m "$1"
+    git -C "$TMP/other" push -q origin dev
 }
 release() { # release ANSWER ARGS...
     local answer="$1"
@@ -64,6 +66,10 @@ release y patch || fail "the second release"
 says '- fix(driver): two' page
 says 'may lose files' page
 ! grep -qE 'docs: three|: one' "$TMP/page" || fail "the page lists an old change, or a page"
+
+commit "feat: more"
+release y minor || fail "a minor release after a patch"
+[ "$(at v0.2.0)" = "$(at dev)" ] || fail "no v0.2.0"
 
 commit "feat: four"
 touch "$TMP/gh-broken"

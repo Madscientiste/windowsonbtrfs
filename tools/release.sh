@@ -3,7 +3,7 @@
 # Usage: tools/release.sh                       shows the last release and what is new since then
 #        tools/release.sh patch|minor|major     makes the next release, after you say yes
 #        tools/release.sh page vX.Y.Z           makes the page of a tag again, when that step failed
-# The tags are the only place that holds a version. It needs gh, signed in as the maintainer.
+# Only the tag holds the version of the project. It needs gh, signed in as the maintainer.
 set -euo pipefail
 usage="usage: tools/release.sh [patch|minor|major], or tools/release.sh page vX.Y.Z"
 die() {
@@ -18,7 +18,7 @@ make_page() {
     local flags=()
     [[ "$1" != v0.* ]] || flags=(--prerelease)
     git for-each-ref --format='%(contents)' "refs/tags/$1" |
-        gh release create "$1" --verify-tag --title "$1" --notes-file - "${flags[@]}" ||
+        gh release create "$1" --repo "$(git remote get-url origin)" --verify-tag --title "$1" --notes-file - "${flags[@]}" ||
         die "$1 is on GitHub, but its page is missing. Try again with: tools/release.sh page $1"
 }
 
@@ -26,7 +26,7 @@ case "$#:${1:-}" in
 0: | 1:patch | 1:minor | 1:major | 2:page) ;;
 *) die "$usage" ;;
 esac
-git fetch -q --tags origin main dev
+git fetch -q --tags origin +refs/heads/main:refs/remotes/origin/main +refs/heads/dev:refs/remotes/origin/dev
 if [ "${1:-}" = page ]; then
     make_page "$2"
     exit
@@ -44,7 +44,8 @@ if [ -n "$last" ]; then
     changes="$(git log --no-merges --format='- %s' "$last..$dev" | grep -E '^- (feat|fix)(\([^)]*\))?!?: ' || true)"
     notes="${changes:-No new feature and no fix. Only pages, tests or tools changed.}"
 else
-    notes="The first release. The roadmap says what works, and which bugs are known."
+    roadmap=https://github.com/Madscientiste/windowsonbtrfs/blob/main/docs/roadmap.md
+    notes="The first release. The [roadmap]($roadmap) says what works, and which bugs are known."
 fi
 notes+=$'\n\n'"This is experimental, and it may lose files. Make a backup on another disk first."
 
@@ -58,6 +59,7 @@ patch) tag="v${major:-0}.${minor:-0}.$((${patch:-0} + 1))" ;;
 minor) tag="v${major:-0}.$((${minor:-0} + 1)).0" ;;
 major) tag="v$((${major:-0} + 1)).0.0" ;;
 esac
+gh auth status >/dev/null 2>&1 || die "gh is not signed in. Run: gh auth login"
 answer=
 read -r -p "Move main to dev and release it as $tag, for everyone? [y/N] " answer || true
 [[ "$answer" = [yY] ]] || {
@@ -65,9 +67,14 @@ read -r -p "Move main to dev and release it as $tag, for everyone? [y/N] " answe
 }
 
 git tag -a --cleanup=whitespace -m "$notes" "$tag" "$dev"
+# A stopped run must not leave a tag that blocks the next one.
+trap 'git tag -d "$tag" >/dev/null 2>&1' EXIT
 # Both or none. Without force, main can only move forward.
 git push -q --atomic origin "$dev:refs/heads/main" "refs/tags/$tag" || {
-    git tag -d "$tag" >/dev/null
-    die "GitHub refused it. Nothing changed"
+    # The connection can also drop after GitHub took it.
+    there="$(git ls-remote origin "refs/tags/$tag")" ||
+        die "GitHub doesn't answer. Look there if $tag exists before you try again"
+    [ -n "$there" ] || die "GitHub refused it. Nothing changed"
 }
+trap - EXIT
 make_page "$tag"
