@@ -1,3 +1,5 @@
+use std::io::Write;
+
 use serde::Serialize;
 
 use crate::rules::{Kind, Snapshot};
@@ -49,10 +51,9 @@ fn describe(s: &Snapshot) -> String {
 impl Reporter {
     pub fn say(&self, event: &Event) {
         if self.json {
-            println!(
-                "{}",
-                serde_json::to_string(event).expect("events are plain data")
-            );
+            let line = serde_json::to_string(event).expect("events are plain data");
+            // Nobody may be reading any more, and that must not stop a deletion halfway.
+            let _ = writeln!(std::io::stdout(), "{line}");
             return;
         }
         match event {
