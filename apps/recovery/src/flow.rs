@@ -90,15 +90,12 @@ pub fn delete(which: &str, reporter: &Reporter) -> Result<()> {
 }
 
 fn remove(snapshot: &Snapshot, reporter: &Reporter) -> Result<()> {
-    let before = windows::free_space()?;
     remove::remove(&snapshot.path, &mut |files| {
         reporter.say(&Event::Progress { files })
     })
     .context("the snapshot is only half deleted. Delete it again to finish")?;
-    let freed = windows::free_space()?.saturating_sub(before);
     reporter.say(&Event::Deleted {
         name: &snapshot.name,
-        freed,
     });
     Ok(())
 }
