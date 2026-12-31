@@ -144,7 +144,8 @@ Start it, and run `--keep` there. No test covers this step yet.
 Good to know:
 
 - **Your files go back too.** A document made after the snapshot is only in the Windows you replaced.
-- **Copies stay on the disk.** Nothing deletes them, and they grow as you use them.
+- **Copies stay on the disk,** and they grow as you use them. `C:\snapshot.exe list` shows the number of each one, and
+  `C:\snapshot.exe delete 258` deletes number 258. This takes some minutes.
 - **The tool must be in the snapshot.** Copy `snapshot.exe` to `C:\` before you take the first one.
 
 ## Update

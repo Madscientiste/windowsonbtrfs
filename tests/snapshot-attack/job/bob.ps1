@@ -17,5 +17,19 @@ function Fake($Folder, $Name, [switch]$Link) {
 
 switch ($Step) {
     'link' { Fake $At 'Planted' -Link }
+    'mark' { 'x' | Set-Content "$(New-Item -ItemType Directory "$At\deleted-by-wob-snapshot\deeper")\file.txt" }
+    'many' {
+        New-Item -ItemType Directory "$At\a-many", "$At\z-last" | Out-Null
+        foreach ($n in 1..20000) { [IO.File]::WriteAllText("$At\a-many\$n.txt", 'x') }
+    }
+    # The deletion has read this folder when the first file is gone. Then z-last becomes a link to files of others.
+    'swap' {
+        while ([IO.File]::Exists("$At\a-many\1.txt")) { Start-Sleep -Milliseconds 5 }
+        [IO.Directory]::Delete("$At\z-last")
+        New-Item -ItemType Junction "$At\z-last" -Target C:\victim | Out-Null
+        $left = @([IO.Directory]::GetFiles("$At\a-many")).Count
+        if (!$left) { throw 'too late: the deletion was done already' }
+        "$left files were left"
+    }
 }
 "$Step done"

@@ -14,8 +14,15 @@ pub enum Event<'a> {
         free: u64,
         snapshots: &'a [Snapshot],
     },
+    /// The files that are deleted so far.
+    Progress {
+        files: u64,
+    },
     Taken {
         path: String,
+    },
+    Deleted {
+        name: &'a str,
     },
     Kept,
     Error {
@@ -33,6 +40,7 @@ fn describe(s: &Snapshot) -> String {
         Kind::Copy => "copy that was started",
         Kind::Daily => "daily",
         Kind::ByHand => "by hand",
+        Kind::HalfDeleted => "half deleted",
     };
     let time = s.taken.map_or_else(|| "-".repeat(16), |t| t.to_string());
     let running = if s.running { "  (runs now)" } else { "" };
@@ -76,7 +84,9 @@ fn in_words(event: &Event) -> String {
             ));
             lines.join("\n")
         }
+        Event::Progress { files } => format!("  {files} files deleted"),
         Event::Taken { path } => path.clone(),
+        Event::Deleted { name } => format!("deleted {name}"),
         Event::Kept => "kept".into(),
         Event::Error { message } => format!("error: {message}"),
     }

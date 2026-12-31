@@ -5,12 +5,14 @@ fn stamp(text: &str) -> Stamp {
 }
 
 fn found(id: u64, path: &str, read_only: bool) -> Found {
-    let path = std::path::Path::new(path);
+    let path = PathBuf::from(path);
     Found {
         id,
         name: path.file_name().unwrap().to_string_lossy().into_owned(),
         in_daily: path.starts_with("top/Snapshots/Daily"),
+        path,
         read_only,
+        half_deleted: false,
     }
 }
 
@@ -65,6 +67,60 @@ fn a_label_that_says_daily_is_still_by_hand() {
         kind("top/Snapshots/2026-12-30 18.05 Copy of x", false),
         Kind::Copy
     );
+}
+
+#[test]
+fn the_first_windows_always_stays() {
+    // Its folder is not the reason here: nothing is inside it.
+    let mut all = [
+        found(TOP, "top", false),
+        found(301, "elsewhere/Copy of a", false),
+    ]
+    .map(|f| Snapshot::new(f, 301));
+    lock(&mut all, true);
+    assert!(all[0].locked.is_some());
+}
+
+/// The ids that can be deleted, while `running` runs.
+fn free(running: u64, runs_normal: bool) -> Vec<u64> {
+    let mut all: Vec<_> = [
+        found(TOP, "top", false),
+        found(300, "top/Snapshots/2026-12-28 10.00 a", true),
+        found(301, "top/Snapshots/2026-12-29 10.00 Copy of a", false),
+        found(
+            302,
+            "top/Snapshots/2026-12-29 10.00 Copy of a/Snapshots/2026-12-29 11.00 b",
+            true,
+        ),
+        found(303, "top/Snapshots/2026-12-30 10.00 Copy of a", false),
+    ]
+    .into_iter()
+    .map(|f| Snapshot::new(f, running))
+    .collect();
+    lock(&mut all, runs_normal);
+    all.iter()
+        .filter(|s| s.locked.is_none())
+        .map(|s| s.id)
+        .collect()
+}
+
+#[test]
+fn never_deletes_what_runs_or_starts() {
+    assert_eq!(free(TOP, true), [300, 302, 303]);
+    // The copy 303 may be the one that starts by default here.
+    assert_eq!(free(301, false), [300, 302]);
+    assert_eq!(free(303, true), [300, 302]);
+}
+
+#[test]
+fn a_neighbour_is_not_inside() {
+    let mut all = vec![
+        Snapshot::new(found(301, "top/Snapshots/copy", false), TOP),
+        Snapshot::new(found(303, "top/Snapshots/copy 2", false), TOP),
+    ];
+    lock(&mut all, true);
+    // "copy 2" is beside "copy", not in it.
+    assert!(all.iter().all(|s| s.locked.is_none()));
 }
 
 #[test]

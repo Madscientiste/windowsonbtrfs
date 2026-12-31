@@ -1,4 +1,4 @@
-//! Takes, lists and keeps the snapshots of C:, in the running Windows.
+//! Takes, lists, keeps and deletes the snapshots of C:, in the running Windows.
 
 // The rules are tested on Linux too, where nothing calls them.
 #![cfg_attr(not(windows), allow(dead_code))]
@@ -10,6 +10,8 @@ mod flow;
 mod list;
 #[cfg(windows)]
 mod node;
+#[cfg(windows)]
+mod remove;
 mod rules;
 #[cfg(windows)]
 mod windows;
@@ -49,6 +51,8 @@ enum Command {
     List,
     /// Take a snapshot
     Take { label: Option<String> },
+    /// Delete a snapshot, by its number or its name in the list
+    Delete { snapshot: String },
     /// Make the Windows that runs now the one that starts by default
     Keep,
 }
@@ -74,6 +78,7 @@ fn run(cli: Cli, reporter: &Reporter) -> anyhow::Result<()> {
         None => flow::take(cli.label, cli.name, reporter),
         Some(Command::Take { label }) => flow::take(label, None, reporter),
         Some(Command::List) => flow::list(reporter),
+        Some(Command::Delete { snapshot }) => flow::delete(&snapshot, reporter),
         Some(Command::Keep) => flow::keep(reporter),
     }
 }

@@ -1,6 +1,9 @@
 param([string]$Out)
 $job = $PSScriptRoot
 . "$job\tool.ps1"
+function Listed($taken) { (Tool list).snapshots | Where-Object name -EQ (Split-Path -Leaf $taken.path) }
+function Id($taken) { (Listed $taken).id }
+function Kind($taken) { (Listed $taken).kind }
 # Starts a step of bob.ps1 as bob. Await waits for its end.
 function Bob($step, $at) {
     # The password of an account that only lives in this VM.
@@ -14,10 +17,11 @@ function Await($step, $process) {
     $process.WaitForExit(240000) | Out-Null
     $said = Get-Content "C:\bob\$step.txt"
     Check "bob: $step" ($said -contains "$step done")
-    if ($said -notcontains "$step done") { $said | ForEach-Object { Say "  $_" } }
+    $said | ForEach-Object { Say "  $_" }
 }
 function Bob-Now($step, $at) { Await $step (Bob $step $at) }
 
+Add-Type -Path "$job\btrfs.cs"
 try {
     New-Item -ItemType Directory $folder, C:\bob | Out-Null
     Copy-Item "$job\bob.ps1", "$job\btrfs.cs" C:\bob
@@ -25,6 +29,14 @@ try {
     net user bob 'Lab-pass-1' /add | Out-Null
     Copy-Item "$job\snapshot.exe" $tool
 
+    # All users may read these files, and only an administrator may delete them.
+    New-Item -ItemType Directory C:\victim\deep | Out-Null
+    foreach ($n in 1..20) { "$n" | Set-Content "C:\victim\$n.txt"; "$n" | Set-Content "C:\victim\deep\$n.txt" }
+    icacls C:\victim /inheritance:r /grant 'Administrators:(OI)(CI)F' 'Users:(OI)(CI)RX' | Out-Null
+
+    Bob-Now 'mark' 'C:'
+    New-Item -ItemType Directory C:\bob\race | Out-Null
+    Bob-Now 'many' 'C:\bob\race'
     # Bob is the first one to make the folder for the snapshots.
     Bob-Now 'link' 'C:\Snapshots'
     $real = Tool take 'Real'
@@ -32,6 +44,29 @@ try {
     $names = (Tool list).snapshots.name
     Check 'the list has the real one' (@($names) -match 'Real$')
     Check 'the list has nothing that leads out through a link' ($names -notcontains 'Planted')
+    Check 'it is whole, also with a folder that has the name of our mark' ((Kind $real) -eq 'by_hand')
+
+    $held = [IO.File]::Open("$($real.path)\Windows\System32\ntoskrnl.exe", 'Open', 'Read', 'Read')
+    Check 'a deletion that can not start says so' ((Tool delete (Id $real)).event -eq 'error')
+    $held.Close()
+    Check 'then the snapshot is still whole and read-only' ((Kind $real) -eq 'by_hand' -and !(Test-Path -PathType Leaf "$($real.path)\deleted-by-wob-snapshot"))
+
+    # The first start of a snapshot gives a copy that can change, and then it can hold a subvolume of someone.
+    [IO.File]::SetAttributes($real.path, 'Directory')
+    [Btrfs]::Subvolume("$($real.path)\Users", 'inside')
+    'keep me' | Set-Content "$($real.path)\Users\inside\file.txt"
+    $said = Tool delete (Id $real)
+    Check 'a subvolume inside stops the deletion, and is named' ($said.event -eq 'error' -and $said.message -match 'Users\\inside')
+    Check 'nothing is gone' ((Get-Content "$($real.path)\Users\inside\file.txt") -eq 'keep me' -and (Kind $real) -eq 'copy')
+    [IO.Directory]::Delete("$($real.path)\Users\inside", $true)
+
+    $swap = Bob 'swap' "$($real.path)\bob\race"
+    Start-Sleep 5
+    $said = Tool delete (Id $real)
+    Await 'swap' $swap
+    Check 'the files behind the link are all there' (@(Get-ChildItem C:\victim -Recurse -File).Count -eq 40)
+    if ($said.event -ne 'deleted') { $said = Tool delete (Id $real) }
+    Check 'the snapshot is deleted' ($said.event -eq 'deleted' -and !(Kind $real))
 } catch {
     Check "$_ $($_.ScriptStackTrace)" $false
 }

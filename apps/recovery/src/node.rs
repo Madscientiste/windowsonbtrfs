@@ -18,8 +18,8 @@ use windows_sys::{
     Wdk::{
         Foundation::OBJECT_ATTRIBUTES,
         Storage::FileSystem::{
-            FILE_OPEN, FILE_OPEN_FOR_BACKUP_INTENT, FILE_OPEN_REPARSE_POINT,
-            FILE_SYNCHRONOUS_IO_NONALERT, NtCreateFile,
+            FILE_NON_DIRECTORY_FILE, FILE_OPEN, FILE_OPEN_FOR_BACKUP_INTENT, FILE_OPEN_IF,
+            FILE_OPEN_REPARSE_POINT, FILE_SYNCHRONOUS_IO_NONALERT, NtCreateFile,
         },
     },
     Win32::{
@@ -41,6 +41,45 @@ const SHARE_ALL: u32 = FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE;
 pub struct Ids {
     pub snapshot: u64,
     pub file: u64,
+}
+
+/// The driver shows an empty folder with these numbers in the place of a snapshot inside a snapshot.
+const STAND_IN: Ids = Ids {
+    snapshot: 1,
+    file: 2,
+};
+
+/// What a folder says about one of the things in it. That can be old already.
+pub struct Entry {
+    pub name: Vec<u16>,
+    pub ids: Ids,
+    attributes: u32,
+}
+
+impl Entry {
+    pub fn is_folder(&self) -> bool {
+        is_folder(self.attributes) && self.ids != STAND_IN
+    }
+
+    pub fn is_snapshot(&self) -> bool {
+        self.ids.file == FIRST_FILE
+    }
+
+    /// The rights to delete it, and to look in it when it is a folder.
+    pub fn delete_access(&self) -> u32 {
+        // Not always: the stand-in for a snapshot refuses the right to change it.
+        let change = if self.attributes & FILE_ATTRIBUTE_READONLY != 0 {
+            FILE_WRITE_ATTRIBUTES
+        } else {
+            0
+        };
+        let look = if self.is_folder() {
+            FILE_LIST_DIRECTORY
+        } else {
+            0
+        };
+        DELETE | change | look
+    }
 }
 
 pub struct Node {
@@ -81,8 +120,7 @@ impl Node {
         })
     }
 
-    /// One thing in this folder. A link comes back as the link itself.
-    pub fn child(&self, name: &[u16], access: u32) -> io::Result<Self> {
+    fn at(&self, name: &[u16], access: u32, how: u32, options: u32) -> io::Result<Self> {
         let size = size_of_val(name) as u16;
         let name = UNICODE_STRING {
             Length: size,
@@ -108,8 +146,9 @@ impl Node {
                 null(),
                 FILE_ATTRIBUTE_NORMAL,
                 SHARE_ALL,
-                FILE_OPEN,
-                FILE_OPEN_REPARSE_POINT
+                how,
+                options
+                    | FILE_OPEN_REPARSE_POINT
                     | FILE_OPEN_FOR_BACKUP_INTENT
                     | FILE_SYNCHRONOUS_IO_NONALERT,
                 null(),
@@ -117,6 +156,17 @@ impl Node {
             )
         })?;
         Self::new(unsafe { File::from_raw_handle(handle) })
+    }
+
+    /// One thing in this folder. A link comes back as the link itself.
+    pub fn child(&self, name: &[u16], access: u32) -> io::Result<Self> {
+        self.at(name, access, FILE_OPEN, 0)
+    }
+
+    /// Makes an empty file in this folder, or opens the one that is there.
+    pub fn new_file(&self, name: &str, access: u32) -> io::Result<Self> {
+        let name: Vec<u16> = name.encode_utf16().collect();
+        self.at(&name, access, FILE_OPEN_IF, FILE_NON_DIRECTORY_FILE)
     }
 
     /// Something deeper in this snapshot, or nothing when a link or another snapshot is on the way.
@@ -134,7 +184,7 @@ impl Node {
                 other => other?,
             };
             let right = if last {
-                !next.is_link()
+                next.is_file()
             } else {
                 next.is_folder()
             };
@@ -152,19 +202,23 @@ impl Node {
     }
 
     pub fn is_folder(&self) -> bool {
-        self.attributes & FILE_ATTRIBUTE_DIRECTORY != 0 && !self.is_link()
+        is_folder(self.attributes) && self.ids != STAND_IN
     }
 
-    pub fn is_link(&self) -> bool {
-        self.attributes & FILE_ATTRIBUTE_REPARSE_POINT != 0
+    fn is_file(&self) -> bool {
+        self.attributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT) == 0
+    }
+
+    /// It can be deleted along with the snapshot of this number.
+    pub fn belongs_to(&self, snapshot: u64) -> bool {
+        self.ids.snapshot == snapshot || self.ids == STAND_IN
     }
 
     pub fn is_read_only(&self) -> bool {
         self.attributes & FILE_ATTRIBUTE_READONLY != 0
     }
 
-    /// The names in this folder. Each one can be something else already when you open it.
-    pub fn names(&self) -> io::Result<Vec<Vec<u16>>> {
+    pub fn entries(&self) -> io::Result<Vec<Entry>> {
         let mut all = vec![];
         let mut buffer = vec![0u64; 8192];
         let mut class = FileIdBothDirectoryRestartInfo;
@@ -187,7 +241,16 @@ impl Node {
                     )
                 };
                 if name != [u16::from(b'.')] && name != [u16::from(b'.'); 2] {
-                    all.push(name.to_vec());
+                    let (attributes, id) =
+                        unsafe { ((*info).FileAttributes, (*info).FileId as u64) };
+                    all.push(Entry {
+                        name: name.to_vec(),
+                        ids: Ids {
+                            snapshot: id >> 40,
+                            file: id & 0xff_ffff_ffff,
+                        },
+                        attributes,
+                    });
                 }
                 if next == 0 {
                     break;
@@ -196,6 +259,41 @@ impl Node {
             }
         }
     }
+
+    /// The driver only gives rights to change a read-only snapshot when it is opened after this.
+    pub fn set_read_only(&self, on: bool) -> io::Result<()> {
+        let others = self.attributes & !FILE_ATTRIBUTE_READONLY;
+        let this = if on {
+            FILE_ATTRIBUTE_READONLY
+        } else {
+            FILE_ATTRIBUTE_NORMAL
+        };
+        let mut info: FILE_BASIC_INFO = unsafe { zeroed() };
+        info.FileAttributes = others | this;
+        self.set(FileBasicInfo, &info)
+    }
+
+    /// Deletes exactly this file, link or empty folder, whatever its name leads to by now.
+    pub fn delete(&self) -> io::Result<()> {
+        if self.is_read_only() {
+            // Windows refuses to delete a read-only file.
+            self.set_read_only(false)?;
+        }
+        let info = FILE_DISPOSITION_INFO_EX {
+            Flags: FILE_DISPOSITION_FLAG_DELETE | FILE_DISPOSITION_FLAG_POSIX_SEMANTICS,
+        };
+        self.set(FileDispositionInfoEx, &info)
+    }
+
+    fn set<T>(&self, class: i32, info: &T) -> io::Result<()> {
+        let (info, size) = ((&raw const *info).cast(), size_of::<T>() as u32);
+        done(unsafe { SetFileInformationByHandle(self.file.as_raw_handle(), class, info, size) })
+    }
+}
+
+fn is_folder(attributes: u32) -> bool {
+    attributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT)
+        == FILE_ATTRIBUTE_DIRECTORY
 }
 
 fn ask(file: &File, class: i32, to: *mut c_void, size: usize) -> io::Result<()> {

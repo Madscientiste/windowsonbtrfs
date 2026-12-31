@@ -160,3 +160,9 @@ pub fn free_space() -> Result<u64> {
     ensure!(ok != 0, "Windows did not say how much space is free");
     Ok(free)
 }
+
+/// Makes the driver write all it holds.
+pub fn save() -> Result<()> {
+    let volume = OpenOptions::new().read(true).write(true).open(r"\\.\C:")?;
+    volume.sync_all().context("save C:")
+}

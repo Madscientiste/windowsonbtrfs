@@ -1,6 +1,6 @@
 //! Finds the snapshots on the disk, and what the boot loader left.
 
-use std::{io::ErrorKind, path::Path, ptr::null_mut};
+use std::{ffi::OsString, io::ErrorKind, os::windows::ffi::OsStringExt, path::Path, ptr::null_mut};
 
 use anyhow::{Context, Result};
 use windows_sys::Win32::{
@@ -14,7 +14,8 @@ use windows_sys::Win32::{
 use wob_disk::windows::wide;
 
 use crate::{
-    node::Node,
+    node::{Entry, Node},
+    remove::{KERNEL, MARK},
     rules::{self, Found, Snapshot, TOP},
     windows::{DRIVE, KEPT, Place},
 };
@@ -29,23 +30,26 @@ impl Disk {
         let place = Place::find()?;
         let mut found = vec![];
         let top = Node::open(&place.top, 0).context("open the top of the disk")?;
-        collect(&top, "Snapshots", false, &mut found)?;
+        collect(&top, &place.top, "Snapshots", false, &mut found)?;
         if place.running != TOP {
             // The first version of this program took snapshots inside the Windows that ran.
             let running = Node::open(Path::new(DRIVE), 0).context("open C:")?;
-            collect(&running, "Snapshots", false, &mut found)?;
+            collect(&running, Path::new(DRIVE), "Snapshots", false, &mut found)?;
         }
         found.push(Found {
             id: TOP,
             name: String::new(),
+            path: place.top.clone(),
             read_only: false,
             in_daily: false,
+            half_deleted: false,
         });
         let mut snapshots: Vec<_> = rules::once(found)
             .into_iter()
             .map(|f| Snapshot::new(f, place.running))
             .collect();
         let runs_normal = runs_normal();
+        rules::lock(&mut snapshots, runs_normal);
         rules::sort(&mut snapshots);
         Ok(Self {
             snapshots,
@@ -55,46 +59,54 @@ impl Disk {
 }
 
 /// Finds the snapshots in one of the folders of this Windows or snapshot.
-fn collect(parent: &Node, name: &str, in_daily: bool, found: &mut Vec<Found>) -> Result<()> {
-    let name: Vec<u16> = name.encode_utf16().collect();
-    let folder = match parent.child(&name, FILE_LIST_DIRECTORY) {
+fn collect(
+    parent: &Node,
+    at: &Path,
+    name: &str,
+    in_daily: bool,
+    found: &mut Vec<Found>,
+) -> Result<()> {
+    let name_utf16: Vec<u16> = name.encode_utf16().collect();
+    let folder = match parent.child(&name_utf16, FILE_LIST_DIRECTORY) {
         Err(error) if error.kind() == ErrorKind::NotFound => return Ok(()),
         other => other.context("open the folder with the snapshots")?,
     };
     if !folder.is_folder() {
         return Ok(());
     }
-    for name in folder
-        .names()
+    let at = at.join(name);
+    for Entry { name, .. } in folder
+        .entries()
         .context("read the folder with the snapshots")?
     {
         let node = match folder.child(&name, 0) {
             Err(error) if error.kind() == ErrorKind::NotFound => continue,
             other => other.context("open a snapshot")?,
         };
+        let path = at.join(OsString::from_wide(&name));
         let name = String::from_utf16_lossy(&name);
         let Some(id) = node.snapshot() else {
             if name == "Daily" && !in_daily {
-                collect(&folder, &name, true, found)?;
+                collect(&folder, &at, &name, true, found)?;
             }
             continue;
         };
         // The boot menu looks for this file too. Without it, this is no Windows, and none of our business.
-        if node
-            .find(&["Windows", "System32", "ntoskrnl.exe"], 0)?
-            .is_none()
-        {
+        let half_deleted = node.find(KERNEL, 0)?.is_none();
+        if half_deleted && node.find(&[MARK], 0)?.is_none() {
             continue;
         }
         let read_only = node.is_read_only();
         if !read_only {
-            collect(&node, "Snapshots", false, found)?;
+            collect(&node, &path, "Snapshots", false, found)?;
         }
         found.push(Found {
             id,
             name,
+            path,
             read_only,
             in_daily,
+            half_deleted,
         });
     }
     Ok(())
