@@ -142,7 +142,7 @@ fn trouble_of_a_shared_run_is_never_a_pass() {
             "b",
             &GOOD.replace("PASS", "LOSE\nPASS"),
             true,
-            "0 passed, 3 ",
+            "b: FAIL disk check: ",
         ),
         (
             "b",
