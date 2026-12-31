@@ -52,7 +52,10 @@ powercfg /h on
 if ($LASTEXITCODE) { Say 'NO-HIBERFILE'; throw 'powercfg /h on failed' }
 powercfg /h /type full
 # Windows saves a changed setting a little later, on NTFS too. A power cut before that turns hibernation off again.
-[Microsoft.Win32.Registry]::LocalMachine.OpenSubKey('SYSTEM\CurrentControlSet\Control\Power').Flush()
+# Flush does nothing before a write through the same key.
+$power = [Microsoft.Win32.Registry]::LocalMachine.OpenSubKey('SYSTEM\CurrentControlSet\Control\Power', $true)
+$power.SetValue('HibernateEnabled', 1, 'DWord')
+$power.Flush()
 $secret = [guid]::NewGuid().ToString()
 Say "HASH $(Hash ([Text.Encoding]::ASCII.GetBytes($secret))) pid $PID"
 Hibernate
