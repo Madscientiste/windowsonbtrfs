@@ -47,9 +47,10 @@ try {
     Bob-Now 'mark' 'C:'
     New-Item -ItemType Directory C:\bob\race | Out-Null
     Bob-Now 'many' 'C:\bob\race'
+    # Bob is the first one to make the folder for the snapshots.
+    Bob-Now 'link' 'C:\Snapshots'
     $real = Tool take 'Real'
     Check 'a real snapshot is taken' ($real.event -eq 'taken')
-    Bob-Now 'link' 'C:\Snapshots'
     $names = (Tool list).snapshots.name
     Check 'the list has the real one' (@($names) -match 'Real$')
     Check 'the list has nothing that leads out through a link' ($names -notcontains 'Planted')

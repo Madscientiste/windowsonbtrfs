@@ -5,6 +5,7 @@ Add-Type -Path "$PSScriptRoot\btrfs.cs"
 
 # A subvolume that looks like a snapshot of Windows. With a link in it, all in there is the real C:\Windows.
 function Fake($Folder, $Name, [switch]$Link) {
+    New-Item -ItemType Directory -Force $Folder | Out-Null
     [Btrfs]::Subvolume($Folder, $Name)
     if ($Link) {
         New-Item -ItemType Junction "$Folder\$Name\Windows" -Target C:\Windows | Out-Null
@@ -26,7 +27,9 @@ switch ($Step) {
         while ([IO.File]::Exists("$At\a-many\1.txt")) { Start-Sleep -Milliseconds 5 }
         [IO.Directory]::Delete("$At\z-last")
         New-Item -ItemType Junction "$At\z-last" -Target C:\victim | Out-Null
-        "$(@([IO.Directory]::GetFiles("$At\a-many")).Count) files were left"
+        $left = @([IO.Directory]::GetFiles("$At\a-many")).Count
+        if (!$left) { throw 'too late: the deletion was done already' }
+        "$left files were left"
     }
 }
 "$Step done"
