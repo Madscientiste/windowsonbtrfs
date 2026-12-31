@@ -36,7 +36,7 @@ means that I have not seen it there.
 | Start with a damaged index | yes | not yet | btrfs keeps two copies of its index, but only one on a SATA SSD. Your files have one copy |
 | Survive a full disk | yes | not yet | Windows says so when about 1.3 GB is left, keeps the older files, and works again after a delete |
 | Hibernation | yes | not yet | If Linux changed the disk in between, Windows starts fresh |
-| Crash dumps | yes | not yet | After a blue screen, Windows keeps a part of its memory in a file for later study. Each snapshot also keeps its own page file, often over 1 GB |
+| Crash dumps | yes | not yet | After a blue screen, Windows keeps a part of its memory in a file for later study |
 | [File transactions](../system/driver/transactions.md) | yes | not yet | Groups of file changes that all happen, or none does, also after a power cut. Windows installs its parts with them |
 
 ### Every day

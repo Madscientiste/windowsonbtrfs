@@ -5,9 +5,9 @@
 #   - long after waking up, after two hibernations in a row
 #   - after Linux took the blocks of the page file during hibernation. Windows must start fresh, and Linux's file must
 #     stay whole, also after the next dump.
-#   - after Linux made a snapshot, which shares the page file. The driver refuses that one, so Windows makes a new one.
-#     The dump must be there, and the page file in the snapshot must not change. Windows is then set to small dumps, as
-#     after an installation. The dumps before have the size that Windows chooses.
+#   - after Linux made a snapshot, which shares the page file. The dump must be there, and the page file in the snapshot
+#     must not change. Windows is then set to small dumps, as after an installation. The dumps before have the size
+#     that Windows chooses.
 # Usage: tests/crash-dump/test.sh VM [wake | taken]
 #   wake and taken want a driver from DEFINE=CRASH_ON_WAKE system/driver/build.sh. Windows then crashes right after
 #   waking up, before our driver has looked at the disk. With wake, nothing changed and the dump must be good. With
