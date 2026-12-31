@@ -5,7 +5,7 @@ use std::{ffi::OsString, io::ErrorKind, os::windows::ffi::OsStringExt, path::Pat
 use anyhow::{Context, Result};
 use windows_sys::Win32::{
     Foundation::{ERROR_ENVVAR_NOT_FOUND, GetLastError},
-    Storage::FileSystem::FILE_LIST_DIRECTORY,
+    Storage::FileSystem::{FILE_LIST_DIRECTORY, READ_CONTROL},
     System::{
         Registry::{HKEY_LOCAL_MACHINE, RRF_RT_REG_SZ, RegCloseKey, RegGetValueW, RegOpenKeyW},
         WindowsProgramming::GetFirmwareEnvironmentVariableW,
@@ -16,6 +16,7 @@ use wob_disk::windows::wide;
 use crate::{
     node::{Entry, Node},
     remove::{KERNEL, MARK},
+    rights::is_trusted,
     rules::{self, Found, Snapshot, TOP},
     windows::{DRIVE, KEPT, Place},
 };
@@ -28,14 +29,18 @@ pub struct Disk {
 impl Disk {
     pub fn read() -> Result<Self> {
         let place = Place::find()?;
-        let mut found = vec![];
+        let running = Node::open(Path::new(DRIVE), READ_CONTROL).context("open C:")?;
+        let mut search = Search {
+            owner: running.owner().context("read the owner of C:")?,
+            found: vec![],
+        };
         let top = Node::open(&place.top, 0).context("open the top of the disk")?;
-        collect(&top, &place.top, "Snapshots", false, &mut found)?;
+        search.folder(&top, &place.top, "Snapshots", false)?;
         if place.running != TOP {
             // The first version of this program took snapshots inside the Windows that ran.
-            let running = Node::open(Path::new(DRIVE), 0).context("open C:")?;
-            collect(&running, Path::new(DRIVE), "Snapshots", false, &mut found)?;
+            search.folder(&running, Path::new(DRIVE), "Snapshots", false)?;
         }
+        let mut found = search.found;
         found.push(Found {
             id: TOP,
             name: String::new(),
@@ -58,58 +63,63 @@ impl Disk {
     }
 }
 
-/// Finds the snapshots in one of the folders of this Windows or snapshot.
-fn collect(
-    parent: &Node,
-    at: &Path,
-    name: &str,
-    in_daily: bool,
-    found: &mut Vec<Found>,
-) -> Result<()> {
-    let name_utf16: Vec<u16> = name.encode_utf16().collect();
-    let folder = match parent.child(&name_utf16, FILE_LIST_DIRECTORY) {
-        Err(error) if error.kind() == ErrorKind::NotFound => return Ok(()),
-        other => other.context("open the folder with the snapshots")?,
-    };
-    if !folder.is_folder() {
-        return Ok(());
-    }
-    let at = at.join(name);
-    for Entry { name, .. } in folder
-        .entries()
-        .context("read the folder with the snapshots")?
-    {
-        let node = match folder.child(&name, 0) {
-            Err(error) if error.kind() == ErrorKind::NotFound => continue,
-            other => other.context("open a snapshot")?,
+struct Search {
+    /// A snapshot of Windows keeps the owner of C:\.
+    owner: String,
+    found: Vec<Found>,
+}
+
+impl Search {
+    /// Finds the snapshots in one of the folders of this Windows or snapshot.
+    fn folder(&mut self, parent: &Node, at: &Path, name: &str, in_daily: bool) -> Result<()> {
+        let name_utf16: Vec<u16> = name.encode_utf16().collect();
+        let folder = match parent.child(&name_utf16, FILE_LIST_DIRECTORY) {
+            Err(error) if error.kind() == ErrorKind::NotFound => return Ok(()),
+            other => other.context("open the folder with the snapshots")?,
         };
-        let path = at.join(OsString::from_wide(&name));
-        let name = String::from_utf16_lossy(&name);
-        let Some(id) = node.snapshot() else {
-            if name == "Daily" && !in_daily {
-                collect(&folder, &at, &name, true, found)?;
+        if !folder.is_folder() {
+            return Ok(());
+        }
+        let at = at.join(name);
+        for Entry { name, .. } in folder
+            .entries()
+            .context("read the folder with the snapshots")?
+        {
+            let node = match folder.child(&name, READ_CONTROL) {
+                Err(error) if error.kind() == ErrorKind::NotFound => continue,
+                other => other.context("open a snapshot")?,
+            };
+            let path = at.join(OsString::from_wide(&name));
+            let name = String::from_utf16_lossy(&name);
+            let Some(id) = node.snapshot() else {
+                if name == "Daily" && !in_daily {
+                    self.folder(&folder, &at, &name, true)?;
+                }
+                continue;
+            };
+            let owner = node.owner().context("read the owner of a snapshot")?;
+            // A normal user can make a subvolume that looks like one of ours, but can't give it away.
+            let ours = owner == self.owner || is_trusted(&owner);
+            // The boot menu looks for this file too. Without it, this is no Windows, and none of our business.
+            let half_deleted = node.find(KERNEL, 0)?.is_none();
+            if half_deleted && (!ours || node.find(&[MARK], 0)?.is_none()) {
+                continue;
             }
-            continue;
-        };
-        // The boot menu looks for this file too. Without it, this is no Windows, and none of our business.
-        let half_deleted = node.find(KERNEL, 0)?.is_none();
-        if half_deleted && node.find(&[MARK], 0)?.is_none() {
-            continue;
+            let read_only = node.is_read_only();
+            if !read_only {
+                self.folder(&node, &path, "Snapshots", false)?;
+            }
+            self.found.push(Found {
+                id,
+                name,
+                path,
+                read_only,
+                in_daily: in_daily && ours,
+                half_deleted,
+            });
         }
-        let read_only = node.is_read_only();
-        if !read_only {
-            collect(&node, &path, "Snapshots", false, found)?;
-        }
-        found.push(Found {
-            id,
-            name,
-            path,
-            read_only,
-            in_daily,
-            half_deleted,
-        });
+        Ok(())
     }
-    Ok(())
 }
 
 /// Whether the Windows that runs now is the one that starts by default. When in doubt, it isn't.

@@ -53,7 +53,7 @@ fn labels_become_folder_names() {
 
 #[test]
 fn a_label_that_says_daily_is_still_by_hand() {
-    let kind = |path, read_only| Snapshot::new(found(300, path, read_only), TOP).kind;
+    let kind = |path: &str, read_only| Snapshot::new(found(300, path, read_only), TOP).kind;
     assert_eq!(
         kind("top/Snapshots/2026-12-30 18.05 Daily", true),
         Kind::ByHand
@@ -62,7 +62,10 @@ fn a_label_that_says_daily_is_still_by_hand() {
         kind("top/Snapshots/Daily/2026-12-30 18.05", true),
         Kind::Daily
     );
-    assert_eq!(kind("top/Snapshots/Daily/mine", true), Kind::ByHand);
+    for other in ["mine", "2026-12-30 18.05 mine"] {
+        let path = format!("top/Snapshots/Daily/{other}");
+        assert_eq!(kind(&path, true), Kind::ByHand);
+    }
     assert_eq!(
         kind("top/Snapshots/2026-12-30 18.05 Copy of x", false),
         Kind::Copy

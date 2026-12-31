@@ -12,6 +12,7 @@ mod list;
 mod node;
 #[cfg(windows)]
 mod remove;
+mod rights;
 mod rules;
 #[cfg(windows)]
 mod windows;

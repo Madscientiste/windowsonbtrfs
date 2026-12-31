@@ -132,7 +132,7 @@ impl Snapshot {
             Kind::HalfDeleted
         } else if !read_only {
             Kind::Copy
-        } else if in_daily && taken.is_some() {
+        } else if in_daily && taken.is_some() && label.is_empty() {
             Kind::Daily
         } else {
             Kind::ByHand

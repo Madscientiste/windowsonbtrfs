@@ -1,7 +1,7 @@
 //! The Windows calls: the requests to the btrfs driver.
 
 use std::{
-    fs::{self, File, OpenOptions},
+    fs::{File, OpenOptions},
     os::windows::{fs::OpenOptionsExt, io::AsRawHandle},
     path::{Path, PathBuf},
     ptr::{null, null_mut},
@@ -104,7 +104,9 @@ impl Place {
 
     /// Takes a snapshot of the Windows that runs now. Returns its folder.
     pub fn take(&self, name: &str) -> Result<PathBuf> {
-        fs::create_dir_all(&self.folder).with_context(|| format!("make {}", show(&self.folder)))?;
+        let folder = Node::open(&self.top, 0)
+            .and_then(|top| top.our_folder("Snapshots", FILE_ADD_SUBDIRECTORY))
+            .with_context(|| format!("make {}", show(&self.folder)))?;
         let windows = open_dir(Path::new(DRIVE), FILE_TRAVERSE)?;
         let name_utf16: Vec<u8> = name.encode_utf16().flat_map(u16::to_le_bytes).collect();
         // btrfs_create_snapshot in btrfsioctl.h: the handle, read-only, posix, then the name with its length.
@@ -113,8 +115,7 @@ impl Place {
         input.extend(0u32.to_le_bytes());
         input.extend((name_utf16.len() as u16).to_le_bytes());
         input.extend(name_utf16);
-        let folder_open = open_dir(&self.folder, FILE_ADD_SUBDIRECTORY)?;
-        match fs_control(&folder_open, CREATE_SNAPSHOT, &input, &mut []).0 {
+        match fs_control(folder.file(), CREATE_SNAPSHOT, &input, &mut []).0 {
             STATUS_OBJECT_NAME_COLLISION => bail!("a snapshot named \"{name}\" exists already"),
             status if status < 0 => bail!("the driver took no snapshot (status {status:#010x})"),
             _ => Ok(self.folder.join(name)),
