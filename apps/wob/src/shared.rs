@@ -17,7 +17,7 @@ use crate::{
     event::Event,
     project::{Project, Test},
     runner::{Script, remove_disks},
-    timeline::{Answer, Plan, Timeline},
+    timeline::{Answer, Timeline},
     ui::{Recorder, Ui},
 };
 
@@ -74,8 +74,8 @@ impl Shared<'_> {
             rerun: self.rerun.as_deref(),
         });
         let names: Vec<_> = self.tests.iter().map(|test| test.name.as_str()).collect();
-        let start = told.timeline.start(self.plan())?.line();
-        told.show(&start)?;
+        let (vm, seed, all) = (&self.vm, self.seed, names.join(", "));
+        told.host(format!("start of {vm}, seed {seed}, tests: {all}"))?;
         let trouble = self.windows_and_disk(project, &run, &mut told);
         if env::var_os("KEEP").is_none() {
             remove_disks(&run)?;
@@ -95,18 +95,6 @@ impl Shared<'_> {
         Ok(Found { answers, run })
     }
 
-    fn plan(&self) -> Plan {
-        let seconds = |test: &&Test| self.seconds.or(test.about.seconds).unwrap_or(0);
-        let tests = self.tests.iter();
-        Plan {
-            vm: self.vm.clone(),
-            seed: self.seed,
-            tests: tests
-                .map(|test| (test.name.clone(), seconds(test)))
-                .collect(),
-        }
-    }
-
     fn make_job(&self, project: &Project, job: &Path) -> Result<()> {
         copy(&project.root.join("tools/lab/guest"), job)?;
         fs::rename(job.join("run-tests.ps1"), job.join("run.ps1"))?;
@@ -120,9 +108,8 @@ impl Shared<'_> {
                 let error = String::from_utf8_lossy(&done.stderr);
                 anyhow::ensure!(done.status.success(), "{}: {error}", prepare.display());
             }
-        }
-        for (name, seconds) in self.plan().tests {
-            plan += &format!("{name} {seconds} {}\r\n", self.seed);
+            let seconds = self.seconds.or(test.about.seconds).unwrap_or(0);
+            plan += &format!("{} {seconds} {}\r\n", test.name, self.seed);
         }
         Ok(fs::write(job.join("plan.txt"), plan)?)
     }

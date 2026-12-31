@@ -40,7 +40,7 @@ pub fn run(project: &Project, ui: &dyn Ui, args: &TestArgs) -> Result<bool> {
         bail!("a benchmark runs alone, so leave out --jobs");
     }
     let named = choose(&all, args)?;
-    let (vm, _lock) = choose_vm(project, ui, &args.vm, args.mine)?;
+    let (vm, _lock) = choose_vm(project, ui, args)?;
     if !named.is_empty() {
         return run_all(project, ui, &named, &vm, args, "");
     }
@@ -125,11 +125,11 @@ fn of_layer<'a>(ui: &dyn Ui, all: &'a [Test], layer: Layer) -> Vec<&'a Test> {
 }
 
 /// The VM of the tests, and the lock that keeps it.
-pub fn choose_vm(project: &Project, ui: &dyn Ui, vm: &str, mine: bool) -> Result<(String, File)> {
-    if mine {
-        return builds::mine(project, ui, vm);
+fn choose_vm(project: &Project, ui: &dyn Ui, args: &TestArgs) -> Result<(String, File)> {
+    if args.mine {
+        return builds::mine(project, ui, &args.vm);
     }
-    Ok((vm.to_owned(), builds::keep(project, vm)?))
+    Ok((args.vm.clone(), builds::keep(project, &args.vm)?))
 }
 
 fn list(ui: &dyn Ui, tests: &[Test]) {
@@ -230,9 +230,9 @@ fn run_group(
         seed: seed(args.seed),
         rerun: Some(rerun_command(group, args)),
     };
-    let found = {
+    let answers = {
         let _lane = Lane::wait(project, ui, 1)?;
-        together.run(project, ui)?
+        together.run(project, ui)?.answers
     };
     let alone = |(test, answer): (&&Test, Answer)| {
         if stop::requested() {
@@ -260,20 +260,7 @@ fn run_group(
             }
         }
     };
-    let failed = |answer: &Answer| matches!(answer, Answer::Failed(_));
-    let failed: Vec<_> = found.answers.iter().map(failed).collect();
-    let shown: Vec<_> = group
-        .iter()
-        .zip(found.answers)
-        .map(alone)
-        .collect::<Result<_>>()?;
-    let only_together = |(failed, shown): (&bool, &Shown)| *failed && *shown == Shown::SecondTry;
-    if failed.iter().zip(&shown).any(only_together) {
-        let run = found.run.file_name().unwrap_or_default().to_string_lossy();
-        let line = format!("Failed only beside other tests. Find out which: wob replay {run}");
-        ui.emit(&Event::Result { text: &line });
-    }
-    Ok(shown)
+    group.iter().zip(answers).map(alone).collect()
 }
 
 fn run_one(

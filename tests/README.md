@@ -89,10 +89,6 @@ be checked, and the disk check comes after the last test.
 
 With `prove`, a test that only fails beside others is "unclear", and never a proof.
 
-**Which tests does a failure need?** `cargo wob replay RUN` finds out. It repeats the failed test alone, then the whole
-group. When only the group fails, it leaves out tests until no smaller group fails. The order, the seed and the seconds
-stay the same. The timing never does, so each try runs twice. `--times 5` tries more.
-
 A run before a release still gives each test its own Windows.
 
 ## What each test does

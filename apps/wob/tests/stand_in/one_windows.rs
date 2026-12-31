@@ -118,38 +118,6 @@ fn tests_share_a_windows_and_the_right_one_is_blamed() {
 }
 
 #[test]
-fn a_replay_finds_the_tests_that_a_failure_needs() {
-    let repository = Repository::new();
-    let names = ["a", "b", "c", "d", "e"];
-    for name in names {
-        sharing(&repository, name, GOOD);
-    }
-    repository.write("tests/d/says-after-b.txt", &format!("{BAD}\n"));
-    let (_, text) = repository.wob(&[&["test", "--together"], &names[..]].concat());
-    assert!(text.contains("passed only at the second try: d"), "{text}");
-    let run = text.split("wob replay ").nth(1).unwrap();
-    let run = run.split_whitespace().next().unwrap();
-    shared(&repository);
-
-    let (code, text) = repository.wob(&["replay", run, "--times", "1"]);
-    assert_eq!(code, Some(0), "{text}");
-    assert!(
-        text.contains("the smallest group that still fails: b, d"),
-        "{text}"
-    );
-    assert!(shared(&repository).starts_with("d; a b c d e; "));
-
-    repository.write("tests/d/says-after-b.txt", &format!("{GOOD}\n"));
-    let (code, text) = repository.wob(&["replay", run]);
-    assert_eq!(code, Some(1), "{text}");
-    assert!(text.contains("nothing failed again"), "{text}");
-    assert_eq!(shared(&repository), "d; d; a b c d e; a b c d e; ");
-
-    let (code, text) = repository.wob(&["replay", "nothing-like-it"]);
-    assert_eq!(code, Some(2), "{text}");
-}
-
-#[test]
 fn tests_that_share_a_windows_prove_a_fix_without_wrong_blame() {
     let repository = Repository::new();
     for name in ["a", "b", "c", "d"] {

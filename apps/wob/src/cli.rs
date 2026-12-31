@@ -34,8 +34,6 @@ pub enum Command {
     Test(TestArgs),
     /// Show that a test fails on the old driver and passes on yours
     Prove(ProveArgs),
-    /// Repeat a failed run of `test --together`, and find the smallest group of tests that still fails
-    Replay(ReplayArgs),
     /// Run a PowerShell script in a throwaway Windows, and show what it prints
     Try(TryArgs),
     /// Work with the test VMs
@@ -117,21 +115,6 @@ pub struct ProveArgs {
     /// More arguments for the tests
     #[arg(last = true)]
     pub extra: Vec<String>,
-}
-
-#[derive(Args)]
-pub struct ReplayArgs {
-    /// Name of the run in `.lab/runs`, or a part of it
-    pub run: String,
-    /// How often each try runs, because two runs never have the same timing
-    #[arg(long, default_value_t = 2, value_parser = clap::builder::RangedU64ValueParser::<usize>::new().range(1..=20))]
-    pub times: usize,
-    /// Another VM than the one of the run
-    #[arg(long)]
-    pub vm: Option<String>,
-    /// Build the driver and the boot loader from your files, and put them in a VM on top of `--vm`
-    #[arg(long, requires = "vm")]
-    pub mine: bool,
 }
 
 #[derive(Args)]

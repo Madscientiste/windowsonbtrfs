@@ -29,18 +29,6 @@ pub struct Moment {
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub test: String,
     pub text: String,
-    /// Only the first moment has it.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub plan: Option<Plan>,
-}
-
-/// What `wob replay` needs to do the same again.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-pub struct Plan {
-    pub vm: String,
-    pub seed: u32,
-    /// The name of each test and its seconds, in their order.
-    pub tests: Vec<(String, u64)>,
 }
 
 impl Moment {
@@ -54,7 +42,7 @@ impl Moment {
     }
 }
 
-/// Keeps the moments in memory and in `timeline.jsonl`, for `wob replay`.
+/// Keeps the moments in memory and in `timeline.jsonl`, for a look back.
 pub struct Timeline {
     start: Instant,
     file: File,
@@ -75,20 +63,12 @@ impl Timeline {
         })
     }
 
-    /// The first moment.
-    pub fn start(&mut self, plan: Plan) -> Result<&Moment> {
-        let names: Vec<_> = plan.tests.iter().map(|test| test.0.as_str()).collect();
-        let (vm, seed) = (&plan.vm, plan.seed);
-        let text = format!("start of {vm}, seed {seed}, tests: {}", names.join(", "));
-        self.add(From::Host, "", text, Some(plan))
-    }
-
     pub fn elapsed(&self) -> Duration {
         self.start.elapsed()
     }
 
     pub fn host(&mut self, text: impl Into<String>) -> Result<&Moment> {
-        self.add(From::Host, "", text, None)
+        self.add(From::Host, "", text)
     }
 
     /// Reads one line of the serial port. A test's line is "WOB NUMBER NAME TEXT".
@@ -107,72 +87,62 @@ impl Timeline {
             _ => None,
         };
         let Some((number, name, text)) = test else {
-            return self.add(From::Windows, "", line, None).map(Some);
+            return self.add(From::Windows, "", line).map(Some);
         };
         self.lost |= number != self.last + 1;
         self.last = number;
-        self.add(From::Test, &name, text, None).map(Some)
+        self.add(From::Test, &name, text).map(Some)
     }
 
-    fn add(
-        &mut self,
-        from: From,
-        test: &str,
-        text: impl Into<String>,
-        plan: Option<Plan>,
-    ) -> Result<&Moment> {
+    fn add(&mut self, from: From, test: &str, text: impl Into<String>) -> Result<&Moment> {
         self.moments.push(Moment {
             at: (self.start.elapsed().as_secs_f64() * 1000.0).round() / 1000.0,
             from,
             test: test.to_owned(),
             text: text.into(),
-            plan,
         });
         let moment = self.moments.last().expect("it was just added");
         writeln!(self.file, "{}", serde_json::to_string(moment)?)?;
         Ok(moment)
     }
 
+    /// What a test showed. Only a test that ran to its end, with a check that passed, has passed.
     pub fn answer(&self, name: &str) -> Answer {
-        answer(&self.moments, name, self.lost)
-    }
-}
-
-/// What a test showed. Only a test that ran to its end, with a check that passed, has passed.
-pub fn answer(moments: &[Moment], name: &str, lost: bool) -> Answer {
-    let said: Vec<_> = moments
-        .iter()
-        .filter(|moment| moment.from == From::Test && moment.test == name)
-        .map(|moment| moment.text.as_str())
-        .collect();
-    if said.is_empty() {
-        return Answer::DidNotRun;
-    }
-    if let Some(fail) = said.iter().find(|text| text.starts_with("FAIL")) {
-        return Answer::Failed((*fail).to_owned());
-    }
-    if said.last() != Some(&"DONE") {
-        let mut parts = said.iter().filter_map(|text| text.strip_prefix("START "));
-        let part = parts.next_back().unwrap_or("its start");
-        return Answer::Failed(format!("FAIL Windows or the test stopped during {part}"));
-    }
-    let count = |word| said.iter().filter(|text| text.starts_with(word)).count();
-    // "END Change 3 0": the part's own count of what passed and failed.
-    let ends = said.iter().filter_map(|text| text.strip_prefix("END "));
-    let numbers = |end: &str| -> Vec<usize> { end.split(' ').flat_map(str::parse).collect() };
-    let ends: Vec<_> = ends.map(numbers).collect();
-    if ends.len() < count("START ") {
-        return Answer::Failed("FAIL a part of the test died without a word".into());
-    }
-    let passes = count("PASS");
-    let counted: usize = ends.iter().filter_map(|end| end.first()).sum();
-    let clean = ends.iter().all(|end| end.get(1) == Some(&0));
-    if lost || counted != passes || !clean {
-        Answer::Unclear("a line of the serial port got lost".into())
-    } else if passes == 0 {
-        Answer::Failed("FAIL it checked nothing".into())
-    } else {
-        Answer::Passed
+        let said: Vec<_> = self
+            .moments
+            .iter()
+            .filter(|moment| moment.from == From::Test && moment.test == name)
+            .map(|moment| moment.text.as_str())
+            .collect();
+        if said.is_empty() {
+            return Answer::DidNotRun;
+        }
+        if let Some(fail) = said.iter().find(|text| text.starts_with("FAIL")) {
+            return Answer::Failed((*fail).to_owned());
+        }
+        if said.last() != Some(&"DONE") {
+            let mut parts = said.iter().filter_map(|text| text.strip_prefix("START "));
+            let part = parts.next_back().unwrap_or("its start");
+            return Answer::Failed(format!("FAIL Windows or the test stopped during {part}"));
+        }
+        let count = |word| said.iter().filter(|text| text.starts_with(word)).count();
+        // "END Change 3 0": the part's own count of what passed and failed.
+        let ends = said.iter().filter_map(|text| text.strip_prefix("END "));
+        let numbers = |end: &str| -> Vec<usize> { end.split(' ').flat_map(str::parse).collect() };
+        let ends: Vec<_> = ends.map(numbers).collect();
+        if ends.len() < count("START ") {
+            return Answer::Failed("FAIL a part of the test died without a word".into());
+        }
+        let passes = count("PASS");
+        let counted: usize = ends.iter().filter_map(|end| end.first()).sum();
+        let clean = ends.iter().all(|end| end.get(1) == Some(&0));
+        if self.lost || counted != passes || !clean {
+            Answer::Unclear("a line of the serial port got lost".into())
+        } else if passes == 0 {
+            Answer::Failed("FAIL it checked nothing".into())
+        } else {
+            Answer::Passed
+        }
     }
 }
 
