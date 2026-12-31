@@ -170,7 +170,7 @@ priv fn SnapshotsPage.draw_daily(p: SnapshotsPage, a: App, mut v: ui.View<Msg>) 
         inner_line(mut v, look, "keep") { mut v =>
             v.col("words", ui.Box {}) { mut v =>
                 say(mut v, "title", "Keep the last", .Body, look.text)
-                say(mut v, "about", "Older ones are deleted. Yours always stay", .Caption, look.soft)
+                say(mut v, "about", "Older ones go, at most 2 a day. Yours always stay", .Caption, look.soft)
             }
             choice(mut v, look, "count", "Keep the last", days(p.keep), a.idle(), .Keep)
         }
