@@ -23,7 +23,6 @@ pub enum Event<'a> {
     },
     Deleted {
         name: &'a str,
-        freed: u64,
     },
     Kept,
     Error {
@@ -78,9 +77,7 @@ impl Reporter {
             }
             Event::Progress { files } => println!("  {files} files deleted"),
             Event::Taken { path } => println!("{path}"),
-            Event::Deleted { name, freed } => {
-                println!("deleted {name}: {:.1} GB more free", *freed as f64 / 1e9)
-            }
+            Event::Deleted { name } => println!("deleted {name}"),
             Event::Kept => println!("kept"),
             Event::Error { message } => eprintln!("error: {message}"),
         }
