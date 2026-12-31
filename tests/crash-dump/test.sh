@@ -5,7 +5,8 @@
 #   - long after waking up, after two hibernations in a row
 #   - after Linux took the blocks of the page file during hibernation. Windows must start fresh, and Linux's file must
 #     stay whole, also after the next dump.
-#   - after Linux made a snapshot, which shares the page file. Windows must then write no dump.
+#   - after Linux made a snapshot, which shares the page file. Windows must then write no dump, until it has
+#     a new page file.
 # Usage: tests/crash-dump/test.sh VM [wake | taken]
 #   wake and taken want a driver from DEFINE=CRASH_ON_WAKE system/driver/build.sh. Windows then crashes right after
 #   waking up, before our driver has looked at the disk. With wake, nothing changed and the dump must be good. With
@@ -16,7 +17,7 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 . "$HERE/../../tools/lab/env.sh"
 VM="${1:?usage: test.sh VM [wake | taken]}"
 case "${2:-}" in
-    "") plan=(crash crash sleep sleep work crash sleep-take crash sleep-snapshot crash) ;;
+    "") plan=(crash crash sleep sleep work crash sleep-take crash sleep-snapshot crash page-file-off page-file-on crash) ;;
     wake) plan=(sleep-crash) ;;
     taken) plan=(sleep-take crash) ;;
     *) die "usage: test.sh VM [wake | taken]" ;;
@@ -70,7 +71,7 @@ for step in "${!plan[@]}"; do
         sleep-crash) good_dump "$step" 000000e2 ;;
         sleep-*) grep -q "^$step fresh" "$RUN/log.txt" || die "FAIL: Windows woke up on a disk that changed in step $step" ;;
     esac
-    [ "${plan[step]}" != sleep-snapshot ] || shared=1
+    case "${plan[step]}" in sleep-snapshot) shared=1 ;; page-file-on) shared= ;; esac
 done
 for step in "${taken[@]}"; do
     linux sum "$step"
