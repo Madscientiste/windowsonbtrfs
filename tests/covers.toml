@@ -208,3 +208,5 @@ files = [
 "tools/lab/sign-efi.sh" = ["boot-log", "boot-log-disk", "install", "loader-fault", "secure-boot"]
 "tools/release.sh" = ["release"]
 "tools/share-drive.ps1" = ["shared-drive", "shared-drive-sleep"]
+"tools/cargo.sh" = ["unit", "wob-command"]
+"tools/wob" = ["wob-command"]
