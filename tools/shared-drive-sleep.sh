@@ -226,7 +226,10 @@ protect() {
     [[ "$task" = none || "$task" = *paused ]] || die "No hibernation: btrfs is busy with this task: $task."
     new_kernel && [ "$(cat "$FREEZE" 2>/dev/null)" = 1 ] || die "No hibernation: this needs Linux 7.1 or later."
     remember
-    if [ ! -c /dev/snapshot ] || ! stop_trims; then die "No hibernation: the drive can't be protected."; fi
+    # First a save, because the freeze gets little time. It changes nothing when no folder shows the drive.
+    if [ ! -c /dev/snapshot ] || { [ ! -e "$STATE.compare" ] && ! on_drive sync; } || ! stop_trims; then
+        die "No hibernation: the drive can't be protected."
+    fi
 }
 
 close_drive() {
@@ -251,8 +254,6 @@ close_drive() {
         users
         containers
     )
-    # Now, because the freeze itself gets little time.
-    is_old || on_drive sync || die "No hibernation: the drive can't be protected. In use by: $(names "${pids[@]}")."
     echo "The drive stays open, because of: $(names "${pids[@]}"). It is frozen during hibernation."
 }
 
