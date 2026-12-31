@@ -14,6 +14,8 @@ pub const SIGNATURE: &str = "update.json.minisig";
 
 const PRODUCT: &str = "Windows on btrfs";
 pub const DRIVER: &str = "btrfs.sys";
+/// The boot loader, and the part of it that reads btrfs.
+pub const LOADER: [&str; 2] = ["btrfs.efi", "loader.efi"];
 /// This program is the last one.
 pub const PROGRAMS: [&str; 4] = [
     "wob-manager.exe",
@@ -98,7 +100,7 @@ struct Note {
 pub struct File {
     pub name: String,
     pub size: u64,
-    sha256: String,
+    pub sha256: String,
 }
 
 pub fn sum(data: &[u8]) -> String {
@@ -178,11 +180,16 @@ impl Release {
         );
         // A later release may hold more. This program only takes these, so no name can lead to another folder.
         let ours: Vec<&str> = [DRIVER].into_iter().chain(PROGRAMS).collect();
+        let of_loader = |f: &&File| LOADER.contains(&f.name.as_str());
         let mut files = note.files;
-        files.retain(|f| ours.contains(&f.name.as_str()));
+        files.retain(|f| of_loader(&f) || ours.contains(&f.name.as_str()));
         files.sort_unstable_by(|a, b| a.name.cmp(&b.name));
         ensure!(
-            files.iter().map(|f| f.name.as_str()).eq(ours),
+            files
+                .iter()
+                .filter(|f| !of_loader(f))
+                .map(|f| f.name.as_str())
+                .eq(ours),
             "version {version} misses a file"
         );
         ensure!(
@@ -196,6 +203,13 @@ impl Release {
             files,
             driver_needs: note.driver_needs,
         })
+    }
+
+    /// One line for each file of the boot loader. Version 0.2.0 has none of them.
+    pub fn loader_sums(&self) -> String {
+        let ours = |f: &&File| LOADER.contains(&f.name.as_str());
+        let line = |f: &File| format!("{}  {}\n", f.sha256, f.name);
+        self.files.iter().filter(ours).map(line).collect()
     }
 
     /// A PC with these programs and the driver with this checksum has something to gain. Someone who just put a new WoB

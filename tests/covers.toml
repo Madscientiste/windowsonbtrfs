@@ -60,7 +60,7 @@ files = [
     "go-back", "manager", "snapshot", "snapshot-after-cut", "snapshot-asleep", "snapshot-attack", "snapshot-manager", "unit",
 ]
 "apps/setup/" = ["first-release", "install", "manager"]
-"apps/updater/" = ["first-release", "unit", "update", "update-cut", "update-install"]
+"apps/updater/" = ["first-release", "loader-update", "unit", "update", "update-cut", "update-install"]
 "apps/resize/" = ["resize", "resize-cut", "unit"]
 "apps/wob/" = ["lab-builds", "lab-trouble", "same-name", "unit"]
 "crates/disk/" = ["resize", "resize-cut", "unit"]

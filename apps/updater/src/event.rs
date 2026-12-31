@@ -33,6 +33,8 @@ pub struct Updates {
     pub new: Vec<Release>,
     /// The file of the driver that runs now. None when Windows does not say.
     pub driver: Option<String>,
+    /// Secure Boot is on, and the key of this PC has to be imported before an update.
+    pub needs_key: bool,
     /// An update is ready, and waits for a restart.
     pub restart: bool,
 }

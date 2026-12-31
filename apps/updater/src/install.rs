@@ -21,6 +21,7 @@ use crate::{
     check::{self, own_folder, save},
     driver,
     event::Event,
+    loader,
     release::{DRIVER, File, PROGRAMS, Release, Version},
     say, web,
 };
@@ -73,6 +74,7 @@ pub fn install(version: Version) -> Result<Event> {
     take_snapshot()?;
 
     say(&Event::Step { name: "install" });
+    loader::install(&release, &folder)?;
     put(&release, &folder, &running)?;
     Ok(Event::Installed { version })
 }

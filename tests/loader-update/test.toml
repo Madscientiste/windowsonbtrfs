@@ -1,0 +1,2 @@
+summary = "Import the Secure Boot key of the PC in Windows, sign a new boot loader with it, and start with that one"
+layer = "story"
