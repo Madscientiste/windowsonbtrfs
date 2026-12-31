@@ -42,13 +42,13 @@ means that I have not seen it there.
 
 | Feature | VM | Laptop | Good to know |
 | --- | --- | --- | --- |
-| Programs | Chrome, VS Code, VLC, FL Studio | Edge, Chrome, Discord, T3 Code | |
+| Programs | Chrome, VS Code, VLC, FL Studio | Edge, Chrome, Discord, Voicemeeter, T3 Code | All the apps I use every day work so far. Many others are not tested |
 | Search in the taskbar | yes | yes | |
 | Notepad, Calculator and the Store | yes | Notepad | |
 | Packaged desktop apps, such as Windows Terminal | yes | no | They work in a new installation. On my laptop they don't start yet |
 | Optional features of Windows, such as Telnet | yes | not yet | |
 | Windows Defender finds a virus | yes | not yet | It is slower than on NTFS, see below |
-| Windows Update | yes | not yet | The update of December 2026, KB5143899 |
+| Windows Update | yes | yes | The update of December 2026, KB5143899. My laptop also got 50 driver updates |
 | WSL 2 and Docker Desktop | yes | not yet | Their files are whole after two restarts |
 | Work with too little memory | yes | not yet | Windows works through a long shortage, with its page file on btrfs |
 | Resize `C:` | yes | not yet | With [`wob-resize`](../apps/resize/README.md), not with Windows' own tools |
@@ -80,8 +80,8 @@ means that I have not seen it there.
 
 - **The installer only uses free space.** It can't delete an old Windows or load a driver.
 - **Windows' own recovery screen:** the installer doesn't set it up.
-- **Programs that ask if Secure Boot is on:** when my own loader starts Windows, they hear "no". Some anti-cheat
-  programs of games ask this.
+- **Programs that ask if Secure Boot is on:** some anti-cheat programs of games ask this. When my own loader starts a
+  Windows older than 26100.8521, they hear "unsupported". I have not tried an anti-cheat program yet.
 
 **Windows features**
 
@@ -105,7 +105,8 @@ means that I have not seen it there.
 - **Files that were open during hibernation:** if Linux changed one, open it again. A program that maps such a file
   into its memory after waking up can still see old parts of it.
 
-**Speed:** small safe writes are about ten times slower than on NTFS. [The numbers](../tests/benchmark/README.md).
+**Speed:** small safe writes are about ten times slower than on NTFS. Big writes and thousands of small files are slower
+too. Copying a folder and listing one were faster. [The numbers](../tests/benchmark/README.md).
 
 ## What I plan
 

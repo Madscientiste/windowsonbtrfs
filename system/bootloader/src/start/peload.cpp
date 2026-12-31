@@ -55,7 +55,7 @@ EFI_STATUS pe_register(EFI_BOOT_SERVICES* BootServices, uint32_t seed) {
 EFI_STATUS pe_unregister() {
     EFI_GUID pe_guid = PE_LOADER_PROTOCOL;
 
-    return bs->UninstallProtocolInterface(&pe_handle, &pe_guid, &proto);
+    return pe_handle ? bs->UninstallProtocolInterface(pe_handle, &pe_guid, &proto) : EFI_SUCCESS;
 }
 
 static bool check_header(uint8_t* data, size_t size, IMAGE_NT_HEADERS** nth) {
@@ -1171,6 +1171,8 @@ static EFI_STATUS EFIAPI Load(EFI_FILE_HANDLE File, void* VirtualAddress, EFI_PE
     }
 
     img->pub.Data = (uint8_t*)(uintptr_t)addr;
+    // Between the sections, code of an earlier Windows can still be there after a restart (see reads_our_layout).
+    memset(img->pub.Data, 0, img->pages * EFI_PAGE_SIZE);
 
     if (VirtualAddress)
         img->va = VirtualAddress;

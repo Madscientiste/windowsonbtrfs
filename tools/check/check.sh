@@ -30,7 +30,7 @@ else
     cp "$(git rev-parse --git-path index)" "$OUT/index-all"
     GIT_INDEX_FILE="$OUT/index-all" git add -A
     tree="$(GIT_INDEX_FILE="$OUT/index-all" git write-tree)"
-    base="$(git merge-base HEAD origin/main 2>/dev/null)" || base=HEAD
+    base="$(git merge-base HEAD origin/dev 2>/dev/null)" || base=HEAD
     git ls-tree -r -z --name-only "$tree" >"$OUT/files"
 fi
 # A person's own settings of Git must not change how this looks.

@@ -38,6 +38,7 @@ Start with the [README](../README.md) of the project. These pages go further.
 - **[Secure Boot with your own keys](../system/driver/policy/README.md):** how Windows accepts a driver without Microsoft's
   signature.
 - **[Signature checks](loader-signatures.md):** what the boot loader checks with Secure Boot on.
+- **[The boot log](boot-log.md):** what the boot loader writes about each start, and how to read it.
 
 ## Where a new page goes
 
@@ -67,6 +68,7 @@ tools/           helpers used only while building
   lab/             test VMs
   converter/       NTFS to btrfs, for tests
   check/           checks the code before a commit
+  release.sh       makes a release, only for the maintainer
 tests/           one folder per test
 docs/            only what covers several parts
   features/        features that a person switches on
