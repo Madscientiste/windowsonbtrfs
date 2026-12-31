@@ -172,6 +172,25 @@ make each shutdown a hibernation, and Linux could then change the disk under the
 - **No checksum:** an older driver leaves none, and Windows may have hibernated before this Quibble was installed. Quibble
   then wakes Windows without this check, and only the driver compares.
 
+## Crash dumps
+
+After a blue screen, Windows writes a crash dump to the place of `pagefile.sys`. It does this itself, without the
+driver. At each start it asks the driver for that place, and it remembers the answer through hibernation.
+
+The driver only answers when the dump can't land in another file:
+
+- **One fixed place:** the same rules as for `hiberfil.sys`, so one disk, one copy, and no compression. A balance and a
+  shrink leave the page file where it is.
+- **No snapshot shares it:** the driver refuses a page file that shares one block with a snapshot. This only counts for the
+  first seconds: Windows makes a new page file at each start, and asks again. A snapshot made later shares that one until
+  the next start. A dump can then change the snapshot's copy, just like normal paging.
+- **The disk that Windows started from:** a page file on another disk gets no dumps, because Quibble doesn't look at
+  that disk.
+- **A boot loader that looks first:** a blue screen can come right after a wake, before the driver has compared the disk.
+  So Quibble must see a change before it wakes Windows. It leaves a note at each start, and without it there are no dumps.
+
+With Hyper-V's features, a VM stops at a blue screen before the dump is written. Use `HYPERV=0` to see one.
+
 ## The boot menu and snapshots
 
 Quibble first shows each Windows, and the default one starts after 3 seconds. "Snapshots" opens a
