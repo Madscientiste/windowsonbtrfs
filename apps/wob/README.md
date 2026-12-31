@@ -34,7 +34,7 @@ desktop.
 **When a test fails:** it runs a second time, to show whether it always fails. A test that only passes at the second try
 is told as such, and it still counts as a failure. `--once` leaves the second try out.
 
-**Only the tests of your changes:** `--changed` compares your files with `origin/main`, those without a commit included.
+**Only the tests of your changes:** `--changed` compares your files with `origin/dev`, those without a commit included.
 [tests/covers.toml](../../tests/covers.toml) says which tests use each file. A file that is not there runs all the quick,
 features and damage tests. With `--layer features`, only the features tests of your changes run.
 

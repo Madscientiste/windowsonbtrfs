@@ -190,4 +190,5 @@ files = [
 "tools/lab/sign-efi.sh" = ["secure-boot"]
 "tools/lab/swap-driver.sh" = ["lab-builds"]
 "tools/lab/update-driver.sh" = ["lab-builds"]
+"tools/release.sh" = ["release"]
 "tools/share-drive.ps1" = ["shared-drive"]

@@ -99,7 +99,7 @@ fn only_the_tests_of_my_changes_run() {
     passes_at(&repository, "last", 1);
     repository.git(&["add", "."]);
     repository.git(COMMIT);
-    repository.git(&["update-ref", "refs/remotes/origin/main", "HEAD"]);
+    repository.git(&["update-ref", "refs/remotes/origin/dev", "HEAD"]);
 
     repository.write("docs/page.md", "new\n");
     let (code, text) = repository.wob(&["test", "--changed"]);

@@ -62,7 +62,7 @@ pub struct TestArgs {
     /// Run all the tests of a layer, or of more, such as quick,features. The quickest layer goes first
     #[arg(long, value_delimiter = ',', conflicts_with_all = ["names", "extra"])]
     pub layer: Vec<Layer>,
-    /// Run the tests that your changes since origin/main can break, on your own driver as --mine does. With
+    /// Run the tests that your changes since origin/dev can break, on your own driver as --mine does. With
     /// --layer, only those of that layer
     #[arg(long, conflicts_with_all = ["names", "extra"])]
     pub changed: bool,
