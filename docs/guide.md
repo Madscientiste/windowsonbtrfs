@@ -278,12 +278,12 @@ backup start doesn't need the policy. For the normal start, install again in the
 There are four causes:
 
 - **Windows only ever started with the backup start.** Start it once with the normal entry. Check first that the policy
-  file is in place. Keep Secure Boot on: with it off, Windows could decide for good to refuse our driver in a normal
+  file is in place. Keep Secure Boot on: with it off, Windows could decide for good to refuse the btrfs driver in a normal
   start. If Windows stops on an error screen, restart and choose the backup start.
-- **An older Windows.** Run `winver`: the number after the dot must be 8521 or more. If not, update Windows. Our loader
-  prints "this loader does not know its kernel" here too, but a newer loader doesn't help.
-- **An update of Windows that our loader doesn't know yet.** The loader prints the same line, and the number is 8521 or
-  more. Everything else works. Update our loader.
+- **An older Windows.** Run `winver`: the number after the dot must be 8521 or more. If not, update Windows. The boot
+  loader prints "this loader does not know its kernel" here too, but a newer loader doesn't help.
+- **An update of Windows that the boot loader doesn't know yet.** The loader prints the same line, and the number is 8521 or
+  more. Everything else works. Update the boot loader.
 - **A Windows with another kernel than build 26100.** The loader prints nothing about it. Everything else works.
 
 ### Get your files out
