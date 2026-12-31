@@ -12,7 +12,7 @@ use std::{
 use anyhow::{Result, bail};
 use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, System, UpdateKind};
 
-use crate::{event::Event, project::Project, stop, ui::Ui};
+use crate::{disk, event::Event, project::Project, stop, ui::Ui};
 
 /// More VMs at once make tests fail for no real reason.
 pub const LIMIT: usize = 4;
@@ -25,7 +25,10 @@ pub struct Lane {
 impl Lane {
     /// Waits until fewer than `LIMIT` places are taken, those of other programs included.
     pub fn wait(project: &Project, ui: &dyn Ui) -> Result<Self> {
-        Self::wait_in(&project.lab.join("locks"), ui, vm_owners)
+        let lane = Self::wait_in(&project.lab.join("locks"), ui, vm_owners)?;
+        // After the wait, because the others also fill the disk.
+        disk::check(project)?;
+        Ok(lane)
     }
 
     fn wait_in(locks: &Path, ui: &dyn Ui, vms: fn() -> Result<Vec<Vec<u32>>>) -> Result<Self> {

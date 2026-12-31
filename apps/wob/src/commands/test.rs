@@ -117,7 +117,7 @@ fn run_one(project: &Project, ui: &dyn Ui, test: &Test, vm: &str, args: &TestArg
         Layer::Quick => None,
         _ => Some(Lane::wait(project, ui)?),
     };
-    let mut cmd = script(project, test, vm, &args.extra);
+    let mut cmd = script(project, test, vm, &args.extra)?;
     cmd.rerun = Some(rerun_command(&test.name, args));
     cmd.show_output = test.about.layer == Layer::Speed;
     cmd.run(project, ui)
@@ -134,7 +134,7 @@ fn rerun_command(name: &str, args: &TestArgs) -> String {
     cli::rerun(&sub, &args.extra, false)
 }
 
-pub fn script(project: &Project, test: &Test, vm: &str, extra: &[String]) -> Script {
+pub fn script(project: &Project, test: &Test, vm: &str, extra: &[String]) -> Result<Script> {
     let (script, mut args) = match test.own_script() {
         Some(script) => (script, fill_in(&test.about.args, vm)),
         None => {
@@ -146,7 +146,23 @@ pub fn script(project: &Project, test: &Test, vm: &str, extra: &[String]) -> Scr
         }
     };
     args.extend_from_slice(extra);
-    Script::new(format!("test {}", test.name), script, args)
+    let mut script = Script::new(format!("test {}", test.name), script, args);
+    if test.own_script().is_none() {
+        // Those checks are about btrfs.
+        let on_btrfs = project
+            .lab
+            .join("vms")
+            .join(vm)
+            .join("freeldr.ini")
+            .is_file();
+        let known = if on_btrfs {
+            test.known(&project.root)?
+        } else {
+            Vec::new()
+        };
+        script.only_job = Some(known);
+    }
+    Ok(script)
 }
 
 fn fill_in(args: &[String], vm: &str) -> Vec<String> {

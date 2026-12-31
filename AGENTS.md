@@ -10,13 +10,13 @@ Then read only what your task needs:
 - **Installer:** [its README](apps/installer/README.md). Its tests are `install` and `install-laptop`. They
   take the build from the USB stick, so `--vm` changes nothing there. Put your `BUILD=NAME` in front of
   `cargo wob build installer` too. Without it, the stick gets the driver and boot loader without a name.
-- **Another tool:** the README in its folder. [The list of folders](docs/decisions/2026-12-28-repo-structure.md#the-folders)
+- **Another tool:** the README in its folder. [The list of folders](docs/README.md#the-folders)
   shows where it is.
 - **A test:** [the test page](tests/README.md).
 - **Docs only:** [where a page goes](docs/README.md#where-a-new-page-goes). A docs change needs no virtual machine (VM) and
   no new test.
 
-[The status page](docs/status.md) says what works today.
+[The roadmap](docs/roadmap.md) says what works today.
 
 ## Tests
 
@@ -53,8 +53,8 @@ All worktrees and all agents on a computer use the same `.lab` folder, in the ma
 - **Load:** at most 4 VMs at the same time, those of other agents included. More of them make tests fail for no real
   reason. `cargo wob test` and `cargo wob try` wait by themselves. Before you start a script yourself, count them:
   `pgrep -fc '^qemu-system.*-name lab-'`. When 4 run, wait.
-- **Disk space:** on the maintainer's server, `.lab`, your scratch folder and the worktrees stay under 120 GB together.
-  Check with `du -sh` before a large test. Over the limit, remove your own finished files. If that is not enough, say so.
+- **Disk space:** on the maintainer's server, `.lab`, your scratch folder and the worktrees stay under 180 GB together.
+  `cargo wob` checks this before each VM. Over the limit, remove your own finished files. If that is not enough, say so.
 - **No backup:** `.lab` can be lost at any time, and git ignores it. Put a result worth keeping in the pull request.
 
 ## Changes

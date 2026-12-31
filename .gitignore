@@ -1,3 +1,9 @@
 .lab/
 __pycache__/
 /target/
+# My own notes. They stay on the computer that made them.
+/docs/research/
+/docs/decisions/
+# The Secure Boot recipe makes these: private keys, and the files for the stick.
+/keys/
+/wob/
