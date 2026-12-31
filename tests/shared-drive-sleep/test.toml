@@ -1,3 +1,0 @@
-summary = "An Arch with systemd closes a shared drive before it hibernates, and shows what another system wrote after it"
-layer = "damage"
-args = []

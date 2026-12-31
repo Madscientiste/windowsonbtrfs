@@ -30,7 +30,9 @@ up, and Windows' new files are lost. So protect Linux first, with
 
 Without systemd, set `/sys/power/freeze_filesystems` to `1` at each start. This needs Linux 6.16 or later. When Linux
 wakes up, btrfs then makes a changed drive read-only, with "super block on devid 1 got modified unexpectedly".
-Unmount it and mount it again, or restart. `tests/linux-hibernate` shows what happens with and without this setting.
+Unmount it and mount it again, or restart. Do that before you run `fstrim`: a trim would still follow the old memory, and
+wipe what Windows wrote. The same goes for the `discard` option of btrfs, so mount the drive with `nodiscard`.
+`tests/linux-hibernate` shows what happens with and without this setting.
 
 ## Limits
 
