@@ -185,8 +185,8 @@ has_room() {
 # same_loader UNSIGNED FILE: whether FILE is this loader, signed or not. A signature is at the end, and changes the first KB.
 same_loader() { cmp -s -i 1024 -n $(($(stat -c %s "$1") - 1024)) "$1" "$2"; }
 
-# loader_version: what the boot log calls this build. A "+" marks one that the commit alone does not describe: a file is
-# changed, or DEFINE is set. Two different builds can then have the same version.
+# loader_version: what the boot log calls this build. It gets a "+" when a file is changed or DEFINE is set, because two
+# different builds can then have the same version. A build with another DRIVER_CERT gets no "+".
 loader_version() {
     local version
     version="$(git -C "$ROOT" log -1 --format='%h %cs' 2>/dev/null)" || version=unknown
