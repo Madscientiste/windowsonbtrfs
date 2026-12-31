@@ -96,7 +96,7 @@ pub fn main() -> u8 {
         let demo = args.len() > 0 && args[0] == "--demo"
         let theme: Theme = if !demo || args.len() < 3 { Theme.read() } else if args[2] == "dark" { .Dark } else { .Light }
         let look = Look.of_windows(theme)
-        let a = if demo { App.demo(look, if args.len() > 1 { args[1] } else { "home" }) } else { App { look, demo: false } }
+        let a = if demo { App.demo(look, if args.len() > 1 { args[1] } else { "home" }) } else { App { look, demo: false, work: .Some(first_read()) } }
         a.theme = theme
         a.follow()
         let window = ui.Window.open(1100.0, 720.0, NAME, theme_of(look), ui.SurfaceMode.Standard { unified_toolbar: true })
