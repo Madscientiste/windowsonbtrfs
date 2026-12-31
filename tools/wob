@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+# Runs wob, the one command of this project (apps/wob), and builds it first when its code changed.
+# It needs Rust or Docker. Without arguments, it lists what it can do.
+set -euo pipefail
+. "$(dirname "${BASH_SOURCE[0]}")/lab/env.sh"
+! command -v cargo >/dev/null || exec cargo run --quiet --manifest-path "$ROOT/Cargo.toml" --package wob -- "$@"
+
+# Without Rust, each version of the code gets its own program, for all checkouts together.
+code="$(cd "$ROOT" && find Cargo.lock Cargo.toml tools/cargo.sh tools/check/Dockerfile apps/wob/Cargo.toml apps/wob/src -type f -exec sha256sum {} + | sort)"
+program="$LAB/tools/wob/$(sha256sum <<<"$code" | cut -c 1-12)"
+build_wob() {
+    [ ! -x "$program" ] || return 0
+    echo "Building wob, once for this version" >&2
+    mkdir -p "$LAB/tools/wob"
+    # Static, because the Linux in Docker is newer than some computers.
+    RUSTFLAGS='-C target-feature=+crt-static' "$ROOT/tools/cargo.sh" build --quiet --locked --package wob \
+        --target x86_64-unknown-linux-gnu >&2
+    cp "$LAB/cache/cargo/target/x86_64-unknown-linux-gnu/debug/wob" "$program.new"
+    mv "$program.new" "$program"
+}
+[ -x "$program" ] || one_at_a_time wob build_wob
+exec "$program" "$@"
