@@ -26,9 +26,7 @@ fetch https://github.com/microsoft/Selawik/releases/download/1.01/Selawik_Releas
     3f62c51e05e3b5a1e6241cf92a371f0be2ea1183aa87b30718bbd40832a8d423 "$CACHE/selawik-1.01.zip"
 python3 -I -m zipfile -e "$CACHE/selawik-1.01.zip" "$CACHE/selawik"
 
-# The boot log shows this. A "+" marks a build of files that no commit has.
-version="$(git -C "$ROOT" log -1 --format='%h %cs' 2>/dev/null)" || version=unknown
-git -C "$ROOT" diff --quiet HEAD -- system/bootloader 2>/dev/null || version="${version/ /+ }"
+version="$(loader_version)"
 
 mkdir -p "$WORK" "$OUT"
 "$HERE/src/signatures/keys/embed.py" "$HERE"/src/signatures/keys/*.pem "$DRIVER_CERT" >"$WORK/sigkeys.cpp"

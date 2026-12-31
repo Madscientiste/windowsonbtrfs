@@ -2,7 +2,7 @@
 # Put the current Quibble build into a VM that starts from btrfs, without converting again.
 # Usage: tools/lab/update-bootloader.sh VM
 # The loader from before stays beside it as the older one, which the boot menu offers after a failed start. It must have
-# a good start in the boot log, so that a loader that froze never replaces one that worked.
+# a good start in the boot log, so that a loader that froze before Windows never replaces one that worked.
 # BUILD=NAME takes the build that system/bootloader/build.sh made with the same BUILD. LOADER_DIR takes it from another folder.
 set -euo pipefail
 . "$(dirname "$0")/env.sh"

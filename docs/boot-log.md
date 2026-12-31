@@ -71,7 +71,7 @@ add some.
 | Fact | Value |
 | --- | --- |
 | `time` | `YYYY-MM-DD HH:MM:SS` from the computer's clock. The line is missing when there is no such clock. Windows keeps that clock in local time by default, and Linux in UTC. |
-| `loader` | The commit of the loader and its date. `+` after the commit means that its files had other changes. |
+| `loader` | The commit of the loader and its date. `+` after the commit marks a build with other changes, or a test build. |
 | `secure boot` | `on` or `off` |
 | `choice` | `Windows`, or `snapshot 257` with the number of the snapshot's subvolume. Never the name in the menu, because a person can type anything there. |
 | `options` | The options of the menu entry, or `none`. Only `SUBVOL` shows its value, in base 16. The others show `=hidden`, because one of them can hold a key. |
@@ -121,8 +121,9 @@ of those files is the fault, the older loader fails too.
 and there is only ever one.
 
 - **After a freeze:** a loader only becomes the older one when the log has a good start of it. Its last step must be
-  `handed over to Windows`. So a loader that froze never replaces one that worked.
-- **The same loader again:** the older one stays, so it never becomes a copy of the new one.
+  `handed over to Windows`. So a loader that froze before the hand-over never replaces one that worked.
+- **After a test build:** a version with `+` is no proof, because two different builds can have the same one.
+- **The same loader again:** the older one stays.
 - **Little room:** when less than 2 MB would stay free, the tool only puts the new loader there, and says so.
 - **Secure Boot:** the older one gets the same signature as the new one.
 

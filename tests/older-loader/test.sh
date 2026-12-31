@@ -32,7 +32,9 @@ mkfs.fat -F 32 -S 512 --offset 2048 "$TMP/disk.raw" 51200 >/dev/null 2>&1
 esp="$TMP/disk.raw@@1M"
 mmd -i "$esp" ::/EFI ::/EFI/Boot ::/EFI/WindowsOnBtrfs
 
-version() { echo "$(sha1sum <<<"$1" | cut -c 1-7) 2026-12-30"; } # as in the file of a real loader
+version() { # as in the file of a real loader. All test builds have the same one, with "+".
+    case "$1" in test*) echo "1234567+ 2026-12-30" ;; *) echo "$(sha1sum <<<"$1" | cut -c 1-7) 2026-12-30" ;; esac
+}
 # build NAME: a loader of 2 MB that only holds its name and its version
 build() {
     mkdir -p "$LAB/bootloader-$1"
@@ -71,7 +73,7 @@ holds() { # holds LOADER OLDER: which two loaders there are, or "none"
     fi
 }
 
-for name in first second third fourth fifth sixth; do build "$name"; done
+for name in first second third fourth fifth sixth test1 test2; do build "$name"; done
 update first
 holds first none
 [ "$(wc -c <"$TMP/now/boot.log")" = 131072 ] || fail "there is no empty boot log"
@@ -110,6 +112,14 @@ update fourth
 holds fourth third
 logged fourth worked
 
+update test1
+holds test1 fourth
+logged test1 worked
+update test2
+holds test2 fourth
+logged test2 froze
+update fourth
+
 mdel -i "$esp" ::/EFI/WindowsOnBtrfs/loader-old.efi
 free="$(mdir -i "$esp" ::/ | sed -n 's/ bytes free$//p' | tr -d ' ')"
 head -c $((free - 2097152)) /dev/zero | mcopy -i "$esp" - ::/full
@@ -120,4 +130,17 @@ mdel -i "$esp" ::/EFI/WindowsOnBtrfs/boot.log
 head -c 131072 /dev/zero | mcopy -i "$esp" - ::/more
 update sixth
 [ "$(ls "$TMP/now")" = $'freeldr.ini\nloader.efi' ] || fail "a full partition got more than the new loader"
+# The version that build.sh gives a loader.
+root="$TMP/root"
+mkdir -p "$root/system/bootloader"
+echo code >"$root/system/bootloader/main.cpp"
+git -C "$root" init -q
+git -C "$root" add system tools
+git -C "$root" -c user.name=test -c user.email=test@example.org commit -qm test
+built() { DEFINE="$1" bash -c '. "$0/tools/lab/env.sh"; loader_version' "$root"; }
+commit="$(git -C "$root" log -1 --format=%h)"
+[[ "$(built '')" == "$commit "* ]] || fail "a clean build has the version $(built '')"
+[[ "$(built TEST_FREEZE=20)" == "$commit+ "* ]] || fail "a test build has the version of a normal one"
+echo more >>"$root/system/bootloader/main.cpp"
+[[ "$(built '')" == "$commit+ "* ]] || fail "a build with changed files has the version of a clean one"
 echo "PASS: one older loader at most, one that worked, and only when there is room"

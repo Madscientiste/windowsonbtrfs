@@ -185,15 +185,24 @@ has_room() {
 # same_loader UNSIGNED FILE: whether FILE is this loader, signed or not. A signature is at the end, and changes the first KB.
 same_loader() { cmp -s -i 1024 -n $(($(stat -c %s "$1") - 1024)) "$1" "$2"; }
 
+# loader_version: what the boot log calls this build. A "+" marks one that the commit alone does not describe: a file is
+# changed, or DEFINE is set. Two different builds can then have the same version.
+loader_version() {
+    local version
+    version="$(git -C "$ROOT" log -1 --format='%h %cs' 2>/dev/null)" || version=unknown
+    { [ -z "${DEFINE:-}" ] && git -C "$ROOT" diff --quiet HEAD -- system/bootloader 2>/dev/null; } || version="${version/ /+ }"
+    echo "$version"
+}
+
 # worked ESP LOADER: whether the boot log on ESP has a start of this loader that ended with "handed over to Windows".
-# The version in the log is also in the loader's file. A build without one, "unknown", never counts.
+# The version in the log is also in the loader's file. A version with "+" or without a commit is no proof.
 worked() {
     local version
     while read -r version; do
         ! grep -aqF -- "$version" "$2" || return 0
     done < <(mtype -i "$1" ::/EFI/WindowsOnBtrfs/boot.log 2>/dev/null | awk '
         function finish() {
-            if (step == "handed over to Windows" && version ~ /^[0-9a-f]+[+]? /) print version
+            if (step == "handed over to Windows" && version ~ /^[0-9a-f]+ /) print version
             version = step = ""
         }
         /^=== start / || /^ *$/ { finish() }
