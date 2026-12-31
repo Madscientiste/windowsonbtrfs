@@ -195,6 +195,7 @@ files = [
     "boot", "data-drive", "linux-disk-asleep", "linux-disks", "resize", "sysmain", "unplug",
 ]
 "tests/covers.toml" = ["unit"]
+"tests/benchmark/" = ["benchmark-compare"]
 "tests/boot-log/" = ["boot-log-disk"]
 "tests/data-drive/" = ["shared-drive"]
 "tests/hibernate/" = ["driver-update"]

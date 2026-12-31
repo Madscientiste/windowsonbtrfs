@@ -80,6 +80,10 @@ if [ "$case" = refuse ]; then
     either MARK "gone after a failure" "left after a failure" test ! -e "$mark"
     rm /usr/local/bin/systemctl
     hash -r
+    # Numbers that are not on the list. In bash, 0 would be the last drive.
+    printf '0\n08\n99\n' | ./shared-drive-setup.sh install >/tmp/chosen 2>&1
+    cat /tmp/chosen >/dev/ttyS0
+    either LIST "takes no wrong number" "took a wrong number" grep 'no drive was chosen' /tmp/chosen
     # By hand, from the list. The disk of this Linux is a btrfs too.
     n="$(lsblk -rno FSTYPE,UUID | awk '$1 == "btrfs" && !seen[$2]++ { print $2 }' | grep -n "$uuid" | cut -d: -f1)"
     echo "$n" | ./shared-drive-setup.sh install >/tmp/chosen 2>&1

@@ -112,7 +112,7 @@ for case in "${CASES[@]}"; do
     run_case "$case"
     if [ "$case" = refuse ]; then
         want refuse 'REFUSES usb' 'REFUSES several' 'REFUSES no-partition' 'REFUSES linux-system' 'REFUSES read-only' 'REFUSES no-unit' \
-            'MARK gone after a failure' 'LIST installed the drive' 'REFUSES second' 'MARK stays without a yes' 'PROTECTION stays with the file' \
+            'MARK gone after a failure' 'LIST takes no wrong number' 'LIST installed the drive' 'REFUSES second' 'MARK stays without a yes' 'PROTECTION stays with the file' \
             'REFUSES old-kernel'
         continue
     fi
