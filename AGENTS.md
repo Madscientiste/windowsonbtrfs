@@ -20,7 +20,8 @@ Then read only what your task needs:
 
 ## Tests
 
-- **Virtual disks only:** never write to a real disk.
+- **Virtual disks only:** never write to a real disk. No new driver or loader goes on the maintainer's laptop without
+  their go, also when all tests pass.
 - **Test your own build:** `cargo wob test` uses the VM `win11-btrfs`, which holds an older driver and boot loader. Add
   `--mine` to test your files: `cargo wob test boot --mine`. It builds both parts, and makes a VM only when they changed.
 - **A script of your own** needs a build with a name, and the three commands of [Your builds](#the-shared-lab) below.
