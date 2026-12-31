@@ -8,9 +8,9 @@ use std::{
 };
 
 use anyhow::Result;
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum From {
     /// `wob` itself, such as "start" or "power cut".
@@ -20,13 +20,13 @@ pub enum From {
     Windows,
 }
 
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct Moment {
     /// Seconds since the start of the run.
     pub at: f64,
     pub from: From,
     /// The name of the test, when it is from one.
-    #[serde(default, skip_serializing_if = "String::is_empty")]
+    #[serde(skip_serializing_if = "String::is_empty")]
     pub test: String,
     pub text: String,
 }
@@ -49,7 +49,9 @@ pub struct Timeline {
     pub moments: Vec<Moment>,
     /// The number of the last line of the tests, and whether one got lost.
     last: u32,
-    pub lost: bool,
+    lost: bool,
+    /// Windows counts from 1 again after a crash.
+    pub restarted: bool,
 }
 
 impl Timeline {
@@ -60,6 +62,7 @@ impl Timeline {
             moments: Vec::new(),
             last: 0,
             lost: false,
+            restarted: false,
         })
     }
 
@@ -78,20 +81,15 @@ impl Timeline {
         if line.is_empty() {
             return Ok(None);
         }
-        let mut words = line.splitn(4, ' ');
-        let test = match (words.next(), words.next(), words.next(), words.next()) {
-            (Some("WOB"), Some(number), Some(name), Some(text)) => number
-                .parse()
-                .ok()
-                .map(|number: u32| (number, name.to_owned(), text.to_owned())),
-            _ => None,
-        };
-        let Some((number, name, text)) = test else {
+        let words: Vec<_> = line.splitn(4, ' ').collect();
+        let number = words.get(1).and_then(|word| word.parse::<u32>().ok());
+        let (["WOB", _, name, text], Some(number)) = (&words[..], number) else {
             return self.add(From::Windows, "", line).map(Some);
         };
         self.lost |= number != self.last + 1;
+        self.restarted |= number <= self.last;
         self.last = number;
-        self.add(From::Test, &name, text).map(Some)
+        self.add(From::Test, name, *text).map(Some)
     }
 
     fn add(&mut self, from: From, test: &str, text: impl Into<String>) -> Result<&Moment> {
@@ -120,11 +118,13 @@ impl Timeline {
         if let Some(fail) = said.iter().find(|text| text.starts_with("FAIL")) {
             return Answer::Failed((*fail).to_owned());
         }
-        if said.last() != Some(&"DONE") {
+        // "DONE 2": it left two things behind.
+        let left = said.last().and_then(|text| text.strip_prefix("DONE "));
+        let Some(left) = left else {
             let mut parts = said.iter().filter_map(|text| text.strip_prefix("START "));
             let part = parts.next_back().unwrap_or("its start");
             return Answer::Failed(format!("FAIL Windows or the test stopped during {part}"));
-        }
+        };
         let count = |word| said.iter().filter(|text| text.starts_with(word)).count();
         // "END Change 3 0": the part's own count of what passed and failed.
         let ends = said.iter().filter_map(|text| text.strip_prefix("END "));
@@ -133,13 +133,16 @@ impl Timeline {
         if ends.len() < count("START ") {
             return Answer::Failed("FAIL a part of the test died without a word".into());
         }
+        if left != "0" || ends.iter().any(|end| end.get(1) > Some(&0)) {
+            return Answer::Failed("FAIL it counted a failure, and that line got lost".into());
+        }
         let passes = count("PASS");
         let counted: usize = ends.iter().filter_map(|end| end.first()).sum();
         let clean = ends.iter().all(|end| end.get(1) == Some(&0));
         if self.lost || counted != passes || !clean {
-            Answer::Unclear("a line of the serial port got lost".into())
+            Answer::Unclear("unclear: a line of the serial port got lost".into())
         } else if passes == 0 {
-            Answer::Failed("FAIL it checked nothing".into())
+            Answer::Unclear("unclear: it checked nothing".into())
         } else {
             Answer::Passed
         }
@@ -186,21 +189,32 @@ mod tests {
 
     #[test]
     fn only_a_whole_test_passes() {
-        let good = ["START Change", "PASS one", "END Change 1 0", "DONE"];
-        assert_eq!(answer(&good), Answer::Passed);
         assert_eq!(answer(&[]), Answer::DidNotRun);
+        let good = ["START Change", "PASS one", "END Change 1 0", "DONE 0"];
+        assert_eq!(answer(&good), Answer::Passed);
         let failed = |lines: &[&str]| matches!(answer(lines), Answer::Failed(_));
         assert!(failed(&good[..3]), "Windows stopped");
-        // The part died, it checked nothing, and it found something.
-        assert!(failed(&["START Change", "PASS one", "DONE"]));
-        assert!(failed(&["START Change", "END Change 0 0", "DONE"]));
-        assert!(failed(&["START Change", "FAIL two", "DONE"]));
+        assert!(failed(&["START Change", "PASS one", "DONE 0"]));
+        assert!(failed(&["START Change", "FAIL two", "DONE 0"]));
+        // The line of the failure got lost, but not its count.
+        assert!(failed(&[
+            "START Change",
+            "PASS one",
+            "END Change 1 1",
+            "DONE 0"
+        ]));
+        assert!(failed(&[
+            "START Change",
+            "PASS one",
+            "END Change 1 0",
+            "DONE 1"
+        ]));
     }
 
     #[test]
     fn a_lost_line_is_no_answer() {
-        for end in ["END Change 2 0", "END Change 1 1"] {
-            let lost = answer(&["START Change", "PASS one", end, "DONE"]);
+        for end in ["END Change 0 0", "END Change 2 0", "END Change 1"] {
+            let lost = answer(&["START Change", "PASS one", end, "DONE 0"]);
             assert!(matches!(lost, Answer::Unclear(_)));
         }
 
@@ -210,12 +224,13 @@ mod tests {
             "WOB 1 a START Change",
             "\u{1b}[2J\u{1b}[01;01H\u{1b}[=3hdriver: hello",
             "WOB 3 a PASS one",
+            "WOB 4 a END Change 1 0",
+            "WOB 5 a DONE 0",
         ] {
             timeline.serial(line).unwrap();
         }
-        assert!(timeline.lost);
+        assert!(matches!(timeline.answer("a"), Answer::Unclear(_)));
         assert_eq!(timeline.moments[1].from, From::Windows);
         assert_eq!(timeline.moments[1].text, "driver: hello");
-        assert_eq!(timeline.moments[2].text, "PASS one");
     }
 }

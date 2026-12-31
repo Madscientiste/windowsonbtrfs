@@ -114,6 +114,9 @@ impl Test {
         if let (Some(needs), true) = (&self.about.needs, extra.is_empty()) {
             bail!("this test needs {needs}: wob test {} -- {needs}", self.name);
         }
+        if self.can_share() && extra.len() > 1 {
+            bail!("{} takes one number after --, its seconds", self.name);
+        }
         Ok(())
     }
 }

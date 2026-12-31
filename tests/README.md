@@ -14,8 +14,6 @@ Some checks fail on btrfs on purpose, such as `chkdsk`. `test.toml` names them u
 and the page in `docs` that explains it. The same check with another error is a new failure. When such a check
 passes one day, the test fails too, so the list stays true.
 
-A newer shape is [one file](#one-file-for-a-test).
-
 For a quick try, no test is needed. This runs one line in a throwaway Windows and prints the answer:
 
 ```sh
@@ -59,6 +57,7 @@ result, also when `Change` failed or died. `Clean` always runs, and takes back w
 
 They get `$Dir` (that folder) and `$Seconds` (from `test.toml`, or the number after `--`).
 They answer with `Pass TEXT`, `Fail TEXT` and `Note TEXT`. `Must TEXT { ... }` passes when its block throws no error.
+A program that ends with an error code throws nothing, and `$false` is no error either: check those with `Pass` and `Fail`.
 
 What has to be made on Linux first comes from `prepare.sh FOLDER`, in the same place.
 
@@ -258,6 +257,8 @@ A run before a release still gives each test its own Windows.
   replaces a VM that the same name made, and that a swap only writes another boot loader when it changed. A small stand-in takes the place of Windows.
 - **`lab-trouble/test.sh`:** kills the programs that the lab scripts use, such as QEMU and `btrfs check`. Each script must
   say so in words that `wob prove` knows. Small stand-ins take their place.
+- **`one-file/test.sh`:** runs small tests in PowerShell on Linux, such as one that prints `FAIL: two`. Each must tell
+  the host exactly what it found.
 - **`sysmain/job`:** lists volumes the way SysMain does, and C: must be in the list. Windows must show C:
   once, as a started device. SysMain must run after two boots and after 5 restarts. It fails without
   former patch 41, which makes the boot volume a device that Windows knows.

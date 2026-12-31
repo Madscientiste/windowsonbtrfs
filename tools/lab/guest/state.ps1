@@ -26,6 +26,7 @@ function Get-State([string[]]$names) {
             if ($line -match '^HKEY') { $path = $line } elseif ($line.Trim()) { Add 'setting' "$path $($line.Trim())" }
         }
     }
+    if (-not $state.Count) { throw 'the state of Windows is empty' }
     , $state
 }
 function Compare-State($before, $after) {
