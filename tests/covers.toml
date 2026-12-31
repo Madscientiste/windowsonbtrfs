@@ -98,7 +98,7 @@ files = [
 "system/bootloader/src/start/funcoverride.cpp" = ["backup-start", "secure-boot"]
 "system/bootloader/src/start/hw.cpp" = ["backup-start", "secure-boot"]
 "system/bootloader/src/start/peload.cpp" = ["backup-start", "boot-log", "secure-boot"]
-"system/bootloader/src/start/sleepnote.cpp" = ["changed-while-asleep", "hibernate", "snapshot-asleep"]
+"system/bootloader/src/start/sleepnote.cpp" = ["changed-while-asleep", "crash-dump", "hibernate", "snapshot-asleep"]
 "system/driver/ntfs-checks.py" = ["boot", "features", "ntfs-checks", "ntfs-scan", "store-install"]
 "system/driver/ntfs-checks.toml" = ["boot", "features", "ntfs-checks", "ntfs-scan", "store-install"]
 "system/driver/ntfs-scan.py" = ["ntfs-scan"]
@@ -169,14 +169,14 @@ files = [
     "data-drive", "driver-requests", "linux-disk-asleep", "linux-permissions", "shared-drive", "transactions",
 ]
 "system/driver/src/start/sleep.c" = [
-    "changed-while-asleep", "hibernate", "linux-disk-asleep", "shared-drive", "snapshot-asleep",
+    "changed-while-asleep", "crash-dump", "hibernate", "linux-disk-asleep", "shared-drive", "snapshot-asleep",
 ]
-"system/driver/src/start/sleepnote.c" = ["changed-while-asleep", "hibernate"]
+"system/driver/src/start/sleepnote.c" = ["changed-while-asleep", "crash-dump", "hibernate"]
 "system/driver/src/windows/devctrl.c" = ["driver-requests", "linux-disk-asleep", "resize"]
 "system/driver/src/windows/fsctl.c" = [
-    "data-drive", "defender", "driver-requests", "features", "kernel-marks", "link-list", "linux-disk-asleep",
-    "new-nodes", "random-writes", "resize", "resize-cut", "same-hash-names", "shared-drive", "snapshot",
-    "snapshot-after-cut", "snapshot-asleep", "transactions",
+    "crash-dump", "data-drive", "defender", "driver-requests", "features", "kernel-marks", "link-list",
+    "linux-disk-asleep", "new-nodes", "random-writes", "resize", "resize-cut", "same-hash-names", "shared-drive",
+    "snapshot", "snapshot-after-cut", "snapshot-asleep", "transactions",
 ]
 "system/driver/src/windows/name-policy.c" = ["boot", "features", "ntfs-checks", "store-install"]
 "system/driver/src/windows/pnp.c" = ["boot", "linux-disks", "sysmain", "transactions", "unplug"]
