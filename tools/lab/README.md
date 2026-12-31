@@ -61,7 +61,7 @@ the VM is still needed, because Linux can change it.
 ## The places for virtual machines
 
 A computer has 4 places, and each running VM takes one. More VMs at once make tests fail for no real reason. All
-checkouts share the places, and `cargo wob` uses the same ones.
+checkouts share the places, and `tools/wob` uses the same ones.
 
 - **Waiting is automatic:** `vm.sh`, `linux-vm.sh` and the tests wait for a free place before they start a VM. Nobody has
   to count VMs first.

@@ -120,6 +120,14 @@ FAKE_QEMU="$(job_ends out/status.txt)" RUN_DIR="$TMP/asleep" ASLEEP=1 expect 0 "
 FAKE_QEMU="$(job_ends out/status.txt job/done)" RUN_DIR="$TMP/whole" expect 0 "" vm.sh run base "$TMP/job"
 expect 1 "at most 4 extra disks" vm.sh again "$TMP/whole" 1 2 3 4 5
 ! pgrep -f "swtpm.*$TMP" >"$TMP/log" || fail "a TPM stays, although its VM never came: $(cat "$TMP/log")"
+swtpm socket --tpm2 --tpmstate dir="$TMP/whole/tpm" --ctrl type=unixio,path="$TMP/whole/tpm.sock" \
+    --pid file="$TMP/whole/tpm.pid" --daemon
+running="$(cat "$TMP/whole/tpm.pid")"
+mkdir "$TMP/no-tpm"
+printf '#!/bin/sh\nexit 1\n' >"$TMP/no-tpm/swtpm"
+chmod +x "$TMP/no-tpm/swtpm"
+PATH="$TMP/no-tpm:$PATH" expect 1 "the lab itself failed" vm.sh again "$TMP/whole"
+kill "$running" || fail "a second start stopped the TPM of the VM that runs"
 touch "$TMP/run/writes.raw" # but no disk
 expect 1 "the lab itself failed" lose-writes.sh "$TMP/run"
 

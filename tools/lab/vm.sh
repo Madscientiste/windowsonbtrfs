@@ -36,6 +36,7 @@ start_tpm() {
         die "Linux refuses a socket path over 107 characters: set RUN_DIR or LAB to a shorter folder than $dir"
     mkdir -p "$dir/tpm"
     TPM="$dir/tpm"
+    rm -f "$TPM.pid" # of a VM that still runs here
     trap stop_tpm EXIT
     (without_place swtpm socket --tpm2 --tpmstate dir="$TPM" --ctrl type=unixio,path="$TPM.sock" \
         --pid file="$TPM.pid" --daemon --terminate)
