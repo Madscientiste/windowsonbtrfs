@@ -1,10 +1,11 @@
 //! Finds the snapshots on the disk, and what the boot loader left.
 
-use std::{fs, path::Path, ptr::null_mut};
+use std::{io::ErrorKind, path::Path, ptr::null_mut};
 
 use anyhow::{Context, Result};
 use windows_sys::Win32::{
     Foundation::{ERROR_ENVVAR_NOT_FOUND, GetLastError},
+    Storage::FileSystem::FILE_LIST_DIRECTORY,
     System::{
         Registry::{HKEY_LOCAL_MACHINE, RRF_RT_REG_SZ, RegCloseKey, RegGetValueW, RegOpenKeyW},
         WindowsProgramming::GetFirmwareEnvironmentVariableW,
@@ -13,8 +14,9 @@ use windows_sys::Win32::{
 use wob_disk::windows::wide;
 
 use crate::{
+    node::Node,
     rules::{self, Found, Snapshot, TOP},
-    windows::{DRIVE, KEPT, Place, show, snapshot_id},
+    windows::{DRIVE, KEPT, Place},
 };
 
 pub struct Disk {
@@ -26,10 +28,12 @@ impl Disk {
     pub fn read() -> Result<Self> {
         let place = Place::find()?;
         let mut found = vec![];
-        collect(&place.folder, false, &mut found)?;
+        let top = Node::open(&place.top, 0).context("open the top of the disk")?;
+        collect(&top, "Snapshots", false, &mut found)?;
         if place.running != TOP {
             // The first version of this program took snapshots inside the Windows that ran.
-            collect(&Path::new(DRIVE).join("Snapshots"), false, &mut found)?;
+            let running = Node::open(Path::new(DRIVE), 0).context("open C:")?;
+            collect(&running, "Snapshots", false, &mut found)?;
         }
         found.push(Found {
             id: TOP,
@@ -50,33 +54,41 @@ impl Disk {
     }
 }
 
-fn collect(folder: &Path, in_daily: bool, found: &mut Vec<Found>) -> Result<()> {
-    let entries = match fs::read_dir(folder) {
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
-        other => other.with_context(|| format!("read {}", show(folder)))?,
+/// Finds the snapshots in one of the folders of this Windows or snapshot.
+fn collect(parent: &Node, name: &str, in_daily: bool, found: &mut Vec<Found>) -> Result<()> {
+    let name: Vec<u16> = name.encode_utf16().collect();
+    let folder = match parent.child(&name, FILE_LIST_DIRECTORY) {
+        Err(error) if error.kind() == ErrorKind::NotFound => return Ok(()),
+        other => other.context("open the folder with the snapshots")?,
     };
-    for entry in entries {
-        let entry = entry?;
-        if !entry.file_type()?.is_dir() {
-            continue;
-        }
-        let (path, name) = (
-            entry.path(),
-            entry.file_name().to_string_lossy().into_owned(),
-        );
-        let Some(id) = snapshot_id(&path)? else {
+    if !folder.is_folder() {
+        return Ok(());
+    }
+    for name in folder
+        .names()
+        .context("read the folder with the snapshots")?
+    {
+        let node = match folder.child(&name, 0) {
+            Err(error) if error.kind() == ErrorKind::NotFound => continue,
+            other => other.context("open a snapshot")?,
+        };
+        let name = String::from_utf16_lossy(&name);
+        let Some(id) = node.snapshot() else {
             if name == "Daily" && !in_daily {
-                collect(&path, true, found)?;
+                collect(&folder, &name, true, found)?;
             }
             continue;
         };
         // The boot menu looks for this file too. Without it, this is no Windows, and none of our business.
-        if !path.join(r"Windows\System32\ntoskrnl.exe").exists() {
+        if node
+            .find(&["Windows", "System32", "ntoskrnl.exe"], 0)?
+            .is_none()
+        {
             continue;
         }
-        let read_only = entry.metadata()?.permissions().readonly();
+        let read_only = node.is_read_only();
         if !read_only {
-            collect(&path.join("Snapshots"), false, found)?;
+            collect(&node, "Snapshots", false, found)?;
         }
         found.push(Found {
             id,
