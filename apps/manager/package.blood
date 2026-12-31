@@ -10,7 +10,7 @@ Package {
         symbols: [
             "blood_win_system_appearance", "CreateFileW", "CloseHandle", "CreatePipe", "SetHandleInformation",
             "CreateProcessW", "PeekNamedPipe", "ReadFile", "WaitForSingleObject", "GetExitCodeProcess", "GetModuleFileNameW",
-            "GetSysColor",
+            "GetSysColor", "RegGetValueW", "RegSetKeyValueW",
         ]
     }
 }

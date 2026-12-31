@@ -1,7 +1,7 @@
 /// The one window for the tools of Windows on btrfs. It starts our programs, and shows what they say.
 namespace manager
 
-/// Made-up data, for pictures and for work on the pages: `--demo [list|empty|copy|settings|take|delete|deleting|error]`.
+/// Made-up data, for pictures and for work on the pages: `--demo [list|empty|copy|settings|take|delete|deleting|error] [light|dark]`.
 fn App.demo(look: Look, scene: str) -> App {
     let copy = scene == "copy"
     let all: Vec<Snapshot> = []
@@ -35,7 +35,8 @@ fn App.demo(look: Look, scene: str) -> App {
     a
 }
 
-/// The loop of ui.Window.run_with. It also gives the title bar and Mica the colours of the app.
+/// The loop of ui.Window.run_with, and two things that need the window itself: where the button of a menu is, and the
+/// title bar and Mica in the colours of the app.
 priv fn run(mut window: ui.Window, mut scene: ui.Scene<Msg>, mut a: App) needs { ui.WindowHost, Win } {
     let shown = a.look.dark
     let (driver, pump) = ui.engine.RunDriver.begin(mut window, mut scene, 16)
@@ -43,6 +44,7 @@ priv fn run(mut window: ui.Window, mut scene: ui.Scene<Msg>, mut a: App) needs {
         match move pump {
             .Done => break
             .Draw => {
+                if a.menu != .None && scene.rect_of(a.opener) is .Some(r) { a.anchor = r }
                 if a.look.dark != shown {
                     shown = a.look.dark
                     let _ = window.set_theme(theme_of(a.look))
@@ -66,9 +68,12 @@ priv fn theme_of(look: Look) -> ui.tokens.Theme { if look.dark { .Dark } else { 
 pub fn main() -> u8 {
     provide { ui.WindowHost, Win, std.sys.SystemEnv } {
         let args = std.os.args()
-        let look = Look.of_windows()
-        let a = if args.len() > 0 && args[0] == "--demo" { App.demo(look, if args.len() > 1 { args[1] } else { "list" }) }
-            else { App { look, demo: false } }
+        let demo = args.len() > 0 && args[0] == "--demo"
+        let theme: Theme = if !demo || args.len() < 3 { Theme.read() } else if args[2] == "dark" { .Dark } else { .Light }
+        let look = Look.of_windows(theme)
+        let a = if demo { App.demo(look, if args.len() > 1 { args[1] } else { "list" }) } else { App { look, demo: false } }
+        a.theme = theme
+        a.follow()
         let window = ui.Window.open(1100.0, 720.0, NAME, theme_of(look), ui.SurfaceMode.Standard { unified_toolbar: true })
         if !window.is_open() { return 2u8 }
         defer window.close()

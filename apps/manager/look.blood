@@ -37,6 +37,10 @@ struct Look {
     warn_back: ui.Color
 }
 
+/// What the user chose in the settings of this app.
+@derive(Copy, Eq)
+enum Theme { Windows, Light, Dark }
+
 priv fn rgb(c: u32) -> ui.Color { ui.Color.from_rgb(c, 1.0) }
 
 /// The library makes light letters thinner on a dark colour, and dark letters bolder on a light one, for the way it mixes
@@ -83,15 +87,39 @@ priv fn Look.contrast() -> Look needs { Win } {
 }
 
 /// Takes the mode and the accent colour from Windows' settings.
-fn Look.of_windows() -> Look needs { Win } {
+fn Look.of_windows(theme: Theme) -> Look needs { Win } {
     let words = Vec.filled<u32>(10, 0u32)
     let _ = Win.appearance(mut words, 10)
     if words[0] & 8u32 != 0u32 { return Look.contrast() }
-    let dark = words[0] & 1u32 == 0u32
+    let dark = match theme {
+        .Windows => words[0] & 1u32 == 0u32
+        .Light => false
+        .Dark => true
+    }
     let has_palette = words[0] & 0x40u32 != 0u32
     // The palette goes from light to dark. Windows itself uses the second light one in dark mode, and the first dark one in light mode.
     let ours = swapped(words[if dark { 3 } else { 6 }])
     Look.new(dark, if has_palette { ours } else if dark { 0x60cdff } else { 0x005fb8 })
+}
+
+priv const SETTINGS: str = "Software\\WindowsOnBtrfs"
+priv const THEME: str = "Theme"
+priv const CURRENT_USER: u64 = 0x80000001
+
+fn Theme.read() -> Theme needs { Win } {
+    let value: u32 = 0
+    let size: u32 = 4
+    let _ = Win.read_setting(CURRENT_USER, wide(SETTINGS), wide(THEME), 0x10u32, 0, mut value, mut size)
+    match value { 1u32 => .Light, 2u32 => .Dark, _ => .Windows }
+}
+
+fn Theme.save(t: Theme) needs { Win } {
+    let value: u32 = match t { .Windows => 0u32, .Light => 1u32, .Dark => 2u32 }
+    let _ = Win.save_setting(CURRENT_USER, wide(SETTINGS), wide(THEME), 4u32, mut value, 4u32)
+}
+
+fn Theme.name(t: Theme) -> str {
+    match t { .Windows => "Windows default", .Light => "Light", .Dark => "Dark" }
 }
 
 @derive(Copy, Eq)

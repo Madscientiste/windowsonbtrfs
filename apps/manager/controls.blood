@@ -52,6 +52,26 @@ fn switch(mut v: ui.View<Msg>, look: Look, key: str, label: str, on: bool, move 
     }
 }
 
+/// Opens a list below it, to choose one. Blood has no combo box, so a screen reader calls it a button.
+fn choice(mut v: ui.View<Msg>, look: Look, key: str, name: str, chosen: str, enabled: bool, menu: MenuOf) {
+    v.stack(key, ui.Box { w: .Fixed(160.0), h: .Fixed(32.0) }) { mut v =>
+        let id = v.scope_id().child("hit")
+        let st = ui.Style {
+            font: ui.Font.sized(0.0, 0u8), radius: 4.0, border_w: 1.0, border: .Some(look.edge), bg: .Some(look.control)
+            hover_bg: .Some(if enabled { look.over } else { look.control }), focus_for: id
+        }
+        let hit = v.style(st)
+        v.button_box("hit", "$name, $chosen", .Fill, .Fill, hit, if enabled { .OpenMenu(menu, id) } else { .CloseMenu })
+        v.describe(if enabled { 0 } else { ui.DISABLED }, "")
+        let inside = v.style(ui.Style { pad: ui.Insets.xy(11.0, 0.0) })
+        v.row("shown", ui.Box { h: .Fill, gap: 8.0, align: .Center, style: inside }) { mut v =>
+            v.decorative()
+            say(mut v, "text", chosen, .Body, if enabled { look.text } else { look.off })
+            symbol(mut v, "icon", "chevron.down", 12.0, look.soft)
+        }
+    }
+}
+
 fn card_style(mut v: ui.View<Msg>, look: Look) -> ui.StyleId {
     v.style(ui.Style { bg: .Some(look.card), radius: 4.0, border_w: 1.0, border: .Some(look.line), pad: ui.Insets.xy(16.0, 12.0) })
 }
@@ -79,6 +99,61 @@ fn bar(mut v: ui.View<Msg>, look: Look, key: str, tone: Tone, title: str, text: 
         if action is .Some(a) { button(mut v, look, "action", a.0, .Standard, true, false, a.1.clone()) }
     }
 }
+
+struct MenuItem { icon: str, label: str, chosen: bool, msg: Msg }
+
+const MENU_WIDTH: f32 = 180.0
+priv const MENU_LINE: f32 = 36.0
+
+fn menu_line(i: u64) -> ui.Id { ui.key("root").child("menu").child("place").child("panel").child("i$i").child("hit") }
+
+/// The menu is above everything else, below what opened it. The arrows go through it, and Escape or a click beside it closes it.
+fn draw_menu(mut v: ui.View<Msg>, look: Look, items: [MenuItem], from: ui.Rect) {
+    let height = items.len().to_f32() * MENU_LINE + 10.0
+    let left = max_f32(8.0, min_f32(from.x + from.w - MENU_WIDTH, v.width() - MENU_WIDTH - 8.0))
+    let below = from.y + from.h + 4.0
+    let top = if below + height > v.height() { max_f32(8.0, from.y - height - 4.0) } else { below }
+    let over = v.style(ui.Style { overlay: true, blocks_input: true })
+    v.stack("menu", ui.Box { h: .Fill, style: over }) { mut v =>
+        v.key(.Escape, ui.Mods {}, .CloseMenu)
+        v.key(.Tab, ui.Mods {}, .CloseMenu)
+        v.key(.Down, ui.Mods {}, .MoveInMenu(true))
+        v.key(.Up, ui.Mods {}, .MoveInMenu(false))
+        v.rect("beside", ui.Box.fill())
+        v.on_click(.CloseMenu)
+        v.decorative()
+        let at = v.style(ui.Style { pad: ui.Insets { left, top, right: 0.0, bottom: 0.0, specified: true } })
+        v.col("place", ui.Box { w: .Hug, style: at }) { mut v =>
+            let st = v.style(ui.Style {
+                overlay: true, blocks_input: true, bg: .Some(look.popup), radius: 8.0, border_w: 1.0, border: .Some(look.edge)
+                pad: ui.Insets.all(4.0), shadow_blur: 16.0, shadow_dy: 8.0, shadow_alpha: 0.2
+            })
+            v.col("panel", ui.Box { w: .Fixed(MENU_WIDTH), style: st }) { mut v =>
+                for i in 0..items.len() { menu_item(mut v, look, i, items[i]) }
+            }
+        }
+    }
+}
+
+priv fn menu_item(mut v: ui.View<Msg>, look: Look, i: u64, item: MenuItem) {
+    v.stack("i$i", ui.Box { h: .Fixed(MENU_LINE) }) { mut v =>
+        let hit = v.style(ui.Style {
+            font: ui.Font.sized(0.0, 0u8), radius: 4.0, bg: .Some(if item.chosen { look.over } else { ui.Color.clear() })
+            hover_bg: .Some(look.over), focus_for: v.scope_id().child("hit")
+        })
+        v.button_box("hit", item.label, .Fill, .Fill, hit, item.msg.clone())
+        v.describe(if item.chosen { ui.SELECTED } else { 0 }, "")
+        let inside = v.style(ui.Style { pad: ui.Insets.xy(11.0, 0.0) })
+        v.row("shown", ui.Box { h: .Fill, gap: 12.0, align: .Center, style: inside }) { mut v =>
+            v.decorative()
+            if item.icon != "" { symbol(mut v, "icon", item.icon, 16.0, look.text) }
+            say(mut v, "label", item.label, .Body, look.text)
+        }
+    }
+}
+
+priv fn min_f32(a: f32, b: f32) -> f32 { if a < b { a } else { b } }
+priv fn max_f32(a: f32, b: f32) -> f32 { if a > b { a } else { b } }
 
 fn in_dialog(name: str) -> ui.Id { ui.key("root").child("dialog").child("center").child("middle").child("panel").child("words").child(name) }
 fn button_of(name: str) -> ui.Id { ui.key("root").child("dialog").child("center").child("middle").child("panel").child("buttons").child(name) }
