@@ -40,7 +40,7 @@ impl Disk {
             in_daily: false,
             half_deleted: false,
         });
-        let mut snapshots: Vec<_> = found
+        let mut snapshots: Vec<_> = rules::once(found)
             .into_iter()
             .map(|f| Snapshot::new(f, place.running))
             .collect();

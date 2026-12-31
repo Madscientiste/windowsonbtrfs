@@ -1,6 +1,6 @@
 //! What a snapshot is, and which ones may go. Pure code, tested on Linux.
 
-use std::{fmt, path::PathBuf};
+use std::{collections::HashSet, fmt, path::PathBuf};
 
 use serde::{Serialize, Serializer};
 
@@ -149,6 +149,13 @@ impl Snapshot {
             path,
         }
     }
+}
+
+/// The list finds a snapshot inside the running copy twice: below the top of the disk, and below `C:`.
+pub fn once(mut found: Vec<Found>) -> Vec<Found> {
+    let mut seen = HashSet::new();
+    found.retain(|f| seen.insert(f.id));
+    found
 }
 
 /// Fills in which ones can't be deleted. `runs_normal`: the Windows that runs now is the one that starts by default.
