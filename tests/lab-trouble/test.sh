@@ -10,6 +10,8 @@ export TMPDIR="$TMP"
 fail() { echo "FAIL: $*" >&2; exit 1; }
 
 export LAB="$TMP/lab"
+# The real VMs of this computer, and its disk, don't matter here.
+export WOB_COUNT_VMS=0 WOB_FREE_GB=0
 BTRFS="$LAB/tools/btrfs-progs-7.3"
 mkdir -p "$TMP/bin" "$TMP/root/tools" "$LAB/cache/linux-vm-2" "$BTRFS" "$LAB/vms/base" "$TMP/job"
 cp -r "$HERE/../../tools/lab" "$TMP/root/tools/"
@@ -116,6 +118,16 @@ FAKE_QEMU="$(job_ends out/status.txt)" RUN_DIR="$TMP/killed" expect 1 "the job n
 FAKE_QEMU="$(job_ends job/done)" RUN_DIR="$TMP/no-status" expect 1 "the job never finished" vm.sh run base "$TMP/job"
 FAKE_QEMU="$(job_ends out/status.txt)" RUN_DIR="$TMP/asleep" ASLEEP=1 expect 0 "" vm.sh run base "$TMP/job"
 FAKE_QEMU="$(job_ends out/status.txt job/done)" RUN_DIR="$TMP/whole" expect 0 "" vm.sh run base "$TMP/job"
+expect 1 "at most 4 extra disks" vm.sh again "$TMP/whole" 1 2 3 4 5
+! pgrep -f "swtpm.*$TMP" >"$TMP/log" || fail "a TPM stays, although its VM never came: $(cat "$TMP/log")"
+swtpm socket --tpm2 --tpmstate dir="$TMP/whole/tpm" --ctrl type=unixio,path="$TMP/whole/tpm.sock" \
+    --pid file="$TMP/whole/tpm.pid" --daemon
+running="$(cat "$TMP/whole/tpm.pid")"
+mkdir "$TMP/no-tpm"
+printf '#!/bin/sh\nexit 1\n' >"$TMP/no-tpm/swtpm"
+chmod +x "$TMP/no-tpm/swtpm"
+PATH="$TMP/no-tpm:$PATH" expect 1 "the lab itself failed" vm.sh again "$TMP/whole"
+kill "$running" || fail "a second start stopped the TPM of the VM that runs"
 touch "$TMP/run/writes.raw" # but no disk
 expect 1 "the lab itself failed" lose-writes.sh "$TMP/run"
 
@@ -143,4 +155,33 @@ answer "$TMP/shot" io-error
 expect 1 "No space left on device" vm.sh shot "$TMP/shot" "$TMP/shot.png"
 expect 1 "no screenshot" vm.sh shot "$TMP/full" "$TMP/shot.png" # that VM is gone
 ! grep -q "the lab itself failed" "$TMP/log" || fail "a VM that had stopped was called trouble"
+
+# A cut test of the driver's log, where the cut leaves a log or not. Windows is a stand-in here.
+cuts="$TMP/cuts"
+mkdir -p "$cuts/tests" "$cuts/tools/lab"
+cp -R "$HERE/../safe-write-cut" "$cuts/tests/"
+cp "$HERE/../../tools/lab/env.sh" "$cuts/tools/lab/"
+# shellcheck disable=SC2016  # env.sh runs this code later
+echo 'sleep() { command sleep 0.05; }; python3() { touch "$RUN/vm/quit"; }' >>"$cuts/tools/lab/env.sh"
+touch "$LAB/vms/base/freeldr.ini"
+cat >"$cuts/tools/lab/vm.sh" <<'SH'
+#!/usr/bin/env bash
+dir="${RUN_DIR:-$2}"
+[ "$1" = run ] || dir="$2"
+mkdir -p "$dir" && touch "$dir/disk.qcow2" && rm -f "$dir/quit"
+printf '%s\n' CHECK-DONE 'START a 1' 'START b 1' 'START c 1' end >"$dir/serial.log"
+[ "$1" = again ] || until [ -e "$dir/quit" ]; do sleep 0.05; done
+SH
+printf '#!/usr/bin/env bash\necho LOG-REPLAYED\n' >"$cuts/tools/lab/linux-vm.sh"
+# shellcheck disable=SC2016  # the stand-ins read this code later
+{
+    printf '#!/usr/bin/env bash\necho "log_root $LOG_ROOT"\n' >"$cuts/tools/lab/check-disk.sh"
+    printf '#!/usr/bin/env bash\ntouch "${@: -1}"\n' >"$TMP/makers/qemu-img"
+    printf '#!/usr/bin/env bash\n[ "$4" != - ] || cat >/dev/null\n' >"$TMP/makers/mcopy"
+}
+chmod +x "$cuts/tools/lab/"*.sh "$TMP/makers/"*
+cut_once() { LOG_ROOT="$1" RUN_DIR="$TMP/cut-$1" PATH="$TMP/makers:$PATH" bash "$cuts/tests/safe-write-cut/test.sh" base 1 >"$TMP/log" 2>&1; }
+cut_once 4096 || fail "a cut that left a log did not pass: $(cat "$TMP/log")"
+! cut_once 0 || fail "a cut test passed without a log on the disk"
+grep -q "proves nothing" "$TMP/log" || fail "it did not say why: $(cat "$TMP/log")"
 echo "PASS: every dead program is told"

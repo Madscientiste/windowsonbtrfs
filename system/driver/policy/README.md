@@ -52,8 +52,8 @@ certificates in the list too, because Microsoft's loader and many graphics cards
 ## 2. Build and sign the boot loader
 
 ```sh
-cargo wob build driver
-cargo wob build bootloader
+tools/wob build driver
+tools/wob build bootloader
 mkdir -p wob/loader
 rm -f wob/loader/*.efi
 for name in quibble btrfs; do
@@ -101,7 +101,7 @@ system/driver/policy/make.sh template.bin .lab/cache/test-signing/cert.pem keys/
 
    ```sh
    tools/lab/fetch-windows.sh 11
-   cargo wob build installer
+   tools/wob build installer
    ```
 
 2. Put the folder `wob` on the USB stick. On a Ventoy stick, copy it to the top of the big partition. For the stick's

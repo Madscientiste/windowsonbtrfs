@@ -48,6 +48,11 @@ impl Script {
     /// Runs the script, sends its output as events, and keeps it in a log.
     /// Returns whether the script succeeded.
     pub fn run(&self, project: &Project, ui: &dyn Ui) -> Result<bool> {
+        Ok(self.run_in(project, ui)?.0)
+    }
+
+    /// Returns the folder of the run too.
+    pub fn run_in(&self, project: &Project, ui: &dyn Ui) -> Result<(bool, PathBuf)> {
         if cfg!(windows) {
             bail!("the lab does not run directly on Windows yet: use a Linux terminal in WSL 2");
         }
@@ -121,6 +126,13 @@ impl Script {
             }
         }
         stop::unwatch(child.id());
+        let seconds = start.elapsed().as_secs();
+        writeln!(
+            log,
+            "wob: {} ({seconds}s)",
+            if ok { "passed" } else { "failed" }
+        )?;
+        log.flush()?;
         // They are large, and the logs say what happened. KEEP=1 leaves them for a closer look.
         if env::var_os("KEEP").is_none() {
             remove_disks(&run_dir).with_context(|| format!("clean {}", run_dir.display()))?;
@@ -128,7 +140,7 @@ impl Script {
         ui.emit(&Event::Finished {
             task,
             ok,
-            seconds: start.elapsed().as_secs(),
+            seconds,
             log: &log_text,
             rerun: self.rerun.as_deref(),
         });
@@ -137,7 +149,7 @@ impl Script {
                 text: &shown.join("\n"),
             });
         }
-        Ok(ok)
+        Ok((ok, run_dir))
     }
 }
 
@@ -180,7 +192,7 @@ fn judge(results: &str, known: &[Known], ended: bool) -> Vec<String> {
 }
 
 /// Removes the virtual disks in a run's folder, and in the folders inside it.
-fn remove_disks(dir: &Path) -> io::Result<()> {
+pub fn remove_disks(dir: &Path) -> io::Result<()> {
     if !dir.is_dir() {
         return Ok(());
     }
