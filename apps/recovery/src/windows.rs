@@ -105,8 +105,8 @@ impl Place {
         })
     }
 
-    /// Takes a snapshot of the Windows that runs now. Returns its folder.
-    pub fn take(&self, name: &str, daily: bool) -> Result<PathBuf> {
+    /// Opens the folder for new snapshots. Makes it first when it isn't there, and repairs who can change it.
+    pub fn open_folder(&self, daily: bool) -> Result<(PathBuf, Node)> {
         let mut path = self.folder.clone();
         let mut folder = Node::open(&self.top, 0)
             .and_then(|top| top.our_folder("Snapshots", FILE_ADD_SUBDIRECTORY))
@@ -117,6 +117,12 @@ impl Place {
                 .our_folder("Daily", FILE_ADD_SUBDIRECTORY)
                 .with_context(|| format!("make {}", show(&path)))?;
         }
+        Ok((path, folder))
+    }
+
+    /// Takes a snapshot of the Windows that runs now. Returns its folder.
+    pub fn take(&self, name: &str, daily: bool) -> Result<PathBuf> {
+        let (path, folder) = self.open_folder(daily)?;
         let windows = open_dir(Path::new(DRIVE), FILE_TRAVERSE)?;
         let name_utf16: Vec<u8> = name.encode_utf16().flat_map(u16::to_le_bytes).collect();
         // btrfs_create_snapshot in btrfsioctl.h: the handle, read-only, posix, then the name with its length.

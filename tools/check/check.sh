@@ -1,16 +1,18 @@
 #!/usr/bin/env bash
 # Checks the code with the tools of tools/check/Dockerfile.
-# Usage: tools/check/check.sh [--all | update]
+# Usage: tools/check/check.sh [--all | commit COMMIT | update]
 #   Without an argument, it checks the files that are staged for the next commit.
 #   --all: every file as it is now, staged or not
+#   commit COMMIT: every file as it is in that commit
 #   update: checks every file too, and writes the counts that went down to tools/check/baseline.txt
 set -euo pipefail
 . "$(dirname "$0")/../lab/env.sh"
 case "${1:-}" in
     "") MODE=staged ;;
     --all) MODE=all ;;
+    commit) MODE=all COMMIT="${2:?which commit?}" ;;
     update) MODE=update ;;
-    *) die "usage: tools/check/check.sh [--all | update]" ;;
+    *) die "usage: tools/check/check.sh [--all | commit COMMIT | update]" ;;
 esac
 cd "$ROOT"
 OUT="$ROOT/target/check" CARGO="$LAB/cache/check/cargo"
@@ -27,10 +29,14 @@ if [ "$MODE" = staged ]; then
     git diff --name-only -z --no-renames "$base" "$tree" >"$OUT/files"
     [ -s "$OUT/files" ] || exit 0
 else
-    cp "$(git rev-parse --git-path index)" "$OUT/index-all"
-    GIT_INDEX_FILE="$OUT/index-all" git add -A
-    tree="$(GIT_INDEX_FILE="$OUT/index-all" git write-tree)"
-    base="$(git merge-base HEAD origin/dev 2>/dev/null)" || base=HEAD
+    if [ -n "${COMMIT:-}" ]; then
+        tree="$(git rev-parse --verify "$COMMIT^{tree}")"
+    else
+        cp "$(git rev-parse --git-path index)" "$OUT/index-all"
+        GIT_INDEX_FILE="$OUT/index-all" git add -A
+        tree="$(GIT_INDEX_FILE="$OUT/index-all" git write-tree)"
+    fi
+    base="$(git merge-base "${COMMIT:-HEAD}" origin/dev 2>/dev/null)" || base="${COMMIT:-HEAD}"
     git ls-tree -r -z --name-only "$tree" >"$OUT/files"
 fi
 # A person's own settings of Git must not change how this looks.

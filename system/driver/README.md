@@ -76,7 +76,7 @@ away from the C library, which a driver does not have.
 - **`ntfs-scan.py`:** scans a Windows image for the text "NTFS", and compares what it finds with `ntfs-checks.toml`.
 - **`build.sh`:** builds the driver in Docker.
 
-`cargo wob build driver` writes `.lab/winbtrfs/btrfs.sys`. Then `tools/lab/update-driver.sh VM` puts it in a
+`tools/wob build driver` writes `.lab/winbtrfs/btrfs.sys`. Then `tools/lab/update-driver.sh VM` puts it in a
 copy of a VM.
 
 `BUILD=NAME` in front of both commands keeps your build apart from the others, and calls the copy `VM-NAME`. The second

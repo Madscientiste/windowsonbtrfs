@@ -8,6 +8,10 @@ fn nothing_starts_on_a_full_computer() {
     limit("1000 /tmp\n");
     let (code, text) = repository.wob(&["test", "other"]);
     assert_eq!(code, Some(0), "{text}");
+    // `wob status` shows it later, without measuring again.
+    let (_, status) = repository.wob(&["status", "--json"]);
+    let status: serde_json::Value = serde_json::from_str(&status).unwrap();
+    assert!(status["disk"]["used_mb"].as_u64() >= Some(3), "{status}");
 
     limit("1000 /no/such/folder\n");
     let (code, text) = repository.wob(&["test", "other"]);
@@ -45,5 +49,19 @@ fn a_large_worktree_counts_in_every_command() {
         let (code, text) = repository.wob(&args);
         assert_eq!(code, Some(2), "{text}");
         assert!(text.contains("over the limit of 1 GB"), "{text}");
+    }
+}
+
+#[test]
+fn status_shows_the_limit_and_the_last_size() {
+    let repository = Repository::new();
+    repository.write(".lab/disk-used", "2048\n");
+    for (limit, shown) in [("120\n", Some(120)), (" \n", None)] {
+        repository.write(".lab/disk-limit", limit);
+        let (code, status) = repository.wob(&["status", "--json"]);
+        assert_eq!(code, Some(0), "{status}");
+        let status: serde_json::Value = serde_json::from_str(&status).unwrap();
+        assert_eq!(status["disk"]["limit_gb"].as_u64(), shown, "{status}");
+        assert_eq!(status["disk"]["used_mb"], 2048, "{status}");
     }
 }

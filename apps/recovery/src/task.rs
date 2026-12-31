@@ -4,7 +4,7 @@ use std::{
     fs,
     os::windows::process::CommandExt,
     path::{Path, PathBuf},
-    process::Command,
+    process::{Command, Stdio},
 };
 
 use anyhow::{Context, Result, ensure};
@@ -19,6 +19,7 @@ use wob_disk::windows::wide;
 use crate::{
     event::Settings,
     node::Node,
+    rules,
     windows::{SETTINGS, registry_text, show},
 };
 
@@ -47,13 +48,24 @@ const XML: &str = r#"<?xml version="1.0" encoding="UTF-16"?>
 </Task>
 "#;
 
-fn schtasks(args: &[&str]) -> Result<bool> {
+/// Gives back what it says, or nothing when it fails.
+fn schtasks(args: &[&str]) -> Result<Option<String>> {
     let output = Command::new(r"C:\Windows\System32\schtasks.exe")
         .args(args)
         .creation_flags(CREATE_NO_WINDOW)
+        // It asks before it replaces a task. This answers no.
+        .stdin(Stdio::null())
         .output()
         .context("start the task scheduler")?;
-    Ok(output.status.success())
+    let said = || String::from_utf8_lossy(&output.stdout).into_owned();
+    Ok(output.status.success().then(said))
+}
+
+/// A normal user can make a task with our name too.
+fn is_on() -> Result<bool> {
+    let program = std::env::current_exe()?.canonicalize()?;
+    let task = schtasks(&["/Query", "/TN", TASK, "/XML"])?;
+    Ok(task.is_some_and(|task| rules::is_our_task(&task, &show(&program))))
 }
 
 pub fn settings() -> Result<Settings> {
@@ -70,7 +82,7 @@ pub fn settings() -> Result<Settings> {
         )
     };
     Ok(Settings {
-        daily: schtasks(&["/Query", "/TN", TASK])?,
+        daily: is_on()?,
         keep: if error == 0 && keep > 0 {
             keep
         } else {
@@ -126,16 +138,17 @@ fn safe_program() -> Result<PathBuf> {
 }
 
 pub fn set_daily(on: bool) -> Result<()> {
-    if !on {
-        let gone =
-            schtasks(&["/Delete", "/TN", TASK, "/F"])? || !schtasks(&["/Query", "/TN", TASK])?;
-        ensure!(
-            gone,
-            "Windows did not remove the daily task. Run this as administrator"
-        );
+    let program = if on { Some(safe_program()?) } else { None };
+    // Also before a new one: who made the old one could still change it.
+    let gone = schtasks(&["/Delete", "/TN", TASK, "/F"])?.is_some()
+        || schtasks(&["/Query", "/TN", TASK])?.is_none();
+    ensure!(
+        gone,
+        "Windows did not remove the daily task. Run this as administrator"
+    );
+    let Some(program) = program else {
         return Ok(());
-    }
-    let program = safe_program()?;
+    };
     let xml = XML.replace("PROGRAM", &show(&program).replace('&', "&amp;"));
     // Not in a Temp folder: there, another user could change the file before Windows reads it.
     let file = Path::new(r"C:\Windows\wob-daily-snapshot.xml");
@@ -144,17 +157,10 @@ pub fn set_daily(on: bool) -> Result<()> {
         .flat_map(u16::to_le_bytes)
         .collect();
     fs::write(file, utf16)?;
-    let made = schtasks(&[
-        "/Create",
-        "/TN",
-        TASK,
-        "/XML",
-        &file.display().to_string(),
-        "/F",
-    ]);
+    let made = schtasks(&["/Create", "/TN", TASK, "/XML", &file.display().to_string()]);
     let _ = fs::remove_file(file);
     ensure!(
-        made?,
+        made?.is_some() && is_on()?,
         "Windows did not accept the daily task. Run this as administrator"
     );
     Ok(())

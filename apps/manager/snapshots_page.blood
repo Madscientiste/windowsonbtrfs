@@ -6,7 +6,7 @@ priv const BACK: str = "To go back to a snapshot, restart the PC and choose Snap
 @derive(Copy, Eq)
 enum Kind { First, Copy, Daily, ByHand, HalfDeleted }
 
-struct Snapshot { id: u64, kind: Kind, taken: str, label: str, running: bool, locked: str }
+struct Snapshot { id: u64, kind: Kind, taken: str, label: str, running: bool, ours: bool = true, locked: str }
 
 @derive(Eq)
 enum Dialog { None, Take, Delete { id: u64 }, Keep }
@@ -74,7 +74,7 @@ fn SnapshotsPage.hear(mut p: SnapshotsPage, event: str, line: [u8]) -> Heard fai
                 }
                 all.push(Snapshot {
                     id: s.u64_or("id", 0)?, kind, taken: s.str_or("taken", "")?, label: s.str_or("label", "")?
-                    running: s.bool_or("running", false)?, locked: s.str_or("locked", "")?
+                    running: s.bool_or("running", false)?, ours: s.bool_or("ours", true)?, locked: s.str_or("locked", "")?
                 })
             }
             p.all = move all
@@ -200,8 +200,10 @@ fn Snapshot.about(s: Snapshot) -> str {
     let kind = match s.kind {
         .First => return "The first Windows on this PC"
         .Daily if s.label == "" => return day(s.taken)
+        .Copy if !s.ours => "Made by another user"
         .Copy => "A copy that was started"
         .Daily => "Daily"
+        .ByHand if !s.ours => "Made by another user"
         .ByHand => "Taken by hand"
         .HalfDeleted => "Only half deleted. Delete it again to finish"
     }

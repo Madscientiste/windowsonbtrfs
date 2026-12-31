@@ -19,7 +19,7 @@ RO=on W=off
 find_windows "$DISK"
 [ -n "$WIN_NUMBER" ] || die "no Windows partition on $DISK"
 touch "$TMP/windows"
-qemu-storage-daemon \
+without_place qemu-storage-daemon \
     --blockdev "driver=file,node-name=file,filename=$DISK,read-only=$RO" \
     --blockdev "driver=qcow2,node-name=disk,file=file,read-only=$RO" \
     --blockdev "driver=raw,node-name=part,file=disk,offset=$WIN_START,size=$WIN_SIZE,read-only=$RO" \

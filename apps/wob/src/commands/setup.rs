@@ -22,5 +22,11 @@ pub fn run(project: &Project, ui: &dyn Ui) -> Result<bool> {
         ok: failed == 0,
         message: &message,
     });
+    let next = if failed == 0 {
+        "tools/wob test --layer quick"
+    } else {
+        "tools/wob setup"
+    };
+    ui.emit(&Event::Hint { text: next });
     Ok(failed == 0)
 }

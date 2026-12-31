@@ -66,6 +66,8 @@ crates/          Rust code that the apps share
   disk/            read disks and partitions
   logs/            read the logs of Windows and of the boot loader
 tools/           helpers used only while building
+  wob              starts the one command of apps/wob
+  cargo.sh         runs cargo, in Docker when this computer has no Rust
   lab/             test VMs
   converter/       NTFS to btrfs, for tests
   driver-update/   give an installed Windows another build of the driver, and take it back

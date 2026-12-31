@@ -28,6 +28,8 @@ pub struct Cli {
 pub enum Command {
     /// Check that this computer can build and test the project
     Setup,
+    /// Show running VMs, lab space, builds, and the last 10 runs
+    Status,
     /// Build one part of the project
     Build { part: Part },
     /// Run a test, or list them all when no name is given
@@ -55,15 +57,22 @@ pub enum Part {
     Installer,
 }
 
-#[derive(Args)]
+#[derive(Args, Clone)]
 pub struct TestArgs {
     /// Names of the tests
     pub names: Vec<String>,
     /// Run all the tests of a layer, or of more, such as quick,features. The quickest layer goes first
     #[arg(long, value_delimiter = ',', conflicts_with_all = ["names", "extra"])]
     pub layer: Vec<Layer>,
+    /// Run the tests that your changes since origin/dev can break, on your own driver as --mine does. With
+    /// --layer, only those of that layer
+    #[arg(long, conflicts_with_all = ["names", "extra"])]
+    pub changed: bool,
+    /// Only show what --changed would run, and why
+    #[arg(long, requires = "changed")]
+    pub dry_run: bool,
     /// Go on with the next layer after a failure
-    #[arg(long, requires = "layer")]
+    #[arg(long, conflicts_with = "names")]
     pub keep_going: bool,
     /// VM to run it in
     #[arg(long, default_value = DEFAULT_VM)]
@@ -77,6 +86,9 @@ pub struct TestArgs {
     /// Don't run a failed test a second time
     #[arg(long)]
     pub once: bool,
+    /// Run the tests that can share a Windows in one, one after the other
+    #[arg(long)]
+    pub together: bool,
     /// More arguments for the test itself
     #[arg(last = true)]
     pub extra: Vec<String>,
@@ -100,6 +112,9 @@ pub struct ProveArgs {
     /// How many VMs may run at once. It always waits when the whole computer runs 4
     #[arg(long, default_value_t = LIMIT)]
     pub jobs: usize,
+    /// Run the tests that can share a Windows in one for each driver
+    #[arg(long, conflicts_with = "extra")]
+    pub together: bool,
     /// VM on btrfs that gets both drivers
     #[arg(long, default_value = DEFAULT_VM)]
     pub vm: String,
@@ -130,7 +145,7 @@ pub enum VmAction {
     List,
 }
 
-/// Builds a copy-pasteable `cargo wob` command with optional env vars and shell quoting.
+/// Builds a copy-pasteable `tools/wob` command with optional env vars and shell quoting.
 pub fn rerun(sub: &[&str], extra: &[String], include_build: bool) -> String {
     let vars: &[&str] = if include_build {
         &["BUILD", "SECURE_BOOT", "VENTOY"]
@@ -172,7 +187,7 @@ fn rerun_with_env(sub: &[&str], extra: &[String], env: &[(&str, &str)]) -> Strin
     for (k, v) in env {
         out.push_str(&format!("{k}={} ", shell_quote(v)));
     }
-    out.push_str("cargo wob");
+    out.push_str("tools/wob");
     for arg in sub {
         out.push(' ');
         out.push_str(&shell_quote(arg));
@@ -216,12 +231,12 @@ mod tests {
                 &[],
                 &[("BUILD", "mine"), ("SECURE_BOOT", "1"), ("VENTOY", "1")]
             ),
-            "BUILD=mine SECURE_BOOT=1 VENTOY=1 cargo wob build installer"
+            "BUILD=mine SECURE_BOOT=1 VENTOY=1 tools/wob build installer"
         );
         let extra = vec!["two words".into(), "$(x)".into(), "it's".into()];
         assert_eq!(
             super::rerun_with_env(&["test", "bad"], &extra, &[]),
-            "cargo wob test bad -- 'two words' '$(x)' 'it'\\''s'"
+            "tools/wob test bad -- 'two words' '$(x)' 'it'\\''s'"
         );
         let args = super::ProveArgs {
             names: vec!["fix".into()],
@@ -229,12 +244,13 @@ mod tests {
             before: Some("HEAD~2".into()),
             times: 3,
             jobs: 4,
+            together: false,
             vm: "win11-alt".into(),
             extra: vec!["10".into(), "two words".into()],
         };
         assert_eq!(
             super::rerun_prove("fix", &args),
-            "cargo wob prove fix --ntfs --before 'HEAD~2' --times 3 --vm win11-alt -- 10 'two words'"
+            "tools/wob prove fix --ntfs --before 'HEAD~2' --times 3 --vm win11-alt -- 10 'two words'"
         );
     }
 }

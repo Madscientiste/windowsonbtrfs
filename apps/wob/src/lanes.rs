@@ -14,9 +14,12 @@ use std::{
 };
 
 use anyhow::{Result, bail};
-use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, System, UpdateKind};
 
 use crate::{disk, event::Event, project::Project, stop, ui::Ui};
+use view::{scan_lab_vms, vm_system};
+
+mod view;
+pub use view::{Slot, inspect};
 
 /// More VMs at once make tests fail for no real reason.
 pub const LIMIT: usize = 4;
@@ -40,6 +43,11 @@ impl Lane {
             count: AtomicUsize::new(0),
             told: AtomicBool::new(false),
         };
+        if std::env::var_os("WOB_PLACE").is_some() {
+            bail!(
+                "wob takes a place for its VM by itself, and this script already has one: start it without tools/lab/place.py"
+            );
+        }
         let count = count.clamp(1, LIMIT);
         let locks = project.lab.join("locks");
         let lane = Self::wait_in(&locks, ui, count, vm_owners, &WAITING)?;
@@ -108,7 +116,10 @@ impl Lane {
             if lock.try_lock().is_ok() {
                 free.push((lock, path));
             } else {
-                held.push(fs::read_to_string(path)?.trim().parse().unwrap_or(0));
+                let owner = fs::read_to_string(path)?.trim().parse().unwrap_or(0);
+                if counts(owner) {
+                    held.push(owner);
+                }
             }
         }
         if free.len() < count || taken(&held, vms) + count > LIMIT {
@@ -121,6 +132,11 @@ impl Lane {
         }
         Ok(Some(Self { _locks: lanes }))
     }
+}
+
+/// The VM of a script that is gone keeps the place busy, and counts by itself.
+fn counts(owner: u32) -> bool {
+    owner == 0 || Path::new(&format!("/proc/{owner}")).exists()
 }
 
 /// `held` has the `wob` process of each lane. `vms` has the ancestors of each running VM.
@@ -150,29 +166,12 @@ fn vm_owners() -> Result<Vec<Vec<u32>>> {
     if std::env::var_os("WOB_COUNT_VMS").is_some_and(|count| count == "0") {
         return Ok(Vec::new());
     }
-    let Ok(mut system) = System::new() else {
+    let Some(system) = vm_system() else {
         bail!("can't count the running VMs");
     };
-    let commands = ProcessRefreshKind::nothing().with_cmd(UpdateKind::Always);
-    system.refresh_processes_specifics(ProcessesToUpdate::All, true, commands);
-    let parent = |pid: Pid| system.process(pid).and_then(|process| process.parent());
-    Ok(system
-        .processes()
-        .values()
-        .filter(|process| process.thread_kind().is_none())
-        .filter(|process| {
-            let words: Vec<_> = process
-                .cmd()
-                .iter()
-                .map(|word| word.to_string_lossy())
-                .collect();
-            is_lab_vm(&words)
-        })
-        .map(|process| {
-            std::iter::successors(process.parent(), |pid| parent(*pid))
-                .map(Pid::as_u32)
-                .collect()
-        })
+    Ok(scan_lab_vms(&system)
+        .into_iter()
+        .map(|v| v.ancestors)
         .collect())
 }
 
@@ -282,6 +281,20 @@ mod tests {
         assert!(take(1, 1).is_none());
         drop(three);
         assert!(soon(|| take(1, 1)).is_some());
+    }
+
+    #[test]
+    fn a_vm_without_its_script_counts_once() {
+        let locks = tempfile::tempdir().unwrap();
+        let mut gone = std::process::Command::new("true").spawn().unwrap();
+        gone.wait().unwrap();
+        let path = locks.path().join("lane-1");
+        fs::write(&path, gone.id().to_string()).unwrap();
+        let held = File::open(path).unwrap();
+        held.lock().unwrap();
+        let take = |others| Lane::take(locks.path(), 1, &vec![vec![1]; others]).unwrap();
+        assert!(soon(|| take(3)).is_some());
+        assert!(take(4).is_none());
     }
 
     #[test]

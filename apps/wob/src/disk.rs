@@ -4,6 +4,7 @@ use std::{
     env, fs,
     path::{Path, PathBuf},
     process::Command,
+    time::SystemTime,
 };
 
 use anyhow::{Context, Result, bail};
@@ -31,20 +32,17 @@ pub fn check(project: &Project) -> Result<()> {
             );
         }
     }
-    // Such as "180 /home/me/scratch": what the lab, the worktrees and those folders may hold together, in GB.
-    let file = project.lab.join("disk-limit");
-    if !file.exists() {
+    let Some((most, more)) = limit(project)? else {
         return Ok(());
-    }
-    let limit = fs::read_to_string(file).context("can't read .lab/disk-limit")?;
-    let mut words = limit.split_whitespace();
-    let most = words.next().and_then(|number| number.parse().ok());
-    let most: u64 = most.context(".lab/disk-limit must start with a number of GB")?;
-    let folders: Vec<_> = words.collect();
-    if let Some(gone) = folders.iter().find(|folder| !Path::new(folder).is_dir()) {
-        bail!(".lab/disk-limit names the folder {gone}, and there is none. Write its full path");
-    }
-    let used = used_mb(&project.lab, &folders)?;
+    };
+    let used = used_mb(&project.lab, &more)?;
+    let _ = fs::write(
+        project.lab.join("disk-used"),
+        format!(
+            "{used}
+"
+        ),
+    );
     if used > most * 1024 {
         bail!(
             "the lab and its folders hold {} GB, over the limit of {most} GB: remove old files first",
@@ -54,12 +52,43 @@ pub fn check(project: &Project) -> Result<()> {
     Ok(())
 }
 
-fn used_mb(lab: &Path, more: &[&str]) -> Result<u64> {
+/// Reads `.lab/disk-limit`, such as "180 /home/me/scratch": what the lab, the worktrees and those folders may hold
+/// together, in GB.
+pub fn limit(project: &Project) -> Result<Option<(u64, Vec<String>)>> {
+    let file = project.lab.join("disk-limit");
+    if !file.exists() {
+        return Ok(None);
+    }
+    let text = fs::read_to_string(file).context("can't read .lab/disk-limit")?;
+    let mut words = text.split_whitespace();
+    let most = words.next().and_then(|number| number.parse().ok());
+    let most = most.context(".lab/disk-limit must start with a number of GB")?;
+    let folders: Vec<_> = words.map(str::to_owned).collect();
+    if let Some(gone) = folders.iter().find(|folder| !Path::new(folder).is_dir()) {
+        bail!(".lab/disk-limit names the folder {gone}, and there is none. Write its full path");
+    }
+    Ok(Some((most, folders)))
+}
+
+/// Returns the last measured total in MB and its age in seconds, without running `du`.
+pub fn cached_used(project: &Project) -> Option<(u64, u64)> {
+    let path = project.lab.join("disk-used");
+    let mb: u64 = fs::read_to_string(&path).ok()?.trim().parse().ok()?;
+    let age = SystemTime::now()
+        .duration_since(fs::metadata(&path).ok()?.modified().ok()?)
+        .ok()?
+        .as_secs();
+    Some((mb, age))
+}
+
+fn used_mb(lab: &Path, more: &[String]) -> Result<u64> {
     let worktrees = git(&["worktree", "list", "--porcelain"])?;
     let worktrees = worktrees
         .lines()
         .filter_map(|line| line.strip_prefix("worktree "));
-    let folders = worktrees.chain(more.iter().copied()).map(Path::new);
+    let folders = worktrees
+        .chain(more.iter().map(String::as_str))
+        .map(Path::new);
     let places = places(lab);
     sum_mb(folders.chain(places.iter().map(PathBuf::as_path)))
 }

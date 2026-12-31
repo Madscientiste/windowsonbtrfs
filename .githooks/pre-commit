@@ -1,10 +1,18 @@
 #!/usr/bin/env bash
-# Checks what is staged. To turn it on, once per clone: git config core.hooksPath .githooks
+# Checks what is staged, and what a push makes public. To turn it on: tools/check/README.md#the-hooks
 # Git then skips a person's hooks for all repositories, so this runs those first. The link commit-msg does only that.
 set -euo pipefail
 name="$(basename "$0")"
 # The global hook can be this one, or can call the hook of the repository.
 [ -z "${WOB_GLOBAL_HOOK:-}" ] || exit 0
+# Git tells this hook what it pushes, and only once.
+pushed=
+[ "$name" != pre-push ] || pushed="$(cat)"
 global="$(git config --global --type=path core.hooksPath || true)/$name"
-[ ! -x "$global" ] || WOB_GLOBAL_HOOK=1 "$global" "$@"
-[ "$name" != pre-commit ] || "$(git rev-parse --show-toplevel)/tools/check/check.sh"
+if [ -x "$global" ]; then
+    if [ "$name" = pre-push ]; then WOB_GLOBAL_HOOK=1 "$global" "$@" <<<"$pushed"; else WOB_GLOBAL_HOOK=1 "$global" "$@"; fi
+fi
+case "$name" in
+pre-commit) "$(git rev-parse --show-toplevel)/tools/check/check.sh" ;;
+pre-push) [ -z "$pushed" ] || "$(git rev-parse --show-toplevel)/tools/check/push.py" --hook <<<"$pushed" ;;
+esac

@@ -142,4 +142,7 @@ commit="$(git -C "$root" log -1 --format=%h)"
 [[ "$(built TEST_FREEZE=20)" == "$commit+ "* ]] || fail "a test build has the version of a normal one"
 echo more >>"$root/system/bootloader/main.cpp"
 [[ "$(built '')" == "$commit+ "* ]] || fail "a build with changed files has the version of a clean one"
+mv "$root/.git" "$TMP/git"
+[[ "$(BUILD=wob-1234abcd built '')" =~ ^1234abcd\+\ [0-9]{4}-[0-9]{2}-[0-9]{2}$ ]] ||
+    fail "a build of wob has the version $(BUILD=wob-1234abcd built '')"
 echo "PASS: one older loader at most, one that worked, and only when there is room"
