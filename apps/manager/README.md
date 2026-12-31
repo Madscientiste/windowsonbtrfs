@@ -4,7 +4,12 @@
 [Blood](https://github.com/anomalyco/blood). It holds no rules: it starts our programs, which must be in the same folder,
 and shows the JSON lines that they print.
 
-- **`build.sh OUTDIR`** runs its tests and builds it.
+- **`cargo wob build manager`** makes the folder `.lab/manager`, with both programs, their licences and `setup.ps1`.
+- **`setup.ps1`** puts that folder in `C:\Program Files\Windows on btrfs`, adds "WoB Manager" to the Start menu, and turns
+  the daily snapshots on. Run it as administrator on a Windows that is on btrfs already. Close WoB Manager before you run
+  it again.
+- **`build.sh OUTDIR`** runs the tests of the window, and builds only that.
+- **`icon.ico`** comes from `icon.svg`: make a picture of each size with `rsvg-convert`, then join them with ImageMagick.
 - **`wob-manager.exe --demo`** shows made-up data and changes nothing. Add `empty`, `copy`, `settings`, `take`, `delete`,
   `deleting` or `error` to open that page.
 - **The names** are in one place each: the one that people see is in `shell.blood`, and the one of the file in `build.sh`.
