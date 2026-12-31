@@ -2,7 +2,6 @@
 
 use std::{
     fs::{self, File, OpenOptions},
-    mem::size_of,
     os::windows::{fs::OpenOptionsExt, io::AsRawHandle},
     path::{Path, PathBuf},
     ptr::{null, null_mut},
@@ -12,7 +11,7 @@ use anyhow::{Context, Result, bail, ensure};
 use windows_sys::Win32::{
     Storage::FileSystem::{
         FILE_ADD_SUBDIRECTORY, FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT,
-        FILE_READ_ATTRIBUTES, FILE_TRAVERSE, GetDiskFreeSpaceExW,
+        FILE_TRAVERSE, GetDiskFreeSpaceExW,
     },
     System::{
         Registry::{
@@ -23,13 +22,14 @@ use windows_sys::Win32::{
 };
 use wob_disk::windows::{enable_privilege, fs_control, wide};
 
-use crate::rules::{Stamp, TOP};
+use crate::{
+    node::Node,
+    rules::{Stamp, TOP},
+};
 
 pub const DRIVE: &str = r"\\?\C:\";
-const FIRST_FILE: u64 = 0x100;
 const STATUS_OBJECT_NAME_COLLISION: i32 = 0xC000_0035_u32 as i32;
 
-const GET_FILE_IDS: u32 = 0x0022_20a6;
 const CREATE_SNAPSHOT: u32 = 0x0022_20ad;
 const SET_DEFAULT_SUBVOL: u32 = 0x0022_2280;
 
@@ -64,31 +64,6 @@ pub fn show(path: &Path) -> String {
         .to_owned()
 }
 
-/// The snapshot that a folder is the top of, or nothing for a normal folder. The empty folder that stands for a
-/// snapshot inside another snapshot is a normal one here.
-pub fn snapshot_id(path: &Path) -> Result<Option<u64>> {
-    #[repr(C)]
-    #[derive(Default)]
-    struct Ids {
-        snapshot: u64,
-        file: u64,
-        top: i32,
-    }
-    let mut ids = Ids::default();
-    let output = unsafe { std::slice::from_raw_parts_mut((&raw mut ids).cast(), size_of::<Ids>()) };
-    let (status, _) = fs_control(
-        &open_dir(path, FILE_READ_ATTRIBUTES)?,
-        GET_FILE_IDS,
-        &[],
-        output,
-    );
-    ensure!(
-        status >= 0,
-        "C: is not on btrfs, or its driver is too old (status {status:#010x})"
-    );
-    Ok((ids.file == FIRST_FILE).then_some(ids.snapshot))
-}
-
 /// The place of the snapshots on this disk.
 pub struct Place {
     /// The Windows that runs now.
@@ -109,7 +84,10 @@ impl Place {
             enable_privilege(name, "get the rights for snapshots (run as administrator)")?;
         }
         let drive = Path::new(DRIVE);
-        let running = snapshot_id(drive)?.context("C: is not the top of a Windows")?;
+        let running = Node::open(drive, 0)
+            .context("C: is not on btrfs, or its driver is too old")?
+            .snapshot()
+            .context("C: is not the top of a Windows")?;
         // The driver shows the top of the disk here when another Windows than the first one runs.
         let top = if running == TOP {
             drive.to_owned()

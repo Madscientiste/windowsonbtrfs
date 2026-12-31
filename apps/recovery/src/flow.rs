@@ -82,10 +82,9 @@ pub fn delete(which: &str, reporter: &Reporter) -> Result<()> {
 }
 
 fn remove(snapshot: &Snapshot, reporter: &Reporter) -> Result<()> {
-    remove::remove(&snapshot.path, &mut |files| {
+    remove::remove(snapshot, &mut |files| {
         reporter.say(&Event::Progress { files })
-    })
-    .context("the snapshot is only half deleted. Delete it again to finish")?;
+    })?;
     reporter.say(&Event::Deleted {
         name: &snapshot.name,
     });

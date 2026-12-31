@@ -1,0 +1,82 @@
+param([string]$Out)
+$ErrorActionPreference = 'Stop'
+$job = Split-Path -Parent $MyInvocation.MyCommand.Path
+$folder = 'C:\Program Files\Windows on btrfs'
+$tool = "$folder\snapshot.exe"
+function Say($text) { $text | Out-File -Append -Encoding ascii "$Out\results.txt" }
+function Check($what, $ok) { Say "$(if ($ok) { 'ok' } else { 'FAIL' }): $what" }
+function Tool {
+    $lines = @(& $tool --json @args)
+    if (!$lines) { return $null }
+    $last = $lines[-1] | ConvertFrom-Json
+    if ($last.event -eq 'error') { Say "it said: $($last.message)" }
+    $last
+}
+function Listed($taken) { (Tool list).snapshots | Where-Object name -EQ (Split-Path -Leaf $taken.path) }
+function Id($taken) { (Listed $taken).id }
+function Kind($taken) { (Listed $taken).kind }
+# Starts a step of bob.ps1 as bob. Await waits for its end.
+function Bob($step, $at) {
+    $password = ConvertTo-SecureString 'Lab-pass-1' -AsPlainText -Force
+    $user = New-Object Management.Automation.PSCredential('bob', $password)
+    $line = "powershell -NoProfile -ExecutionPolicy Bypass -File C:\bob\bob.ps1 $step `"$at`" > C:\bob\$step.txt 2>&1"
+    Set-Content "C:\bob\$step.cmd" "@$line" -Encoding ascii
+    Start-Process cmd.exe "/c C:\bob\$step.cmd" -Credential $user -WorkingDirectory C:\bob -PassThru -WindowStyle Hidden
+}
+function Await($step, $process) {
+    $process.WaitForExit(240000) | Out-Null
+    $said = Get-Content "C:\bob\$step.txt"
+    Check "bob: $step" ($said -contains "$step done")
+    $said | ForEach-Object { Say "  $_" }
+}
+function Bob-Now($step, $at) { Await $step (Bob $step $at) }
+
+Add-Type -Path "$job\btrfs.cs"
+try {
+    New-Item -ItemType Directory $folder, C:\bob | Out-Null
+    Copy-Item "$job\bob.ps1", "$job\btrfs.cs" C:\bob
+    icacls C:\bob /grant 'Users:(OI)(CI)M' | Out-Null
+    net user bob 'Lab-pass-1' /add | Out-Null
+    Copy-Item "$job\snapshot.exe" $tool
+
+    # All users may read these files, and only an administrator may delete them.
+    New-Item -ItemType Directory C:\victim\deep | Out-Null
+    foreach ($n in 1..20) { "$n" | Set-Content "C:\victim\$n.txt"; "$n" | Set-Content "C:\victim\deep\$n.txt" }
+    icacls C:\victim /inheritance:r /grant 'Administrators:(OI)(CI)F' 'Users:(OI)(CI)RX' | Out-Null
+
+    Bob-Now 'mark' 'C:'
+    New-Item -ItemType Directory C:\bob\race | Out-Null
+    Bob-Now 'many' 'C:\bob\race'
+    $real = Tool take 'Real'
+    Check 'a real snapshot is taken' ($real.event -eq 'taken')
+    Bob-Now 'link' 'C:\Snapshots'
+    $names = (Tool list).snapshots.name
+    Check 'the list has the real one' (@($names) -match 'Real$')
+    Check 'the list has nothing that leads out through a link' ($names -notcontains 'Planted')
+    Check 'it is whole, also with a folder that has the name of our mark' ((Kind $real) -eq 'by_hand')
+
+    $held = [IO.File]::Open("$($real.path)\Windows\System32\ntoskrnl.exe", 'Open', 'Read', 'Read')
+    Check 'a deletion that can not start says so' ((Tool delete (Id $real)).event -eq 'error')
+    $held.Close()
+    Check 'then the snapshot is still whole and read-only' ((Kind $real) -eq 'by_hand' -and !(Test-Path -PathType Leaf "$($real.path)\deleted-by-wob-snapshot"))
+
+    # The first start of a snapshot gives a copy that can change, and then it can hold a subvolume of someone.
+    [IO.File]::SetAttributes($real.path, 'Directory')
+    [Btrfs]::Subvolume("$($real.path)\Users", 'inside')
+    'keep me' | Set-Content "$($real.path)\Users\inside\file.txt"
+    $said = Tool delete (Id $real)
+    Check 'a subvolume inside stops the deletion, and is named' ($said.event -eq 'error' -and $said.message -match 'Users\\inside')
+    Check 'nothing is gone' ((Get-Content "$($real.path)\Users\inside\file.txt") -eq 'keep me' -and (Kind $real) -eq 'copy')
+    [IO.Directory]::Delete("$($real.path)\Users\inside", $true)
+
+    $swap = Bob 'swap' "$($real.path)\bob\race"
+    Start-Sleep 5
+    $said = Tool delete (Id $real)
+    Await 'swap' $swap
+    Check 'the files behind the link are all there' (@(Get-ChildItem C:\victim -Recurse -File).Count -eq 40)
+    if ($said.event -ne 'deleted') { $said = Tool delete (Id $real) }
+    Check 'the snapshot is deleted' ($said.event -eq 'deleted' -and !(Kind $real))
+} catch {
+    Check "$_ $($_.ScriptStackTrace)" $false
+}
+Say 'all done'
