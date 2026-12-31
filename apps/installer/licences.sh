@@ -58,7 +58,7 @@ in_docker cat /usr/share/doc/mingw-w64-x86-64-dev/copyright >"$OUT/mingw-w64.txt
 in_docker sh -c 'cat "$(rustc --print sysroot)/share/doc/rust/COPYRIGHT-library.html"' >"$OUT/rust/standard-library.html"
 
 crates="$(in_docker cargo tree --locked --offline "${packages[@]}" --target x86_64-pc-windows-gnu -e normal \
-    --prefix none --format '{p}' | grep -v '(/repo/' | awk '{print $1 "-" substr($2, 2)}' | sort -u)"
+    --prefix none --format '{p}' | grep -v '(/repo/' | awk 'NF {print $1 "-" substr($2, 2)}' | sort -u)"
 [ -n "$crates" ] || die "cargo listed no library"
 for crate in $crates; do
     mapfile -t texts < <(find "$CARGO"/registry/src/*/"$crate" -maxdepth 1 -type f \
