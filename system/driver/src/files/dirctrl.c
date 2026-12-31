@@ -994,7 +994,7 @@ static NTSTATUS query_reparse_list(device_extension* Vcb, fcb* fcb, ccb* ccb, PI
     return STATUS_SUCCESS;
 }
 
-static NTSTATUS query_directory(PIRP Irp) {
+static NTSTATUS query_directory_locked(PIRP Irp) {
     PIO_STACK_LOCATION IrpSp;
     NTSTATUS Status, status2;
     fcb* fcb;
@@ -1354,6 +1354,21 @@ end:
     ExReleaseResourceLite(&Vcb->tree_lock);
 
     TRACE("returning %08lx\n", Status);
+
+    return Status;
+}
+
+// The place in a list and its pattern belong to the handle, so it answers one request at a time.
+static NTSTATUS query_directory(PIRP Irp) {
+    ccb* ccb = IoGetCurrentIrpStackLocation(Irp)->FileObject->FsContext2;
+    NTSTATUS Status;
+
+    if (!ccb)
+        return STATUS_INVALID_PARAMETER;
+
+    KeWaitForSingleObject(&ccb->query_lock, Executive, KernelMode, false, NULL);
+    Status = query_directory_locked(Irp);
+    KeReleaseMutex(&ccb->query_lock, false);
 
     return Status;
 }

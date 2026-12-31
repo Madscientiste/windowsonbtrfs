@@ -268,7 +268,8 @@ A run before a release still gives each test its own Windows.
   snapshot in the boot menu. The old state must be back.
 - **`snapshot-manager/test.sh VM`:** takes, lists and deletes snapshots with `wob-snapshot.exe`, and keeps one that was
   started. It moves the clock through eight days: the daily run must delete the oldest daily one, and nothing else.
-- **`manager/test.sh VM`:** does the same in WoB Manager, by its controls and by keyboard.
+- **`manager/test.sh VM`:** installs, repairs and removes WoB Manager with its setup file. Then it does the same as
+  `snapshot-manager` in the window, by its controls and by keyboard.
   The window must answer within a second during a deletion.
 - **`snapshot-attack/test.sh VM`:** a normal user plants links and own subvolumes in the folder of the snapshots. The
   snapshot program, which has all rights, must change nothing outside a snapshot.
@@ -408,6 +409,8 @@ A run before a release still gives each test its own Windows.
   must find both disks sound.
 - **`same-name`:** four programs create the same file at once. Exactly one may
   succeed each time.
+- **`list-one-handle`:** four threads list one folder of 500 files at the same time. First each thread asks for names of
+  its own, and must get only those. Then they share each list, and together they must get each name once.
 - **`list-while-deleting`:** lists a folder in four threads for 20 seconds. Other threads make, rename and
   delete junctions, symbolic links, folders and pipes in it. All of them must keep going. Each list must have the 100
   junctions that stay, with the right kind of link, and `btrfs check` must find no error.

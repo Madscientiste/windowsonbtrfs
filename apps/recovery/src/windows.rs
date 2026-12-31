@@ -199,12 +199,12 @@ pub fn registry_text(key: &str, name: &str) -> Option<String> {
     (error == 0).then(|| text.trim_end_matches('\0').to_owned())
 }
 
-pub fn free_space() -> Result<u64> {
-    let mut free = 0;
-    let ok =
-        unsafe { GetDiskFreeSpaceExW(wide(DRIVE).as_ptr(), null_mut(), null_mut(), &mut free) };
+/// What is free on C:, and how big it is.
+pub fn space() -> Result<(u64, u64)> {
+    let (mut free, mut size) = (0, 0);
+    let ok = unsafe { GetDiskFreeSpaceExW(wide(DRIVE).as_ptr(), null_mut(), &mut size, &mut free) };
     ensure!(ok != 0, "Windows did not say how much space is free");
-    Ok(free)
+    Ok((free, size))
 }
 
 /// Makes the driver write all it holds.

@@ -29,18 +29,28 @@ struct Startup {
 @repr(C) @derive(Copy)
 struct Started { process: u64 = 0, thread: u64 = 0, process_id: u32 = 0, thread_id: u32 = 0 }
 
+@repr(C) @derive(Copy, Eq)
+struct Clock { year: u16 = 0, month: u16 = 0, week_day: u16 = 0, day: u16 = 0, hour: u16 = 0, minute: u16 = 0, second: u16 = 0, ms: u16 = 0 }
+
 extern service Win {
+    fn libraries_from(flags: u32) -> i32 = "SetDefaultDllDirectories"
     fn appearance(@ptr mut words: [u32], count: u32) -> u32 = "blood_win_system_appearance"
     fn open_file(@ptr name: [u16], access: u32, share: u32, security: u64, how: u32, flags: u32, template: u64) -> u64 = "CreateFileW"
     fn close(file: u64) -> i32 = "CloseHandle"
     fn pipe(mut read: u64, mut write: u64, security: u64, size: u32) -> i32 = "CreatePipe"
     fn inherit(handle: u64, mask: u32, flags: u32) -> i32 = "SetHandleInformation"
     fn start_program(name: u64, @ptr mut command: [u16], process: u64, thread: u64, inherit: i32, flags: u32, env: u64, folder: u64, startup: Startup, mut started: Started) -> i32 = "CreateProcessW"
+    fn start_named(@ptr name: [u16], @ptr mut command: [u16], process: u64, thread: u64, inherit: i32, flags: u32, env: u64, folder: u64, startup: Startup, mut started: Started) -> i32 = "CreateProcessW"
+    fn windows_folder(@ptr mut to: [u16], size: u32) -> u32 = "GetWindowsDirectoryW"
     fn waiting(pipe: u64, buffer: u64, size: u32, read: u64, mut waiting: u32, left: u64) -> i32 = "PeekNamedPipe"
     fn read(file: u64, @ptr mut to: [u8], size: u32, mut got: u32, overlapped: u64) -> i32 = "ReadFile"
     fn wait(handle: u64, ms: u32) -> u32 = "WaitForSingleObject"
     fn own_path(module: u64, @ptr mut to: [u16], size: u32) -> u32 = "GetModuleFileNameW"
     fn exit_code(process: u64, mut code: u32) -> i32 = "GetExitCodeProcess"
+    fn system_colour(part: i32) -> u32 = "GetSysColor"
+    fn read_setting(root: u64, @ptr key: [u16], @ptr name: [u16], kinds: u32, kind: u64, mut value: u32, mut size: u32) -> i32 = "RegGetValueW"
+    fn save_setting(root: u64, @ptr key: [u16], @ptr name: [u16], kind: u32, mut value: u32, size: u32) -> i32 = "RegSetKeyValueW"
+    fn clock(mut now: Clock) = "GetLocalTime"
 }
 
 /// Windows text: UTF-16, ended by a zero.

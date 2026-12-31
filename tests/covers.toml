@@ -59,6 +59,7 @@ files = [
 "apps/recovery/" = [
     "manager", "snapshot", "snapshot-after-cut", "snapshot-asleep", "snapshot-attack", "snapshot-manager", "unit",
 ]
+"apps/setup/" = ["install", "manager"]
 "apps/resize/" = ["resize", "resize-cut", "unit"]
 "apps/wob/" = ["lab-builds", "lab-trouble", "same-name", "unit"]
 "crates/disk/" = ["resize", "resize-cut", "unit"]
@@ -136,8 +137,8 @@ files = [
     "shrink-while-reading", "transactions", "transactions-cut",
 ]
 "system/driver/src/files/dirctrl.c" = [
-    "driver-requests", "features", "link-list", "linux-disks", "linux-permissions", "list-while-deleting", "same-name",
-    "transactions",
+    "driver-requests", "features", "link-list", "linux-disks", "linux-permissions", "list-one-handle",
+    "list-while-deleting", "same-name", "transactions",
 ]
 "system/driver/src/files/fastio.c" = ["features", "growing-file", "transactions"]
 "system/driver/src/files/fileinfo.c" = [

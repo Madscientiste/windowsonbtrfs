@@ -58,10 +58,12 @@ fn wait_for_turn(limit: Duration) -> Result<File> {
 
 pub fn list(reporter: &Reporter) -> Result<()> {
     let disk = Disk::read()?;
-    let (free, settings) = (windows::free_space()?, task::settings()?);
+    let ((free, size), settings) = (windows::space()?, task::settings()?);
     reporter.say(&Event::List {
+        version: option_env!("WOB_VERSION"),
         runs_normal: disk.runs_normal,
         free,
+        size,
         paused: settings.daily && free < rules::ROOM,
         settings,
         snapshots: &disk.snapshots,
@@ -131,7 +133,7 @@ pub fn daily(reporter: &Reporter) -> Result<()> {
     let disk = Disk::read()?;
     let now = windows::now();
     let mut keep = task::settings()?.keep as usize;
-    let free = windows::free_space()?;
+    let free = windows::space()?.0;
     match rules::daily(&disk.snapshots, disk.runs_normal, now, free) {
         Daily::NotNormal => {
             reporter.say(&Event::Skipped {
