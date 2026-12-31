@@ -99,9 +99,8 @@ tests/boot-manager-update/test.sh	shellcheck=1
 tests/changed-while-asleep/check.sh	shellcheck=1
 tests/changed-while-asleep/linux.sh	shellcheck=1
 tests/damaged-copies/job/run.ps1	powershell=3
-tests/defender/test.sh	shellcheck=1
-tests/driver-requests/job/as-user.ps1	lines=1084
-tests/driver-requests/job/run.ps1	powershell=1
+tests/driver-requests/as-user.ps1	lines=1081
+tests/driver-requests/test.ps1	powershell=1
 tests/failing-disk/linux.sh	shellcheck=1
 tests/fl-studio/job/run.ps1	copied-lines=23 powershell=1
 tests/fl-studio/test.sh	copied-lines=18

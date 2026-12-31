@@ -1,3 +1,3 @@
 summary = "The boot log keeps its size, survives power cuts, and never stops a start. Needs no Windows"
 layer = "features"
-args = []
+args = ["{vm}"]
