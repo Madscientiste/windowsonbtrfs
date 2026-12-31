@@ -20,7 +20,7 @@ struct UpdatesPage {
 }
 
 @derive(Eq)
-enum UpdatesMsg { Look, Daily(bool), Listen, Ask(str), Cancel, Install(str) }
+enum UpdatesMsg { Look, Daily(bool), Listen, Ask(str), Cancel, Install(str), Restart }
 
 /// Gives back what wob-update.exe has to look for beside the rest, or an empty text.
 fn UpdatesPage.look(mut p: UpdatesPage, msg: UpdatesMsg) -> str {
@@ -42,6 +42,10 @@ fn UpdatesPage.act(mut p: UpdatesPage, move msg: UpdatesMsg, idle: bool, mut cmd
             p.ask = ""
             return .Some(Work { program: UPDATER, options: "install $version", doing: "Downloading the update...", failed: "We couldn't install the update" })
         }
+        .Restart if idle => return .Some(Work {
+            program: UPDATER, options: "restart", failed: "We couldn't restart the PC"
+            doing: "Restarting the PC... If a program asks you to save your work, do that first."
+        })
         _ => {}
     }
     .None
@@ -104,6 +108,7 @@ fn UpdatesPage.draw(p: UpdatesPage, a: App, mut v: ui.View<Msg>) {
     let (title, text) = p.state()
     card(mut v, look, "state", "arrow.triangle.2.circlepath", title, text) { mut v =>
         if p.busy { ui.kit.spinner(mut v, "ring", 20.0, look.accent) }
+        if p.restart { button(mut v, look, "restart", "Restart now", .Accent, free, false, .Updates(.Restart)) }
         if p.ready && p.version != "" { button(mut v, look, "look", "Check again", .Standard, free, false, .Updates(.Look)) }
         if p.waiting() { button(mut v, look, "install", "Install", .Accent, free, false, .Updates(.Ask(p.all[0].version.clone()))) }
     }

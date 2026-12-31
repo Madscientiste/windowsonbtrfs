@@ -169,7 +169,7 @@ WoB Manager looks for a new version once a day, when you open it. It never insta
 
 1. Open **WoB Manager**, and choose **Updates**. The page shows what changed.
 2. Choose **Install**. It takes the snapshot "Before the update" first, and goes on only when that worked.
-3. Restart the PC. The page then says which driver runs.
+3. Choose **Restart now**. The page then says which driver runs.
 
 An update changes the driver and the programs. The boot loader stays as it is.
 

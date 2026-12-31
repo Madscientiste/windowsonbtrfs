@@ -46,6 +46,8 @@ enum Command {
     },
     /// Take a snapshot, and install a version that the last check found
     Install { version: Version },
+    /// Restart the PC, which starts an installed version
+    Restart,
     /// Show or change whether it asks GitHub once a day
     Settings {
         #[arg(long, value_name = "on|off", value_parser = clap::builder::BoolishValueParser::new())]
@@ -83,6 +85,7 @@ fn run(command: &Command) -> anyhow::Result<Event> {
     match *command {
         Command::Check { now } => check::check(now),
         Command::Install { version } => return install::install(version),
+        Command::Restart => return install::restart(),
         Command::Settings { check } => {
             if let Some(on) = check {
                 check::turn(on)?;
