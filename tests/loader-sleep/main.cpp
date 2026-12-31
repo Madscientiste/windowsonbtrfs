@@ -15,11 +15,11 @@ extern "C" uint32_t calc_crc32c(uint32_t seed, const uint8_t* msg, unsigned int 
 
 static std::vector<uint8_t> disk;
 static std::map<std::string, std::string> variables; // by the vendor's ID
-static bool disk_fails, firmware_full;
+static bool disk_fails, firmware_full, firmware_fails;
 static int failures;
 
 static EFI_STATUS EFIAPI read_blocks(EFI_BLOCK_IO_PROTOCOL* This, UINT32, EFI_LBA lba, UINTN size, VOID* out) {
-    if (disk_fails)
+    if (disk_fails || (This->Media->IoAlign > 1 && (uintptr_t)out % This->Media->IoAlign))
         return EFI_DEVICE_ERROR;
     memcpy(out, &disk.at(lba * This->Media->BlockSize), size);
     return EFI_SUCCESS;
@@ -30,16 +30,18 @@ static EFI_STATUS EFIAPI handle_protocol(EFI_HANDLE, EFI_GUID*, VOID** out) {
     *out = &block;
     return EFI_SUCCESS;
 }
-static EFI_STATUS EFIAPI allocate_pool(EFI_MEMORY_TYPE, UINTN size, VOID** out) {
-    *out = malloc(size);
+static EFI_STATUS EFIAPI allocate_pages(EFI_ALLOCATE_TYPE, EFI_MEMORY_TYPE, UINTN pages, EFI_PHYSICAL_ADDRESS* out) {
+    *out = (EFI_PHYSICAL_ADDRESS)aligned_alloc(EFI_PAGE_SIZE, pages * EFI_PAGE_SIZE);
     return EFI_SUCCESS;
 }
-static EFI_STATUS EFIAPI free_pool(VOID* p) {
-    free(p);
+static EFI_STATUS EFIAPI free_pages(EFI_PHYSICAL_ADDRESS pages, UINTN) {
+    free((void*)pages);
     return EFI_SUCCESS;
 }
 static EFI_STATUS EFIAPI stall(UINTN) { return EFI_SUCCESS; }
 static EFI_STATUS EFIAPI get_variable(CHAR16*, EFI_GUID* id, UINT32*, UINTN* size, VOID* out) {
+    if (firmware_fails)
+        return EFI_DEVICE_ERROR;
     auto found = variables.find(std::string((char*)id, sizeof(*id)));
     if (found == variables.end())
         return EFI_NOT_FOUND;
@@ -83,7 +85,7 @@ static void expect(const char* what, sleeping_disk wanted, std::function<void()>
 
     disk = before;
     variables.clear();
-    disk_fails = firmware_full = false;
+    disk_fails = firmware_full = firmware_fails = false;
     begin_sleep_note(nullptr);
     driver_note();
     change();
@@ -102,8 +104,8 @@ int main(int, char** argv) {
     block.Media = &media;
     block.ReadBlocks = read_blocks;
     boot.HandleProtocol = handle_protocol;
-    boot.AllocatePool = allocate_pool;
-    boot.FreePool = free_pool;
+    boot.AllocatePages = allocate_pages;
+    boot.FreePages = free_pages;
     boot.Stall = stall;
     runtime.GetVariable = get_variable;
     runtime.SetVariable = set_variable;
@@ -113,12 +115,20 @@ int main(int, char** argv) {
     expect("nothing changed", DISK_SAME, [] {});
     expect("nothing changed, on a disk with sectors of 4096 bytes", DISK_SAME, [] { media.BlockSize = 4096; });
     media.BlockSize = 512;
+    expect("nothing changed, on a disk that wants its buffers aligned to 64 KB", DISK_SAME, [] { media.IoAlign = 65536; });
+    media.IoAlign = 0;
     expect("Linux saved its changes", DISK_CHANGED, [] { sb()->generation++; sign(); });
     expect("Linux only wrote its log, with the same generation", DISK_CHANGED, [] { sb()->log_tree_addr = 0x1234000; sign(); });
     expect("a write stopped halfway, below the old checksum", DISK_UNKNOWN, [] { sb()->root_tree_addr++; });
     expect("the disk can't be read", DISK_UNKNOWN, [] { disk_fails = true; });
     expect("another file system took the disk", DISK_UNKNOWN, [] { sb()->magic = 0; });
-    expect("the firmware lost its variables", DISK_UNKNOWN, [] { variables.clear(); });
+    expect("the firmware can't read the note", DISK_UNKNOWN, [] { firmware_fails = true; });
+    expect("Windows hibernated before this boot loader was installed", DISK_SAME, [] { variables.clear(); });
+    expect("a session that nobody could read or wipe before", DISK_UNKNOWN, [] { doubt_sleep_note(nullptr); });
+    expect("the same, when it had no note", DISK_UNKNOWN, [] {
+        variables.clear();
+        doubt_sleep_note(nullptr);
+    });
     expect("the driver did not know the state of the disk", DISK_UNKNOWN, [] {
         memset(sb()->checksum, 0, 32);
         driver_note();
@@ -130,12 +140,12 @@ int main(int, char** argv) {
         sb()->generation++;
         sign();
     });
-    expect("the firmware had no room for the loader's note", DISK_UNKNOWN, [] {
+    expect("the firmware had no room for the loader's note", DISK_SAME, [] {
         firmware_full = true;
         begin_sleep_note(nullptr);
     });
-    expect("the older boot loader started Windows", DISK_UNKNOWN, [] { remove_sleep_note(nullptr); });
-    expect("the note is of another disk", DISK_UNKNOWN, [] { sb()->uuid.uuid[0]++; sign(); });
+    expect("the older boot loader started Windows", DISK_SAME, [] { remove_sleep_note(nullptr); });
+    expect("the note is of another disk", DISK_SAME, [] { sb()->uuid.uuid[0]++; sign(); });
 
     puts(failures ? "FAIL" : "PASS");
     return failures != 0;

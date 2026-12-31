@@ -142,7 +142,7 @@ The [usage guide](docs/guide.md#open-your-windows) shows how to open it and copy
 it. Then take a snapshot before each risky change, from a terminal opened as administrator.
 
 ```bat
-C:\snapshot.exe "Before the update"
+C:\wob-snapshot.exe "Before the update"
 ```
 
 If Windows breaks, restart it, choose **Snapshots** in the boot menu, and pick the one you made. Your own files go

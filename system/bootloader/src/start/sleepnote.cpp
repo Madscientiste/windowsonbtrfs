@@ -46,9 +46,11 @@ sleeping_disk judge_sleeping_disk(const sleep_note* note, const uint8_t* raw) {
 // The variable belongs to one disk, so the disk's ID takes the place of the vendor's.
 struct disk_state {
     uint8_t* raw = nullptr; // the first superblock
+    EFI_PHYSICAL_ADDRESS pages;
+    UINTN page_count;
     EFI_GUID id;
     sleep_note note;
-    bool has_note = false;
+    bool has_note = false, no_note = false; // both are false after an error
 
     explicit disk_state(EFI_HANDLE disk) {
         EFI_BOOT_SERVICES* bs = systable->BootServices;
@@ -62,50 +64,68 @@ struct disk_state {
 
         UINTN block_size = block->Media->BlockSize;
         UINTN length = (sizeof(superblock) + block_size - 1) / block_size * block_size;
+        UINTN align = block->Media->IoAlign > 1 ? block->Media->IoAlign : 1; // see block_io in btrfs.c
 
-        if (EFI_ERROR(bs->AllocatePool(EfiLoaderData, length, (void**)&raw))) {
-            raw = nullptr;
+        page_count = EFI_SIZE_TO_PAGES(length + align);
+        if (EFI_ERROR(bs->AllocatePages(AllocateAnyPages, EfiLoaderData, page_count, &pages)))
             return;
-        }
+
+        raw = (uint8_t*)(((uintptr_t)pages + align - 1) & ~(uintptr_t)(align - 1));
 
         if (EFI_ERROR(block->ReadBlocks(block, block->Media->MediaId, superblock_addrs[0] / block_size, length, raw))) {
-            bs->FreePool(raw);
+            bs->FreePages(pages, page_count);
             raw = nullptr;
             return;
         }
 
         memcpy(&id, &((superblock*)raw)->uuid, sizeof(id));
-        has_note = !EFI_ERROR(systable->RuntimeServices->GetVariable((CHAR16*)note_name, &id, &attributes, &size, &note)) &&
-                   size == sizeof(note);
+
+        EFI_STATUS Status = systable->RuntimeServices->GetVariable((CHAR16*)note_name, &id, &attributes, &size, &note);
+        has_note = !EFI_ERROR(Status) && size == sizeof(note);
+        no_note = Status == EFI_NOT_FOUND;
     }
 
     ~disk_state() {
         if (raw)
-            systable->BootServices->FreePool(raw);
+            systable->BootServices->FreePages(pages, page_count);
     }
 
     void remove() {
         if (raw)
             systable->RuntimeServices->SetVariable((CHAR16*)note_name, &id, 0, 0, nullptr);
     }
+
+    void write(UINT32 writer) {
+        sleep_note fresh = { SLEEP_NOTE_VERSION, writer, {} };
+
+        if (raw)
+            systable->RuntimeServices->SetVariable((CHAR16*)note_name, &id, note_attributes, sizeof(fresh), &fresh);
+    }
 };
 
 sleeping_disk look_at_sleeping_disk(EFI_HANDLE disk) {
     disk_state state(disk);
 
+    // Windows hibernated before this loader was installed. Our driver only allows crash dumps once it has left a note.
+    if (state.no_note)
+        return DISK_SAME;
+
     return judge_sleeping_disk(state.has_note ? &state.note : nullptr, state.raw);
 }
 
 void begin_sleep_note(EFI_HANDLE disk) {
-    static const sleep_note fresh = { SLEEP_NOTE_VERSION, SLEEP_NOTE_LOADER, {} };
     disk_state state(disk);
 
-    if (!state.raw || (state.has_note && !memcmp(&state.note, &fresh, sizeof(fresh))))
+    if (state.has_note && state.note.version == SLEEP_NOTE_VERSION && state.note.writer == SLEEP_NOTE_LOADER)
         return;
 
-    // The firmware refuses new attributes for a variable that exists. A failure leaves no note, which counts as a doubt.
+    // The firmware refuses new attributes for a variable that exists. Without a note, our driver allows no dumps.
     state.remove();
-    systable->RuntimeServices->SetVariable((CHAR16*)note_name, &state.id, note_attributes, sizeof(fresh), (void*)&fresh);
+    state.write(SLEEP_NOTE_LOADER);
+}
+
+void doubt_sleep_note(EFI_HANDLE disk) {
+    disk_state(disk).write(SLEEP_NOTE_DRIVER);
 }
 
 void remove_sleep_note(EFI_HANDLE disk) {

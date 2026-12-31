@@ -58,7 +58,10 @@ bool prepare_spare() {
         if (EFI_ERROR(bs->HandleProtocol(disks[i], &fs_guid, (void**)&fs)))
             continue;
 
-        if (!EFI_ERROR(open_hiberfil(fs, &file))) {
+        Status = open_hiberfil(fs, &file);
+        bool wiped = Status == EFI_NOT_FOUND || Status == EFI_END_OF_FILE;
+
+        if (!EFI_ERROR(Status)) {
             bool sleeps = !memcmp(hiberfil_header, "HIBR", 4);
             sleeping_disk verdict = sleeps ? look_at_sleeping_disk(disks[i]) : DISK_SAME;
 
@@ -74,9 +77,14 @@ bool prepare_spare() {
             file->Close(file);
             if (sleeps && verdict == DISK_SAME)
                 continue;
+
+            wiped = !EFI_ERROR(Status);
         }
 
-        remove_sleep_note(disks[i]);
+        if (wiped)
+            remove_sleep_note(disks[i]);
+        else
+            doubt_sleep_note(disks[i]);
     }
 
     bs->FreePool(disks);

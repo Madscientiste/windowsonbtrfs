@@ -1025,6 +1025,11 @@ static NTSTATUS create_snapshot(device_extension* Vcb, PFILE_OBJECT FileObject, 
         goto end3;
     }
 
+    if (!name_fits(fcb, &utf8, NULL, NULL)) {
+        Status = STATUS_FILE_SYSTEM_LIMITATION;
+        goto end3;
+    }
+
     Status = ObReferenceObjectByHandle(subvolh, 0, *IoFileObjectType, Irp->RequestorMode, (void**)&subvol_obj, NULL);
     if (!NT_SUCCESS(Status)) {
         ERR("ObReferenceObjectByHandle returned %08lx\n", Status);
@@ -1278,6 +1283,12 @@ static NTSTATUS create_subvol(device_extension* Vcb, PFILE_OBJECT FileObject, vo
         goto end2;
     }
 
+    if (!name_fits(fcb, &utf8, NULL, NULL)) {
+        ExReleaseResourceLite(&Vcb->tree_lock);
+        Status = STATUS_FILE_SYSTEM_LIMITATION;
+        goto end2;
+    }
+
     // The rules too, as a failure from here on sets C: read-only.
     ExAcquireResourceSharedLite(fcb->Header.Resource, true);
 
@@ -1483,7 +1494,7 @@ static NTSTATUS create_subvol(device_extension* Vcb, PFILE_OBJECT FileObject, vo
     fr->dc = dc;
     dc->fileref = fr;
 
-    fr->fcb->hash_ptrs = ExAllocatePoolWithTag(PagedPool, sizeof(LIST_ENTRY*) * 256, ALLOC_TAG);
+    fr->fcb->hash_ptrs = ExAllocatePoolWithTag(PagedPool, sizeof(LIST_ENTRY*) * 512, ALLOC_TAG);
     if (!fr->fcb->hash_ptrs) {
         ERR("out of memory\n");
         free_fileref(fr);
@@ -1491,7 +1502,7 @@ static NTSTATUS create_subvol(device_extension* Vcb, PFILE_OBJECT FileObject, vo
         goto end;
     }
 
-    RtlZeroMemory(fr->fcb->hash_ptrs, sizeof(LIST_ENTRY*) * 256);
+    RtlZeroMemory(fr->fcb->hash_ptrs, sizeof(LIST_ENTRY*) * 512);
 
     fr->fcb->hash_ptrs_uc = ExAllocatePoolWithTag(PagedPool, sizeof(LIST_ENTRY*) * 256, ALLOC_TAG);
     if (!fr->fcb->hash_ptrs_uc) {
@@ -4754,7 +4765,7 @@ static NTSTATUS mknod(device_extension* Vcb, PFILE_OBJECT FileObject, void* data
     }
 
     if (fcb->type == BTRFS_FT_DIR) {
-        fcb->hash_ptrs = ExAllocatePoolWithTag(PagedPool, sizeof(LIST_ENTRY*) * 256, ALLOC_TAG);
+        fcb->hash_ptrs = ExAllocatePoolWithTag(PagedPool, sizeof(LIST_ENTRY*) * 512, ALLOC_TAG);
         if (!fcb->hash_ptrs) {
             release_fcb_lock(Vcb);
 
@@ -4764,7 +4775,7 @@ static NTSTATUS mknod(device_extension* Vcb, PFILE_OBJECT FileObject, void* data
             goto end;
         }
 
-        RtlZeroMemory(fcb->hash_ptrs, sizeof(LIST_ENTRY*) * 256);
+        RtlZeroMemory(fcb->hash_ptrs, sizeof(LIST_ENTRY*) * 512);
 
         fcb->hash_ptrs_uc = ExAllocatePoolWithTag(PagedPool, sizeof(LIST_ENTRY*) * 256, ALLOC_TAG);
         if (!fcb->hash_ptrs_uc) {
@@ -5318,6 +5329,12 @@ static NTSTATUS fsctl_set_xattr(device_extension* Vcb, PFILE_OBJECT FileObject, 
         }
 
         le = le->Flink;
+    }
+
+    if (le == &fcb->xattrs && !xattr_hash_free(fcb, calc_crc32c(0xfffffffe, (uint8_t*)bsxa->data, bsxa->namelen), NULL, NULL)) {
+        ExFreePool(xa);
+        Status = STATUS_FILE_SYSTEM_LIMITATION;
+        goto end;
     }
 
     xa->namelen = bsxa->namelen;
