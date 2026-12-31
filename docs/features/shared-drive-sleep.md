@@ -40,7 +40,7 @@ To undo it, run `sudo tools/shared-drive-sleep.sh remove 0b1c...`. This removes 
 ```mermaid
 flowchart TD
     A[Linux is about to hibernate] --> B{Can the drive close?}
-    B -- yes --> C[It is closed during hibernation]
+    B -- yes --> C[It is kept closed during hibernation]
     B -- no --> D{Can Linux protect it?}
     D -- no --> E[Linux does not hibernate]
     D -- yes --> F[Hibernation, then waking up]
@@ -56,17 +56,21 @@ flowchart TD
   leaves it on. The kernel then saves every file system before it sleeps. After waking up, btrfs compares the number of
   saves on the drive with its memory, and refuses to write when they differ.
 - **Did it change?** The script freezes the drive before the computer sleeps. After waking up, it compares the drive with
-  the memory of Linux while the drive is still frozen, so no program can write first. If that is cut short, for example
-  because the disk is slow, the script does it before it opens the drive.
+  the memory of Linux while the drive is still frozen, so no program can write first. If that is cut short, the script does
+  it before it opens the drive.
+- **Opened again before the sleep:** a service or an automount could open the drive right after it was closed. So the script
+  keeps the partition for itself until Linux is awake again. It also looks once more right before the sleep. A drive that is
+  open then is frozen and compared, like one that a program uses.
 - **Trims:** a trim tells the disk which places are empty. With old memory, it would wipe the new files of Windows, also on
   a read-only drive. So the script turns `discard` off for this drive before the sleep, and nothing can start `fstrim`,
   for any drive. Both come back when the drive did not change, or right before it opens again. A restart also brings them back.
+  While a service holds a changed drive, `fstrim` stays blocked for all drives, so the weekly trim can fail.
 - **Another Linux lost power:** a file that it had just saved can be in the drive's log only. The number of saves is then the
   same, so the kernel sees no change. The script does, and cuts the old memory off: programs get an error until the
   drive opens again. This needs Linux 7.1. Our Windows driver always raises that number with its first save.
 - **Which programs?** Those with an open file or their working folder on the drive. A path that looks the same is not enough.
-- **No protection, no hibernation:** if a program uses the drive and one of these steps fails, the computer stays on. The
-  journal says why.
+- **No protection, no hibernation:** if one of these steps fails or takes too long, the computer stays on. The journal says
+  why. For the last step before the sleep, the script keeps `/dev/snapshot` open: Linux can't hibernate until it lets go.
 - **Your session is safe:** the script never closes the desktop, the login shell, or a system service. If one of them uses
   the drive, it closes nothing. The drive stays visible and read-only until they let go of it. The script looks again every
   two seconds, and names in the journal what it waits for. Then it closes the other programs, and opens the drive.
@@ -79,8 +83,15 @@ as hibernation.
 
 - **Other ways to hibernate:** only `systemctl hibernate` and what uses systemd, such as the menu of a desktop, call the
   script. After any other way, the drive is not protected.
-- **A drive inside a container, or a disk mounted inside the drive:** the script does not close them. The drive stays
-  read-only until the container stops or the disk is unmounted. That can include an app from Flatpak.
+- **A disk image on the drive:** while one is mounted, or open as a loop device, Linux does not hibernate, and the journal
+  names it. It would hang otherwise. An image that is read-only is fine. A swap file on the drive, and any network block
+  device (`nbd`, `ublk`) while a program uses the drive, also stop the hibernation.
+- **A drive inside a container, or a read-only image that is mounted:** the script does not close them. A changed drive stays
+  read-only until the container stops or the image is unmounted. That can include an app from Flatpak.
+- **A balance of btrfs that runs while a program uses the drive:** Linux does not hibernate, because the freeze would wait for
+  the end of the balance. If it is paused, Linux hibernates.
+- **A network drive that does not answer:** the search for programs stops after 10 seconds. The drive is still protected. If it
+  changed, no program is closed until the network drive answers or is unmounted.
 - **Only a container shows the drive, or another mount covers it:** the script can't reach it, so Linux does not hibernate.
 - **A bind mount that you made by hand:** it does not come back. Those in `/etc/fstab` do.
 - **A trim without `fstrim`:** a root program that asks btrfs for a trim by itself is not stopped. We know of none.
