@@ -1,5 +1,6 @@
 // Runs our boot loader's own start of Windows on Linux, up to the point where it needs the real processor.
-// main FOLDER GARBAGE: FOLDER holds Windows/System32 with the registry file and the drivers. GARBAGE is a byte.
+// main FOLDER GARBAGE [PLACE]: FOLDER holds Windows/System32 with the registry file and the drivers. GARBAGE is a byte.
+// PLACE is where each large block still holds a piece of another kernel, which reads the Secure Boot state at 0x88.
 // Each block the loader asks for is separate and full of garbage, so the sanitizers see every wrong access.
 #include <setjmp.h>
 #include <stdio.h>
@@ -26,6 +27,7 @@ void test_boot(EFI_SYSTEM_TABLE* st, EFI_FILE_HANDLE root, void* screen, unsigne
 
 static jmp_buf finished;
 static int garbage;
+static size_t leftover;
 static bool complete;
 static EFI_REGISTRY_PROTOCOL* reg;
 static EFI_PE_LOADER_PROTOCOL* pe;
@@ -33,6 +35,8 @@ static EFI_PE_LOADER_PROTOCOL* pe;
 static EFI_STATUS EFIAPI allocate_pages(EFI_ALLOCATE_TYPE, EFI_MEMORY_TYPE, UINTN pages, EFI_PHYSICAL_ADDRESS* out) {
     void* p = aligned_alloc(4096, pages * 4096);
     memset(p, garbage, pages * 4096);
+    if (leftover && leftover + 20 <= pages * 4096)
+        memcpy((char*)p + leftover, "\x8b\x53\x40\x85\xd2\x74\x1f\x8b\x4b\x3c\x48\x81\xc1\x88\0\0\0\x48\x03\xcb", 20);
     *out = (EFI_PHYSICAL_ADDRESS)p;
     return EFI_SUCCESS;
 }
@@ -214,9 +218,10 @@ int main(int argc, char** argv) {
     static EFI_SYSTEM_TABLE st;
     const unsigned int width = 2880, height = 1800; // on 34 cm: large letters, as on a laptop
 
-    if (argc != 3)
+    if (argc < 3)
         return 2;
     garbage = atoi(argv[2]);
+    leftover = argc > 3 ? atol(argv[3]) : 0;
     setvbuf(stdout, nullptr, _IOLBF, 0);
     bs.AllocatePages = allocate_pages;
     bs.FreePages = free_pages;

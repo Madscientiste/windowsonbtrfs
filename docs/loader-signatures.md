@@ -100,7 +100,8 @@ At each start, the loader reads the state from the firmware and passes it to the
 
 - **What the check can't see:** an update could keep the place and change what the data means. Windows could then stop
   at each start with our loader, also with the backup start or with Secure Boot off. Two ways out: start a snapshot from
-  before the update, or put the older loader back from Linux, in `EFI/WindowsOnBtrfs` on the boot partition.
+  before the update, or put an older loader back from Linux, in `EFI/WindowsOnBtrfs` on the boot partition. It must be
+  one from before the loader passed this state: one with which Windows says "Unsupported".
 - **Not in every Windows:** the loader passes nothing when `CustomKernelSignerLockedEnabled` is missing. Windows would
   then write 0 there, and Microsoft's loader would refuse our driver. The value is missing in a Windows that only
   ever started with our loader. [The driver policy](research/custom-driver-signers.md) says more about it.

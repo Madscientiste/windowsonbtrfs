@@ -85,6 +85,13 @@ int main() {
     expect(refuses(kernel_with({ 0x90 })) && refuses(kernel_with({ 0x188 })), "a kernel that reads it elsewhere gets a line only");
     expect(refuses(kernel_with({})) && refuses({}), "a kernel without that code gets a line only");
     expect(refuses(kernel_with({ 0x88, 0x88 })), "a kernel with that code twice gets a line only");
+    bool exact = true;
+    for (size_t i = 100; i < good.size(); i++) {
+        auto other = good;
+        other[i] ^= 1;
+        exact = exact && (i == 106 ? fills(other) : refuses(other)); // the length of the jump may differ
+    }
+    expect(exact, "a kernel with one other byte in that code gets a line only");
     bool cut = true;
     for (size_t left = 100; left < good.size(); left++)
         cut = cut && refuses({ good.begin(), good.begin() + left });
