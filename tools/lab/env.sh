@@ -222,3 +222,17 @@ keep_older() {
         echo "No room to keep the loader from before" >&2
     fi
 }
+
+# use_blood CACHE: puts the Blood compiler in $BLOOD_DIR. It changes often and breaks code between releases, so the version is fixed.
+use_blood() {
+    BLOOD_DIR="$1/blood-0.0.25"
+    [ -x "$BLOOD_DIR/blood" ] || one_at_a_time blood unpack_blood "$BLOOD_DIR"
+}
+unpack_blood() {
+    [ ! -x "$1/blood" ] || return 0
+    fetch https://github.com/anomalyco/blood/releases/download/v0.0.25/blood-0.0.25-linux-x86_64.tar.gz \
+        0c5e90877eda2a174500dbe02f37b35b0c5e771a7e60919b3eb42cb517fd7e84 "$1.tar.gz"
+    mkdir -p "$1.part"
+    tar -xzf "$1.tar.gz" -C "$1.part"
+    mv "$1.part" "$1"
+}

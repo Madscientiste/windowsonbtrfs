@@ -1,0 +1,177 @@
+/// Windows 11's look: colours from the Fluent design system, the type ramp, and the controls that the pages use.
+/// Sizes are from learn.microsoft.com/windows/apps/design: 4 px corners on controls, 8 px on dialogs, 32 px controls.
+namespace manager
+
+@derive(Copy)
+struct Look {
+    dark: bool
+    back: ui.Color
+    layer: ui.Color
+    chosen: ui.Color
+    card: ui.Color
+    line: ui.Color
+    text: ui.Color
+    soft: ui.Color
+    control: ui.Color
+    edge: ui.Color
+    dialog: ui.Color
+    accent: ui.Color
+    on_accent: ui.Color
+    bad: ui.Color
+    bad_back: ui.Color
+    good: ui.Color
+    good_back: ui.Color
+    warn: ui.Color
+    warn_back: ui.Color
+}
+
+priv fn rgb(c: u32) -> ui.Color { ui.Color.from_rgb(c, 1.0) }
+
+/// `accent` is the colour that Windows made from the user's own for this mode, as 0xRRGGBB.
+fn Look.new(dark: bool, accent: u32) -> Look {
+    if dark {
+        Look {
+            dark, back: rgb(0x202020), layer: rgb(0x272727), chosen: rgb(0x2d2d2d), card: rgb(0x323232), line: rgb(0x1d1d1d), text: rgb(0xffffff), soft: rgb(0xcfcfcf)
+            control: rgb(0x373737), edge: rgb(0x444444), dialog: rgb(0x2b2b2b), accent: rgb(accent), on_accent: rgb(0x000000)
+            bad: rgb(0xff99a4), bad_back: rgb(0x442726), good: rgb(0x6ccb5f), good_back: rgb(0x393d1b)
+            warn: rgb(0xfce100), warn_back: rgb(0x433519)
+        }
+    } else {
+        Look {
+            dark, back: rgb(0xf3f3f3), layer: rgb(0xf9f9f9), chosen: rgb(0xeaeaea), card: rgb(0xfdfdfd), line: rgb(0xe5e5e5), text: rgb(0x1a1a1a), soft: rgb(0x5d5d5d)
+            control: rgb(0xffffff), edge: rgb(0xcccccc), dialog: rgb(0xffffff), accent: rgb(accent), on_accent: rgb(0xffffff)
+            bad: rgb(0xc42b1c), bad_back: rgb(0xfde7e9), good: rgb(0x0f7b0f), good_back: rgb(0xdff6dd)
+            warn: rgb(0x9d5d00), warn_back: rgb(0xfff4ce)
+        }
+    }
+}
+
+/// Takes the mode and the accent colour from Windows' settings.
+fn Look.of_windows() -> Look needs { Win } {
+    let words = Vec.filled<u32>(10, 0u32)
+    let _ = Win.appearance(mut words, 10)
+    let dark = words[0] & 1u32 == 0u32
+    let has_palette = words[0] & 0x40u32 != 0u32
+    // The palette goes from light to dark. Windows itself uses the second light one in dark mode, and the first dark one in light mode.
+    let c = words[if dark { 3 } else { 6 }]
+    let ours = ((c & 0xffu32) << 16u32) | (c & 0xff00u32) | ((c >> 16u32) & 0xffu32)
+    Look.new(dark, if has_palette { ours } else if dark { 0x60cdff } else { 0x005fb8 })
+}
+
+@derive(Copy, Eq)
+enum Ramp { Caption, Body, Strong, Subtitle, Title }
+
+fn font(r: Ramp) -> ui.Font {
+    match r {
+        .Caption => ui.Font { size_pt: 12.0, line_height: 16.0 }
+        .Body => ui.Font { size_pt: 14.0, line_height: 20.0 }
+        .Strong => ui.Font { size_pt: 14.0, line_height: 20.0, face: ui.FACE_SEMIBOLD, explicit_face: true }
+        .Subtitle => ui.Font { size_pt: 20.0, line_height: 28.0, face: ui.FACE_SEMIBOLD, explicit_face: true }
+        .Title => ui.Font { size_pt: 28.0, line_height: 36.0, face: ui.FACE_SEMIBOLD, explicit_face: true }
+    }
+}
+
+fn say(mut v: ui.View<Msg>, key: str, text: str, r: Ramp, color: ui.Color) {
+    let st = v.style(ui.Style { font: font(r), color: .Some(color) })
+    v.text_box(key, text, .Fill, .Hug, st)
+}
+
+fn symbol(mut v: ui.View<Msg>, key: str, name: str, size: f32, color: ui.Color) {
+    v.system_symbol(key, name, size, size, ui.FACE_REGULAR, .Color { color })
+    v.decorative()
+}
+
+@derive(Copy, Eq)
+enum Push { Accent, Standard }
+
+fn button(mut v: ui.View<Msg>, look: Look, key: str, label: str, kind: Push, enabled: bool, wide: bool, move msg: Msg) {
+    let w: ui.Sizing = if wide { .Fill } else { .Hug }
+    let (bg, fg) = match kind {
+        .Accent => (look.accent, look.on_accent)
+        .Standard => (look.control, look.text)
+    }
+    let base = ui.Style {
+        font: ui.Font { align: .Center, ..font(.Body) }, bg: .Some(bg), color: .Some(fg), radius: 4.0
+        border_w: if kind == .Standard { 1.0 } else { 0.0 }, border: .Some(look.edge), pad: ui.Insets.xy(11.0, 5.0)
+    }
+    if !enabled {
+        let _ = move msg
+        let box_st = v.style(ui.Style { opacity: 0.4, ..base })
+        v.row(key, ui.Box { w, h: .Fixed(32.0), style: box_st }) { mut v =>
+            v.describe(ui.DISABLED, "")
+            let st = v.style(ui.Style { font: base.font, color: base.color })
+            v.text_box("label", label, w, .Hug, st)
+        }
+        return
+    }
+    let over = if look.dark == (kind == .Accent) { rgb(0x000000) } else if kind == .Accent { rgb(0xffffff) } else if look.dark { rgb(0xffffff) } else { rgb(0x000000) }
+    let mix: (f32, f32) = if kind == .Accent { (0.1, 0.2) } else { (0.04, 0.02) }
+    let st = v.style(ui.Style {
+        hover_bg: .Some(ui.Color.over_srgb(bg, over, mix.0)), pressed_bg: .Some(ui.Color.over_srgb(bg, over, mix.1))
+        focus_for: v.scope_id().child(key), ..base
+    })
+    v.button_box(key, label, w, .Fixed(32.0), st, move msg)
+}
+
+/// Windows' switch is 40 by 20 pixels. The click area is larger.
+fn switch(mut v: ui.View<Msg>, look: Look, key: str, label: str, on: bool, move msg: Msg) {
+    v.stack(key, ui.Box { w: .Fixed(40.0), h: .Fixed(20.0) }) { mut v =>
+        let hit = v.style(ui.Style {
+            font: ui.Font.sized(0.0, 0u8), radius: 10.0, bg: .Some(if on { look.accent } else { look.card })
+            border_w: 1.0, border: .Some(if on { look.accent } else { look.soft }), focus_for: v.scope_id().child("hit")
+        })
+        v.button_box("hit", label, .Fill, .Fill, hit, move msg)
+        v.describe_switch(on)
+        let pad = v.style(ui.Style { pad: ui.Insets { left: if on { 24.0 } else { 4.0 }, top: 4.0, right: 0.0, bottom: 0.0, specified: true } })
+        v.col("knob", ui.Box { style: pad }) { mut v =>
+            let st = v.style(ui.Style { radius: 6.0, bg: .Some(if on { look.on_accent } else { look.soft }) })
+            v.rect("dot", ui.Box { w: .Fixed(12.0), h: .Fixed(12.0), style: st })
+        }
+        v.decorative()
+    }
+}
+
+/// A box with an icon and a message, above the page. WinUI calls it an InfoBar.
+fn bar(mut v: ui.View<Msg>, look: Look, key: str, tone: Tone, warn: bool, title: str, text: str, action: Option<(str, Msg)>) {
+    let (icon, ink, bg) = if warn { ("exclamationmark.triangle.fill", look.warn, look.warn_back) }
+        else if tone == .Good { ("checkmark.circle.fill", look.good, look.good_back) }
+        else { ("xmark.circle.fill", look.bad, look.bad_back) }
+    let st = v.style(ui.Style { bg: .Some(bg), radius: 4.0, border_w: 1.0, border: .Some(look.line), pad: ui.Insets.xy(16.0, 8.0) })
+    v.row(key, ui.Box { gap: 12.0, align: .Center, style: st }) { mut v =>
+        symbol(mut v, "icon", icon, 16.0, ink)
+        v.col("words", ui.Box { pad: ui.Insets.xy(0.0, 5.0) }) { mut v =>
+            say(mut v, "title", title, .Strong, look.text)
+            v.describe_live_polite()
+            if text != "" { say(mut v, "text", text, .Body, look.text) }
+        }
+        if action is .Some(a) { button(mut v, look, "action", a.0, .Standard, true, false, a.1.clone()) }
+    }
+}
+
+fn card_style(mut v: ui.View<Msg>, look: Look) -> ui.StyleId {
+    v.style(ui.Style { bg: .Some(look.card), radius: 4.0, border_w: 1.0, border: .Some(look.line), pad: ui.Insets.xy(16.0, 12.0) })
+}
+
+/// A question in front of the whole window. Escape sends `cancel`.
+fn dialog(mut v: ui.View<Msg>, look: Look, move cancel: Msg, words: |mut ui.View<Msg>| -> ()) {
+    let smoke = v.style(ui.Style { overlay: true, blocks_input: true, bg: .Some(ui.Color.from_rgb(0x000000, 0.3)) })
+    v.stack("dialog", ui.Box { h: .Fill, style: smoke }) { mut v =>
+        v.col("center", ui.Box.fill()) { mut v =>
+            v.spacer("top", .Fixed(0.0), .Fill)
+            v.row("middle", ui.Box {}) { mut v =>
+                v.spacer("left", .Fill, .Fixed(0.0))
+                let st = v.style(ui.Style {
+                    overlay: true, blocks_input: true, bg: .Some(look.dialog), radius: 8.0, border_w: 1.0, border: .Some(look.edge)
+                    pad: ui.Insets.all(24.0), shadow_blur: 32.0, shadow_dy: 16.0, shadow_alpha: 0.25
+                })
+                v.col("panel", ui.Box { w: .Fixed(440.0), gap: 12.0, style: st }) { mut v =>
+                    v.describe_dialog()
+                    v.key(.Escape, ui.Mods {}, move cancel)
+                    words(mut v)
+                }
+                v.spacer("right", .Fill, .Fixed(0.0))
+            }
+            v.spacer("bottom", .Fixed(0.0), .Fill)
+        }
+    }
+}
