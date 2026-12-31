@@ -406,9 +406,20 @@ A run before a release still gives each test its own Windows.
   through all folders. The setup of a new Windows reads that list.
 - **`below-a-file`:** asks for new names below a plain file, such as `plain.txt\x`: create, rename, link, streams, and
   in a transaction. It also moves folders into themselves. Each must be refused, most of them with
-  the exact error of NTFS, and the files must stay whole. Run it with `tools/lab/vm.sh run VM tests/below-a-file/job`.
+  the exact error of NTFS, and the files must stay whole. A second btrfs disk starts in a subvolume, so it shows its top
+  folder twice: as `H:\` and as `H:\$Root\top`. Moving the second one into `H:\deep` must fail too, and `btrfs check`
+  must find both disks sound.
 - **`same-name`:** four programs create the same file at once. Exactly one may
   succeed each time.
+- **`list-one-handle`:** four threads list one folder of 500 files at the same time. First each thread asks for names of
+  its own, and must get only those. Then they share each list, and together they must get each name once.
+- **`list-while-deleting`:** lists a folder in four threads for 20 seconds. Other threads make, rename and
+  delete junctions, symbolic links, folders and pipes in it. All of them must keep going. Each list must have the 100
+  junctions that stay, with the right kind of link, and `btrfs check` must find no error.
+- **`move-to-subvolume`:** moves files and folders into another btrfs subvolume, and back. The driver must answer each
+  time that it is another disk, before it changes anything. Explorer, `File.Move` and `move` must then copy, also right
+  after a delete and a rename. A subvolume itself must still move. A file that Explorer deletes in the subvolume must not
+  be lost. Windows restarts three times, and `btrfs check` must find no error.
 - **`same-hash-names/test.sh VM`:** btrfs keeps the names of a folder that share a hash in one item of the disk index,
   and an item has a fixed limit. The test makes such names until no more fit: new files, folders, subvolumes and
   snapshots, renames, moves, hard links, deletes, a cancelled transaction, and streams. Each name too many must get an

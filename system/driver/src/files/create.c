@@ -3466,6 +3466,7 @@ static NTSTATUS file_create_inner(PIRP Irp, _Requires_lock_held_(_Curr_->tree_lo
 
     ccb->NodeType = BTRFS_NODE_TYPE_CCB;
     ccb->NodeSize = sizeof(*ccb);
+    KeInitializeMutex(&ccb->query_lock, 0);
     ccb->disposition = disposition;
     ccb->options = options;
     ccb->query_dir_offset = 0;
@@ -4050,6 +4051,7 @@ static NTSTATUS open_file3_inner(device_extension* Vcb, PIRP Irp, ACCESS_MASK gr
 
     ccb->NodeType = BTRFS_NODE_TYPE_CCB;
     ccb->NodeSize = sizeof(*ccb);
+    KeInitializeMutex(&ccb->query_lock, 0);
     ccb->disposition = RequestedDisposition;
     ccb->options = options;
     ccb->query_dir_offset = 0;
@@ -5458,6 +5460,7 @@ NTSTATUS __stdcall drv_create(IN PDEVICE_OBJECT DeviceObject, IN PIRP Irp) {
 
         ccb->NodeType = BTRFS_NODE_TYPE_CCB;
         ccb->NodeSize = sizeof(*ccb);
+        KeInitializeMutex(&ccb->query_lock, 0);
         ccb->disposition = RequestedDisposition;
         ccb->options = RequestedOptions;
         ccb->access = IrpSp->Parameters.Create.SecurityContext->AccessState->PreviouslyGrantedAccess;

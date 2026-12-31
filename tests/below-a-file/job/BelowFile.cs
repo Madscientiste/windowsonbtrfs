@@ -162,4 +162,16 @@ public static class BelowFile
         Case("the file can still move", 0, () => Error(MoveFileEx(mover, folder + @"\moved.txt", 0)));
         return failed;
     }
+
+    // The drive starts in the subvolume "top", and $Root leads to the whole disk. So $Root\top is the drive's own top folder.
+    public static int RunTop(string drive)
+    {
+        failed = 0;
+        string top = drive + @"$Root\top";
+        Case("$Root shows the top folder again", 0, () => Directory.GetDirectories(drive + "$Root")[0] == top ? 0 : 1);
+        // Nothing opens "deep" through $Root first, or the driver refuses the move for that reason.
+        Case("move the top folder into its own folder", 87, () => Error(MoveFileEx(top, drive + @"deep\x", 0)));
+        Case("the top folder keeps its files", 0, () => File.Exists(drive + @"deep\kept.txt") ? 0 : 1);
+        return failed;
+    }
 }

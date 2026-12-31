@@ -75,6 +75,20 @@ typedef struct {
     dir_child* dc;
 } dir_entry;
 
+#define LATE_TAGS 32
+
+// A tag needs the file's own lock. A delete holds that lock while it waits for the dir_children_lock of the folder, so
+// query_directory only asks for the tags once it has released dir_children_lock.
+typedef struct {
+    ULONG count;
+    struct {
+        ULONG* out;
+        root* subvol;
+        uint64_t inode;
+        uint8_t type;
+    } tags[LATE_TAGS];
+} late_tags;
+
 ULONG get_reparse_tag_fcb(fcb* fcb) {
     ULONG tag;
 
@@ -140,6 +154,15 @@ ULONG get_reparse_tag(device_extension* Vcb, root* subvol, uint64_t inode, uint8
     return tag;
 }
 
+static void add_late_tag(late_tags* late, ULONG* out, root* subvol, uint64_t inode, uint8_t type) {
+    *out = 0;
+    late->tags[late->count].out = out;
+    late->tags[late->count].subvol = subvol;
+    late->tags[late->count].inode = inode;
+    late->tags[late->count].type = type;
+    late->count++;
+}
+
 static ULONG get_ea_len(device_extension* Vcb, root* subvol, uint64_t inode, PIRP Irp) {
     uint8_t* eadata;
     uint16_t len;
@@ -177,7 +200,8 @@ static ULONG get_ea_len(device_extension* Vcb, root* subvol, uint64_t inode, PIR
         return 0;
 }
 
-static NTSTATUS query_dir_item(fcb* fcb, ccb* ccb, void* buf, LONG* len, PIRP Irp, dir_entry* de, root* r) {
+// The caller leaves room for one more late tag.
+static NTSTATUS query_dir_item(fcb* fcb, ccb* ccb, void* buf, LONG* len, PIRP Irp, dir_entry* de, root* r, late_tags* late) {
     PIO_STACK_LOCATION IrpSp;
     LONG needed;
     uint64_t inode;
@@ -345,7 +369,9 @@ static NTSTATUS query_dir_item(fcb* fcb, ccb* ccb, void* buf, LONG* len, PIRP Ir
 
             fbdi->FileAttributes = atts;
             fbdi->FileNameLength = de->name.Length;
-            fbdi->EaSize = (r && atts & FILE_ATTRIBUTE_REPARSE_POINT) ? get_reparse_tag(fcb->Vcb, r, inode, de->type, atts, ccb->lxss, Irp) : ealen;
+            fbdi->EaSize = ealen;
+            if (r && atts & FILE_ATTRIBUTE_REPARSE_POINT)
+                add_late_tag(late, &fbdi->EaSize, r, inode, de->type);
             fbdi->ShortNameLength = 0;
 
             RtlCopyMemory(fbdi->FileName, de->name.Buffer, de->name.Length);
@@ -423,7 +449,9 @@ static NTSTATUS query_dir_item(fcb* fcb, ccb* ccb, void* buf, LONG* len, PIRP Ir
 
             ffdi->FileAttributes = atts;
             ffdi->FileNameLength = de->name.Length;
-            ffdi->EaSize = (r && atts & FILE_ATTRIBUTE_REPARSE_POINT) ? get_reparse_tag(fcb->Vcb, r, inode, de->type, atts, ccb->lxss, Irp) : ealen;
+            ffdi->EaSize = ealen;
+            if (r && atts & FILE_ATTRIBUTE_REPARSE_POINT)
+                add_late_tag(late, &ffdi->EaSize, r, inode, de->type);
 
             RtlCopyMemory(ffdi->FileName, de->name.Buffer, de->name.Length);
 
@@ -462,7 +490,9 @@ static NTSTATUS query_dir_item(fcb* fcb, ccb* ccb, void* buf, LONG* len, PIRP Ir
 
             fibdi->FileAttributes = atts;
             fibdi->FileNameLength = de->name.Length;
-            fibdi->EaSize = (r && atts & FILE_ATTRIBUTE_REPARSE_POINT) ? get_reparse_tag(fcb->Vcb, r, inode, de->type, atts, ccb->lxss, Irp) : ealen;
+            fibdi->EaSize = ealen;
+            if (r && atts & FILE_ATTRIBUTE_REPARSE_POINT)
+                add_late_tag(late, &fibdi->EaSize, r, inode, de->type);
             fibdi->ShortNameLength = 0;
             fibdi->FileId.QuadPart = r ? make_file_id(r, inode) : make_file_id(fcb->Vcb->dummy_fcb->subvol, fcb->Vcb->dummy_fcb->inode);
 
@@ -503,7 +533,9 @@ static NTSTATUS query_dir_item(fcb* fcb, ccb* ccb, void* buf, LONG* len, PIRP Ir
 
             fifdi->FileAttributes = atts;
             fifdi->FileNameLength = de->name.Length;
-            fifdi->EaSize = (r && atts & FILE_ATTRIBUTE_REPARSE_POINT) ? get_reparse_tag(fcb->Vcb, r, inode, de->type, atts, ccb->lxss, Irp) : ealen;
+            fifdi->EaSize = ealen;
+            if (r && atts & FILE_ATTRIBUTE_REPARSE_POINT)
+                add_late_tag(late, &fifdi->EaSize, r, inode, de->type);
             fifdi->FileId.QuadPart = r ? make_file_id(r, inode) : make_file_id(fcb->Vcb->dummy_fcb->subvol, fcb->Vcb->dummy_fcb->inode);
 
             RtlCopyMemory(fifdi->FileName, de->name.Buffer, de->name.Length);
@@ -548,7 +580,10 @@ static NTSTATUS query_dir_item(fcb* fcb, ccb* ccb, void* buf, LONG* len, PIRP Ir
             fiedi->FileAttributes = atts;
             fiedi->FileNameLength = de->name.Length;
             fiedi->EaSize = ealen;
-            fiedi->ReparsePointTag = get_reparse_tag(fcb->Vcb, r, inode, de->type, atts, ccb->lxss, Irp);
+            if (atts & FILE_ATTRIBUTE_REPARSE_POINT)
+                add_late_tag(late, &fiedi->ReparsePointTag, r, inode, de->type);
+            else
+                fiedi->ReparsePointTag = get_reparse_tag(fcb->Vcb, r, inode, de->type, atts, ccb->lxss, Irp);
 
             RtlCopyMemory(&fiedi->FileId.Identifier[0], &fcb->inode, sizeof(uint64_t));
             RtlCopyMemory(&fiedi->FileId.Identifier[sizeof(uint64_t)], &fcb->subvol->id, sizeof(uint64_t));
@@ -591,7 +626,10 @@ static NTSTATUS query_dir_item(fcb* fcb, ccb* ccb, void* buf, LONG* len, PIRP Ir
             fiebdi->FileAttributes = atts;
             fiebdi->FileNameLength = de->name.Length;
             fiebdi->EaSize = ealen;
-            fiebdi->ReparsePointTag = get_reparse_tag(fcb->Vcb, r, inode, de->type, atts, ccb->lxss, Irp);
+            if (atts & FILE_ATTRIBUTE_REPARSE_POINT)
+                add_late_tag(late, &fiebdi->ReparsePointTag, r, inode, de->type);
+            else
+                fiebdi->ReparsePointTag = get_reparse_tag(fcb->Vcb, r, inode, de->type, atts, ccb->lxss, Irp);
 
             RtlCopyMemory(&fiebdi->FileId.Identifier[0], &fcb->inode, sizeof(uint64_t));
             RtlCopyMemory(&fiebdi->FileId.Identifier[sizeof(uint64_t)], &fcb->subvol->id, sizeof(uint64_t));
@@ -956,7 +994,7 @@ static NTSTATUS query_reparse_list(device_extension* Vcb, fcb* fcb, ccb* ccb, PI
     return STATUS_SUCCESS;
 }
 
-static NTSTATUS query_directory(PIRP Irp) {
+static NTSTATUS query_directory_locked(PIRP Irp) {
     PIO_STACK_LOCATION IrpSp;
     NTSTATUS Status, status2;
     fcb* fcb;
@@ -971,6 +1009,9 @@ static NTSTATUS query_directory(PIRP Irp) {
     dir_entry de;
     uint64_t newoffset;
     dir_child* dc = NULL;
+    late_tags late;
+
+    late.count = 0;
 
     TRACE("query directory\n");
 
@@ -1102,6 +1143,11 @@ static NTSTATUS query_directory(PIRP Irp) {
 
     newoffset = ccb->query_dir_offset;
 
+    // The program's memory can be a mapped file of this folder. Reading it takes that file's lock, so it comes before ours.
+    Status = lock_user_buffer(Irp, IrpSp->Parameters.QueryDirectory.Length, IoWriteAccess);
+    if (!NT_SUCCESS(Status))
+        return Status;
+
     ExAcquireResourceSharedLite(&Vcb->tree_lock, true);
 
     ExAcquireResourceSharedLite(&fileref->fcb->nonpaged->dir_children_lock, true);
@@ -1115,10 +1161,6 @@ static NTSTATUS query_directory(PIRP Irp) {
     }
 
     ccb->query_dir_offset = newoffset;
-
-    Status = lock_user_buffer(Irp, IrpSp->Parameters.QueryDirectory.Length, IoWriteAccess);
-    if (!NT_SUCCESS(Status))
-        goto end;
 
     buf = map_user_buffer(Irp, NormalPagePriority);
 
@@ -1228,13 +1270,14 @@ static NTSTATUS query_directory(PIRP Irp) {
     TRACE("file(0) = %.*S\n", (int)(de.name.Length / sizeof(WCHAR)), de.name.Buffer);
     TRACE("offset = %I64u\n", ccb->query_dir_offset - 1);
 
-    Status = query_dir_item(fcb, ccb, buf, &length, Irp, &de, fcb->subvol);
+    Status = query_dir_item(fcb, ccb, buf, &length, Irp, &de, fcb->subvol, &late);
 
     count = 0;
     if (NT_SUCCESS(Status) && !(IrpSp->Flags & SL_RETURN_SINGLE_ENTRY) && !specific_file) {
         lastitem = (uint8_t*)buf;
 
-        while (length > 0) {
+        // With all places for tags taken, the program gets a short answer and asks for the rest.
+        while (length > 0 && late.count < LATE_TAGS) {
             switch (IrpSp->Parameters.QueryDirectory.FileInformationClass) {
 #ifndef _MSC_VER
 #pragma GCC diagnostic push
@@ -1273,7 +1316,7 @@ static NTSTATUS query_directory(PIRP Irp) {
                         TRACE("file(%lu) %Iu = %.*S\n", count, curitem - (uint8_t*)buf, (int)(de.name.Length / sizeof(WCHAR)), de.name.Buffer);
                         TRACE("offset = %I64u\n", ccb->query_dir_offset - 1);
 
-                        status2 = query_dir_item(fcb, ccb, curitem, &length, Irp, &de, fcb->subvol);
+                        status2 = query_dir_item(fcb, ccb, curitem, &length, Irp, &de, fcb->subvol, &late);
 
                         if (NT_SUCCESS(status2)) {
                             ULONG* lastoffset = (ULONG*)lastitem;
@@ -1302,9 +1345,30 @@ static NTSTATUS query_directory(PIRP Irp) {
 end:
     ExReleaseResourceLite(&fileref->fcb->nonpaged->dir_children_lock);
 
+    // A file that was deleted since then is still found: only a save lets go of it, and that needs all of tree_lock.
+    for (ULONG i = 0; i < late.count; i++) {
+        *late.tags[i].out = get_reparse_tag(Vcb, late.tags[i].subvol, late.tags[i].inode, late.tags[i].type,
+                                            FILE_ATTRIBUTE_REPARSE_POINT, ccb->lxss, Irp);
+    }
+
     ExReleaseResourceLite(&Vcb->tree_lock);
 
     TRACE("returning %08lx\n", Status);
+
+    return Status;
+}
+
+// The place in a list and its pattern belong to the handle, so it answers one request at a time.
+static NTSTATUS query_directory(PIRP Irp) {
+    ccb* ccb = IoGetCurrentIrpStackLocation(Irp)->FileObject->FsContext2;
+    NTSTATUS Status;
+
+    if (!ccb)
+        return STATUS_INVALID_PARAMETER;
+
+    KeWaitForSingleObject(&ccb->query_lock, Executive, KernelMode, false, NULL);
+    Status = query_directory_locked(Irp);
+    KeReleaseMutex(&ccb->query_lock, false);
 
     return Status;
 }
