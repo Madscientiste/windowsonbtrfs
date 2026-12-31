@@ -2592,6 +2592,14 @@ static NTSTATUS set_rename_information(device_extension* Vcb, PIRP Irp, PFILE_OB
         goto end;
     }
 
+    // A folder inside itself would be a loop. Every move holds fileref_lock, so the folders above can't change here.
+    for (file_ref* up = related; up; up = up->parent) {
+        if (up == fileref) {
+            Status = STATUS_INVALID_PARAMETER;
+            goto end;
+        }
+    }
+
     // The undo folders are the driver's own: nothing moves in or out, and nothing takes their name.
     if (txf_is_private(fileref) || txf_reserved(related, &fnus)) {
         Status = STATUS_ACCESS_DENIED;

@@ -48,7 +48,7 @@ system/driver/src/disk/treelog.c	lines=1489
 system/driver/src/files/create.c	copied-lines=310 lines=5449
 system/driver/src/files/dirctrl.c	copied-lines=35 lines=1451
 system/driver/src/files/fastio.c	copied-lines=14 lines=628
-system/driver/src/files/fileinfo.c	copied-lines=602 lines=6047
+system/driver/src/files/fileinfo.c	copied-lines=602 lines=6055
 system/driver/src/files/linux-rules.c	lines=537
 system/driver/src/files/read.c	copied-lines=740 lines=3660
 system/driver/src/files/reparse.c	copied-lines=11 lines=711
