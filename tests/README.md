@@ -118,6 +118,8 @@ with `KEEP=1` to look at the disks. A test makes small disks on top of a base VM
   mode must not pass in any spelling. A signer without the code signing use must be refused. A second
   signature inside the first must count. A 250-letter name must stay inside its message. It takes about
   15 seconds, and needs the boot loader's sources from one build.
+- **`loader-sleep/test.sh`:** runs the boot loader's check of a hibernated Windows' disk on Linux, in 15 cases. Any
+  change and any doubt must stop the wake. It takes a few seconds, and needs the boot loader's sources from one build.
 - **`loader-damage/test.sh`:** runs the boot loader's btrfs reader on Linux, on two small disks that it damages in
   memory. With one bad copy of the index, every file must still be right. With no good copy left, the reader must
   give an error, never wrong data. It then reads disks with made-up contents, to catch crashes. It takes about
@@ -189,9 +191,10 @@ with `KEEP=1` to look at the disks. A test makes small disks on top of a base VM
   hibernates twice more. The first time, the VM comes back with less memory. The second time, the
   boot manager's settings are hidden, so it stops on its error screen. Both times, Windows must
   then start fresh.
-- **`changed-while-asleep/test.sh VM [--untouched]`:** Windows hibernates while it writes, and
-  Linux then adds 200 files to its disk. Windows must start fresh, and the 200 files must stay whole.
-  With `--untouched` Linux adds nothing, and Windows must go on where it was.
+- **`changed-while-asleep/test.sh VM [--untouched | --log]`:** Windows hibernates while it writes, and
+  Linux then adds 200 files to its disk. Windows must start fresh, and the 200 files must stay whole. The boot log must
+  show that the boot loader saw the change before it woke Windows. With `--untouched` Linux adds nothing, and Windows
+  must go on where it was. With `--log` Linux makes one safe write and crashes, so the change is only in its log.
 - **`windows-update/test.sh VM`:** installs a real monthly Windows update (a 5 GB download),
   restarts, and compares the version number. Run it on an NTFS VM too, to know that the update is good.
 - **`resize/test.sh VM [GIB]`:** shrinks `C:` to 25 GiB with `wob-resize`, while two programs write

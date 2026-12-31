@@ -48,7 +48,9 @@ add_executable(quibble src/start/apiset.cpp
     src/misc.cpp
     src/start/peload.cpp
     src/start/reg.cpp
+    src/start/sleepnote.cpp
     src/start/spare.cpp
+    src/btrfs/crc32c.c
     src/signatures/sigcheck.cpp
     ${CMAKE_BINARY_DIR}/sigkeys.cpp
     src/signatures/sigload.cpp

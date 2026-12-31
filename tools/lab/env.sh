@@ -150,6 +150,17 @@ find_windows() {
     read -r WIN_NUMBER WIN_START WIN_SIZE ESP_START ESP_SIZE <<<"$found"
 }
 
+# boot_log DISK.qcow2: prints the log of our boot loader (docs/boot-log.md). The VM must be off.
+boot_log() {
+    local esp
+    esp="$(mktemp)"
+    find_windows "$1"
+    qemu-img convert -O raw --image-opts \
+        "driver=raw,offset=$ESP_START,size=$ESP_SIZE,file.driver=qcow2,file.file.filename=$1" "$esp"
+    mtype -i "$esp" ::/EFI/WindowsOnBtrfs/boot.log || true
+    unlink "$esp"
+}
+
 # put_quibble ESP DIR INI: installs the Quibble build in DIR on ESP, a FAT partition for mtools.
 # Windows makes its own loader the first boot choice again once it can read this partition, and
 # that loader can't read btrfs. So Quibble takes its place too, and the original stays beside it.

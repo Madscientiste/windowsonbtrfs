@@ -145,7 +145,11 @@ make each shutdown a hibernation, and Linux could then change the disk under the
   never finished. The boot manager stopped on its own screen, or the machine went down before the
   session was marked. Quibble then wipes it, and Windows starts fresh.
 - **A disk that changed meanwhile:** when Linux wrote to the partition after Windows hibernated, the
-  saved session can't come back. Windows starts fresh, and Linux's changes stay.
+  saved session can't come back. Windows starts fresh, and Linux's changes stay. Quibble sees this before it wakes
+  Windows. For that, the driver leaves the checksum of the first superblock in a firmware variable, right before
+  hibernation. Any change to the disk changes that checksum, also one that is only in Linux's log. When Quibble can't
+  tell, Windows starts fresh too. After a wake, the driver compares it once more.
+- **An older driver** leaves no checksum. Quibble then wakes Windows without this check, and only the driver compares.
 
 ## The boot menu and snapshots
 
