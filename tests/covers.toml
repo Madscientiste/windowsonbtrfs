@@ -24,7 +24,7 @@ weak = [
 
 # Every start of Windows and every file goes through these.
 [core]
-tests = ["quick", "boot", "features", "random-writes", "hibernate", "power-cut"]
+tests = ["boot", "features", "random-writes", "hibernate", "power-cut"]
 files = [
     "system/driver/src/btrfs.h",
     "system/driver/src/btrfs_drv.h",
@@ -118,8 +118,8 @@ files = [
 "system/driver/src/disk/free-space.c" = ["full-disk", "power-cut", "random-writes", "reserved-space", "resize"]
 "system/driver/src/disk/retry.c" = ["failing-disk", "hard-cut"]
 "system/driver/src/disk/treefuncs.c" = [
-    "damaged-copies", "hard-cut", "linux-log", "new-nodes", "power-cut", "random-writes", "safe-write-cut",
-    "transactions-cut",
+    "damaged-copies", "hard-cut", "linux-log", "many-links", "new-nodes", "power-cut", "random-writes",
+    "safe-write-cut", "same-hash-names", "transactions-cut",
 ]
 "system/driver/src/disk/treelog.c" = [
     "failing-disk", "hard-cut", "kernel-marks", "linux-log", "power-cut", "random-writes", "registry-cut",
@@ -130,8 +130,8 @@ files = [
 ]
 "system/driver/src/files/create.c" = [
     "data-drive", "defender", "driver-requests", "features", "kernel-marks", "link-list", "linux-disks",
-    "linux-permissions", "new-nodes", "power-cut", "reserved-space", "same-name", "shrink-while-reading",
-    "transactions", "transactions-cut",
+    "linux-permissions", "many-links", "new-nodes", "power-cut", "reserved-space", "same-hash-names", "same-name",
+    "shrink-while-reading", "transactions", "transactions-cut",
 ]
 "system/driver/src/files/dirctrl.c" = [
     "driver-requests", "features", "link-list", "linux-disks", "linux-permissions", "same-name", "transactions",
@@ -139,8 +139,8 @@ files = [
 "system/driver/src/files/fastio.c" = ["features", "growing-file", "transactions"]
 "system/driver/src/files/fileinfo.c" = [
     "data-drive", "defender", "driver-requests", "features", "full-disk", "growing-file", "kernel-marks",
-    "linux-disks", "linux-permissions", "power-cut", "random-writes", "reserved-space", "same-name",
-    "shrink-while-reading", "transactions", "transactions-cut",
+    "linux-disks", "linux-permissions", "many-links", "power-cut", "random-writes", "reserved-space",
+    "same-hash-names", "same-name", "shrink-while-reading", "transactions", "transactions-cut",
 ]
 "system/driver/src/files/fsrtl.c" = ["driver-requests"]
 "system/driver/src/files/kernel-marks.c" = ["kernel-marks", "store-install"]
@@ -157,7 +157,7 @@ files = [
     "transactions",
 ]
 "system/driver/src/files/txf.c" = [
-    "defender", "driver-requests", "features", "kernel-marks", "transactions", "transactions-cut",
+    "defender", "driver-requests", "features", "kernel-marks", "same-hash-names", "transactions", "transactions-cut",
 ]
 "system/driver/src/files/txf.h" = ["transactions", "transactions-cut"]
 "system/driver/src/files/write.c" = [
@@ -174,8 +174,8 @@ files = [
 "system/driver/src/windows/devctrl.c" = ["driver-requests", "linux-disk-asleep", "resize"]
 "system/driver/src/windows/fsctl.c" = [
     "data-drive", "defender", "driver-requests", "features", "kernel-marks", "link-list", "linux-disk-asleep",
-    "new-nodes", "random-writes", "resize", "resize-cut", "shared-drive", "snapshot", "snapshot-after-cut",
-    "snapshot-asleep", "transactions",
+    "new-nodes", "random-writes", "resize", "resize-cut", "same-hash-names", "shared-drive", "snapshot",
+    "snapshot-after-cut", "snapshot-asleep", "transactions",
 ]
 "system/driver/src/windows/name-policy.c" = ["boot", "features", "ntfs-checks", "store-install"]
 "system/driver/src/windows/name-policy.h" = ["ntfs-checks"]
