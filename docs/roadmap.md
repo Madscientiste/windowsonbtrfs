@@ -42,13 +42,13 @@ means that I have not seen it there.
 
 | Feature | VM | Laptop | Good to know |
 | --- | --- | --- | --- |
-| Programs | Chrome, VS Code, VLC, FL Studio | Edge, Chrome, Discord, T3 Code | |
-| Search in the taskbar | yes | yes | A Windows with an older driver needs the newer one first |
-| Notepad, Calculator and the Store | yes | not yet | Apps from an older driver [need one repair](../system/driver/store-apps.md#packages-installed-with-an-older-driver) |
-| Packaged desktop apps, such as Windows Terminal | yes | no | 35 of 109 packages on the laptop still carry a mark from an older driver. A new installation has no such mark. An older one needs that repair and [the driver's new name](../system/driver/store-apps.md#why-the-driver-calls-itself-csvfs) |
+| Programs | Chrome, VS Code, VLC, FL Studio | Edge, Chrome, Discord, Voicemeeter, T3 Code | All the apps I use every day work so far. Many others are not tested |
+| Search in the taskbar | yes | yes | |
+| Notepad, Calculator and the Store | yes | Notepad | |
+| Packaged desktop apps, such as Windows Terminal | yes | no | They work in a new installation. On my laptop they don't start yet |
 | Optional features of Windows, such as Telnet | yes | not yet | |
 | Windows Defender finds a virus | yes | not yet | It is slower than on NTFS, see below |
-| Windows Update | yes | not yet | The update of December 2026, KB5143899 |
+| Windows Update | yes | yes | The update of December 2026, KB5143899. My laptop also got 50 driver updates |
 | WSL 2 and Docker Desktop | yes | not yet | Their files are whole after two restarts |
 | Work with too little memory | yes | not yet | Windows works through a long shortage, with its page file on btrfs |
 | Resize `C:` | yes | not yet | With [`wob-resize`](../apps/resize/README.md), not with Windows' own tools |
@@ -87,6 +87,8 @@ means that I have not seen it there.
 
 - **Crash dumps:** when Windows crashes, it can't save its memory for later study.
 - **Resizing with Windows' own tools:** use `wob-resize`.
+- **Finding the partition of `C:`:** `Get-Partition -DriveLetter C` finds nothing, so a tool that asks Windows this way
+  can't work with that partition. I don't know the cause yet.
 - **Old scheduled tasks:** the part that reads the format from before Windows Vista doesn't start. Normal tasks work.
 - **Long names:** a name can have 255 bytes. That is about 85 Japanese characters, against 255 on NTFS.
 - **The Recycle Bin of a new account:** Windows says that it is corrupted. The files in it are fine.
@@ -103,7 +105,8 @@ means that I have not seen it there.
 - **Files that were open during hibernation:** if Linux changed one, open it again. A program that maps such a file
   into its memory after waking up can still see old parts of it.
 
-**Speed:** small safe writes are about ten times slower than on NTFS. [The numbers](../tests/benchmark/README.md).
+**Speed:** small safe writes are about ten times slower than on NTFS. Big writes and thousands of small files are slower
+too. Copying a folder and listing one were faster. [The numbers](../tests/benchmark/README.md).
 
 ## What I plan
 

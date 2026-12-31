@@ -8,6 +8,15 @@ use std::{
     time::SystemTime,
 };
 
+#[path = "stand_in/results.rs"]
+mod results;
+
+#[path = "stand_in/disk.rs"]
+mod disk;
+
+#[path = "stand_in/side_by_side.rs"]
+mod side_by_side;
+
 const SCRIPTS: &[(&str, &str)] = &[
     (
         "tools/lab/env.sh",
@@ -15,7 +24,10 @@ const SCRIPTS: &[(&str, &str)] = &[
     ),
     ("tools/lab/sign-efi.sh", ""),
     ("tools/lab/update-bootloader.sh", ""),
-    ("tools/lab/vm.sh", ""),
+    (
+        "tools/lab/vm.sh",
+        r#"mkdir -p "$RUN_DIR/out"; cp "$3/results.txt" "$RUN_DIR/out/""#,
+    ),
     ("tools/lab/linux-vm.sh", ""),
     ("tools/lab/loaded-driver.cs", ""),
     ("tools/lab/answer/lab-runner.ps1", ""),
@@ -85,7 +97,7 @@ impl Repository {
         new.git(&["init", "-q"]);
         new.git(&["add", "."]);
         new.git(COMMIT);
-        new.git(&["update-ref", "refs/remotes/origin/main", "HEAD"]);
+        new.git(&["update-ref", "refs/remotes/origin/dev", "HEAD"]);
         new
     }
 
@@ -108,15 +120,15 @@ impl Repository {
     }
 
     fn wob(&self, args: &[&str]) -> (Option<i32>, String) {
-        self.start(args, "")
+        self.start(args, &[])
     }
 
     /// The test starts another `wob` while it runs.
     fn wob_inside(&self, args: &[&str]) -> (Option<i32>, String) {
-        self.start(args, "1")
+        self.start(args, &[("INSIDE", "1")])
     }
 
-    fn start(&self, args: &[&str], inside: &str) -> (Option<i32>, String) {
+    fn start(&self, args: &[&str], env: &[(&str, &str)]) -> (Option<i32>, String) {
         let Output {
             status,
             stdout,
@@ -125,9 +137,11 @@ impl Repository {
             .current_dir(self.path())
             .env("LAB", self.path().join(".lab"))
             .env("WOB_COUNT_VMS", "0")
-            .env("INSIDE", inside)
+            .env("WOB_FREE_GB", "0")
+            .env("INSIDE", "")
             .env("WOB", env!("CARGO_BIN_EXE_wob"))
             .env_remove("DEFINE")
+            .envs(env.iter().copied())
             .args(args)
             .output()
             .unwrap();
