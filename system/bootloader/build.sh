@@ -50,6 +50,6 @@ for f in "$WORK"/{quibble,btrfs}.efi; do
     fi
     cp "$f" "$OUT/"
 done
-# An empty boot log (docs/boot-log.md): 64 blocks of spaces. With this file there, the loader never has to make one.
+# An empty boot log (docs/boot-log.md): 64 blocks of spaces. The loader never makes one.
 for _ in {1..64}; do printf '%2047s\n' ""; done >"$OUT/boot.log"
 echo "Built the boot loader in $OUT"
