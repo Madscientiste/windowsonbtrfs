@@ -516,13 +516,13 @@ NTSTATUS load_dir_children(_Requires_lock_held_(_Curr_->tree_lock) device_extens
     NTSTATUS Status;
     uint64_t max_index = 2;
 
-    fcb->hash_ptrs = ExAllocatePoolWithTag(PagedPool, sizeof(LIST_ENTRY*) * 256, ALLOC_TAG);
+    fcb->hash_ptrs = ExAllocatePoolWithTag(PagedPool, sizeof(LIST_ENTRY*) * 512, ALLOC_TAG);
     if (!fcb->hash_ptrs) {
         ERR("out of memory\n");
         return STATUS_INSUFFICIENT_RESOURCES;
     }
 
-    RtlZeroMemory(fcb->hash_ptrs, sizeof(LIST_ENTRY*) * 256);
+    RtlZeroMemory(fcb->hash_ptrs, sizeof(LIST_ENTRY*) * 512);
 
     fcb->hash_ptrs_uc = ExAllocatePoolWithTag(PagedPool, sizeof(LIST_ENTRY*) * 256, ALLOC_TAG);
     if (!fcb->hash_ptrs_uc) {
@@ -1138,6 +1138,7 @@ NTSTATUS open_fcb(_Requires_lock_held_(_Curr_->tree_lock) _Requires_exclusive_lo
                     }
 
                     dc->size = di->data_len;
+                    dc->disk_hash = (uint32_t)tp.item->key.offset;
 
                     InsertTailList(&fcb->dir_children_index, &dc->list_entry_index);
                 } else {
@@ -1892,6 +1893,89 @@ end2:
     return Status;
 }
 
+// The names of a folder that share a hash are one item on the disk, and an item must fit in one tree block. The save
+// would find out too late. The caller keeps others from adding names. Up to two names leave the folder.
+bool name_fits(fcb* dir, ANSI_STRING* utf8, dir_child* leaving, dir_child* leaving2) {
+    uint32_t hash = calc_crc32c(0xfffffffe, (uint8_t*)utf8->Buffer, utf8->Length);
+    size_t size = sizeof(struct btrfs_dir_item) + utf8->Length;
+
+    ExAcquireResourceSharedLite(&dir->nonpaged->dir_children_lock, true);
+
+    for (dir_child* dc = *disk_hash_chain(dir, hash); dc; dc = dc->next_disk_hash) {
+        // The disk does not have $Root.
+        if (dc->disk_hash == hash && !dc->root_dir && dc != leaving && dc != leaving2)
+            size += sizeof(struct btrfs_dir_item) + dc->utf8.Length;
+    }
+
+    ExReleaseResourceLite(&dir->nonpaged->dir_children_lock);
+
+    return size <= dir->Vcb->superblock.nodesize - sizeof(struct btrfs_header) - sizeof(struct btrfs_item);
+}
+
+// A file's links share items by hash too, and that hash starts from the folder's number. Without EXTENDED_IREF, all links
+// in one folder share one. The driver does not know which item has a link, so it counts all that could be in it.
+// The caller holds the file's lock. Up to two links go away.
+bool link_fits(fcb* fcb, struct _fcb* dir, ANSI_STRING* utf8, file_ref* leaving, file_ref* leaving2) {
+    bool ext = fcb->Vcb->superblock.incompat_flags & BTRFS_FEATURE_INCOMPAT_EXTENDED_IREF;
+    size_t head = ext ? offsetof(struct btrfs_inode_extref, name) : sizeof(struct btrfs_inode_ref);
+    size_t max = fcb->Vcb->superblock.nodesize - sizeof(struct btrfs_header) - sizeof(struct btrfs_item);
+    size_t size = head + utf8->Length;
+    uint32_t hash;
+
+    if (dir->subvol != fcb->subvol || (fcb->inode_item.nlink + 1) * (head + 255) <= max)
+        return true;
+
+    hash = calc_crc32c((uint32_t)dir->inode, (uint8_t*)utf8->Buffer, utf8->Length);
+
+    for (LIST_ENTRY* le = fcb->hardlinks.Flink; le != &fcb->hardlinks; le = le->Flink) {
+        hardlink* hl = CONTAINING_RECORD(le, hardlink, list_entry);
+
+        if ((leaving && hl->parent == leaving->parent->fcb->inode && hl->index == leaving->dc->index) ||
+            (leaving2 && hl->parent == leaving2->parent->fcb->inode && hl->index == leaving2->dc->index))
+            continue;
+
+        if (ext ? calc_crc32c((uint32_t)hl->parent, (uint8_t*)hl->utf8.Buffer, hl->utf8.Length) == hash : hl->parent == dir->inode)
+            size += head + hl->utf8.Length;
+    }
+
+    return size <= max;
+}
+
+// Streams and the other attributes of a file share items too, with their content. Each can grow to fill the item, so
+// no two get the same hash. The caller holds the file's lock, and keeps others from adding streams.
+bool xattr_hash_free(fcb* fcb, uint32_t hash, dir_child* leaving, dir_child* leaving2) {
+    static const uint32_t own[] = { EA_NTACL_HASH, EA_DOSATTRIB_HASH, EA_REPARSE_HASH, EA_EA_HASH, EA_KERNEL_HASH,
+                                    EA_CASE_SENSITIVE_HASH, EA_PROP_COMPRESSION_HASH };
+    bool found = false;
+
+    for (unsigned int i = 0; i < sizeof(own) / sizeof(own[0]); i++) {
+        if (own[i] == hash)
+            return false;
+    }
+
+    for (LIST_ENTRY* le = fcb->xattrs.Flink; le != &fcb->xattrs; le = le->Flink) {
+        xattr* xa = CONTAINING_RECORD(le, xattr, list_entry);
+
+        if (calc_crc32c(0xfffffffe, (uint8_t*)xa->data, xa->namelen) == hash)
+            return false;
+    }
+
+    ExAcquireResourceSharedLite(&fcb->nonpaged->dir_children_lock, true);
+
+    for (LIST_ENTRY* le = fcb->dir_children_index.Flink; le != &fcb->dir_children_index && !found; le = le->Flink) {
+        dir_child* dc = CONTAINING_RECORD(le, dir_child, list_entry_index);
+
+        if (dc->index != 0) // streams come first
+            break;
+
+        found = dc->disk_hash == hash && dc != leaving && dc != leaving2;
+    }
+
+    ExReleaseResourceLite(&fcb->nonpaged->dir_children_lock);
+
+    return !found;
+}
+
 NTSTATUS add_dir_child(fcb* fcb, uint64_t inode, bool subvol, PANSI_STRING utf8,
                        PUNICODE_STRING name, uint8_t type, dir_child** pdc,
                        LIST_ENTRY* rollback) {
@@ -1978,6 +2062,21 @@ NTSTATUS add_dir_child(fcb* fcb, uint64_t inode, bool subvol, PANSI_STRING utf8,
 
     if (!locked)
         ExAcquireResourceExclusiveLite(&fcb->nonpaged->dir_children_lock, true);
+
+    if (!name_fits(fcb, utf8, NULL, NULL)) {
+        if (!locked)
+            ExReleaseResourceLite(&fcb->nonpaged->dir_children_lock);
+
+        ExFreePool(dc->utf8.Buffer);
+        ExFreePool(dc->name.Buffer);
+        ExFreePool(dc->name_uc.Buffer);
+        ExFreePool(dc);
+
+        if (rollback)
+            ExFreePool(ri);
+
+        return STATUS_FILE_SYSTEM_LIMITATION;
+    }
 
     if (IsListEmpty(&fcb->dir_children_index))
         dc->index = 2;
@@ -2555,7 +2654,7 @@ static NTSTATUS file_create2(_In_ PIRP Irp, _In_opt_ PFILE_OBJECT FileObject, _R
     }
 
     if (fcb->type == BTRFS_FT_DIR) {
-        fcb->hash_ptrs = ExAllocatePoolWithTag(PagedPool, sizeof(LIST_ENTRY*) * 256, ALLOC_TAG);
+        fcb->hash_ptrs = ExAllocatePoolWithTag(PagedPool, sizeof(LIST_ENTRY*) * 512, ALLOC_TAG);
         if (!fcb->hash_ptrs) {
             ERR("out of memory\n");
             reap_fileref(Vcb, fileref);
@@ -2569,7 +2668,7 @@ static NTSTATUS file_create2(_In_ PIRP Irp, _In_opt_ PFILE_OBJECT FileObject, _R
             return STATUS_INSUFFICIENT_RESOURCES;
         }
 
-        RtlZeroMemory(fcb->hash_ptrs, sizeof(LIST_ENTRY*) * 256);
+        RtlZeroMemory(fcb->hash_ptrs, sizeof(LIST_ENTRY*) * 512);
 
         fcb->hash_ptrs_uc = ExAllocatePoolWithTag(PagedPool, sizeof(LIST_ENTRY*) * 256, ALLOC_TAG);
         if (!fcb->hash_ptrs_uc) {
@@ -3048,6 +3147,7 @@ static NTSTATUS create_stream(_Requires_lock_held_(_Curr_->tree_lock) _Requires_
     KeQuerySystemTime(&time);
     win_time_to_unix(time, &now);
 
+    ExAcquireResourceSharedLite(parfileref->fcb->Header.Resource, true);
     ExAcquireResourceExclusiveLite(&parfileref->fcb->nonpaged->dir_children_lock, true);
 
     LIST_ENTRY* le = parfileref->fcb->dir_children_index.Flink;
@@ -3067,8 +3167,9 @@ static NTSTATUS create_stream(_Requires_lock_held_(_Curr_->tree_lock) _Requires_
         le = le->Flink;
     }
 
-    if (existing_dc) {
+    if (existing_dc || !xattr_hash_free(parfileref->fcb, fcb->adshash, NULL, NULL)) {
         ExReleaseResourceLite(&parfileref->fcb->nonpaged->dir_children_lock);
+        ExReleaseResourceLite(parfileref->fcb->Header.Resource);
         ExFreePool(dc->utf8.Buffer);
         ExFreePool(dc->name.Buffer);
         ExFreePool(dc->name_uc.Buffer);
@@ -3076,9 +3177,10 @@ static NTSTATUS create_stream(_Requires_lock_held_(_Curr_->tree_lock) _Requires_
         reap_fileref(Vcb, fileref);
         free_fileref(parfileref);
 
-        return STATUS_OBJECT_NAME_COLLISION;
+        return existing_dc ? STATUS_OBJECT_NAME_COLLISION : STATUS_FILE_SYSTEM_LIMITATION;
     }
 
+    dc->disk_hash = fcb->adshash;
     dc->fileref = fileref;
     fileref->dc = dc;
     fileref->parent = (struct _file_ref*)parfileref;
@@ -3092,6 +3194,7 @@ static NTSTATUS create_stream(_Requires_lock_held_(_Curr_->tree_lock) _Requires_
     InsertTailList(&parfileref->children, &fileref->list_entry);
 
     ExReleaseResourceLite(&parfileref->fcb->nonpaged->dir_children_lock);
+    ExReleaseResourceLite(parfileref->fcb->Header.Resource);
 
     mark_fileref_dirty(fileref);
 

@@ -158,14 +158,14 @@ The look follows Fluent, Microsoft's design style. The font is Selawik, which Mi
 under the Open Font License. The Windows logos are Microsoft's trademarks. They only
 say which line starts Windows.
 
-`apps/recovery/build.sh snapshot.exe` builds a small Windows program that takes a snapshot of `C:`.
+`apps/recovery/build.sh wob-snapshot.exe` builds a small Windows program that takes a snapshot of `C:`.
 The snapshot goes in `C:\Snapshots`, and it is read-only.
 
 Starting a snapshot never changes it. The driver sees that it is read-only, makes a writable copy beside
 it, and runs Windows from that copy. The copy appears in the menu too, as "Copy of ...", and starting it
 again continues where it stopped.
 
-`snapshot.exe --keep` makes the Windows that runs now the normal one, the one that starts by default. It
+`wob-snapshot.exe keep` makes the Windows that runs now the normal one, the one that starts by default. It
 only changes one marker on the disk. The replaced Windows stays in the menu: the first one, at the top of
 the disk, is called "Previous Windows". To go back, start it and run `--keep` there.
 

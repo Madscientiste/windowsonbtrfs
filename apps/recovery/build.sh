@@ -1,5 +1,13 @@
 #!/usr/bin/env bash
-# Build snapshot.exe, the tool that takes a snapshot from inside Windows.
+# Builds wob-snapshot.exe, which takes and manages snapshots inside Windows, in the installer's container.
 # Usage: apps/recovery/build.sh OUT.exe
 set -euo pipefail
-x86_64-w64-mingw32-gcc -O2 -Wall -municode -static "$(dirname "$0")/snapshot.c" -o "${1:?usage: build.sh OUT.exe}" -lntdll
+OUT="$(realpath "${1:?usage: build.sh OUT.exe}")"
+. "$(dirname "$0")/../../tools/lab/env.sh"
+CACHE="$LAB/cache/installer"
+mkdir -p "$CACHE/cargo"
+docker build -q -t lab-installer - <"$ROOT/apps/installer/Dockerfile" >/dev/null
+docker run --rm -i --cpus 8 --memory 6g --user "$(id -u):$(id -g)" -e CARGO_HOME=/cargo \
+    -v "$CACHE/cargo:/cargo" -v "$ROOT:/repo" -w /repo lab-installer \
+    cargo build --quiet --release --locked -p wob-snapshot --target x86_64-pc-windows-gnu
+cp "$ROOT/target/x86_64-pc-windows-gnu/release/wob-snapshot.exe" "$OUT"
