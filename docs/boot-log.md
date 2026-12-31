@@ -165,6 +165,3 @@ and the loader says nothing. When all writes together take over 0.2 seconds, the
 **The file name of a freeze** costs nothing in a good start. A timer of the firmware runs while the loader links files,
 which takes less than a second. Only when it takes over 3 seconds, the timer writes the current file. This catches an
 endless loop. A processor fault also writes its place and file. When the whole processor hangs, only the step is there.
-
-**The ideas:** [systemd-boot](https://systemd.io/AUTOMATIC_BOOT_ASSESSMENT/) counts a try before it starts. Linux's
-[pstore](https://docs.kernel.org/admin-guide/ramoops.html) keeps the last messages in one fixed place.
