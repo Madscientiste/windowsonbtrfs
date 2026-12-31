@@ -161,9 +161,9 @@ The driver only answers when the dump can't land in another file:
 
 - **One fixed place:** the same rules as for `hiberfil.sys`, so one disk, one copy, and no compression. A balance and a
   shrink leave the page file where it is.
-- **No snapshot shares it:** the driver refuses a page file that shares one block with a snapshot. Windows then makes a
-  new page file in the same start, and asks again. The snapshot keeps the old one, which takes room on the disk. A
-  snapshot made later shares the page file until the next start. A dump can then change it, just like normal paging.
+- **No snapshot shares it:** the driver refuses a page file that shares one block with a snapshot. This only counts for the
+  first seconds: Windows makes a new page file at each start, and asks again. A snapshot made later shares that one until
+  the next start. A dump can then change the snapshot's copy, just like normal paging.
 - **The disk that Windows started from:** a page file on another disk gets no dumps, because Quibble doesn't look at
   that disk.
 - **A boot loader that looks first:** a blue screen can come right after a wake, before the driver has compared the disk.
