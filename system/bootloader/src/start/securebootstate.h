@@ -43,7 +43,12 @@ static_assert(offsetof(LOADER_PARAMETER_CI_EXTENSION_24H2, SecureBootPolicy) == 
 
 static bool signer_choice_made;
 
-enum class SignerChoice { missing, refuses, accepts, unreadable };
+enum class SignerChoice {
+    missing,
+    refuses,
+    accepts,
+    unreadable
+};
 
 // What Windows wrote down about drivers that the owner of this PC signed. It does so once, at its first start with
 // Microsoft's loader.
