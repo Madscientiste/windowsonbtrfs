@@ -585,7 +585,7 @@ static NTSTATUS __stdcall drv_flush_buffers(_In_ PDEVICE_OBJECT DeviceObject, _I
 
     if (fcb == Vcb->volume_fcb) {
         Status = Vcb->readonly || Vcb->locked ? STATUS_SUCCESS : do_flush(Vcb);
-        goto end;
+        goto check;
     }
 
     FsRtlCheckOplock(fcb_oplock(fcb), Irp, NULL, NULL, NULL);
@@ -613,6 +613,11 @@ static NTSTATUS __stdcall drv_flush_buffers(_In_ PDEVICE_OBJECT DeviceObject, _I
     // registry flushes with 1 (IRP_MN_FLUSH_AND_PURGE), which does.
     if (NT_SUCCESS(Status) && IrpSp->MinorFunction != 2 && IrpSp->MinorFunction != 3 && !Vcb->readonly && !Vcb->locked)
         Status = IrpSp->MinorFunction == 1 ? do_flush(Vcb) : flush_file(Vcb, FileObject, Irp);
+
+check:
+    // Last, because another save may have failed while this one was skipped.
+    if (NT_SUCCESS(Status) && Vcb->failed)
+        Status = STATUS_MEDIA_WRITE_PROTECTED;
 
 end:
     Irp->IoStatus.Status = Status;
@@ -4883,14 +4888,14 @@ static NTSTATUS mount_vol(_In_ PDEVICE_OBJECT DeviceObject, _In_ PIRP Irp) {
     Vcb->dummy_fcb->inode_item.nlink = 1;
     Vcb->dummy_fcb->inode_item.mode = __S_IFDIR;
 
-    Vcb->dummy_fcb->hash_ptrs = ExAllocatePoolWithTag(PagedPool, sizeof(LIST_ENTRY*) * 256, ALLOC_TAG);
+    Vcb->dummy_fcb->hash_ptrs = ExAllocatePoolWithTag(PagedPool, sizeof(LIST_ENTRY*) * 512, ALLOC_TAG);
     if (!Vcb->dummy_fcb->hash_ptrs) {
         ERR("out of memory\n");
         Status = STATUS_INSUFFICIENT_RESOURCES;
         goto exit;
     }
 
-    RtlZeroMemory(Vcb->dummy_fcb->hash_ptrs, sizeof(LIST_ENTRY*) * 256);
+    RtlZeroMemory(Vcb->dummy_fcb->hash_ptrs, sizeof(LIST_ENTRY*) * 512);
 
     Vcb->dummy_fcb->hash_ptrs_uc = ExAllocatePoolWithTag(PagedPool, sizeof(LIST_ENTRY*) * 256, ALLOC_TAG);
     if (!Vcb->dummy_fcb->hash_ptrs_uc) {

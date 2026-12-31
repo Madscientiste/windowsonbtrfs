@@ -1370,7 +1370,7 @@ void do_rollback(device_extension* Vcb, LIST_ENTRY* rollback) {
     return;
 
 fail:
-    ERR("do_rollback failed, going readonly\n");
+    ERR("do_rollback failed\n");
 
     while (!IsListEmpty(rollback)) {
         LIST_ENTRY* le = RemoveTailList(rollback);
@@ -1379,8 +1379,7 @@ fail:
         ExFreePool(ri);
     }
 
-    Vcb->readonly = true;
-    FsRtlNotifyVolumeEvent(Vcb->root_file, FSRTL_VOLUME_FORCED_CLOSED);
+    write_failed(Vcb, STATUS_INSUFFICIENT_RESOURCES);
 }
 
 __attribute__((nonnull(1,2,3)))
@@ -1654,9 +1653,11 @@ static NTSTATUS handle_batch_collision(device_extension* Vcb, batch_item* bi, tr
                         while (le != listhead) {
                             batch_item* bi3 = CONTAINING_RECORD(le, batch_item, list_entry);
 
-                            if (keycmp(bi3->key, bi2->key) != -1) {
+                            // After the deletes of the same item, which make room for it.
+                            if (keycmp(bi3->key, bi2->key) == 1) {
                                 InsertHeadList(le->Blink, &bi2->list_entry);
                                 inserted = true;
+                                break;
                             }
 
                             le = le->Flink;
@@ -2498,6 +2499,7 @@ static NTSTATUS commit_batch_list_root(_Requires_exclusive_lock_held_(_Curr_->tr
                         if (!ignore) {
                             tp.tree->header.nritems++;
                             tp.tree->size += bi2->datalen + sizeof(struct btrfs_item);
+                            tp.tree->write = true;
 
                             listhead = td;
                         }

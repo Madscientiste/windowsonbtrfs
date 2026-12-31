@@ -15,10 +15,10 @@ pub struct Source {
 }
 
 impl Source {
-    /// The last commit of `main` that this branch has. Newer commits of `main` are not part of the comparison.
+    /// The last commit of `dev` that this branch has. Newer commits of `dev` are not part of the comparison.
     pub fn before(root: &Path) -> Result<Self> {
-        let commit = git(root, &["merge-base", "HEAD", "origin/main"])
-            .context("can't find where this branch left origin/main")?;
+        let commit = git(root, &["merge-base", "HEAD", "origin/dev"])
+            .context("can't find where this branch left origin/dev")?;
         Self::commit(root, &commit)
     }
 
@@ -55,6 +55,14 @@ impl Source {
     /// The Git name of one folder or file. The same content always has the same name.
     pub fn id(&self, root: &Path, path: &str) -> Result<String> {
         git(root, &["rev-parse", &format!("{}:{path}", self.tree)])
+    }
+
+    /// The files that differ from `old`, those that are gone included.
+    pub fn changed_since(&self, root: &Path, old: &Self) -> Result<Vec<String>> {
+        let args = ["diff", "--name-only", "--no-renames", "-z"];
+        let names = git(root, &[&args[..], &[&old.tree, &self.tree]].concat())?;
+        let names = names.split('\0').filter(|name| !name.is_empty());
+        Ok(names.map(str::to_owned).collect())
     }
 
     /// Copies the files to `dir`, so that a later edit changes nothing there.

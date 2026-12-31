@@ -10,7 +10,12 @@ use std::{
 
 use anyhow::{Context, Result, bail};
 
-use crate::{event::Event, project::Project, stop, ui::Ui};
+use crate::{
+    event::Event,
+    project::{Known, Project},
+    stop,
+    ui::Ui,
+};
 
 /// One of the lab's scripts, ready to start.
 pub struct Script {
@@ -19,12 +24,11 @@ pub struct Script {
     pub path: PathBuf,
     pub args: Vec<String>,
     pub env: Vec<(&'static str, String)>,
+    /// A job without a script of its own: a line with FAIL in its `results.txt` is a failure, except these.
+    pub only_job: Option<Vec<Known>>,
     /// Exact command to run this task again alone.
     pub rerun: Option<String>,
-    /// A job without a script of its own: a line with FAIL in its `results.txt` counts as a failure, except for the
-    /// checks named here, with their reasons.
-    pub only_job: Option<Vec<(String, String)>>,
-    /// Show the script's output on pass too (used for benchmarks).
+    /// Show the script's output on pass too (used for benchmarks). Known failures always show.
     pub show_output: bool,
 }
 
@@ -35,8 +39,8 @@ impl Script {
             path,
             args,
             env: Vec::new(),
-            rerun: None,
             only_job: None,
+            rerun: None,
             show_output: false,
         }
     }
@@ -44,6 +48,11 @@ impl Script {
     /// Runs the script, sends its output as events, and keeps it in a log.
     /// Returns whether the script succeeded.
     pub fn run(&self, project: &Project, ui: &dyn Ui) -> Result<bool> {
+        Ok(self.run_in(project, ui)?.0)
+    }
+
+    /// Returns the folder of the run too.
+    pub fn run_in(&self, project: &Project, ui: &dyn Ui) -> Result<(bool, PathBuf)> {
         if cfg!(windows) {
             bail!("the lab does not run directly on Windows yet: use a Linux terminal in WSL 2");
         }
@@ -104,9 +113,8 @@ impl Script {
         }
         let mut ok = child.wait()?.success();
         if let Some(known) = &self.only_job {
-            let text = fs::read(run_dir.join("out/results.txt")).unwrap_or_default();
-            let text = String::from_utf8_lossy(&text).replace(['\0', '\u{feff}'], "");
-            for line in judge(&text, known) {
+            let results = fs::read(run_dir.join("out/results.txt")).unwrap_or_default();
+            for line in judge(&text(results), known, ok) {
                 ok &= !line.starts_with("FAIL");
                 writeln!(log, "{line}")?;
                 ui.emit(&Event::Output {
@@ -114,6 +122,7 @@ impl Script {
                     log: &log_text,
                     line: &line,
                 });
+                shown.push(line);
             }
         }
         stop::unwatch(child.id());
@@ -128,40 +137,55 @@ impl Script {
             log: &log_text,
             rerun: self.rerun.as_deref(),
         });
-        if self.show_output && ok && !shown.is_empty() {
+        if ok && !shown.is_empty() {
             ui.emit(&Event::Result {
                 text: &shown.join("\n"),
             });
         }
-        Ok(ok)
+        Ok((ok, run_dir))
     }
 }
 
-/// The failures of a job. A known one that does not fail any more is one too, so that the list stays true.
-fn judge(results: &str, known: &[(String, String)]) -> Vec<String> {
-    let is = |line: &str, word: &str, name: &str| {
-        let rest = line.strip_prefix(word).map(str::trim_start);
-        let rest = rest.and_then(|rest| rest.strip_prefix(name));
-        rest.is_some_and(|rest| rest.is_empty() || rest.starts_with("  "))
+/// Windows writes some files with two bytes per character, and may put a mark in front.
+fn text(mut bytes: Vec<u8>) -> String {
+    bytes.retain(|byte| ![0, 0xfe, 0xff].contains(byte));
+    String::from_utf8_lossy(&bytes).replace('\u{feff}', "")
+}
+
+/// The known failures of a job, then the new ones: a terminal keeps only the last lines.
+/// A known one that does not fail any more is a failure too, so that the list stays true.
+/// Only a job that `ended` well can say so: another one may have stopped before that check.
+fn judge(results: &str, known: &[Known], ended: bool) -> Vec<String> {
+    let failures = || results.lines().filter(|line| line.starts_with("FAIL"));
+    let error = |line: &str, known: &Known| {
+        let rest = line.strip_prefix("FAIL")?.trim_start();
+        let rest = rest.strip_prefix(&known.check)?;
+        (rest.is_empty() || rest.starts_with("  ")).then(|| rest.trim().to_owned())
+    };
+    let expected = |line: &str, known: &Known| {
+        error(line, known)
+            .is_some_and(|error| format!("{error} ").contains(&format!("{} ", known.says)))
     };
     let mut told = Vec::new();
-    for line in results.lines().filter(|line| line.starts_with("FAIL")) {
-        if !known.iter().any(|(name, _)| is(line, "FAIL", name)) {
-            told.push(line.to_owned());
+    let mut gone = Vec::new();
+    for known in known {
+        let Known { check, says, page } = known;
+        if failures().any(|line| expected(line, known)) {
+            told.push(format!("known: {check}: {says} See {page}"));
+        } else if ended && !failures().any(|line| error(line, known).is_some()) {
+            gone.push(format!(
+                "FAIL  {check}  no longer fails, so take it off the list in test.toml"
+            ));
         }
     }
-    for (name, why) in known {
-        told.push(if results.lines().any(|line| is(line, "FAIL", name)) {
-            format!("known: {name}: {why}")
-        } else {
-            format!("FAIL  {name}  no longer fails, so take it off the list in test.toml")
-        });
-    }
+    let new = failures().filter(|line| !known.iter().any(|known| expected(line, known)));
+    told.extend(new.map(str::to_owned));
+    told.extend(gone);
     told
 }
 
 /// Removes the virtual disks in a run's folder, and in the folders inside it.
-fn remove_disks(dir: &Path) -> io::Result<()> {
+pub fn remove_disks(dir: &Path) -> io::Result<()> {
     if !dir.is_dir() {
         return Ok(());
     }
@@ -213,6 +237,8 @@ impl Screen {
 mod tests {
     use std::fs;
 
+    use crate::project::Known;
+
     #[test]
     fn a_run_keeps_its_logs_and_not_its_disks() {
         let run = tempfile::tempdir().unwrap();
@@ -231,14 +257,34 @@ mod tests {
 
     #[test]
     fn only_a_known_failure_is_no_failure() {
-        let known = [("chkdsk".to_owned(), "see docs/x.md".to_owned())];
-        let judge = |results| super::judge(results, &known).join("; ");
-        let good = "known: chkdsk: see docs/x.md";
-        assert_eq!(judge("PASS  one\nFAIL  chkdsk  exit 3"), good);
-        let new = judge("FAIL  chkdsk  exit 3\nFAIL  chkdsk two  no");
-        assert_eq!(new, format!("FAIL  chkdsk two  no; {good}"));
+        let known = [Known {
+            check: "chkdsk".into(),
+            says: "The type is RAW.".into(),
+            page: "docs/x.md".into(),
+        }];
+        let judge = |results: &str| super::judge(results, &known, true).join("; ");
+        let (raw, good) = (
+            "FAIL  chkdsk  exit 3 The type is RAW. No chkdsk",
+            "known: chkdsk: The type is RAW. See docs/x.md",
+        );
+        assert_eq!(judge(&format!("PASS  one\n{raw}")), good);
+        // The new failure comes last, where a terminal shows it.
+        let new = judge(&format!("FAIL  chkdsk two  no\n{raw}"));
+        assert_eq!(new, format!("{good}; FAIL  chkdsk two  no"));
+        let ntfs = "FAIL  chkdsk  The type is NTFS. Windows has found problems";
+        assert_eq!(judge(ntfs), ntfs);
         assert!(judge("PASS  chkdsk  ").starts_with("FAIL  chkdsk  no longer"));
         assert!(judge("").starts_with("FAIL  chkdsk  no longer"));
+        assert!(super::judge("PASS  one", &known, false).is_empty());
+    }
+
+    #[test]
+    fn a_failure_counts_in_every_encoding() {
+        let wide = "\u{feff}FAIL  one"
+            .encode_utf16()
+            .flat_map(u16::to_le_bytes);
+        assert_eq!(super::text(wide.collect()), "FAIL  one");
+        assert_eq!(super::text("\u{feff}FAIL  é".into()), "FAIL  é");
     }
 
     #[test]

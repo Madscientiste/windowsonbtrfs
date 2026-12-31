@@ -4,7 +4,11 @@ use std::{
     collections::{HashMap, VecDeque},
     fs::{self, File},
     path::Path,
-    sync::{Mutex, mpsc},
+    sync::{
+        Mutex,
+        atomic::{AtomicBool, AtomicUsize, Ordering::SeqCst},
+        mpsc,
+    },
     thread::{self, sleep},
     time::Duration,
 };
@@ -17,21 +21,60 @@ use crate::{disk, event::Event, project::Project, stop, ui::Ui};
 /// More VMs at once make tests fail for no real reason.
 pub const LIMIT: usize = 4;
 
-/// A place for one VM, free again when this is dropped.
+/// The places of one test, free again when this is dropped.
 pub struct Lane {
-    _lock: File,
+    _locks: Vec<File>,
+}
+
+/// The tests of this command that wait. The user hears it once, until nobody waits any more.
+#[derive(Default)]
+struct Waiting {
+    count: AtomicUsize,
+    told: AtomicBool,
 }
 
 impl Lane {
-    /// Waits until fewer than `LIMIT` places are taken, those of other programs included.
-    pub fn wait(project: &Project, ui: &dyn Ui) -> Result<Self> {
-        let lane = Self::wait_in(&project.lab.join("locks"), ui, vm_owners)?;
+    /// Waits until there is room for `count` more VMs, those of other programs included.
+    pub fn wait(project: &Project, ui: &dyn Ui, count: usize) -> Result<Self> {
+        static WAITING: Waiting = Waiting {
+            count: AtomicUsize::new(0),
+            told: AtomicBool::new(false),
+        };
+        if std::env::var_os("WOB_PLACE").is_some() {
+            bail!(
+                "wob takes a place for its VM by itself, and this script already has one: start it without tools/lab/place.py"
+            );
+        }
+        let count = count.clamp(1, LIMIT);
+        let locks = project.lab.join("locks");
+        let lane = Self::wait_in(&locks, ui, count, vm_owners, &WAITING)?;
         // After the wait, because the others also fill the disk.
         disk::check(project)?;
         Ok(lane)
     }
 
-    fn wait_in(locks: &Path, ui: &dyn Ui, vms: fn() -> Result<Vec<Vec<u32>>>) -> Result<Self> {
+    fn wait_in(
+        locks: &Path,
+        ui: &dyn Ui,
+        count: usize,
+        vms: fn() -> Result<Vec<Vec<u32>>>,
+        waiting: &Waiting,
+    ) -> Result<Self> {
+        waiting.count.fetch_add(1, SeqCst);
+        let lane = Self::wait_for_room(locks, ui, count, vms, waiting);
+        if waiting.count.fetch_sub(1, SeqCst) == 1 {
+            waiting.told.store(false, SeqCst);
+        }
+        lane
+    }
+
+    fn wait_for_room(
+        locks: &Path,
+        ui: &dyn Ui,
+        count: usize,
+        vms: fn() -> Result<Vec<Vec<u32>>>,
+        waiting: &Waiting,
+    ) -> Result<Self> {
         fs::create_dir_all(locks)?;
         let queue = File::create(locks.join("queue"))?;
         let mut first = false;
@@ -42,10 +85,10 @@ impl Lane {
             // The first in line keeps the queue until it has a place. Otherwise a program that starts one VM
             // after the other would take each free place before it.
             first = first || queue.try_lock().is_ok();
-            if first && let Some(lane) = Self::take(locks, &vms()?)? {
+            if first && let Some(lane) = Self::take(locks, count, &vms()?)? {
                 return Ok(lane);
             }
-            if round == 5 {
+            if round >= 5 && !waiting.told.swap(true, SeqCst) {
                 ui.emit(&Event::Item {
                     kind: "queue",
                     name: "waiting",
@@ -57,9 +100,9 @@ impl Lane {
         unreachable!("the loop only ends with a place or an error")
     }
 
-    fn take(locks: &Path, vms: &[Vec<u32>]) -> Result<Option<Self>> {
+    fn take(locks: &Path, count: usize, vms: &[Vec<u32>]) -> Result<Option<Self>> {
         let mut held = Vec::new();
-        let mut free = None;
+        let mut free = Vec::new();
         for number in 1..=LIMIT {
             let path = locks.join(format!("lane-{number}"));
             let lock = File::options()
@@ -68,19 +111,24 @@ impl Lane {
                 .write(true)
                 .open(&path)?;
             if lock.try_lock().is_ok() {
-                free = free.or(Some((lock, path)));
+                free.push((lock, path));
             } else {
-                held.push(fs::read_to_string(path)?.trim().parse().unwrap_or(0));
+                let owner = fs::read_to_string(path)?.trim().parse().unwrap_or(0);
+                // The VM of a script that is gone keeps the place busy, and counts by itself.
+                if owner == 0 || Path::new(&format!("/proc/{owner}")).exists() {
+                    held.push(owner);
+                }
             }
         }
-        let Some((lock, path)) = free else {
-            return Ok(None);
-        };
-        if taken(&held, vms) >= LIMIT {
+        if free.len() < count || taken(&held, vms) + count > LIMIT {
             return Ok(None);
         }
-        fs::write(path, std::process::id().to_string())?;
-        Ok(Some(Self { _lock: lock }))
+        let mut lanes = Vec::new();
+        for (lock, path) in free.into_iter().take(count) {
+            fs::write(path, std::process::id().to_string())?;
+            lanes.push(lock);
+        }
+        Ok(Some(Self { _locks: lanes }))
     }
 }
 
@@ -173,14 +221,21 @@ pub fn each<T: Send, R: Send>(
 
 #[cfg(test)]
 mod tests {
-    use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
-
     use super::*;
+    use crate::ui::Recorder;
 
     struct Quiet;
 
     impl Ui for Quiet {
         fn emit(&self, _: &Event) {}
+    }
+
+    /// A program that another test starts right now holds a copy of a lock for a moment.
+    fn soon<T>(take: impl Fn() -> Option<T>) -> Option<T> {
+        (0..50).find_map(|_| {
+            sleep(Duration::from_millis(20));
+            take()
+        })
     }
 
     #[test]
@@ -219,18 +274,37 @@ mod tests {
     fn a_place_is_free_again_when_its_test_ends() {
         let locks = tempfile::tempdir().unwrap();
         let other = vec![vec![1]];
-        let take = || Lane::take(locks.path(), &other).unwrap();
-        // A program that another test starts right now holds a copy of a lock for a moment.
-        let soon = || {
-            (0..50).find_map(|_| {
-                sleep(Duration::from_millis(20));
-                take()
-            })
-        };
-        let mut lanes: Vec<_> = (1..LIMIT).map(|_| soon().unwrap()).collect();
+        let take = || Lane::take(locks.path(), 1, &other).unwrap();
+        let mut lanes: Vec<_> = (1..LIMIT).map(|_| soon(take).unwrap()).collect();
         assert!(take().is_none());
         lanes.pop();
-        assert!(soon().is_some());
+        assert!(soon(take).is_some());
+    }
+
+    #[test]
+    fn a_test_with_three_vms_needs_three_places() {
+        let locks = tempfile::tempdir().unwrap();
+        let take = |count, others| Lane::take(locks.path(), count, &vec![vec![1]; others]).unwrap();
+        assert!(take(3, 2).is_none());
+        let three = soon(|| take(3, 1)).unwrap();
+        // Also while its VMs are off.
+        assert!(take(1, 1).is_none());
+        drop(three);
+        assert!(soon(|| take(1, 1)).is_some());
+    }
+
+    #[test]
+    fn a_vm_without_its_script_counts_once() {
+        let locks = tempfile::tempdir().unwrap();
+        let mut gone = std::process::Command::new("true").spawn().unwrap();
+        gone.wait().unwrap();
+        let path = locks.path().join("lane-1");
+        fs::write(&path, gone.id().to_string()).unwrap();
+        let held = File::open(path).unwrap();
+        held.lock().unwrap();
+        let take = |others| Lane::take(locks.path(), 1, &vec![vec![1]; others]).unwrap();
+        assert!(soon(|| take(3)).is_some());
+        assert!(take(4).is_none());
     }
 
     #[test]
@@ -238,7 +312,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let locks = dir.path();
         let nobody = || Ok(Vec::new());
-        let wait = move || Lane::wait_in(locks, &Quiet, nobody).unwrap();
+        let wait = move || Lane::wait_in(locks, &Quiet, 1, nobody, &Waiting::default()).unwrap();
         let queue_is_free = || {
             let queue = File::create(locks.join("queue")).unwrap();
             queue.try_lock().is_ok()
@@ -303,5 +377,40 @@ mod tests {
         each(3, (1..=10).collect(), work, |number| sum += number);
         assert_eq!(sum, 55);
         assert!(most.into_inner() <= 3);
+    }
+    #[test]
+    fn a_wait_is_shown_at_once_and_only_once() {
+        #[derive(Default)]
+        struct Shown(Mutex<Vec<String>>);
+        impl Ui for Shown {
+            fn emit(&self, event: &Event) {
+                if let Event::Item { name, .. } = event {
+                    self.0.lock().unwrap().push((*name).to_owned());
+                }
+            }
+        }
+        let locks = tempfile::tempdir().unwrap();
+        let (shown, waiting) = (Shown::default(), Waiting::default());
+        let nobody = || Ok(Vec::new());
+        // As `prove` does it.
+        let wait = || {
+            let record = Recorder::beside(&shown);
+            Lane::wait_in(locks.path(), &record, LIMIT, nobody, &waiting).unwrap()
+        };
+        let times = || shown.0.lock().unwrap().len();
+        for round in 1..=2 {
+            let taken = wait();
+            thread::scope(|scope| {
+                let tests = [(); 2].map(|()| scope.spawn(|| drop(wait())));
+                sleep(Duration::from_millis(1600));
+                let told = times();
+                drop(taken);
+                for test in tests {
+                    test.join().unwrap();
+                }
+                assert_eq!(told, round);
+            });
+        }
+        assert_eq!(times(), 2);
     }
 }

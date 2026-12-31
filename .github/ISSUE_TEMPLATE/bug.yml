@@ -18,7 +18,7 @@ body:
       label: Example
       description: One real case, step by step, from the start. Use the real names, values and messages.
       placeholder: |
-        1. I took a snapshot with `C:\snapshot.exe "Before the update"`.
+        1. I took a snapshot with `C:\wob-snapshot.exe "Before the update"`.
         2. I restarted Windows.
         3. The boot menu had no "Snapshots" line.
     validations:
@@ -46,7 +46,7 @@ body:
     id: version
     attributes:
       label: Version of the project
-      description: The output of `git rev-parse --short HEAD`.
+      description: The output of `git describe --tags --always`.
     validations:
       required: true
   - type: input

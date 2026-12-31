@@ -8,6 +8,16 @@ use std::{
     time::SystemTime,
 };
 
+#[path = "stand_in/results.rs"]
+mod results;
+
+#[path = "stand_in/disk.rs"]
+mod disk;
+#[path = "stand_in/one_windows.rs"]
+mod one_windows;
+#[path = "stand_in/side_by_side.rs"]
+mod side_by_side;
+
 const SCRIPTS: &[(&str, &str)] = &[
     (
         "tools/lab/env.sh",
@@ -68,7 +78,7 @@ struct Repository(tempfile::TempDir);
 impl Repository {
     fn new() -> Self {
         let new = Self(tempfile::tempdir().unwrap());
-        for (path, text) in SCRIPTS {
+        for (path, text) in SCRIPTS.iter().chain(one_windows::SCRIPTS) {
             new.write(path, &format!("#!/usr/bin/env bash\nset -e\n{text}\n"));
             let mode = fs::Permissions::from_mode(0o755);
             fs::set_permissions(new.path().join(path), mode).unwrap();
@@ -88,7 +98,7 @@ impl Repository {
         new.git(&["init", "-q"]);
         new.git(&["add", "."]);
         new.git(COMMIT);
-        new.git(&["update-ref", "refs/remotes/origin/main", "HEAD"]);
+        new.git(&["update-ref", "refs/remotes/origin/dev", "HEAD"]);
         new
     }
 
@@ -127,11 +137,11 @@ impl Repository {
         } = Command::new(env!("CARGO_BIN_EXE_wob"))
             .current_dir(self.path())
             .env("LAB", self.path().join(".lab"))
-            .env("WOB_COUNT_VMS", "0")
-            .env("WOB_FREE_GB", "0")
+            .envs([("WOB_COUNT_VMS", "0"), ("WOB_FREE_GB", "0")])
             .env("INSIDE", "")
             .env("WOB", env!("CARGO_BIN_EXE_wob"))
             .env_remove("DEFINE")
+            .env_remove("WOB_PLACE")
             .envs(env.iter().copied())
             .args(args)
             .output()
@@ -398,134 +408,6 @@ fn a_test_gives_its_exit_code_and_keeps_only_its_logs() {
     }
 }
 
-/// The test passes only when its count in `.lab/tries` is this one or higher.
-fn passes_at(repository: &Repository, name: &str, good: u32) {
-    let about = "summary = \"A test\"\nlayer = \"damage\"\n";
-    repository.write(&format!("tests/{name}/test.toml"), about);
-    let script = format!(
-        "#!/usr/bin/env bash\necho {name} >>\"$LAB/tries\"\n\
-         [ \"$(grep -c '^{name}$' \"$LAB/tries\")\" -ge {good} ] || {{ echo \"FAIL: {name} broke\"; exit 1; }}\n"
-    );
-    let path = format!("tests/{name}/test.sh");
-    repository.write(&path, &script);
-    let mode = fs::Permissions::from_mode(0o755);
-    fs::set_permissions(repository.path().join(path), mode).unwrap();
-}
-
-#[test]
-fn a_second_try_is_never_a_plain_pass() {
-    let repository = Repository::new();
-    passes_at(&repository, "shaky", 2);
-    let (code, text) = repository.wob(&["test", "shaky"]);
-    assert_eq!(code, Some(1), "{text}");
-    assert!(text.contains("FAIL: shaky broke"), "{text}");
-    assert!(
-        text.contains("0 passed, 1 passed only at the second try: shaky"),
-        "{text}"
-    );
-
-    passes_at(&repository, "once", 2);
-    let (code, text) = repository.wob(&["test", "once", "--once"]);
-    assert_eq!(code, Some(1), "{text}");
-    assert!(!text.contains("second try"), "{text}");
-}
-
-#[test]
-fn tests_that_run_side_by_side_are_all_told() {
-    for jobs in ["1", "3"] {
-        let repository = Repository::new();
-        passes_at(&repository, "good", 1);
-        passes_at(&repository, "shaky", 2);
-        passes_at(&repository, "broken", 9);
-        let (code, text) = repository.wob(&["test", "--layer", "damage", "--jobs", jobs]);
-        assert_eq!(code, Some(1), "{text}");
-        let sum = "1 passed, 1 failed: broken, 1 passed only at the second try: shaky";
-        assert!(text.contains(sum), "{text}");
-        assert_eq!(text.matches("FAIL: broken broke").count(), 2, "{text}");
-        assert!(text.contains("test shaky again: passed"), "{text}");
-    }
-}
-
-#[test]
-fn a_layer_only_starts_when_the_one_below_passed() {
-    let repository = Repository::new();
-    repository.write("system/driver/driver.c", "good\n");
-    passes_at(&repository, "last", 1);
-    let layers = ["test", "--layer", "damage,features", "--mine", "--once"];
-    let (code, text) = repository.wob(&layers);
-    assert_eq!(code, Some(0), "{text}");
-    let order = text.find("features: 2 passed").unwrap();
-    assert!(order < text.find("damage: 1 passed").unwrap(), "{text}");
-
-    let layers = ["test", "--layer", "damage,features", "--once"];
-    let (code, text) = repository.wob(&layers);
-    assert_eq!(code, Some(1), "{text}");
-    assert!(text.contains("features: 1 passed, 1 failed: fix"), "{text}");
-    assert!(text.contains("damage: skipped"), "{text}");
-    assert!(!text.contains("test last"), "{text}");
-
-    let (code, text) = repository.wob(&[&layers[..], &["--keep-going"]].concat());
-    assert_eq!(code, Some(1), "{text}");
-    assert!(text.contains("damage: 1 passed"), "{text}");
-}
-
-#[test]
-fn a_fail_line_of_a_job_fails_the_test() {
-    let repository = Repository::new();
-    let about = "summary = \"A test\"\nlayer = \"features\"\n";
-    for (name, results) in [
-        (
-            "job-good",
-            "PASS  one\r\nPASS  FAIL is only a word here\r\n",
-        ),
-        ("job-bad", "PASS  one\r\nFAIL  two  it broke\r\n"),
-    ] {
-        repository.write(&format!("tests/{name}/test.toml"), about);
-        repository.write(&format!("tests/{name}/job/results.txt"), results);
-    }
-    assert_eq!(repository.wob(&["test", "job-good"]).0, Some(0));
-    let (code, text) = repository.wob(&["test", "job-bad", "--once"]);
-    assert_eq!(code, Some(1), "{text}");
-    assert!(text.contains("FAIL  two  it broke"), "{text}");
-    assert!(text.contains("FAILED"), "{text}");
-
-    // The same failure, on purpose. That is only true on btrfs, and only with a page that says why.
-    let known = format!("{about}known = [\"two: left out, see docs/why.md\"]\n");
-    repository.write("tests/job-bad/test.toml", &known);
-    repository.write(".lab/vms/win11-btrfs/freeldr.ini", "");
-    let (code, text) = repository.wob(&["test", "job-bad", "--once"]);
-    assert_eq!(code, Some(2), "{text}");
-    assert!(text.contains("no page in docs"), "{text}");
-    repository.write("docs/why.md", "");
-    let (code, text) = repository.wob(&["test", "job-bad", "--once"]);
-    assert_eq!(code, Some(0), "{text}");
-    assert!(text.contains("known: two: left out"), "{text}");
-    let ntfs = ["test", "job-bad", "--once", "--vm", "win11"];
-    assert_eq!(repository.wob(&ntfs).0, Some(1));
-}
-
-#[test]
-fn nothing_starts_on_a_full_computer() {
-    let repository = Repository::new();
-    repository.write(".lab/big", &"x".repeat(3 << 20));
-    repository.write(".lab/disk-limit", "1000 /no/such/folder\n");
-    let (code, text) = repository.wob(&["test", "other"]);
-    assert_eq!(code, Some(0), "{text}");
-
-    let (code, text) = repository.start(&["test", "other"], &[("WOB_FREE_GB", "9999999")]);
-    assert_eq!(code, Some(2), "{text}");
-    assert!(text.contains("a run needs 9999999 GB"), "{text}");
-    assert!(!text.contains("started"), "{text}");
-
-    repository.write(".lab/disk-limit", "0");
-    repository.write("system/driver/driver.c", "good\n");
-    for args in [["test", "other"], ["prove", "fix"], ["try", "-cdir"]] {
-        let (code, text) = repository.wob(&args);
-        assert_eq!(code, Some(2), "{text}");
-        assert!(text.contains("over the limit of 0 GB"), "{text}");
-    }
-}
-
 #[test]
 fn piped_output_keeps_logs_benchmarks_errors_and_quoted_rerun() {
     let repo = Repository::new();
@@ -548,7 +430,7 @@ echo 'FAIL: real reason'; exit 1"#;
         "{text}"
     );
 
-    let (code, text) = repo.wob(&["test", "lost", "--once"]);
+    let (code, text) = repo.wob(&["test", "lost"]);
     assert_eq!(code, Some(2), "{text}");
     assert!(
         text.contains("FAIL: real reason") && text.contains("again: cargo wob test lost"),
@@ -558,7 +440,7 @@ echo 'FAIL: real reason'; exit 1"#;
         let _ = fs::set_permissions(e.unwrap().path().join("vm"), mode.clone());
     }
 
-    let (code, text) = repo.wob(&["test", "fix", "--once", "--", "two words", "$(x)"]);
+    let (code, text) = repo.wob(&["test", "fix", "--", "two words", "$(x)"]);
     assert_eq!(code, Some(1), "{text}");
     assert!(
         text.contains("again: cargo wob test fix -- 'two words' '$(x)'"),
@@ -596,97 +478,6 @@ fn tty_shows_output_without_stderr_and_falls_back_on_dumb_term() {
     let dumb = run("dumb", "test col");
     assert!(dumb.contains("test col: started (log:") && dumb.contains("FAIL: bad"));
     assert!(!dumb.contains('\x1b') && !dumb.contains('\x07'), "{dumb:?}");
-}
-
-#[test]
-fn piped_jobs_do_not_interleave_failure_blocks() {
-    let repository = Repository::new();
-    let mode = fs::Permissions::from_mode(0o755);
-    for i in 1..=4 {
-        let name = format!("mix{i}");
-        repository.write(
-            &format!("tests/{name}/test.toml"),
-            "summary = \"Mix\"\nlayer = \"damage\"\nargs = []\n",
-        );
-        // Barrier makes all 4 tests finish and flush 1500 lines at the same moment.
-        let script = format!(
-            "#!/usr/bin/env bash\nseq -f 'TAG={name} line %.0f' 1500\ntouch \"$LAB/at-{name}\"\nwhile [ \"$(ls \"$LAB\"/at-* 2>/dev/null | wc -l)\" -lt 4 ]; do sleep 0.01; done\nexit 1\n"
-        );
-        repository.write(&format!("tests/{name}/test.sh"), &script);
-        fs::set_permissions(
-            repository.path().join(format!("tests/{name}/test.sh")),
-            mode.clone(),
-        )
-        .unwrap();
-    }
-    let (code, text) = repository.wob(&["test", "--layer", "damage", "--jobs", "4", "--once"]);
-    assert_eq!(code, Some(1), "{text}");
-    let mut current: Option<&str> = None;
-    let mut seen = 0;
-    for line in text.lines() {
-        if let Some(rest) = line.strip_prefix("test ")
-            && let Some((name, _)) = rest.split_once(": FAILED")
-        {
-            assert!(
-                current.is_none(),
-                "nested failure block for {name} inside {current:?}"
-            );
-            current = Some(name);
-            seen += 1;
-        } else if let Some(name) = current {
-            if line.starts_with("  again:") {
-                current = None;
-            } else if let Some(tag) = line.trim().strip_prefix("TAG=") {
-                assert!(
-                    tag.starts_with(&format!("{name} ")),
-                    "interleaved line {line:?} inside block for {name}"
-                );
-            }
-        }
-    }
-    assert_eq!(seen, 4, "expected 4 failure blocks in:\n{text}");
-}
-
-#[test]
-fn same_test_named_twice_does_not_mix_output() {
-    let repo = Repository::new();
-    repo.write(
-        "tests/dup/test.toml",
-        "summary=\"x\"\nlayer=\"damage\"\nargs=[]\n",
-    );
-    let sh = "#!/usr/bin/env bash\ntag=\"pid-$$\"\necho \"before $tag\"\nsleep 0.3\necho \"FAIL: $tag\"\nexit 1\n";
-    repo.write("tests/dup/test.sh", sh);
-    fs::set_permissions(
-        repo.path().join("tests/dup/test.sh"),
-        fs::Permissions::from_mode(0o755),
-    )
-    .unwrap();
-    let (code, text) = repo.wob(&["test", "dup", "dup", "--jobs", "2", "--once"]);
-    assert_eq!(code, Some(1), "{text}");
-    let mut blocks: Vec<Vec<&str>> = Vec::new();
-    for line in text.lines() {
-        if line.starts_with("test dup: FAILED") {
-            blocks.push(Vec::new());
-        } else if let Some(cur) = blocks.last_mut()
-            && (line.starts_with("  before ") || line.starts_with("  FAIL: "))
-        {
-            cur.push(line.trim());
-        }
-    }
-    assert_eq!(blocks.len(), 2, "expected 2 failure blocks:\n{text}");
-    for b in &blocks {
-        assert_eq!(b.len(), 2, "block mixed or missing lines: {b:?}\n{text}");
-        let tag = b[0].strip_prefix("before ").unwrap();
-        assert_eq!(
-            b[1],
-            format!("FAIL: {tag}"),
-            "block mixed two runs: {b:?}\n{text}"
-        );
-    }
-    assert_ne!(
-        blocks[0][0], blocks[1][0],
-        "expected two distinct runs:\n{text}"
-    );
 }
 
 #[test]

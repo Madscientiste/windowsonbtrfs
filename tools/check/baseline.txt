@@ -1,0 +1,171 @@
+# What the checks found in old code. A count may only go down. See tools/check/README.md.
+apps/installer/screens/build.sh	shfmt=1
+apps/installer/screens/src/pages.blood	lines=634
+apps/installer/src/install.rs	rustfmt=5
+apps/installer/src/main.rs	copied-lines=21 rustfmt=1
+apps/installer/src/plan.rs	rustfmt=2
+apps/installer/src/windows.rs	lines=609 rustfmt=1
+apps/resize/src/flow.rs	rustfmt=1
+apps/resize/src/main.rs	copied-lines=21 rustfmt=1
+apps/wob/src/ui/rich.rs	lines=620
+crates/disk/src/backup.rs	rustfmt=11
+crates/disk/src/gpt.rs	rustfmt=1
+crates/disk/src/windows.rs	rustfmt=1
+system/bootloader/build.sh	shellcheck=1 shfmt=1
+system/bootloader/src/btrfs/btrfs.c	copied-lines=100 lines=3210
+system/bootloader/src/btrfs/crc32c.c	copied-lines=36
+system/bootloader/src/btrfs/misc.c	copied-lines=466 lines=571
+system/bootloader/src/btrfs/quibbleproto.h	copied-lines=93
+system/bootloader/src/menu/menu.cpp	copied-lines=26 lines=1271
+system/bootloader/src/menu/picker.cpp	lines=632
+system/bootloader/src/menu/print.cpp	lines=840
+system/bootloader/src/misc.cpp	copied-lines=541 lines=976
+system/bootloader/src/quibbleproto.h	copied-lines=93
+system/bootloader/src/signatures/keys/check-driver-cert.sh	shellcheck=1 shfmt=1
+system/bootloader/src/signatures/sigcheck.cpp	lines=613
+system/bootloader/src/start/apiset.cpp	copied-lines=165
+system/bootloader/src/start/boot.cpp	copied-lines=73 lines=6203
+system/bootloader/src/start/debug.cpp	copied-lines=34 lines=814
+system/bootloader/src/start/hw.cpp	copied-lines=34 lines=1132
+system/bootloader/src/start/mem.cpp	copied-lines=114 lines=1458
+system/bootloader/src/start/peload.cpp	copied-lines=184 lines=1237
+system/bootloader/src/start/reg.cpp	copied-lines=68 lines=986
+system/bootloader/src/win.h	copied-lines=909 lines=5407
+system/driver/ntfs-scan.py	lines=647
+system/driver/policy/make.sh	shellcheck=1
+system/driver/src/btrfs_drv.h	copied-lines=58 lines=2186
+system/driver/src/disk/balance.c	copied-lines=231 lines=4151
+system/driver/src/disk/calcthread.c	copied-lines=48
+system/driver/src/disk/checksums/crc32c.c	copied-lines=37
+system/driver/src/disk/compress.c	copied-lines=58 lines=1226
+system/driver/src/disk/extent-tree.c	copied-lines=1798 lines=3488
+system/driver/src/disk/flushthread.c	copied-lines=753 lines=8594
+system/driver/src/disk/free-space.c	copied-lines=256 lines=2738
+system/driver/src/disk/scrub.c	copied-lines=258 lines=3456
+system/driver/src/disk/send.c	copied-lines=280 lines=3880
+system/driver/src/disk/treefuncs.c	copied-lines=340 lines=2578
+system/driver/src/disk/treelog.c	lines=1489
+system/driver/src/files/create.c	copied-lines=310 lines=5552
+system/driver/src/files/dirctrl.c	copied-lines=35 lines=1451
+system/driver/src/files/fastio.c	copied-lines=14 lines=628
+system/driver/src/files/fileinfo.c	copied-lines=602 lines=6135
+system/driver/src/files/linux-rules.c	lines=537
+system/driver/src/files/read.c	copied-lines=740 lines=3660
+system/driver/src/files/reparse.c	copied-lines=11 lines=711
+system/driver/src/files/security.c	copied-lines=110 lines=1134
+system/driver/src/files/txf.c	lines=2993
+system/driver/src/files/write.c	copied-lines=1083 lines=5669
+system/driver/src/shellext/balance.cpp	copied-lines=130 lines=1192
+system/driver/src/shellext/contextmenu.cpp	copied-lines=348 lines=1668
+system/driver/src/shellext/devices.cpp	copied-lines=80 lines=958
+system/driver/src/shellext/main.cpp	lines=780
+system/driver/src/shellext/mountmgr.cpp	copied-lines=78
+system/driver/src/shellext/propsheet.cpp	copied-lines=129 lines=1384
+system/driver/src/shellext/propsheet.h	copied-lines=79
+system/driver/src/shellext/recv.cpp	copied-lines=258 lines=1674
+system/driver/src/shellext/scrub.cpp	copied-lines=106 lines=596
+system/driver/src/shellext/send.cpp	copied-lines=114 lines=728
+system/driver/src/shellext/volpropsheet.cpp	copied-lines=265 lines=1593
+system/driver/src/shellext/volpropsheet.h	copied-lines=30
+system/driver/src/start/boot.c	lines=550
+system/driver/src/start/btrfs.c	copied-lines=68 lines=6581 rules=4
+system/driver/src/start/registry.c	copied-lines=193 lines=1049
+system/driver/src/start/sleep.c	lines=637
+system/driver/src/tests/create.cpp	copied-lines=208 lines=1623
+system/driver/src/tests/cs.cpp	copied-lines=39
+system/driver/src/tests/delete.cpp	copied-lines=832 lines=1514
+system/driver/src/tests/ea.cpp	copied-lines=742 lines=1285
+system/driver/src/tests/fileinfo.cpp	copied-lines=109
+system/driver/src/tests/io.cpp	copied-lines=363 lines=1364
+system/driver/src/tests/links.cpp	copied-lines=364 lines=1291
+system/driver/src/tests/mmap.cpp	copied-lines=106 lines=755
+system/driver/src/tests/oplock.cpp	copied-lines=3197 lines=5930
+system/driver/src/tests/rename.cpp	copied-lines=497 lines=1746
+system/driver/src/tests/reparse.cpp	copied-lines=626 lines=1900
+system/driver/src/tests/security.cpp	copied-lines=238 lines=1173
+system/driver/src/tests/streams.cpp	copied-lines=392 lines=1074
+system/driver/src/tests/test.cpp	copied-lines=24 lines=754
+system/driver/src/tests/test.h	copied-lines=35 lines=4403
+system/driver/src/ubtrfs/ubtrfs.c	copied-lines=28 lines=1545
+system/driver/src/windows/fsctl.c	copied-lines=212 lines=7225
+system/driver/src/windows/pnp.c	lines=669
+system/driver/src/windows/search.c	copied-lines=74 lines=1187
+system/driver/src/windows/volume.c	copied-lines=79 lines=1472
+tests/apps/job/run.ps1	copied-lines=24 powershell=1
+tests/apps/test.sh	copied-lines=18 shfmt=1
+tests/below-a-file/job/BelowFile.cs	copied-lines=9
+tests/benchmark/test.sh	shellcheck=1 shfmt=1
+tests/boot-manager-update/test.sh	shellcheck=1
+tests/changed-while-asleep/check.sh	shellcheck=1
+tests/changed-while-asleep/linux.sh	shellcheck=1
+tests/damaged-copies/job/run.ps1	powershell=3
+tests/driver-requests/as-user.ps1	lines=1081
+tests/driver-requests/test.ps1	powershell=1
+tests/failing-disk/linux.sh	shellcheck=1
+tests/fl-studio/job/run.ps1	copied-lines=23 powershell=1
+tests/fl-studio/test.sh	copied-lines=18
+tests/hard-cut/test.sh	shfmt=2
+tests/hibernate/job/run.ps1	powershell=2
+tests/install-laptop/start-init.sh	shellcheck=3
+tests/install-laptop/test.sh	shellcheck=1
+tests/install/linux.sh	shellcheck=1
+tests/install/ventoy.sh	shellcheck=2 shfmt=1
+tests/kernel-marks/job/run.ps1	powershell=2
+tests/kernel-marks/test.sh	shellcheck=2 shfmt=1
+tests/lab-builds/test.sh	shellcheck=1 shfmt=1
+tests/lab-trouble/test.sh	shellcheck=2 shfmt=1
+tests/linux-disk-asleep/linux.sh	shellcheck=1
+tests/linux-disks/after.sh	shellcheck=1
+tests/linux-disks/job/run.ps1	powershell=1
+tests/linux-disks/linux.sh	shellcheck=2
+tests/linux-hibernate/init	shellcheck=10
+tests/linux-hibernate/test.sh	shfmt=1
+tests/linux-log/linux.sh	shellcheck=1
+tests/linux-permissions/check.sh	shellcheck=2
+tests/linux-permissions/job/run.ps1	powershell=1
+tests/linux-permissions/linux.sh	shellcheck=1
+tests/loader-damage/test.sh	shellcheck=2 shfmt=2
+tests/loader-rules/test.sh	shfmt=2
+tests/loader-signatures/build.sh	shellcheck=1
+tests/loader-signatures/test.sh	shellcheck=1 shfmt=2
+tests/low-memory/test.sh	shellcheck=1
+tests/power-cut/job/run.ps1	powershell=2
+tests/power-cut/test.sh	shfmt=3
+tests/registry-cut/test.sh	shfmt=3
+tests/resize-cut/test.sh	shfmt=3
+tests/resize/job/cut.ps1	powershell=2
+tests/resize/job/run.ps1	powershell=2
+tests/resize/job/writer.ps1	powershell=1
+tests/resize/lib.sh	shellcheck=1 shfmt=1
+tests/resize/test.sh	shellcheck=1 shfmt=1
+tests/safe-write-cut/linux.sh	shellcheck=1
+tests/safe-write-cut/test.sh	shfmt=1
+tests/same-hash-names/job/SameHash.cs	copied-lines=9
+tests/scripts/test.sh	shfmt=1
+tests/secure-boot/change.sh	shellcheck=2
+tests/secure-boot/test.sh	shellcheck=1
+tests/shared-drive/job/run.ps1	powershell=1
+tests/shared-drive/linux.sh	shellcheck=9 shfmt=3
+tests/shared-drive/test.sh	shfmt=1
+tests/snapshot-after-cut/linux.sh	shellcheck=3
+tests/snapshot-after-cut/test.sh	shellcheck=1
+tests/snapshot/test.sh	shellcheck=1
+tests/start-features/job/run.ps1	powershell=1
+tests/start-features/test.sh	shfmt=1
+tests/store-install/test.sh	shellcheck=2 shfmt=1
+tests/transactions-cut/test.sh	shfmt=4
+tests/transactions/job/Txf.cs	copied-lines=24 lines=1460
+tests/transactions/test.sh	shellcheck=2
+tests/unplug/test.sh	shellcheck=1 shfmt=1
+tools/check/check.sh	shfmt=1
+tools/lab/check-disk.sh	shfmt=1
+tools/lab/env.sh	shellcheck=3 shfmt=1
+tools/lab/fetch-windows.sh	shellcheck=1 shfmt=4
+tools/lab/linux-vm.sh	shellcheck=1 shfmt=1
+tools/lab/lose-writes.sh	shfmt=1
+tools/lab/secure-boot.sh	shellcheck=1
+tools/lab/swap-driver.sh	shellcheck=1 shfmt=1
+tools/lab/to-btrfs.sh	shellcheck=2 shfmt=1
+tools/lab/update-driver.sh	shellcheck=1
+tools/lab/verify-driver.sh	shellcheck=1
+tools/lab/vm.sh	shellcheck=1 shfmt=3
