@@ -28,6 +28,8 @@
 #include "reg.h"
 #include "securebootstate.h"
 #include "fault.h"
+#include "bootlog.h"
+#include "spare.h"
 #include "peload.h"
 #include "misc.h"
 #include "win.h"
@@ -3557,6 +3559,8 @@ static EFI_STATUS boot(EFI_HANDLE image_handle, EFI_BOOT_SERVICES* bs, EFI_FILE_
     static const wchar_t drivers_dir_path[] = L"system32\\drivers";
 
     boot_step("loading files");
+    bootlog_fact("started by", "own");
+    bootlog_step("loading files");
 
     pathlen = strlen(path);
 
@@ -3920,6 +3924,7 @@ static EFI_STATUS boot(EFI_HANDLE image_handle, EFI_BOOT_SERVICES* bs, EFI_FILE_
     }
 
     fix_image_order(&images);
+    bootlog_long_step("linking files");
 
     le = images.Flink;
     while (le != &images) {
@@ -3973,6 +3978,10 @@ static EFI_STATUS boot(EFI_HANDLE image_handle, EFI_BOOT_SERVICES* bs, EFI_FILE_
                             p = stpcpy_utf16(p, s);
                             boot_step({t, (size_t)(p - t)});
                         }
+#ifdef TEST_FREEZE // tests/boot-log
+                        while (image_number == TEST_FREEZE)
+                            asm volatile("pause");
+#endif
 #ifdef TEST_FAULT // tests/loader-fault: nothing is mapped at this address
                         if (image_number == TEST_FAULT)
                             (void)*(volatile char*)0x700000000000;
@@ -4005,6 +4014,7 @@ static EFI_STATUS boot(EFI_HANDLE image_handle, EFI_BOOT_SERVICES* bs, EFI_FILE_
     }
 
     boot_step("placing the files in memory");
+    bootlog_step("placing the files in memory");
 
     Status = make_images_contiguous(bs, &images);
     if (EFI_ERROR(Status)) {
@@ -4862,8 +4872,8 @@ static EFI_STATUS change_stack(EFI_BOOT_SERVICES* bs, EFI_HANDLE image_handle, c
     return EFI_SUCCESS;
 }
 
-static EFI_STATUS create_file_device_path(EFI_BOOT_SERVICES* bs, EFI_DEVICE_PATH* fs, const wchar_t* path,
-                                          EFI_DEVICE_PATH_PROTOCOL** pdp) {
+EFI_STATUS create_file_device_path(EFI_BOOT_SERVICES* bs, EFI_DEVICE_PATH* fs, const wchar_t* path,
+                                   EFI_DEVICE_PATH_PROTOCOL** pdp) {
     EFI_STATUS Status;
     size_t path_len, fslen, fplen;
     FILEPATH_DEVICE_PATH* fp;
@@ -5228,6 +5238,8 @@ static EFI_STATUS chain_to_bootmgr(EFI_BOOT_SERVICES* bs, EFI_HANDLE image_handl
         return Status;
     }
 
+    bootlog_fact("started by", "microsoft");
+    bootlog_end("handed over to Windows");
     return bs->StartImage(h, NULL, NULL);
 }
 
@@ -5796,10 +5808,12 @@ static void EFIAPI stack_changed(EFI_BOOT_SERVICES* bs, EFI_HANDLE image_handle)
     EFI_FILE_HANDLE root = NULL;
     wchar_t* fs_driver = NULL;
 
+    bootlog_step("reading the menu");
     Status = show_menu(systable, &opt);
-    if (Status == EFI_ABORTED)
+    if (Status == EFI_ABORTED) {
+        bootlog_end("left the menu");
         return;
-    else if (EFI_ERROR(Status)) {
+    } else if (EFI_ERROR(Status)) {
         print_error("show_menu", Status);
         return;
     }
@@ -5829,6 +5843,8 @@ static void EFIAPI stack_changed(EFI_BOOT_SERVICES* bs, EFI_HANDLE image_handle)
         return;
     }
 
+    bootlog_choice(opt->options);
+    bootlog_step("opening the disk of Windows");
     Status = parse_arc_name(bs, opt->system_path, &fs, &arc_name, &path, &fs_handle);
     if (EFI_ERROR(Status)) {
         bs->WaitForEvent(1, &systable->ConIn->WaitForKey, &Event);
@@ -5942,6 +5958,8 @@ static void EFIAPI stack_changed(EFI_BOOT_SERVICES* bs, EFI_HANDLE image_handle)
     if (opt->options)
         parse_options(opt->options, &cmdline);
 
+    bootlog_step("looking for a hibernated session");
+
     // A snapshot is another Windows, and NORESUME asks for a fresh start.
     Status = handle_saved_session(bs, image_handle, fs_handle, fs, cmdline.subvol == 0 && !has_option(opt->options, "NORESUME"));
     if (EFI_ERROR(Status)) {
@@ -5956,6 +5974,7 @@ static void EFIAPI stack_changed(EFI_BOOT_SERVICES* bs, EFI_HANDLE image_handle)
     if (has_option(opt->options, "MSLOADER")) {
         if (microsoft_trusts_driver(bs, image_handle)) {
             Status = start_with_microsoft(bs, image_handle, fs_handle, fs, arc_name, cmdline.subvol);
+            bootlog_step("going on without Microsoft's loader");
             print_error("start_with_microsoft", Status);
             print_string("Microsoft's loader could not start Windows, so ours does.\n");
         } else
@@ -5998,7 +6017,9 @@ static void EFIAPI stack_changed(EFI_BOOT_SERVICES* bs, EFI_HANDLE image_handle)
     // shouldn't return
     release_faults(); // the firmware frees our memory, and the table in it
 
+    bootlog_step("coming back from our own start of Windows"); // "handed over" may be in the log already
     print_error("boot", Status);
+    bootlog_end("stopped: our own start of Windows failed");
 
     bs->FreePool(arc_name);
     bs->CloseProtocol(fs_handle, &guid, image_handle, NULL);
@@ -6083,7 +6104,7 @@ static void get_edid(EFI_BOOT_SERVICES* bs, EFI_HANDLE image_handle) {
 
 extern "C"
 EFI_STATUS EFIAPI efi_main(EFI_HANDLE ImageHandle, EFI_SYSTEM_TABLE* SystemTable) {
-    EFI_STATUS Status;
+    EFI_STATUS Status, pe_left = EFI_SUCCESS, reg_left;
 
     systable = SystemTable;
     image_handle = ImageHandle;
@@ -6092,6 +6113,8 @@ EFI_STATUS EFIAPI efi_main(EFI_HANDLE ImageHandle, EFI_SYSTEM_TABLE* SystemTable
     if (EFI_ERROR(Status))
         return Status;
 
+    bootlog_open();
+    bootlog_step("preparing the screen");
     have_csm = check_for_csm(systable->BootServices);
 
     if (!have_csm) {
@@ -6128,12 +6151,14 @@ EFI_STATUS EFIAPI efi_main(EFI_HANDLE ImageHandle, EFI_SYSTEM_TABLE* SystemTable
         goto end;
     }
 
+    bootlog_step("loading the btrfs reader");
     Status = load_efi_drivers(systable->BootServices, ImageHandle);
     if (EFI_ERROR(Status)) {
         print_error("load_efi_drivers", Status);
         goto end;
     }
 
+    bootlog_step("looking for disks");
     Status = look_for_block_devices(systable->BootServices);
     if (EFI_ERROR(Status)) {
         print_error("look_for_block_devices", Status);
@@ -6149,10 +6174,16 @@ EFI_STATUS EFIAPI efi_main(EFI_HANDLE ImageHandle, EFI_SYSTEM_TABLE* SystemTable
     // FIXME - unload drivers
 
 end:
-    pe_unregister();
+    pe_left = pe_unregister();
+    if (EFI_ERROR(pe_left))
+        print_error("pe_unregister", pe_left);
 
 end2:
-    reg_unregister();
+    reg_left = reg_unregister();
+    if (EFI_ERROR(reg_left))
+        print_error("reg_unregister", reg_left);
+    bootlog_end("stopped: the boot loader gave up");
+    start_chosen_spare(EFI_ERROR(pe_left) ? pe_left : reg_left);
 
     return Status;
 }
