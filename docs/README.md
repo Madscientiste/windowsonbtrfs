@@ -9,6 +9,7 @@ Start with the [README](../README.md) of the project. These pages go further.
 - **[Roadmap](roadmap.md):** what works, what doesn't, what I plan, and what I skip.
 - **[Instead of NTFS' tools](alternatives.md):** what to use when a tool such as `chkdsk` doesn't work on btrfs.
 - **[A drive for Linux and Windows](features/shared-drive.md):** share one btrfs drive that both write.
+- **[Hibernate with that drive](features/shared-drive-sleep.md):** let Linux close it before it hibernates.
 
 ## Work on it
 
