@@ -2,6 +2,7 @@
 param([string]$Out)
 $job = $PSScriptRoot
 . "$job\tool.ps1"
+Add-Type -Path "$job\btrfs.cs"
 function Daily { @((Tool list).snapshots | Where-Object kind -EQ 'daily') }
 
 if (!(Test-Path "$job\first.txt")) {
@@ -47,6 +48,17 @@ if (!(Test-Path "$job\first.txt")) {
     foreach ($i in 1..60) { Start-Sleep 2; if ((Daily).Count -eq 8) { break } }
     Check 'the scheduled task takes one' ((Daily).Count -eq 8)
     Check 'the task goes away' (!(Tool settings --daily off).daily)
+
+    # Its name would put it first in the boot menu, and the next start picks the first one there.
+    New-Item -ItemType Directory C:\bob | Out-Null
+    Copy-Item "$job\plant.ps1", "$job\btrfs.cs" C:\bob
+    icacls C:\bob /grant 'Users:(OI)(CI)M' | Out-Null
+    net user bob 'Lab-pass-1' /add | Out-Null
+    # The password of an account that only lives in this VM.
+    $password = (New-Object Net.NetworkCredential('bob', 'Lab-pass-1')).SecurePassword
+    $user = New-Object Management.Automation.PSCredential('bob', $password)
+    Start-Process powershell.exe '-NoProfile -ExecutionPolicy Bypass -File C:\bob\plant.ps1' -Credential $user -WorkingDirectory C:\bob -WindowStyle Hidden -Wait
+    Check 'a normal user made a system of their own' ([IO.File]::Exists('C:\bob\2099-01-01 00.00 Planted\Windows\System32\ntoskrnl.exe'))
     Say 'first done'
     return
 }
@@ -56,6 +68,12 @@ if (!(Test-Path "$job\second.txt")) {
     Check 'a copy runs, and is not the normal Windows' (!$list.runs_normal -and $list.snapshots[0].running -and $list.snapshots[0].kind -eq 'copy')
     Check 'the list still has all of them' ($list.snapshots.Count -eq 11)
     Check 'a snapshot from here goes beside the others' ((Tool take 'From the copy').path -like 'C:\$Root\Snapshots\*')
+    # A snapshot of the first Windows holds the folder of the copy that runs now.
+    [Btrfs]::Snapshot('C:\$Root', 'C:\$Root\Snapshots', '2026-01-01 00.00 Of the first')
+    $around = (Tool list).snapshots | Where-Object label -EQ 'Of the first'
+    $said = Tool delete $around.id
+    $after = (Tool list).snapshots | Where-Object id -EQ $around.id
+    Check 'a snapshot around the running Windows is refused, and stays whole' ($said.event -eq 'error' -and $said.message -match 'subvolumes' -and $after.kind -eq 'by_hand')
     # The settings are in this key. "keep" makes it when it is not there.
     Remove-Item -Recurse HKLM:\SOFTWARE\WindowsOnBtrfs
     Check 'keep works' ((Tool keep).event -eq 'kept')

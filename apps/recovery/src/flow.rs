@@ -128,6 +128,7 @@ pub fn keep(reporter: &Reporter) -> Result<()> {
 
 pub fn daily(reporter: &Reporter) -> Result<()> {
     let _turn = wait_for_turn(60 * A_MINUTE)?;
+    Place::find()?.open_folder(true)?;
     let disk = Disk::read()?;
     let now = windows::now();
     let mut keep = task::settings()?.keep as usize;

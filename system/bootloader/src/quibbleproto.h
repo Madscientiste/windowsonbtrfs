@@ -62,11 +62,18 @@ typedef struct _EFI_OPEN_SUBVOL_PROTOCOL {
 /* Not part of upstream Quibble: lists the subvolumes, so the menu can offer the snapshots. */
 #define EFI_LIST_SUBVOLS_GUID { 0x3d1f0c52, 0x7a0e, 0x4b7c, {0x9b, 0x36, 0x52, 0x1e, 0x0b, 0xd4, 0x6c, 0x11 } }
 
+typedef enum {
+    SUBVOL_OURS,
+    SUBVOL_OF_A_USER, // someone who is no administrator made it
+    SUBVOL_OWNER_UNKNOWN // reading it failed
+} EFI_SUBVOL_OWNER;
+
 typedef struct {
     UINT64 id;
     UINT64 created; // seconds since 1970, UTC
     BOOLEAN readonly;
     BOOLEAN is_default;
+    EFI_SUBVOL_OWNER owner;
     char name[256];
 } EFI_SUBVOL_INFO;
 

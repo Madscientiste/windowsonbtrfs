@@ -64,7 +64,15 @@ fn describe(s: &Snapshot) -> String {
     };
     let time = s.taken.map_or_else(|| "-".repeat(16), |t| t.to_string());
     let running = if s.running { "  (runs now)" } else { "" };
-    format!("{:>6}  {time}  {kind:<21}  {}{running}", s.id, s.label)
+    let ours = if s.ours {
+        ""
+    } else {
+        "  (made by another user)"
+    };
+    format!(
+        "{:>6}  {time}  {kind:<21}  {}{running}{ours}",
+        s.id, s.label
+    )
 }
 
 impl Reporter {
