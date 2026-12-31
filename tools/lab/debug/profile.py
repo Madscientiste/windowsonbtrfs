@@ -41,6 +41,13 @@ def read(address, size):
 
 
 table, _ = symbols.load(open(image, "rb").read(), open(pdb, "rb").read())
+# Microsoft's boot loader puts the kernel at another place at each start. The first interrupt handler is a known function in it.
+if hmp(f"x /2xb {NT:#x}").split(":")[-1].split() != ["0x4d", "0x5a"]:
+    idt = int(re.search(r"IDT=\s+(\w+)", hmp("info registers"))[1], 16)
+    low, middle, high = struct.unpack("<HxxxxHI", read(idt, 12))
+    first = high << 32 | middle << 16 | low
+    NT = next(base for r, n in table if n in ("KiDivideErrorFault", "KiDivideErrorFaultShadow")
+              if not (base := first - r) & 0xFFF and read(base, 2) == b"MZ")
 known = {"ntoskrnl.exe": ([r for r, _ in table], [n for _, n in table])}
 data = open(driver, "rb").read()
 base = struct.unpack_from("<Q", data, struct.unpack_from("<I", data, 0x3C)[0] + 48)[0]
