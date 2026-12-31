@@ -145,13 +145,22 @@ A test that starts Windows more than once, or that checks the disk from Linux, k
   20 seconds, and needs the boot loader's sources from one build.
 - **`loader-memory/test.sh DISK`:** runs the boot loader's own start on Linux, with the boot files of a VM's disk. The
   compiler watches each memory access, and the loader must never read or write outside its own memory. It must also
-  print the same when the memory first holds other garbage. It stops before the page tables, which need the real
+  print the same when the memory first holds other garbage. At the end, it must take back the services that it gave to
+  the firmware, or another loader would use them. It stops before the page tables, which need the real
   processor. `FILES=FOLDER` takes the files of another Windows. It takes about 20 seconds, and needs the boot
   loader's sources from one build.
 - **`loader-fault/test.sh VM`:** builds a boot loader with `DEFINE=TEST_FAULT=20`. It reads an address that does not
   exist while it links file 20. The serial port must say where that happened, and in which step. The screen shows the
   same, but only a person can check that picture. With a Windows folder that does not exist, a key at the error must
   bring back the firmware's menu. About 1 minute.
+- **`boot-log/test.sh VM`:** starts Windows with Microsoft's loader, then with ours and Secure Boot off. A build with
+  `DEFINE=TEST_FREEZE=20` then hangs while it links file 20. Its menu must start our normal loader as the older one, and
+  Windows must come. In a build with `DEFINE=TEST_EXIT`, the firmware refuses to end. The log must have the right last
+  step for each start. About 5 minutes.
+- **`boot-log-disk/test.sh [PART]`:** starts our loader in a small VM without Windows, about 25 times. The log must keep
+  its size, and a full or read-only partition must not stop a start. The power is cut after each write, and `fsck.fat`
+  must find no damage. After a failed start, the menu must say so and offer the older loader. With Secure Boot on, one
+  without a signature must be refused. It takes about 3 minutes.
 - **`failing-disk/test.sh VM`:** an NVMe disk refuses every write. When it comes back after 15 seconds, no save may
   have failed. When it stays away, or when one sector stays bad, the program must get an error. The same holds when the
   disk only once refuses to confirm what it kept. After such an error, Windows must not call any file safe. Linux must
