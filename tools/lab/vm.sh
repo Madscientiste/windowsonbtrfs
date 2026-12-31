@@ -202,7 +202,7 @@ boot_run() {
     echo "Run finished: $run"
     # Windows makes "done" after the last start of the job. "status.txt" can be from an earlier start.
     # ASLEEP=1: the job hibernates Windows, so it has not finished yet.
-    mdir -i "$run/job.img@@1M" ::/job/done >/dev/null 2>&1 || [ -n "${ASLEEP:-}" ] ||
+    [ -n "${ASLEEP:-}" ] || { [ -f "$run/out/status.txt" ] && mdir -i "$run/job.img@@1M" ::/job/done >/dev/null 2>&1; } ||
         die "the VM stopped, but the job never finished; see $run"
     [ -f "$run/out/status.txt" ] || return 0
     # Windows PowerShell writes UTF-16.

@@ -10,7 +10,7 @@ Boot. The last part says what to do [when Windows doesn't start](#when-windows-d
 ## Install
 
 > [!WARNING]
-> We don't recommend converting an existing Windows from NTFS to btrfs. It mostly works, but it may cause unknown
+> I don't recommend converting an existing Windows from NTFS to btrfs. It mostly works, but it may cause unknown
 > issues or leave Windows in a bad state. Install a new Windows, as below.
 
 These steps install Windows on btrfs in a virtual machine named `win11-btrfs`, on your Linux computer.
@@ -61,7 +61,7 @@ stick. A new stick opens a command window. Its screens are a separate program, a
 The lab was made for tests: a VM does one job, then shuts down. To use Windows yourself, give it a job that
 only waits.
 
-1. Make a folder with that job. Put our two tools in it.
+1. Make a folder with that job. Put my two tools in it.
 
    ```sh
    mkdir -p .lab/session
@@ -152,7 +152,7 @@ The VM has no internet, so Windows Update can't run in `my-windows`. This test d
 tests/windows-update/test.sh win11-btrfs
 ```
 
-### Our driver and boot loader
+### The driver and boot loader
 
 A new driver goes into a new VM, `win11-btrfs-patched`. It needs the old VM, so keep both. The new VM also
 gets the boot loader you built last.
@@ -208,12 +208,13 @@ A shrink can take minutes, because it moves files first.
 
 ## Use Secure Boot
 
-Secure Boot is a setting of the computer. It only lets signed programs start. Our driver is not signed by
-Microsoft, so two things are needed:
+Secure Boot is a setting of the computer. It only lets signed programs start. My driver is not signed by
+Microsoft, so two things are needed. **[The recipe](../system/driver/policy/README.md) makes both, step by step.**
 
-- **Your own keys,** which sign our boot loader. The computer must trust them. The first one is called the
+- **Your own keys,** which sign the boot loader. The computer must trust them. The first one is called the
   platform key.
-- **A policy file,** signed with the platform key. It tells Microsoft's loader to trust our driver.
+- **A policy file,** signed with the platform key. It tells Microsoft's loader to trust the driver. Each person makes
+  their own.
 
 The order matters:
 
@@ -222,10 +223,11 @@ The order matters:
 3. Turn it **on** before Windows starts for the first time. Windows decides at that start whether it accepts
    the policy.
 
-In the lab, one command does all of this. First install `xxd`, which often comes with the editor Vim.
-Without it, the command stops, and the error does not say why.
+In the lab, two commands do all of this. The first one makes the policy's first half in the VM `win11`, once. Install
+`xxd` before, which often comes with the editor Vim. Without it, the second command stops, and the error does not say why.
 
 ```sh
+tools/lab/policy-template.sh win11
 SECURE_BOOT=1 tests/install/test.sh win11-btrfs-sb
 ```
 
@@ -239,7 +241,7 @@ Try these in order.
 ### 1. Use the backup start
 
 Restart, and choose **Windows on btrfs (backup start)** in the boot menu. It is the same Windows, with the same
-files. Only the way it starts is different: it uses our loader alone, without Microsoft's.
+files. Only the way it starts is different: it uses my loader alone, without Microsoft's.
 
 This helps when the normal start stops on an error screen. Memory integrity and Hyper-V don't run in this mode,
 so use it to repair, not every day.

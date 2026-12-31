@@ -8,12 +8,13 @@ only its kernel may set one, and the file system drops a `$KERNEL.PURGE.` mark w
 Before it sets a mark, each service asks the NTFS change journal two things: its ID, and the file's number in it. A
 package whose files can't be marked is flagged "NeedsRemediation", and its apps don't start.
 
-## What our driver answers
+## What the driver answers
 
-btrfs has no change journal, and we don't add one (see the [roadmap](roadmap.md)). The driver answers those questions
-from what btrfs has. Each subvolume counts as a journal, and its ID comes from the subvolume's uuid. A file's number
-comes from its inode sequence, which grows with each change, in Windows and in Linux. The journal holds no records, and
-says so. A program that wants to read records, such as a search tool, still hears that there is no journal.
+btrfs has no change journal, and I do not add one: see the [roadmap](../../docs/roadmap.md). The driver answers those
+questions from what btrfs has. Each subvolume counts as a journal, and its ID comes from the subvolume's uuid. A
+file's number comes from its inode sequence, which grows with each change, in Windows and in Linux. The journal holds
+no records, and says so. A program that wants to read records, such as a search tool, still hears that there is no
+journal.
 
 ## Where the marks live
 
@@ -33,7 +34,7 @@ Windows gives most packaged desktop apps, such as Windows Terminal and Claude, t
 named `bindflt` makes that view. It only accepts file systems that Windows knows, and Windows knows them by the name of
 the driver's object. The text value `ObjectName` in the driver's service key sets that name.
 
-- **Our choice:** `\FileSystem\CsvFs`, the name for the disks of a server cluster. No file of Windows 11 uses it. Only
+- **My choice:** `\FileSystem\CsvFs`, the name for the disks of a server cluster. No file of Windows 11 uses it. Only
   the name of the driver changes: programs that ask for the file system's name get the same answer as before.
 - **Rejected:** the names of ReFS. They also wake up `wof`, the filter for compressed system files, and folder listings
   then fail.
@@ -43,8 +44,8 @@ the driver's object. The text value `ObjectName` in the driver's service key set
 - **To switch it off:** delete `ObjectName` and restart. Those apps then don't start.
 
 Windows Defender also looks at the driver's name. When Windows knows it, Defender maps a file to scan it, and first
-sends `FSCTL_SET_PURGE_FAILURE_MODE`. The driver must then refuse a change that the mapped pages would not show. Without an
-answer, Defender skips the scan and says nothing.
+sends `FSCTL_SET_PURGE_FAILURE_MODE`. The driver must then refuse a change that the mapped pages would not show.
+Without an answer, Defender skips the scan and says nothing.
 
 ## Packages installed with an older driver
 

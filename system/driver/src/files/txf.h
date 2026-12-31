@@ -1,4 +1,4 @@
-// File transactions. See txf.c and docs/transactions.md.
+// File transactions. See txf.c and system/driver/transactions.md.
 
 #pragma once
 
