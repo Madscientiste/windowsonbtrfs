@@ -128,8 +128,6 @@ tests/loader-rules/test.sh	shfmt=2
 tests/loader-signatures/build.sh	shellcheck=1
 tests/loader-signatures/test.sh	shellcheck=1 shfmt=2
 tests/low-memory/test.sh	shellcheck=1
-tests/power-cut/job/run.ps1	powershell=2
-tests/power-cut/test.sh	shfmt=3
 tests/resize-cut/test.sh	shfmt=3
 tests/resize/job/cut.ps1	powershell=2
 tests/resize/job/run.ps1	powershell=2
@@ -137,7 +135,6 @@ tests/resize/job/writer.ps1	powershell=1
 tests/resize/lib.sh	shellcheck=1 shfmt=1
 tests/resize/test.sh	shellcheck=1 shfmt=1
 tests/safe-write-cut/linux.sh	shellcheck=1
-tests/safe-write-cut/test.sh	shfmt=1
 tests/scripts/test.sh	shfmt=1
 tests/secure-boot/change.sh	shellcheck=2
 tests/secure-boot/test.sh	shellcheck=1
