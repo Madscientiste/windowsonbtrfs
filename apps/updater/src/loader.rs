@@ -60,7 +60,6 @@ pub fn needs_key() -> Result<bool> {
 pub fn import_key(folder: Option<&Path>) -> Result<()> {
     let trusted = trusted()?;
     let bases = folder.map_or_else(tops, |folder| vec![folder.to_owned()]);
-    let mut other = None;
     for place in bases.iter().flat_map(|base| PLACES.map(|p| base.join(p))) {
         let Ok(certificate) = fs::read(place.join("db.pem")) else {
             continue;
@@ -71,15 +70,8 @@ pub fn import_key(folder: Option<&Path>) -> Result<()> {
                 .with_context(|| format!("read the key in {}", place.display()))?;
             return import(&decode(&key)?, &certificate);
         }
-        other = Some(place);
     }
-    match other {
-        Some(place) => bail!(
-            "the key in {} is not the one that this PC trusts",
-            place.display()
-        ),
-        None => bail!("no Secure Boot key was found. Choose the folder with db.key and db.pem"),
-    }
+    bail!("no key that this PC trusts was found. Choose the folder with db.key and db.pem")
 }
 
 /// Signs the loader of the release, keeps the present one as the spare, and puts the new one in place. `folder` has the
@@ -122,17 +114,17 @@ pub fn install(release: &Release, folder: &Path) -> Result<()> {
     save_partition()
 }
 
+fn good(error: i32, what: &str) -> Result<()> {
+    ensure!(error == 0, "Windows did not {what} ({error:#010x})");
+    Ok(())
+}
+
 /// Nothing changes before all files are on the partition. So a full partition stops this in time.
 fn replace(files: &[(PathBuf, Vec<u8>)]) -> Result<()> {
     let beside = |file: &Path| file.with_extension("new");
     let written = files.iter().try_for_each(|(file, data)| {
         let _ = fs::remove_file(beside(file));
-        save(&beside(file), data)?;
-        ensure!(
-            fs::read(beside(file))? == *data,
-            "the boot partition gives back something else"
-        );
-        Ok(())
+        save(&beside(file), data)
     });
     if let Err(error) = written {
         for (file, _) in files {
@@ -162,10 +154,7 @@ fn boot_partition() -> Result<String> {
             &mut size,
         )
     };
-    ensure!(
-        error == 0,
-        "Windows does not say where the boot partition is (error {error})"
-    );
+    good(error as i32, "say where the boot partition is")?;
     let device = String::from_utf16_lossy(text.split(|c| *c == 0).next().unwrap_or_default());
     Ok(format!(r"\\?\GLOBALROOT{device}"))
 }
@@ -276,15 +265,14 @@ fn pc_key() -> Result<Option<*const CERT_CONTEXT>> {
 /// Windows keeps the key of a computer for administrators only, and never gives it out again.
 fn import(key: &[u8], certificate: &[u8]) -> Result<()> {
     let mut provider = 0;
-    let error = unsafe { NCryptOpenStorageProvider(&mut provider, MS_KEY_STORAGE_PROVIDER, 0) };
-    ensure!(error == 0, "Windows did not open its keys ({error:#010x})");
+    let open = unsafe { NCryptOpenStorageProvider(&mut provider, MS_KEY_STORAGE_PROVIDER, 0) };
+    good(open, "open its keys")?;
     let load = |name: *const BCryptBufferDesc, flags| {
         let (mut handle, kind) = (0, NCRYPT_PKCS8_PRIVATE_KEY_BLOB);
         let (data, size) = (key.as_ptr(), key.len() as u32);
         let error =
             unsafe { NCryptImportKey(provider, 0, kind, name, &mut handle, data, size, flags) };
-        ensure!(error == 0, "Windows did not take the key ({error:#010x})");
-        Ok(handle)
+        good(error, "take the key").map(|()| handle)
     };
     let x509 = X509_ASN_ENCODING;
     let context = unsafe {
@@ -294,18 +282,13 @@ fn import(key: &[u8], certificate: &[u8]) -> Result<()> {
 
     // Without a name, the key is only in memory.
     let handle = load(null(), 0)?;
-    let mut size = 0;
-    let what = "read the public half of the key";
-    check(
-        unsafe { CryptExportPublicKeyInfo(handle, 0, x509, null_mut(), &mut size) },
-        what,
-    )?;
-    // As u64, so that the struct at its start is in the right place.
-    let mut public = vec![0u64; size.div_ceil(8) as usize];
+    // As u64, so that the struct at its start is in the right place. A key of 4096 bits needs 600 bytes.
+    let mut public = [0u64; 512];
+    let mut size = size_of_val(&public) as u32;
     let public = public.as_mut_ptr().cast();
     check(
         unsafe { CryptExportPublicKeyInfo(handle, 0, x509, public, &mut size) },
-        what,
+        "read the public half of the key",
     )?;
     let of_certificate = unsafe { &(*(*context).pCertInfo).SubjectPublicKeyInfo };
     ensure!(
@@ -352,7 +335,7 @@ fn sign(file: &Path, key: *const CERT_CONTEXT) -> Result<()> {
     let mut file = SIGNER_FILE_INFO {
         cbSize: size_of::<SIGNER_FILE_INFO>() as u32,
         pwszFileName: path.as_ptr(),
-        hFile: null_mut(),
+        ..Default::default()
     };
     let mut index = 0;
     let subject = SIGNER_SUBJECT_INFO {
@@ -367,7 +350,7 @@ fn sign(file: &Path, key: *const CERT_CONTEXT) -> Result<()> {
         cbSize: size_of::<SIGNER_CERT_STORE_INFO>() as u32,
         pSigningCert: key,
         dwCertPolicy: SIGNER_CERT_POLICY_CHAIN,
-        hCertStore: null_mut(),
+        ..Default::default()
     };
     let signer = SIGNER_CERT {
         cbSize: size_of::<SIGNER_CERT>() as u32,
@@ -375,7 +358,7 @@ fn sign(file: &Path, key: *const CERT_CONTEXT) -> Result<()> {
         Anonymous: SIGNER_CERT_0 {
             pCertStoreInfo: &mut chain,
         },
-        hwnd: null_mut(),
+        ..Default::default()
     };
     let how = SIGNER_SIGNATURE_INFO {
         cbSize: size_of::<SIGNER_SIGNATURE_INFO>() as u32,
@@ -383,25 +366,8 @@ fn sign(file: &Path, key: *const CERT_CONTEXT) -> Result<()> {
         dwAttrChoice: SIGNER_NO_ATTR,
         ..Default::default()
     };
-    let mut done = null_mut();
-    let error = unsafe {
-        SignerSignEx(
-            0,
-            &subject,
-            &signer,
-            &how,
-            null(),
-            null(),
-            null(),
-            null(),
-            &mut done,
-        )
-    };
-    ensure!(
-        error == 0,
-        "Windows did not sign the boot loader ({error:#010x})"
-    );
-    Ok(())
+    let error = unsafe { SignerSign(&subject, &signer, &how, null(), null(), null(), null()) };
+    good(error, "sign the boot loader")
 }
 
 #[cfg(test)]

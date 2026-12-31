@@ -27,7 +27,6 @@ qemu-img create -q -f qcow2 -b "$LAB/vms/$VM/disk.qcow2" -F qcow2 "$PC/disk.qcow
 uvx --quiet --from virt-firmware==26.12.1 virt-fw-vars -i "$LAB/vms/$VM/vars.fd" -o "$PC/vars.fd" \
     --add-db "$(uuidgen)" "$RUN/linux/root/var/lib/sbctl/keys/db/db.pem" 2>/dev/null
 
-# The program's own test does the update, because a whole one needs a release.
 TESTS=1 "$ROOT/apps/updater/build.sh" "$RUN/job/loader-test.exe"
 cp "$HERE/job/run.ps1" "$RUN/job/"
 cp "$NEW/quibble.efi" "$RUN/job/loader.efi"
