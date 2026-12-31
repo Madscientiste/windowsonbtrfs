@@ -75,7 +75,8 @@ They are in [../../tests](../../tests/README.md).
 
 After a new Quibble build, `tools/lab/update-bootloader.sh win11-btrfs-patched` puts it in that VM without installing
 again. With `BUILD=NAME`, give it `win11-btrfs-NAME`, and put the same `BUILD=NAME` in front. It writes into the VM
-itself, so only give it a VM that you made.
+itself, so only give it a VM that you made. The loader from before stays on the boot partition as the older one, and the
+[boot log page](../../docs/boot-log.md#after-a-start-that-failed) says when the menu offers it.
 
 `tools/lab/to-btrfs.sh win11` converts an NTFS base VM instead, into `win11-btrfs-converted`. With `BUILD=NAME`, it takes
 the boot loader and the converter of that name, and makes `win11-btrfs-converted-NAME`.

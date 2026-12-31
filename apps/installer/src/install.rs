@@ -394,6 +394,11 @@ impl Job<'_> {
             )?;
             fs::write(folder.join("freeldr.ini"), &settings)?;
         }
+        // A person's own loader folder may lack it. The loader then makes the file at its first start.
+        let log = self.files.join(r"loader\boot.log");
+        if log.is_file() {
+            windows::copy(log, efi.join(r"WindowsOnBtrfs\boot.log"))?;
+        }
         Ok(())
     }
 }
