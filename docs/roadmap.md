@@ -96,6 +96,8 @@ means that I have not seen it there.
 - **After a crash of Linux:** Windows doesn't show the last files that Linux saved, until Linux has started once.
 - **Names that Windows refuses:** a file named `a:b` or `what?` shows in its folder, but doesn't open. When a folder
   holds both `README` and `Readme`, Windows opens only the first.
+- **Moving between two subvolumes:** Windows copies the files and deletes the old ones, as between two drives. So it takes
+  longer than a move inside one subvolume.
 - **Files that were open during hibernation:** if Linux changed one, open it again. A program that maps such a file
   into its memory after waking up can still see old parts of it.
 

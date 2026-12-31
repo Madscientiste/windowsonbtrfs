@@ -1,0 +1,3 @@
+summary = "A normal user can list a folder while links and folders in it are made and deleted, and Windows never freezes"
+layer = "features"
+seconds = 20

@@ -42,6 +42,12 @@ start_tpm() {
     trap stop_tpm EXIT
     (without_place swtpm socket --tpm2 --tpmstate dir="$TPM" --ctrl type=unixio,path="$TPM.sock" \
         --pid file="$TPM.pid" --daemon --terminate)
+    # It goes to the background before it writes its number, and stop_tpm needs that one.
+    for _ in {1..200}; do
+        [ ! -s "$TPM.pid" ] || return 0
+        sleep 0.05
+    done
+    die "the TPM did not write its number in $TPM.pid"
 }
 
 # The TPM ends by itself when QEMU does, but not when QEMU never came to it.
