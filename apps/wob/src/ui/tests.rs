@@ -295,6 +295,42 @@ fn prove_screen_fits_60_and_120_columns() {
 }
 
 #[test]
+fn retry_summary_keeps_layer_message_and_deduplicates_failed_list() {
+    let ui = Rich::captured(Theme::new(120, false));
+    for (task, ok) in [
+        ("test good", true),
+        ("test shaky", false),
+        ("test shaky again", true),
+        ("test broken", false),
+        ("test broken again", false),
+    ] {
+        ui.emit(&Event::Started {
+            task,
+            log: ".lab/logs/t.log",
+            rerun: None,
+        });
+        ui.emit(&Event::Finished {
+            task,
+            ok,
+            seconds: 5,
+            log: ".lab/logs/t.log",
+            rerun: Some("cargo wob test broken"),
+        });
+    }
+    ui.emit(&Event::Summary {
+        ok: false,
+        message: "damage: 1 passed, 1 failed: broken, 1 passed only at the second try: shaky",
+    });
+    let text = ui.snapshot();
+    assert!(
+        text.contains("damage: 1 passed, 1 failed: broken, 1 passed only at the second try: shaky")
+    );
+    let failed_section = text.split("Failed:").nth(1).unwrap();
+    assert_eq!(failed_section.matches("broken").count(), 2); // name + rerun cmd, once!
+    assert!(!failed_section.contains("shaky"));
+}
+
+#[test]
 #[ignore]
 fn dump_screens() {
     let dir = std::env::var("WOB_DUMP_DIR").expect("set WOB_DUMP_DIR");
