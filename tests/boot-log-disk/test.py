@@ -83,12 +83,14 @@ def boot(disk, done, record=None, starts=1, secure=False):
         drive = f"driver=blklogwrites,file.driver=raw,file.file.filename={disk},log.driver=file,log.filename={record}," \
                 "file.file.cache.no-flush=on,log.cache.no-flush=on"
     vm = subprocess.Popen(
-        ["qemu-system-x86_64", "-name", "lab-bootlog-disk", "-machine", machine, "-cpu", "host", "-m", "512",
+        [f"{HERE}/../../tools/lab/place.py", "qemu-system-x86_64", "-name", "lab-bootlog-disk",
+         "-machine", machine, "-cpu", "host", "-m", "512",
          "-drive", f"if=pflash,format=raw,readonly=on,file={code}", "-drive", f"if=pflash,format=raw,file={disk}.vars",
          "-drive", f"if=none,id=sys,{drive}", "-device", "nvme,serial=lab,drive=sys,bootindex=1",
          "-display", "none", "-nic", "none", "-serial", f"file:{disk}.serial", "-qmp", f"unix:{disk}.qmp,server=on,wait=off"])
     try:
         while not os.path.exists(f"{disk}.qmp"):
+            assert vm.poll() is None, "QEMU did not start"
             time.sleep(0.05)
         control = qmp.connect(f"{disk}.qmp")
         for n in range(starts):

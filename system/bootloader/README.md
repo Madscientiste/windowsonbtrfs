@@ -76,7 +76,7 @@ to `hiberfil.sys`.
 **`libs/`:** small libraries from others: zlib, zstd, xxHash and a random number generator (TinyMT). The large ones
 are downloaded by `build.sh`, each pinned to one version.
 
-`cargo wob build bootloader` writes to `.lab/bootloader/`. Then `tools/lab/update-bootloader.sh VM` puts it in a VM.
+`tools/wob build bootloader` writes to `.lab/bootloader/`. Then `tools/lab/update-bootloader.sh VM` puts it in a VM.
 
 `BUILD=NAME` in front of both commands keeps your build apart from the others. Only give the second one a VM
 that you made, because it writes into that VM.

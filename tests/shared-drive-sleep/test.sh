@@ -35,7 +35,7 @@ boot() { # boot CASE KERNEL-ARGUMENTS [DISK-OPTION]
     [[ "$1" != idle-gap-* ]] || root=",throttling.bps-write=100000000"
     [[ "$1" != busy-killed && "$1" != busy-balance ]] || drive+=",throttling.bps-write=30000000"
     [ "$1" != refuse ] || usb=(-device qemu-xhci -drive "if=none,id=usb,file=$TMP/usb.raw,format=raw" -device "usb-storage,drive=usb")
-    timeout 90 qemu-system-x86_64 -name lab-sleep -machine q35,accel=kvm -cpu host -smp 2 -m 2G -display none -no-reboot -nic none \
+    "$ROOT/tools/lab/place.py" timeout 90 qemu-system-x86_64 -name lab-sleep -machine q35,accel=kvm -cpu host -smp 2 -m 2G -display none -no-reboot -nic none \
         -kernel "$TMP/vmlinuz" -append "console=ttyS0 root=/dev/vda rw init=/usr/lib/systemd/systemd systemd.mask=serial-getty@ttyS0.service panic=-1 $2" -monitor none \
         -chardev "file,id=log,append=on,path=$RUN/$1.log" -serial chardev:log \
         -drive "file=$TMP/root.qcow2,if=virtio,format=qcow2$root${3:-}" -drive "file=$TMP/swap.raw,if=virtio,format=raw" \
