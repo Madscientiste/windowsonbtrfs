@@ -11,6 +11,8 @@ use crate::{
     verdict::{Outcome, Report},
 };
 
+mod screens;
+
 #[test]
 fn durations_are_short() {
     assert_eq!(
@@ -328,28 +330,4 @@ fn retry_summary_keeps_layer_message_and_deduplicates_failed_list() {
     let failed_section = text.split("Failed:").nth(1).unwrap();
     assert_eq!(failed_section.matches("broken").count(), 2); // name + rerun cmd, once!
     assert!(!failed_section.contains("shaky"));
-}
-
-#[test]
-#[ignore]
-fn dump_screens() {
-    let dir = std::env::var("WOB_DUMP_DIR").expect("set WOB_DUMP_DIR");
-    std::fs::create_dir_all(&dir).unwrap();
-    for (name, render) in [
-        ("03-test-list", render_test_list as fn(Theme) -> String),
-        ("06-prove", render_prove as fn(Theme) -> String),
-    ] {
-        for (tag, width) in [("wide", 100), ("narrow", 60)] {
-            std::fs::write(
-                format!("{dir}/{name}-{tag}.ansi"),
-                render(Theme::new(width, true)),
-            )
-            .unwrap();
-        }
-        std::fs::write(
-            format!("{dir}/{name}-nocolor.ansi"),
-            render(Theme::new(100, false)),
-        )
-        .unwrap();
-    }
 }

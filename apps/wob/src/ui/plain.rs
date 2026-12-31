@@ -145,6 +145,7 @@ impl Ui for Plain {
                 "{}  {message}\n",
                 if *ok { "PASS" } else { "FAIL" }
             )),
+            Event::Hint { text } => Self::write_stdout(&format!("next: {text}\n")),
             Event::Error { message } => {
                 self.dump_pending();
                 eprintln!("error: {message}");

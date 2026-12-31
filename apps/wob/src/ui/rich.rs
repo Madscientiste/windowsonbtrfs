@@ -8,13 +8,10 @@ use console::{Color, measure_text_width, truncate_str};
 use indicatif::{MultiProgress, ProgressBar, ProgressDrawTarget, ProgressState, ProgressStyle};
 
 use super::{
-    Ui, prove,
+    Ui, advice, prove,
     theme::{Badge, Theme, duration, sanitize, wrap},
 };
-use crate::{
-    event::{Event, Status},
-    verdict,
-};
+use crate::{event::Event, verdict};
 
 const FRAMES: &[&str] = &["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏", " "];
 const KEEP_TAIL: usize = 6;
@@ -270,21 +267,7 @@ impl Ui for Rich {
                 self.refresh_bars(&state.active);
             }
             Event::Check(c) => {
-                let b = match c.status {
-                    Status::Ok => Badge::Ok,
-                    Status::Warning => Badge::Warn,
-                    Status::Failed => Badge::Fail,
-                };
-                let gap = " ".repeat(16usize.saturating_sub(measure_text_width(c.name)));
-                let mut lines = vec![format!(
-                    "  {}  {}{gap}  {}",
-                    theme.badge(b),
-                    theme.bold(c.name),
-                    theme.dim(&c.detail)
-                )];
-                if let Some(fix) = &c.fix {
-                    lines.push(format!("          {}  {fix}", theme.accent("fix")));
-                }
+                let lines = advice::check_block(theme, c);
                 self.emit_lines(&lines);
                 if self.steady_tick {
                     sleep(Duration::from_millis(35));
@@ -324,6 +307,13 @@ impl Ui for Rich {
                 state.seconds = 0;
                 state.started_at = None;
             }
+            Event::Hint { text } => {
+                let lines = vec![
+                    String::new(),
+                    format!("  {}  {}", theme.dim("next"), theme.accent_bold(text)),
+                ];
+                self.emit_lines(&lines);
+            }
             Event::Error { message } => {
                 for live in state.active.drain(..) {
                     live.bar.finish_and_clear();
@@ -339,11 +329,11 @@ impl Ui for Rich {
                     );
                     self.emit_lines(&block);
                 }
-                let msg = format!("  {}  {}", theme.badge(Badge::Fail), theme.bold(message));
+                let lines = advice::error_block(theme, message);
                 if self.steady_tick {
-                    eprintln!("{msg}");
+                    lines.iter().for_each(|line| eprintln!("{line}"));
                 } else {
-                    self.emit_lines(&[msg]);
+                    self.emit_lines(&lines);
                 }
             }
         }
@@ -364,7 +354,7 @@ fn format_item(theme: &Theme, kind: &str, name: &str, summary: &str) -> Vec<Stri
     }
     let (indent, name_col) = if theme.width < 72 {
         (2, 18)
-    } else if kind == "test" {
+    } else if matches!(kind, "test" | "vm") {
         (4, 22)
     } else {
         (2, 22)

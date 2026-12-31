@@ -15,7 +15,11 @@ mod timeline;
 mod ui;
 mod verdict;
 
-use std::process::ExitCode;
+use std::{
+    ffi::OsString,
+    io::{IsTerminal, stdout},
+    process::ExitCode,
+};
 
 use clap::Parser;
 
@@ -24,6 +28,13 @@ use event::Event;
 use project::Project;
 
 fn main() -> ExitCode {
+    let args: Vec<_> = std::env::args_os().skip(1).collect();
+    let asks_help = |word: &OsString| word == "-h" || word == "--help" || word == "help";
+    if args.is_empty() || matches!(args.as_slice(), [word] if asks_help(word)) {
+        ui::welcome::print(stdout().is_terminal());
+        return ExitCode::SUCCESS;
+    }
+
     let cli = Cli::parse();
     let ui = ui::choose(cli.json);
     stop::on_request();

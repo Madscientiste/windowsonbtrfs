@@ -50,6 +50,9 @@ pub enum Event<'a> {
         ok: bool,
         message: &'a str,
     },
+    Hint {
+        text: &'a str,
+    },
     Error {
         message: String,
     },
