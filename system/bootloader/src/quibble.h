@@ -84,6 +84,7 @@ typedef struct {
     char* options;
     char* detail;
     bool snapshot; // belongs to the first option above it that isn't one
+    uint64_t subvol; // of a snapshot. 0: only a person may choose it
 } boot_option;
 
 typedef struct {

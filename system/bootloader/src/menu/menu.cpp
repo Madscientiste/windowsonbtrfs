@@ -24,6 +24,7 @@
 #include "quibbleproto.h"
 #include "signatures/sigload.h"
 #include "start/bootlog.h"
+#include "start/once.h"
 #include "start/spare.h"
 
 typedef struct {
@@ -666,6 +667,8 @@ static unsigned int find_snapshots(const boot_option* opt, boot_option* out, uns
 
         if (infos[i].owner == SUBVOL_OWNER_UNKNOWN)
             snap.detail = warn_about_owner(snap.detail);
+        else
+            snap.subvol = infos[i].id;
 
         snap.snapshot = true;
         snap.system_path = opt->system_path;
@@ -734,7 +737,7 @@ static void add_spare() {
     static wchar_t name[] = L"Windows, with the older boot loader";
     boot_option* all;
 
-    if (!bootlog_trouble()[0] || !spare_exists() ||
+    if (!bootlog_blames_loader() || !spare_exists() ||
         EFI_ERROR(systable->BootServices->AllocatePool(EfiLoaderData, sizeof(boot_option) * (num_options + 1), (void**)&all)))
         return;
     memcpy(all, options, sizeof(boot_option) * num_options);
@@ -979,6 +982,43 @@ static void draw_options_gop() {
     }
 }
 
+static EFI_STATUS clear_screen() {
+    EFI_SIMPLE_TEXT_OUT_PROTOCOL* con = systable->ConOut;
+
+    if (gop_console) {
+        memset(framebuffer, 0, gop_info.PixelsPerScanLine * gop_info.VerticalResolution * 4);
+        memset(shadow_fb, 0, gop_info.PixelsPerScanLine * gop_info.VerticalResolution * 4);
+
+        console_pos.x = 0;
+        console_pos.y = font_height;
+        return EFI_SUCCESS;
+    }
+
+    EFI_STATUS Status = con->ClearScreen(con);
+    if (EFI_ERROR(Status)) {
+        print_error("ClearScreen", Status);
+        return Status;
+    }
+
+    Status = con->SetCursorPosition(con, 0, 0);
+    if (EFI_ERROR(Status))
+        print_error("SetCursorPosition", Status);
+
+    return Status;
+}
+
+// WoB Manager asked for one start of a snapshot. Then nobody has to choose.
+static bool start_once() {
+    unsigned int asked = once_find(options, num_options);
+
+    if (asked == num_options || EFI_ERROR(clear_screen()) || !once_announce(&options[asked]))
+        return false;
+
+    selected_option = asked;
+    bootlog_fact("chosen in", "WoB Manager");
+    return true;
+}
+
 EFI_STATUS show_menu(EFI_SYSTEM_TABLE* systable, boot_option** ret) {
     EFI_STATUS Status;
     UINTN cols, rows;
@@ -1051,11 +1091,15 @@ EFI_STATUS show_menu(EFI_SYSTEM_TABLE* systable, boot_option** ret) {
 
     if (timer > 0) {
         add_snapshots();
+        bootlog_name_snapshot(options, num_options);
         add_spare();
         sig_serial("LOADER-LOG ");
         sig_serial(bootlog_trouble());
         sig_serial("\r\n");
-        bootlog_step("waiting for a choice");
+        if (start_once())
+            timer = 0;
+        else
+            bootlog_step("waiting for a choice");
     }
 
     if (timer > 0 && gop_console) {
@@ -1256,25 +1300,9 @@ EFI_STATUS show_menu(EFI_SYSTEM_TABLE* systable, boot_option** ret) {
 
     *ret = &options[selected_option];
 
-    if (gop_console) {
-        memset(framebuffer, 0, gop_info.PixelsPerScanLine * gop_info.VerticalResolution * 4); // clear screen
-        memset(shadow_fb, 0, gop_info.PixelsPerScanLine * gop_info.VerticalResolution * 4);
-
-        console_pos.x = 0;
-        console_pos.y = font_height;
-    } else {
-        Status = con->ClearScreen(con);
-        if (EFI_ERROR(Status)) {
-            print_error("ClearScreen", Status);
-            goto end;
-        }
-
-        Status = con->SetCursorPosition(con, 0, 0);
-        if (EFI_ERROR(Status)) {
-            print_error("SetCursorPosition", Status);
-            goto end;
-        }
-    }
+    Status = clear_screen();
+    if (EFI_ERROR(Status))
+        goto end;
 
     if ((*ret)->name == spare_name) {
         if (prepare_spare())

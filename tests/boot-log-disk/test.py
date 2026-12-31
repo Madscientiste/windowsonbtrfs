@@ -220,11 +220,14 @@ def version(loader):
 
 
 def log_after(*ends):
-    """A log whose newest starts ended with these steps. OTHER + step: that start had another loader."""
+    """A log whose newest starts ended with these steps. OTHER + step: that start had another loader. SNAPSHOT + step: it
+    was the start of a snapshot."""
     data = bytearray(old_log(10))
     for n, end in enumerate(ends, 11):
         name = "another one" if end.startswith(OTHER) else version(f"{LOADER}/quibble.efi")
-        text = f"=== start {n} ===\nloader: {name}\n   0.01 s  loading files\n   0.02 s  {end.removeprefix(OTHER)}\n".encode()
+        choice = "choice: snapshot 257\n" if end.startswith(SNAPSHOT) else ""
+        end = end.removeprefix(OTHER).removeprefix(SNAPSHOT)
+        text = f"=== start {n} ===\nloader: {name}\n{choice}   0.01 s  loading files\n   0.02 s  {end}\n".encode()
         data[n * 2048 : (n + 1) * 2048] = text.ljust(2047) + b"\n"
     return bytes(data)
 
@@ -268,6 +271,7 @@ def count(name, ends, keys, spare=True, secure=None, signed=False):
 
 
 OTHER = "another loader: "
+SNAPSHOT = "a snapshot: "
 MENU_OFF = "waiting for a choice"
 GOOD, HANG = "handed over to Windows", "still busy with: linking file 47, btrfs.sys, to ntoskrnl.exe"
 
@@ -300,6 +304,15 @@ def good():
     check("without an older loader, the menu does not offer one", said != "" and list(new) == [12] and bootlog.steps(new[12])[-1] == LAST)
 
 
+def snapshot():
+    """A snapshot that can't start says nothing about the boot loader."""
+    said, new = count("snapshot", [GOOD, SNAPSHOT + HANG], ["up", "ret"])
+    check(f"the menu says: {said}", said == "The last start was a snapshot. It stopped before Windows.")
+    check("after a snapshot that failed, the menu offers no older loader", list(new) == [13] and bootlog.steps(new[13])[-1] == LAST)
+    said, new = count("snapshot-too", [HANG, SNAPSHOT + HANG], ["up", "ret"])
+    check(f"a failure of the loader stays: {said}", said.startswith("The last start with this boot loader stopped") and len(new) == 2)
+
+
 def secure():
     for signed in (True, False):
         said, new = count(f"secure-{signed}", [HANG], ["up", "ret"], secure=os.environ["SECURE_VARS"], signed=signed)
@@ -312,5 +325,5 @@ def secure():
                   facts(new[12])["error"] in ("loader-old.efi returned EFI_ACCESS_DENIED", "loader-old.efi returned EFI_SECURITY_VIOLATION"))
 
 
-for part in sys.argv[3:] or ["missing", "many", "no_log", "cut_later", "cut_first", "failed", "remembered", "good", "secure"]:
+for part in sys.argv[3:] or ["missing", "many", "no_log", "cut_later", "cut_first", "failed", "remembered", "good", "snapshot", "secure"]:
     globals()[part]()
