@@ -10,8 +10,9 @@ Windows can't start from btrfs by itself, so the project comes with its own inst
 [Report a problem](CONTRIBUTING.md#report-a-bug-or-suggest-an-idea)
 
 > [!WARNING]
-> **Work in progress.** This writes to disks, and a bug can cost you your files. Use a virtual machine, or an empty
-> disk in a computer that you don't need. Keep a backup on another disk. So far, one real laptop runs it: mine.
+> **This is experimental, and it may lose files.** Since 29 December 2026, I use it every day on my laptop, a Lenovo
+> Yoga Pro 7, beside Arch Linux and another Windows. I test it heavily, but with data you can never be safe enough.
+> Before you install it on the computer you use every day, make a solid backup of your important files on another disk.
 
 ## Screenshots
 
@@ -19,6 +20,13 @@ Windows can't start from btrfs by itself, so the project comes with its own inst
 | :---: | :---: | :---: |
 | <img src="docs/images/boot-menu.png" width="400" alt="The boot menu, with a line for Windows and a line for the snapshots"> | <img src="docs/images/snapshot-list.png" width="400" alt="The list of snapshots, each with its date and its label"> | <img src="docs/images/installer-done.png" width="400" alt="The last page of the installer says that Windows is installed"> |
 | Choose Windows or one of its snapshots | Start Windows as it was on that day | Install Windows from a USB stick |
+
+Other screenshots, from my laptop:
+
+| Drive `C:` on btrfs | Windows Update | Windows Security |
+| :---: | :---: | :---: |
+| <img src="docs/images/laptop-desktop.png" width="400" alt="The properties of drive C: say that its file system is Btrfs, while Intel's Wi-Fi driver installs"> | <img src="docs/images/laptop-updates.png" width="400" alt="The update history says that the update of December 2026 was installed, and counts 50 driver updates"> | <img src="docs/images/laptop-security.png" width="400" alt="The page Device security, with a green check for core isolation and for the security processor"> |
+| Windows names the file system, while Intel's Wi-Fi driver installs | The update of December 2026 and 50 driver updates | Core isolation and the security chip (TPM) have a green check |
 
 ## Why I made this
 
@@ -32,7 +40,8 @@ it only sends what changed.
 
 I also want both systems to work better together. I still use Ableton, Traktor, and FL Studio, and not having them
 on Linux is a pain. Running Windows on btrfs is a first step toward making that split easier. Linux can already
-read that disk, and Windows now shows Linux's btrfs disks too, read-only for now.
+read that disk, and Windows now shows Linux's btrfs disks too. They are read-only by default. I'm working on [a drive that
+both systems can read and write](docs/features/shared-drive.md), and it already works in virtual machines.
 
 ### Bigger ideas
 
@@ -46,18 +55,43 @@ There are limits, of course. Most companies will not take on the extra work to s
 support could change a lot. Still, I believe both can coexist. We need to try crazy things and push what software
 can do. Who knows, we might end up with more control over our devices.
 
-## What works today
+## What works, and what doesn't
+
+**So far, all the apps I use every day work on my laptop,** such as Chrome, Discord, Voicemeeter and Notepad. Others
+may work just as well, but there are many I haven't tried yet. If one doesn't work for you,
+[tell me](CONTRIBUTING.md#report-a-bug-or-suggest-an-idea). One kind doesn't start on my laptop yet: Windows Terminal, and
+apps packaged like it.
 
 | State | What |
 | --- | --- |
-| **Works on my laptop** | Installing from a USB stick beside Linux and another Windows, starting from btrfs, Secure Boot with my own keys, programs such as Chrome and Discord, reading my Linux disks |
-| **Works in virtual machines** | Snapshots in the boot menu, Windows Update, WSL 2 and Docker Desktop, hibernation, resizing `C:`, one drive that Windows and Linux both write |
+| **Works on my laptop** | My everyday apps, Windows Update, installing from a USB stick beside Linux and another Windows, starting from btrfs, Secure Boot with my own keys (in virtual machines, Windows now also sees that it is on), reading my Linux disks |
+| **Works in virtual machines** | Snapshots in the boot menu, WSL 2 and Docker Desktop, hibernation, resizing `C:`, one drive that Windows and Linux both write |
+| **Doesn't work yet** | Crash dumps, installing over an old Windows, Windows' own recovery screen, Windows Terminal on my laptop. I skip BitLocker and OneDrive for now |
 | **Known bugs** | A few rare cases can lose new files, crash Windows, or make `C:` read-only until a restart. [Here they are](docs/roadmap.md#what-doesnt-work-yet) |
-| **Doesn't work yet** | Crash dumps, installing over an old Windows, Windows' own recovery screen, some packaged apps such as Windows Terminal after an older driver |
-| **Not tested yet** | Games, a yearly Windows upgrade, a power cut on a real disk |
+| **Not tested yet** | Games, a yearly Windows upgrade, a power cut on a real disk, my music programs on the laptop, and many other apps. The [roadmap](docs/roadmap.md#every-day) names the ones I tried |
 
-Small safe writes are about ten times slower than on NTFS. The [roadmap](docs/roadmap.md) has the full list, with the
-known bugs, what I plan, and what I skip and why.
+### Speed
+
+The same Windows on NTFS and on btrfs. These numbers are a rough guide, and I'll make a better benchmark later.
+
+| Test | NTFS | btrfs | On btrfs |
+| --- | --- | --- | --- |
+| Copy the `Fonts` folder to the same drive | 1.66 s | 0.23 s | **7 times faster** |
+| List `System32` | 0.6 s | 0.3 s | **2 times faster** |
+| Delete 10,000 small files | 0.8 s | 0.6 s | **1.3 times faster** |
+| Power on to desktop | 32.9 s | 38.0 s | 1.2 times slower |
+| Write a big file | 1978 MB/s | 763 MB/s | 2.6 times slower |
+| Create 10,000 small files | 3.2 s | 25.7 s | 8 times slower |
+| Small safe writes, one at a time | 9,752 per s | 957 per s | 10 times slower |
+| Read 10,000 small files | 0.43 s | 5.5 s | 13 times slower |
+
+- **Safe write:** the program waits until the disk really has the data.
+- **Better than before:** the driver used to save its whole index, the map of all files, after each safe write. Now it
+  only saves what changed. The table already counts this.
+- **Next:** faster small writes are planned, after [my own btrfs core](docs/roadmap.md#what-i-plan).
+
+[All the numbers](tests/benchmark/README.md) are on their own page. The [roadmap](docs/roadmap.md) has the full list of
+what works, what I plan, and what I skip and why.
 
 ## How it works
 

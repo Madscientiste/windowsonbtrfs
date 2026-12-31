@@ -1,6 +1,7 @@
 mod builds;
 mod cli;
 mod commands;
+mod disk;
 mod event;
 mod host;
 mod lanes;
