@@ -7151,6 +7151,19 @@ NTSTATUS fsctl_request(PDEVICE_OBJECT DeviceObject, PIRP* Pirp, uint32_t type) {
             Status = remove_device(DeviceObject->DeviceExtension, Irp->AssociatedIrp.SystemBuffer, IrpSp->Parameters.FileSystemControl.InputBufferLength, Irp->RequestorMode);
             break;
 
+#ifdef COUNT_SPACE_SAVES
+        case CTL_CODE(FILE_DEVICE_UNKNOWN, 0x8f0, METHOD_BUFFERED, FILE_ANY_ACCESS): // tests/free-space-once
+            if (IrpSp->Parameters.FileSystemControl.OutputBufferLength < sizeof(space_saves)) {
+                Status = STATUS_BUFFER_TOO_SMALL;
+                break;
+            }
+
+            RtlCopyMemory(Irp->AssociatedIrp.SystemBuffer, space_saves, sizeof(space_saves));
+            Irp->IoStatus.Information = sizeof(space_saves);
+            Status = STATUS_SUCCESS;
+            break;
+#endif
+
         case FSCTL_BTRFS_GET_UUID:
             outlen = IrpSp->Parameters.FileSystemControl.OutputBufferLength;
             Status = answer_start(&outlen, &answer);
