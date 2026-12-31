@@ -26,6 +26,18 @@ public static class Btrfs
     [DllImport("ntdll")]
     static extern int NtCreateFile(out SafeFileHandle file, uint access, ref Place place, ref Status status, IntPtr size, uint attributes, uint share, uint how, uint options, IntPtr extra, uint extraSize);
 
+    [DllImport("kernel32", SetLastError = true)]
+    static extern bool SetFileInformationByHandle(SafeFileHandle file, int kind, ref byte value, int size);
+
+    // The file is half deleted until this handle closes. Until then, nobody can open it.
+    public static SafeFileHandle HoldDeleted(string file)
+    {
+        var handle = Open(file, 0x10000);
+        byte yes = 1;
+        if (!SetFileInformationByHandle(handle, 4, ref yes, 1)) throw new Win32Exception();
+        return handle;
+    }
+
     static SafeFileHandle Open(string folder, uint access)
     {
         // 7: share all. 3: it exists. The flags open a folder, or a link itself.

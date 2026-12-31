@@ -26,11 +26,15 @@ yourself is never deleted by the daily run.
 
 `wob-snapshot settings --daily on` makes a scheduled task that runs `wob-snapshot daily` at midnight, or as soon as the computer
 is on again. It takes one snapshot a day, and the newest 7 stay. `--keep` changes that number. With less than 10 GB
-free on `C:`, the daily run takes and deletes nothing, because a deletion needs room too.
+free on `C:`, the daily run takes nothing and deletes no old one, because a deletion needs room too. It only finishes
+what is half deleted.
 
 Everyone can open an old file there, when that file's own rights allow it. Only administrators and Windows itself can
-change the folder. The program repairs this each time it takes a snapshot. A subvolume that a normal user put there
-earlier never counts as one of ours.
+change the folder. The program repairs this at each daily run, and each time it takes a snapshot. A subvolume that a
+normal user put there earlier never counts as one of ours. The list says "made by another user" then.
+
+The daily task counts as on only when it starts this same program with all rights. `--daily on` first deletes any task
+with that name.
 
 ## Why a deletion takes minutes
 

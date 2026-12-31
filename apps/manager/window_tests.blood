@@ -8,11 +8,13 @@ priv fn click(mut a: App, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg
 
 test "reads what wob-snapshot.exe says" {
     let a = App { look: Look.new(true, 0x60cdff), demo: true }
-    a.hear(std.bytes.of_str("{\"event\":\"list\",\"runs_normal\":false,\"free\":12300000000,\"daily\":true,\"keep\":5,\"snapshots\":[{\"id\":290,\"name\":\"2026-12-05 09.30 Before\",\"kind\":\"by_hand\",\"taken\":\"2026-12-05 09.30\",\"label\":\"Before\",\"running\":false,\"read_only\":true,\"locked\":null}]}").view_of())?
+    a.hear(std.bytes.of_str("{\"event\":\"list\",\"runs_normal\":false,\"free\":12300000000,\"daily\":true,\"keep\":5,\"snapshots\":[{\"id\":290,\"name\":\"2026-12-05 09.30 Before\",\"kind\":\"by_hand\",\"taken\":\"2026-12-05 09.30\",\"label\":\"Before\",\"running\":false,\"read_only\":true,\"ours\":true,\"locked\":null}]}").view_of())?
     assert !a.snapshots.runs_normal && a.settings.daily && a.settings.keep == 5 && a.snapshots.all.len() == 1
     assert a.snapshots.all[0].title() == "Before"
     assert a.snapshots.all[0].about() == "5 December 2026, 09:30  -  Taken by hand"
     assert a.snapshots.all[0].locked == ""
+    a.snapshots.all[0].ours = false
+    assert a.snapshots.all[0].about() == "5 December 2026, 09:30  -  Made by another user"
     assert size(a.snapshots.free) == "12 GB"
 }
 

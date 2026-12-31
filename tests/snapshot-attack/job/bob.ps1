@@ -25,6 +25,25 @@ switch ($Step) {
             [IO.File]::SetAttributes("$At\Daily\2031-01-0$n 00.00", 'Directory, ReadOnly')
         }
     }
+    'hold' {
+        Fake $At 'Held'
+        $held = [Btrfs]::HoldDeleted("$At\Held\Windows\System32\ntoskrnl.exe")
+        'x' | Set-Content C:\bob\holds
+        while (Test-Path C:\bob\holds) { Start-Sleep -Milliseconds 200 }
+        $held.Close()
+    }
+    'task' {
+        schtasks /Create /TN $At /SC ONCE /ST 00:00 /TR cmd.exe
+        if ($LASTEXITCODE) { throw 'bob can not make a task' }
+    }
+    'no-task' {
+        # Windows PowerShell would stop at the first line of an error.
+        $ErrorActionPreference = 'Continue'
+        foreach ($do in @('/Run'), @('/Change', '/DISABLE'), @('/Delete', '/F')) {
+            schtasks $do[0] /TN $At @($do | Select-Object -Skip 1) 2>&1 | ForEach-Object { "$_" }
+            if (!$LASTEXITCODE) { "bob can still do this: $do"; exit 1 }
+        }
+    }
     'leftover' {
         $worked = try { New-Item -ItemType Directory "$At\Windows" | Out-Null; $true } catch { $false }
         if ($worked) { throw 'bob can still put a Windows in it' }
