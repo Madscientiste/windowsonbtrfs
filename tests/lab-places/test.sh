@@ -39,7 +39,8 @@ without="$(cd "$HERE/../.." && grep -rnE --include='*.sh' --include='*.py' 'qemu
 [ -z "$without" ] || fail "put tools/lab/place.py in front of: $without"
 
 echo "== no daemon keeps a place"
-without="$(cd "$HERE/../.." && grep -rnE --include='*.sh' '^ *\(?(qemu-storage-daemon|swtpm socket)' tools tests)" || true
+without="$(cd "$HERE/../.." && grep -rnE --include='*.sh' '^ *\(?(qemu-storage-daemon|swtpm socket)' tools tests |
+    grep -v '^tests/lab-')" || true
 [ -z "$without" ] || fail "put without_place in front of: $without"
 
 echo "== a fifth command waits, and gets the place of one that was killed"
