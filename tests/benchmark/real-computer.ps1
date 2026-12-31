@@ -22,6 +22,15 @@ foreach($i in 1..3){
 }
 $r|Format-Table -AutoSize
 "MEDIANS create $(Med $r.create_fps)/s list $(Med $r.list_ms) ms read $(Med $r.read_fps)/s delete $(Med $r.delete_fps)/s write512 $(Med $r.write_MBs) MB/s read512 $(Med $r.read_MBs) MB/s"
+# Each small write waits until the disk has it.
+$safe=foreach($i in 1..3){
+ $fs=New-Object IO.FileStream("$root\safe.bin",[IO.FileMode]::Create,[IO.FileAccess]::Write,[IO.FileShare]::None,1)
+ $fs.SetLength(64MB); $fs.Flush($true); $at=New-Object Random 4
+ $w=[Diagnostics.Stopwatch]::StartNew(); $n=0
+ while($w.Elapsed.TotalSeconds -lt 4){ $fs.Position=4096*$at.Next(16384); $fs.Write($buf4,0,4096); $fs.Flush($true); $n++ }
+ $fs.Dispose(); [int]($n/$w.Elapsed.TotalSeconds)
+}
+"safe 4 KB writes median $(Med $safe)/s all: $($safe -join ' ')"
 foreach($t in @(@('cmd.exe','/c exit'),@('powershell.exe','-NoProfile -Command exit'))){
  $v=foreach($i in 1..10){ $si=New-Object Diagnostics.ProcessStartInfo $t[0],$t[1]; $si.UseShellExecute=$false; $si.CreateNoWindow=$true; $w=[Diagnostics.Stopwatch]::StartNew(); $p=[Diagnostics.Process]::Start($si); $p.WaitForExit(); $w.Elapsed.TotalMilliseconds }
  "$($t[0]) median $([math]::Round((Med $v),1)) ms all: $(($v|ForEach-Object{[math]::Round($_)}) -join ' ')" }

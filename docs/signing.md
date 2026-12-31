@@ -42,3 +42,10 @@ Run the same command three times. It stops where you have to do something.
 Before the second yes, WoB Manager does not see the release. Before the first one, nothing left your computer.
 
 **Try it first:** `tests/first-release/test.sh VM` does the same in a virtual machine, with a throwaway key.
+
+**Measure the speed of each version,** so that nobody gets a slower one without knowing it:
+
+1. **Before the release:** `tests/benchmark/test.sh` compares NTFS and btrfs in virtual machines.
+2. **After the update of a real computer:** run `tests/benchmark/real-computer.ps1` twice, plugged in and with no big program
+   open.
+3. **Write the numbers** in [the speed page](../tests/benchmark/README.md), with the version and what else was different.

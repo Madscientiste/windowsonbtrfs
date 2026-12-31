@@ -113,5 +113,6 @@ move forward at the same time. The numbers in brackets are the points above.
 
 - **Which speed is good enough.** A program that saves after each small write waits about [ten times
   longer](../tests/benchmark/README.md) than on NTFS. The target I have in mind is a third of the speed of NTFS, and
-  10,000 small files in under 10 seconds. The NTFS numbers of my laptop are still missing.
+  10,000 small files in under 10 seconds. My laptop now creates about 1,800 per second, against 2,600 on NTFS. Its safe
+  small writes on btrfs are not measured yet.
 - **How many snapshots from before a driver stay,** and what happens when the disk is almost full.
