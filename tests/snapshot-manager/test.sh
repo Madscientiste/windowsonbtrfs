@@ -10,7 +10,7 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 VM="${1:?usage: test.sh VM}"
 RUN="${RUN_DIR:-$LAB/runs/$(date +%Y%m%d-%H%M%S)-$VM-snapshot-manager}"
 mkdir -p "$RUN/job"
-cp "$HERE/job/run.ps1" "$RUN/job/"
+cp "$HERE/job/run.ps1" "$HERE/../snapshot-attack/job/tool.ps1" "$RUN/job/"
 "$ROOT/apps/recovery/build.sh" "$RUN/job/snapshot.exe"
 
 # check NAME: stops if the last start did not reach its end, or a step failed.
