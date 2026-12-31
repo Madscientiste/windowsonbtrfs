@@ -56,7 +56,8 @@ apps/            what a person runs
   wob/             the one command, for development
   installer/       the USB stick, with its screens in screens/
   resize/          grow or shrink the Windows partition
-  recovery/        take a snapshot
+  recovery/        take, list, keep and delete snapshots
+  manager/         WoB Manager, the window for these tools
   logs/            say how the last starts of Windows went
 system/          what runs under Windows
   driver/          btrfs driver, real source code
