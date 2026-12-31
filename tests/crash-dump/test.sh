@@ -44,6 +44,24 @@ linux() {
 }
 sum() { sed -n 's/^SUM //p' "$RUN/linux-$1-$2.txt"; }
 
+# Once the dump is written, Windows' own restart can freeze, on NTFS too. A person would then press reset.
+press_reset() {
+    local last='' line same=0
+    while sleep 10; do
+        python3 -I "$ROOT/tools/lab/qmp.py" "$RUN/vm/qmp.sock" ping 2>/dev/null || continue
+        line="$(log | tail -1 || true)"
+        if [ "$line" = "$last" ]; then same=$((same + 1)); else same=0; fi
+        last="$line"
+        [[ "$line" == *crash && "$same" -ge 30 ]] || continue
+        echo "The blue screen stayed after '$line', so the test pressed reset"
+        python3 -I "$ROOT/tools/lab/qmp.py" "$RUN/vm/qmp.sock" cmd system_reset >/dev/null || true
+        same=0
+    done
+}
+press_reset &
+watcher=$!
+trap 'kill "$watcher" 2>/dev/null || true' EXIT
+
 RUN_DIR="$RUN/vm" "$ROOT/tools/lab/vm.sh" run "$VM" "$RUN/job" >"$RUN/vm.log" 2>&1 || die "Windows did not stop by itself, see $RUN/vm.log"
 taken=()
 for step in "${!plan[@]}"; do

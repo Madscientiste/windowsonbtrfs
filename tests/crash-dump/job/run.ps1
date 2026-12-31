@@ -61,10 +61,6 @@ if (Test-Path $at) {
     $i = 0
     # Fast Startup would turn a normal shutdown into a hibernation too.
     reg add 'HKLM\SYSTEM\CurrentControlSet\Control\Session Manager\Power' /v HiberbootEnabled /t REG_DWORD /d 0 /f | Out-Null
-    powercfg /h on
-    if ($LASTEXITCODE) { throw 'powercfg /h on failed' }
-    powercfg /h /type full
-    [Microsoft.Win32.Registry]::LocalMachine.OpenSubKey('SYSTEM\CurrentControlSet\Control\Power').Flush()
 }
 for (; $i -lt $plan.Count; $i++) {
     Set-Content $at $i
@@ -74,8 +70,13 @@ for (; $i -lt $plan.Count; $i++) {
         'page-file-off' { SetPageFile @() }
         'page-file-on' { SetPageFile '?:\pagefile.sys' }
         'sleep*' {
+            # A crash can lose this setting when it is new.
+            powercfg /h on
+            if ($LASTEXITCODE) { throw 'powercfg /h on failed' }
+            powercfg /h /type full
             $before = Get-Date
             shutdown /h
+            if ($LASTEXITCODE) { throw 'Windows can not hibernate' }
             # It can return before Windows goes down.
             while (((Get-Date) - $before).TotalSeconds -lt 45) { Start-Sleep 1 }
             Say "$i woken"
