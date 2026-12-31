@@ -80,9 +80,10 @@ pub struct TestArgs {
     /// Build the driver and the boot loader from your files, and run it on a copy of the VM with both
     #[arg(long)]
     pub mine: bool,
-    /// How many tests may run at once. It always waits when the whole computer runs 4 VMs
-    #[arg(long, default_value_t = 1)]
-    pub jobs: usize,
+    /// How many tests may run at once: 3 for the quick layer, else 1. It always waits when the
+    /// whole computer runs 4 VMs
+    #[arg(long)]
+    pub jobs: Option<usize>,
     /// Don't run a failed test a second time
     #[arg(long)]
     pub once: bool,
@@ -137,6 +138,12 @@ pub struct TryArgs {
     /// Build the driver and the boot loader from your files, and use a VM with both
     #[arg(long)]
     pub mine: bool,
+    /// A file or folder for the script. It finds it in $PSScriptRoot
+    #[arg(long, value_name = "PATH")]
+    pub with: Vec<PathBuf>,
+    /// Keep what the script writes in $Out. The folder must not exist yet
+    #[arg(long, value_name = "FOLDER")]
+    pub out: Option<PathBuf>,
 }
 
 #[derive(Subcommand)]
