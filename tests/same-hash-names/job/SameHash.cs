@@ -13,7 +13,6 @@ public static partial class SameHash
     const int Fit = 57, Limit = 665; // ERROR_FILE_SYSTEM_LIMITATION
     const int StreamSize = 12000;
     const uint NameSeed = 0xfffffffe;
-
     [DllImport("kernel32", SetLastError = true, CharSet = CharSet.Unicode)]
     static extern SafeFileHandle CreateFile(string name, uint access, uint share, IntPtr sa, uint disposition, uint flags, IntPtr template);
     [DllImport("kernel32", SetLastError = true, CharSet = CharSet.Unicode)]
@@ -172,11 +171,7 @@ public static partial class SameHash
     static string FullFolder(string root, string name, string[] names)
     {
         string dir = Folder(root, name);
-        for (int i = 0; i < Fit; i++)
-        {
-            int error = Write(dir + names[i], Content(names[i], 300));
-            if (error != 0) { Check(name + ": name " + (i + 1) + " fits", error, 0); break; }
-        }
+        for (int i = 0; i < Fit; i++) if (Write(dir + names[i], Content(names[i], 300)) != 0) throw new Exception(name + " has no room for name " + (i + 1));
         return dir;
     }
 
@@ -193,7 +188,6 @@ public static partial class SameHash
     {
         var names = Names("n", 255, 64);
         var text = Content("x", 300);
-
         string dir = Folder(root, "streams");
         Write(dir + "f", text);
         Check("the first stream fits", Write(dir + "f:" + StreamName(0), Content("0", StreamSize)), 0);

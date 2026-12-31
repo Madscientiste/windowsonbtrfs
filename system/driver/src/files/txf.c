@@ -1,5 +1,5 @@
 // File transactions: a group of file changes that all happen, or none does.
-// The design is in docs/transactions.md.
+// The design is in system/driver/transactions.md.
 //
 // Each change is made at once. Before it, a note that says how to undo it is made ready for the
 // transaction's undo folder, \$Txf\NUMBER, where it is kept as an extended attribute. Deleted

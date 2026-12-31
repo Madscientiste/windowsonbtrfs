@@ -17,7 +17,6 @@ expect links 121
 expect links-2 2
 rm -r "$d"/hash-delete "$d"/hash-link* || exit 1
 for f in "$d"/hash-rename/n*; do mv "$f" "$d/one" && mv "$d/one" "$f" || exit 1; done
-sync
 umount /mnt || exit 1
 mount -t btrfs "$WINDOWS" /mnt || exit 1
 expect rename 57

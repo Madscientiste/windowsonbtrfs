@@ -64,7 +64,7 @@ They are in [../../tests](../../tests/README.md).
 
 ## Booting Windows from btrfs
 
-1. `apps/installer/build.sh` builds our install stick. [../../apps/installer/README.md](../../apps/installer/README.md) says what
+1. `apps/installer/build.sh` builds my install stick. [../../apps/installer/README.md](../../apps/installer/README.md) says what
    it needs first.
 2. `tests/install/test.sh win11-btrfs` installs Windows from it, next to a small Linux. It keeps the result
    as the base VM `win11-btrfs`.
@@ -84,10 +84,10 @@ the boot loader and the converter of that name, and makes `win11-btrfs-converted
 stop when another VM is made from it. A run that you kept in `.lab/runs` is broken after that, because it needs the old
 disk. Without a name, the scripts stop when the VM exists.
 
-## Secure Boot with our own keys
+## Secure Boot with the lab's own keys
 
 `tools/lab/secure-boot.sh win11-btrfs-patched` makes the base VM `win11-btrfs-patched-secureboot`.
-Its firmware has Secure Boot on, and only starts what our own key or Microsoft's signed. The script signs
+Its firmware has Secure Boot on, and only starts what the lab's own key or Microsoft's signed. The script signs
 the boot loader and its btrfs reader, and turns test mode off. It needs `uv`.
 With `BUILD=NAME`, give it `win11-btrfs-NAME`, and put the same `BUILD=NAME` in front. It then makes
 `win11-btrfs-NAME-secureboot`.
@@ -95,14 +95,16 @@ With `BUILD=NAME`, give it `win11-btrfs-NAME`, and put the same `BUILD=NAME` in 
 - **The keys** are in `.lab/cache/secure-boot/`. They are for test VMs only.
 - **The loader's own check:** with Secure Boot on, Quibble checks the signature of each program it loads,
   and refuses to start Windows when one fails. It trusts Microsoft's root for Windows and the lab's test
-  certificate for our driver. [../../docs/loader-signatures.md](../../docs/loader-signatures.md) says what this
+  certificate for my driver. [../../docs/loader-signatures.md](../../docs/loader-signatures.md) says what this
   protects and what it does not.
+- **The driver policy:** `tools/lab/policy-template.sh win11` makes its first half, once, from an example inside that
+  Windows. `tests/install` needs it with `SECURE_BOOT=1`. [The recipe](../../system/driver/policy/README.md) explains it.
 - **Test mode:** with Secure Boot on, Quibble only passes a short list of harmless options from
   `freeldr.ini` to Windows. `TESTSIGNING` is not on it.
 - **`BUILD=NAME`:** `tools/lab/update-bootloader.sh` and `tools/lab/secure-boot.sh` then take the loader that
   `system/bootloader/build.sh` built with the same `BUILD`.
 
-## Our own btrfs driver
+## My own btrfs driver
 
 The driver's source is in `system/driver/`. Its certificate is made on this
 machine. These VMs use Windows' test mode, which also loads the driver later than at start-up.
@@ -136,7 +138,7 @@ make each shutdown a hibernation, and Linux could then change the disk under the
   starts the snapshot fresh. Most snapshots still share the file of the normal Windows. Quibble then sees the
   session there, so the normal entry resumes it, and any other entry wipes it for both.
 - **A refused resume:** Microsoft's boot manager then asks for `winload.efi`, to start Windows
-  itself. That start would skip our note for the driver, so Quibble's btrfs reader watches for it. Quibble wipes the session and restarts the machine,
+  itself. That start would skip my note for the driver, so Quibble's btrfs reader watches for it. Quibble wipes the session and restarts the machine,
   and Windows starts fresh. The same happens when the boot manager returns to Quibble.
 - **A resume that never finished:** before it starts the boot manager, Quibble keeps a fingerprint
   of the session in a firmware variable. The same session at the next start means the attempt
@@ -152,8 +154,8 @@ second page with the snapshots of each Windows, newest first. The arrow keys mov
 opens, and Esc goes back.
 
 The look follows Fluent, Microsoft's design style. The font is Selawik, which Microsoft gives away
-under the Open Font License. The Windows logos are Microsoft's trademarks: fine for personal use, but
-replace them before publishing this project.
+under the Open Font License. The Windows logos are Microsoft's trademarks. They only
+say which line starts Windows.
 
 `apps/recovery/build.sh snapshot.exe` builds a small Windows program that takes a snapshot of `C:`.
 The snapshot goes in `C:\Snapshots`, and it is read-only.
@@ -176,7 +178,7 @@ the disk, is called "Previous Windows". To go back, start it and run `--keep` th
 - **A crash:** `tools/lab/vm.sh` says "Windows crashed", and the error number is in the run's `crash.log`.
   `CRASH=pause` keeps the VM frozen instead of closing it.
 - **A hang:** `tools/lab/debug/ram.py` saves the VM's memory, then `tools/lab/debug/stacks.py` shows what each thread waits for.
-- **Wrong memory use:** `tools/lab/verify-driver.sh VM` makes a copy of the VM where Windows watches our
+- **Wrong memory use:** `tools/lab/verify-driver.sh VM` makes a copy of the VM where Windows watches my
   driver with Microsoft's Driver Verifier. Windows stops at the first wrong memory access. Run any
   test on that copy. It takes about 3 minutes to reach the desktop.
 - **Slowness:** `tools/lab/debug/profile.py` counts the functions where the processors spend their time.

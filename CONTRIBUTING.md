@@ -7,6 +7,8 @@ Thank you for helping. This page says how to report a problem and how to send a 
 [Open an issue](../../issues/new/choose) and choose one of the two forms. Write about one problem or one idea per issue.
 A real example is the most useful part.
 
+A security problem doesn't go in an issue. [This page](SECURITY.md) says how to report it in private.
+
 Each issue gets two kinds of labels:
 
 - **Its type:** `type: bug`, `type: feature` or `type: docs`.
@@ -24,7 +26,7 @@ The [usage guide](docs/guide.md#install) shows how to install Windows on btrfs i
 
 ## Send a change
 
-1. Make a branch from `main`. Keep it to one subject.
+1. Make a branch from `dev`. Keep it to one subject. `main` only holds [what is released](#releases).
 2. Write simple code. Follow [the rule for comments](#comments).
 3. Add a test that fails without your fix. The [test page](tests/README.md) shows how a test is made.
 4. Run the tests that need no virtual machine, then the ones for the part you changed. The
@@ -48,7 +50,8 @@ The [usage guide](docs/guide.md#install) shows how to install Windows on btrfs i
    [page of the checks](tools/check/README.md) says what to do when one fails.
 
 6. Write commit messages like `fix(driver): keep the messages about one disk in order`.
-7. Open a pull request and fill in its template. Say what you did not test. If there is an issue, name it on the first line.
+7. Open a pull request to `dev`, and fill in its template. GitHub proposes `main`, so change that. Say
+   what you did not test. If there is an issue, name it on the first line.
 
 ## Comments
 
@@ -104,6 +107,30 @@ Such a pull request holds nothing else, so no fix and no new feature. Its "Why" 
 
 The label `hold` means that a pull request waits for a decision of the maintainer. Nobody merges it until the label is
 gone.
+
+## Releases
+
+Two branches never go away:
+
+- **`dev`** gets each pull request.
+- **`main`** is the last release. It is what a visitor sees first.
+
+A release moves `main` to the same commit as `dev`, and puts a version tag on it, such as `v0.2.0`. Only this
+tag holds the version of the project. The numbers in the `Cargo.toml` files are not used for it, and the driver shows the version
+of WinBtrfs. Only the maintainer makes a release, with one command:
+
+```sh
+tools/release.sh            # shows the last release, and what is new on dev
+tools/release.sh minor      # shows it again, asks, then releases v0.2.0 after v0.1.3
+```
+
+- **`patch`** is for fixes, **`minor`** for new features, and **`major`** for a large step, such as the first version that is
+  no longer experimental.
+- **The list of changes** comes from the commits that start with `feat` or `fix`. So a clear commit message matters: people
+  read it on the page of the release.
+- **`main` never gets a commit of its own.** Don't merge `dev` into it with a pull request, because that adds one.
+
+A release holds the source code. It has no ready-made driver or installer yet.
 
 ## Using AI
 
