@@ -59,8 +59,16 @@ for kind in single dup; do
     diff -r "$TMP/files" "$TMP/$kind" >/dev/null || fail "the reader does not give the files of the $kind disk"
 done
 
+# A person can own C:\, and then owns the top folder of each snapshot too.
+mkdir -p "$TMP/owned/Windows" "$TMP/owned/snapshot/Windows"
+touch "$TMP/owned/Windows/file" "$TMP/owned/snapshot/Windows/file"
+[ "$(id -u)" != 0 ] || chown -R 1000 "$TMP/owned"
+truncate -s 300M "$TMP/owned.img"
+mkfs.btrfs -q --rootdir "$TMP/owned" --subvol snapshot "$TMP/owned.img" >/dev/null
+
 # Each part has its own copy of the disk in memory, so they run at the same time.
-parts=("single metadata" "dup metadata" "single both" "single supers" "single data MARKED error" "dup data MARKED right")
+parts=("owned owners" "single metadata" "dup metadata" "single both" "single supers" "single data MARKED error"
+    "dup data MARKED right")
 for seed in 1 2 3 4; do
     parts+=("dup fuzz $seed ${ROUNDS:-60}")
 done

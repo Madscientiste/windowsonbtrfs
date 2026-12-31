@@ -2718,11 +2718,7 @@ static system_owners find_owners(volume* vol, root* r) {
     root* windows;
     uint64_t inode_num;
 
-    // nobody can make the top of the disk
-    if (r->id == BTRFS_ROOT_FSTREE)
-        owners.top.known = true;
-    else
-        owners.top = find_owner(vol, r, SUBVOL_ROOT_INODE);
+    owners.top = find_owner(vol, r, SUBVOL_ROOT_INODE);
 
     if (!EFI_ERROR(find_file_in_dir(vol, r, SUBVOL_ROOT_INODE, name, sizeof(name) / sizeof(WCHAR) - 1, &windows, &inode_num)))
         owners.windows = find_owner(vol, windows, inode_num);
@@ -2773,6 +2769,10 @@ static EFI_STATUS EFIAPI list_subvols(EFI_LIST_SUBVOLS_PROTOCOL* This, UINTN* Co
             info->is_default = r == vol->fsroot;
 
             system_owners owners = find_owners(vol, r);
+
+            // nobody can make the top of the disk, so it counts as root's
+            if (r->id == BTRFS_ROOT_FSTREE)
+                owners.top = (folder_owner){ .known = true };
 
             info->owner = who_made(&owners, &normal);
             info->name[0] = 0;
