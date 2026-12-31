@@ -41,10 +41,12 @@ fn wait_for_turn() -> Result<File> {
 
 pub fn list(reporter: &Reporter) -> Result<()> {
     let disk = Disk::read()?;
+    let (free, settings) = (windows::free_space()?, task::settings()?);
     reporter.say(&Event::List {
         runs_normal: disk.runs_normal,
-        free: windows::free_space()?,
-        settings: task::settings()?,
+        free,
+        paused: settings.daily && free < rules::ROOM,
+        settings,
         snapshots: &disk.snapshots,
     });
     Ok(())
