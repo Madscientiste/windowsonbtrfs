@@ -106,6 +106,44 @@ fn a_lab_script_waits_for_a_place_of_wob() {
 }
 
 #[test]
+fn status_shows_everyone_in_line() {
+    let dir = repository();
+    let started = dir.path().join(".lab/started");
+    let mut test = wob(dir.path(), "holds");
+    assert!(appears(&started, 100));
+
+    // The second one has no turn yet.
+    let mut line = [0, 1].map(|_| start(dir.path(), PLACE, &["true"]));
+    let mut pids = line.each_ref().map(|script| u64::from(script.id()));
+    pids.sort();
+    let shown = || {
+        let status = Command::new(env!("CARGO_BIN_EXE_wob"))
+            .args(["status", "--json"])
+            .current_dir(dir.path())
+            .env("WOB_COUNT_VMS", "0")
+            .output()
+            .unwrap();
+        let status: serde_json::Value = serde_json::from_slice(&status.stdout).unwrap();
+        assert_eq!(status["lanes_used"], 4, "{status}");
+        let waiting = status["waiting"].as_array().unwrap().iter();
+        let mut waiting: Vec<_> = waiting.map(|slot| slot["pid"].as_u64().unwrap()).collect();
+        waiting.sort();
+        waiting == pids
+    };
+    let both = (0..100).any(|_| {
+        sleep(Duration::from_millis(50));
+        shown()
+    });
+    let still = (0..10).all(|_| shown());
+    fs::remove_file(started).unwrap();
+    assert!(test.wait().unwrap().success());
+    for script in &mut line {
+        script.wait().unwrap();
+    }
+    assert!(both && still, "{both} {still}");
+}
+
+#[test]
 fn wob_inside_a_script_with_a_place_stops_at_once() {
     let dir = repository();
     let wob = env!("CARGO_BIN_EXE_wob");

@@ -3,21 +3,22 @@
 One command for the whole project. The name is short for "Windows on btrfs".
 
 ```sh
-cargo wob setup                 # check this computer
-cargo wob build driver          # or bootloader, converter, installer
-cargo wob test                  # list the tests
-cargo wob test --layer quick    # the tests without a VM, in seconds
-cargo wob test --layer quick,features # two layers. The second only starts when the first passed
-cargo wob test power-cut        # run one
-cargo wob test boot features --jobs 2 # run two, side by side
-cargo wob test power-cut -- 10  # with 10 power cuts
-cargo wob test power-cut --mine # on the driver and boot loader of your files
-cargo wob prove defender --ntfs # show that a driver fix works
-cargo wob test --changed --dry-run # which tests your changes need, and why
-cargo wob test --changed --together # run them on your own driver
-cargo wob test same-name new-nodes --together # in one Windows
-cargo wob try -c 'Get-Volume'   # run a line of PowerShell in a throwaway Windows
-cargo wob vm list
+tools/wob setup                 # check this computer
+tools/wob build driver          # or bootloader, converter, installer
+tools/wob test                  # list the tests
+tools/wob test --layer quick    # the tests without a VM, in seconds
+tools/wob test --layer quick,features # two layers. The second only starts when the first passed
+tools/wob test power-cut        # run one
+tools/wob test boot features --jobs 2 # run two, side by side
+tools/wob test power-cut -- 10  # with 10 power cuts
+tools/wob test power-cut --mine # on the driver and boot loader of your files
+tools/wob prove defender --ntfs # show that a driver fix works
+tools/wob test --changed --dry-run # which tests your changes need, and why
+tools/wob test --changed --together # run them on your own driver
+tools/wob test same-name new-nodes --together # in one Windows
+tools/wob try -c 'Get-Volume'   # run a line of PowerShell in a throwaway Windows
+tools/wob status                # VMs running now, lab space, and last 10 runs
+tools/wob vm list
 ```
 
 **A driver fix:** `wob prove TEST...` runs tests on the old driver and on yours, side by side. The old one is from the
@@ -30,6 +31,24 @@ For a bug that comes at random, `--times 5` runs each test 5 times on each side.
 **The driver of each run:** Windows says after its start which driver it has loaded. `prove` stops when that is not the
 one of the build. Without such a report, the run is "unclear". So `prove` can't prove a fix for a freeze before the
 desktop.
+
+**A quick try:** `wob try` runs a PowerShell script in a throwaway Windows, as an administrator. This one cuts the power, and
+looks if a file is still there:
+
+```powershell
+if ($Start -eq 1) { Set-Content C:\lab\a.txt hello; Write-VolumeCache C; Cut-Power }
+if ((Get-Content C:\lab\a.txt) -eq 'hello') { Pass 'the file is there' } else { Fail 'the file is gone' }
+```
+
+- **`Restart` and `Cut-Power`:** the script then runs again from its first line, and `$Start` is one higher.
+- **`Hibernate`:** Windows sleeps, starts again, and goes on with the next line. When it refuses to wake up, the script runs
+  again from its first line.
+- **`As-User { ... }`:** runs the block as a normal user, and returns what it prints. The block doesn't see other variables.
+- **`Pass`, `Fail`, `Note` and `Must`:** the same as in [a test of one file](../../tests/README.md#one-file-for-a-test). After
+  one `Fail`, the try has failed.
+- **Files:** `--with PATH` puts a file or a folder in `$PSScriptRoot`. `--out FOLDER` keeps what the script writes in `$Out`.
+
+A try that is worth keeping becomes a test in `tests/`.
 
 **When a test fails:** it runs a second time, to show whether it always fails. A test that only passes at the second try
 is told as such, and it still counts as a failure. `--once` leaves the second try out.
@@ -60,9 +79,21 @@ with both on top of `--vm`. The same files are never built twice. The first time
 two minutes. After that, a small Linux only swaps the driver's file, in seconds. The last 5 of these VMs stay, and older
 ones go at the next run.
 
-**For scripts and agents:** add `--json` to get one JSON object per line. The exit code is 0 when it
-worked, 1 when a check or a test failed, and 2 when the command could not run. Without a terminal, the
-output is plain text.
+## For scripts and agents
+
+- **JSON (`--json`):** prints one JSON object per line, with stable `event` names from `event.rs`.
+  `started` includes `log` and optional `rerun`. `output` includes `task` and `log` so parallel
+  runs stay separate. `finished` includes `ok`, `seconds`, `log`, and `rerun` (a quoted `tools/wob`
+  command). `verdict` includes `before`, `now`, `ntfs`, and `rerun`. `hint` carries the suggested
+  next command (`text`). `status` carries `lanes_used`, `lanes_limit`, `running`, `waiting`,
+  `disk`, `vms`, `builds`, and `runs`.
+- **Plain output (no terminal, or `TERM=dumb`):** stays compact for logs and pipes. Each task
+  prints its start line and log path at once. Passing tasks print one line with duration and log
+  path (plus any `known:` lines, or full output for benchmarks). Failing tasks print their output
+  as one atomic block, with `log:` and `again:`. On a terminal (`TERM=dumb`), control codes are
+  stripped. The run ends with one summary line.
+- **Exit codes:** `0` means it worked, `1` means a check or test failed, and `2` means the command
+  could not run.
 
 ## How it is built
 
@@ -75,5 +106,6 @@ output is plain text.
 - **`shared.rs`, `timeline.rs`:** tests that share a Windows, and everything they said, with one clock.
 - **`host/`:** what a computer needs, with one file per operating system.
 - **`project.rs`:** finds the repository, its tests and its VMs.
+- **`port.rs`:** hears what Windows says over its serial port, and cuts the power of a VM.
 
 The scripts do the real work, and they also run without `wob`.

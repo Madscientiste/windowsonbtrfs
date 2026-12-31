@@ -28,6 +28,8 @@ pub struct Cli {
 pub enum Command {
     /// Check that this computer can build and test the project
     Setup,
+    /// Show running VMs, lab space, builds, and the last 10 runs
+    Status,
     /// Build one part of the project
     Build { part: Part },
     /// Run a test, or list them all when no name is given
@@ -80,9 +82,10 @@ pub struct TestArgs {
     /// Build the driver and the boot loader from your files, and run it on a copy of the VM with both
     #[arg(long)]
     pub mine: bool,
-    /// How many tests may run at once. It always waits when the whole computer runs 4 VMs
-    #[arg(long, default_value_t = 1)]
-    pub jobs: usize,
+    /// How many tests may run at once: 3 for the quick layer, else 1. It always waits when the
+    /// whole computer runs 4 VMs
+    #[arg(long)]
+    pub jobs: Option<usize>,
     /// Don't run a failed test a second time
     #[arg(long)]
     pub once: bool,
@@ -137,6 +140,12 @@ pub struct TryArgs {
     /// Build the driver and the boot loader from your files, and use a VM with both
     #[arg(long)]
     pub mine: bool,
+    /// A file or folder for the script. It finds it in $PSScriptRoot
+    #[arg(long, value_name = "PATH")]
+    pub with: Vec<PathBuf>,
+    /// Keep what the script writes in $Out. The folder must not exist yet
+    #[arg(long, value_name = "FOLDER")]
+    pub out: Option<PathBuf>,
 }
 
 #[derive(Subcommand)]
@@ -145,7 +154,7 @@ pub enum VmAction {
     List,
 }
 
-/// Builds a copy-pasteable `cargo wob` command with optional env vars and shell quoting.
+/// Builds a copy-pasteable `tools/wob` command with optional env vars and shell quoting.
 pub fn rerun(sub: &[&str], extra: &[String], include_build: bool) -> String {
     let vars: &[&str] = if include_build {
         &["BUILD", "SECURE_BOOT", "VENTOY"]
@@ -187,7 +196,7 @@ fn rerun_with_env(sub: &[&str], extra: &[String], env: &[(&str, &str)]) -> Strin
     for (k, v) in env {
         out.push_str(&format!("{k}={} ", shell_quote(v)));
     }
-    out.push_str("cargo wob");
+    out.push_str("tools/wob");
     for arg in sub {
         out.push(' ');
         out.push_str(&shell_quote(arg));
@@ -231,12 +240,12 @@ mod tests {
                 &[],
                 &[("BUILD", "mine"), ("SECURE_BOOT", "1"), ("VENTOY", "1")]
             ),
-            "BUILD=mine SECURE_BOOT=1 VENTOY=1 cargo wob build installer"
+            "BUILD=mine SECURE_BOOT=1 VENTOY=1 tools/wob build installer"
         );
         let extra = vec!["two words".into(), "$(x)".into(), "it's".into()];
         assert_eq!(
             super::rerun_with_env(&["test", "bad"], &extra, &[]),
-            "cargo wob test bad -- 'two words' '$(x)' 'it'\\''s'"
+            "tools/wob test bad -- 'two words' '$(x)' 'it'\\''s'"
         );
         let args = super::ProveArgs {
             names: vec!["fix".into()],
@@ -250,7 +259,7 @@ mod tests {
         };
         assert_eq!(
             super::rerun_prove("fix", &args),
-            "cargo wob prove fix --ntfs --before 'HEAD~2' --times 3 --vm win11-alt -- 10 'two words'"
+            "tools/wob prove fix --ntfs --before 'HEAD~2' --times 3 --vm win11-alt -- 10 'two words'"
         );
     }
 }

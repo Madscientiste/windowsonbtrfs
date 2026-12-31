@@ -6,7 +6,7 @@ use std::{
 };
 
 use super::{
-    Ui,
+    Ui, status,
     theme::{duration, sanitize},
 };
 use crate::event::{Event, Status};
@@ -141,10 +141,14 @@ impl Ui for Plain {
                 let lines: Vec<_> = report.lines().iter().map(|l| Self::clean(l)).collect();
                 Self::write_stdout(&format!("{}\n", lines.join("\n")));
             }
+            Event::Status(report) => {
+                Self::write_stdout(&format!("{}\n", status::render_plain(report).join("\n")))
+            }
             Event::Summary { ok, message } => Self::write_stdout(&format!(
                 "{}  {message}\n",
                 if *ok { "PASS" } else { "FAIL" }
             )),
+            Event::Hint { text } => Self::write_stdout(&format!("next: {text}\n")),
             Event::Error { message } => {
                 self.dump_pending();
                 eprintln!("error: {message}");

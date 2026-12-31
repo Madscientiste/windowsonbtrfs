@@ -19,9 +19,10 @@ tools/check/push.py --text FILE # the text of a pull request
 - **The code:** every file as it is in your last commit, with `check.sh`.
 - **An AI as an author:** in the name of the author, and in a line such as `Co-Authored-By`.
 - **Private text:** home folders, addresses of private networks, and the names of your user and your computer. It looks at
-  the lines, the file names and the programs of each commit, because a push keeps the older ones too. A value that the
-  project already has is fine.
-- **Plain ASCII:** in messages and new lines. A file that already had other characters may get more of them.
+  the lines, the file names and the programs of each commit, because a push keeps the older ones too. It also looks at the
+  name of the branch. A value that the project already has is fine, and so is a commit that `dev` already has.
+- **Plain ASCII:** in messages and new lines. A file that already had other characters may get more of them. The
+  screens of `wob` may draw lines and bars.
 - **The size:** over 700 changed lines, it prints a note. It is no failure, because
   [the rule has two exceptions](../../CONTRIBUTING.md#keep-it-small).
 

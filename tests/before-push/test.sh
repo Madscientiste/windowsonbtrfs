@@ -71,6 +71,7 @@ add home.md "see /home/""realname/notes"
 add net.md "at 10.20"".30.40"
 add windows.md "C:\\\\Users\\\\""realname"
 add mac.md "/Users/""realname"
+add disk.md "/mnt/old/home/""realname/x"
 add mail.md "to ada@""example.com"
 add user.md "ask realuser"
 add x.md x "fix: a thing
@@ -84,10 +85,11 @@ says '^net.md:1: an address of a private network'
 says '^user.md:1: your user name'
 says '^windows.md:1: a home folder'
 says '^mac.md:1: a home folder'
+says '^disk.md:1: a home folder'
 says '^mail.md:1: your e-mail address'
 says '^commit .*, line 3 of its message: line 3 of your list'
 says '^tool.exe: line 3 of your list'
-says '^FAIL: 9 problems'
+says '^FAIL: 10 problems'
 silent 'blue-?whale'
 silent 'realname'
 silent '10\.20'
@@ -127,6 +129,13 @@ again
 git switch -q -c next && printf 'MZ\0bluewhale' >bluewhale.exe && git add bluewhale.exe && add old.md bluewhale && git update-ref refs/remotes/origin/next HEAD && git switch -q dev
 add main.md main && git merge -q --no-edit next
 push 0 origin/next # its line and its program were public before
+again
+git switch -q -c lower && git update-ref refs/remotes/origin/lower HEAD && git switch -q dev
+add public.md bluewhale && git update-ref refs/remotes/origin/dev HEAD
+git switch -q -c upper lower && add upper.md upper && git merge -q --no-edit dev
+push 0 origin/lower # the line came from dev, and is public too
+says '^PASS: 2 commits'
+git switch -q dev && git update-ref refs/remotes/origin/dev "$start"
 
 echo "== an AI as an author, and other characters"
 again
@@ -146,6 +155,18 @@ GIT_AUTHOR_NAME="Jean-Claude" GIT_COMMITTER_EMAIL="jean.claude@example.org" add 
 
 Co-Authored-By: Marie-Claude <marie@example.org>"
 push 0
+
+echo "== the screens of wob may draw lines, and nothing else"
+again
+mkdir -p apps/wob/src/ui
+add apps/wob/src/ui/bar.rs '"\342\225\260\342\224\200" "\342\224\201"'
+push 0
+add apps/wob/src/ui/arrow.rs '"\342\206\222"'
+add bar.md '\342\224\200'
+push 1
+says '^apps/wob/src/ui/arrow.rs:1: a character outside plain ASCII'
+says '^bar.md:1: a character outside plain ASCII'
+says '^FAIL: 2 problems'
 
 echo "== bad code, and checks that can't run"
 add code.c bad
@@ -171,6 +192,11 @@ WOB_PRIVATE="$TMP/bad-words" push 2
 says 'not UTF-8'
 WOB_PRIVATE="$TMP/none" push 0
 says 'you have no list of private words'
+
+echo "== the name of the branch"
+git switch -q -c fix-blue-whale && push 1 && git switch -q dev
+says '^the name of the branch: line 3 of your list'
+silent 'blue-?whale'
 
 echo "== a large change is only a note"
 add big.md "$(seq 701)"
@@ -198,6 +224,8 @@ git switch -q -c secret && add secret.md bluewhale && git switch -q dev
 says '^secret.md:1: line 3 of your list'
 [ "$(wc -l <"$CHECKED")" = 2 ] || fail "it did not check the code of both branches"
 [ "$(wc -l <"$TMP/own-hook")" = 2 ] || fail "the person's own hook did not hear what is pushed"
+! git push -q origin dev:for-bluewhale >"$TMP/said" 2>&1 || fail "it pushed a branch with a private name"
+says '^the name of the branch: line 3 of your list'
 git push -q origin dev:good >"$TMP/said" 2>&1 || fail "it refused a good branch"
 git push -q origin --delete good >"$TMP/said" 2>&1 || fail "it refused to delete a branch"
 git tag v1

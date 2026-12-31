@@ -38,7 +38,7 @@ pub fn run(project: &Project, ui: &dyn Ui, args: &TestArgs) -> Result<bool> {
         list(ui, &all);
         return Ok(true);
     }
-    if args.jobs > 1 && args.layer.contains(&Layer::Speed) {
+    if args.jobs > Some(1) && args.layer.contains(&Layer::Speed) {
         bail!("a benchmark runs alone, so leave out --jobs");
     }
     let mut layers = args.layer.clone();
@@ -143,8 +143,11 @@ fn run_all(
     sharing.sort_by_key(|test| test.about.last.is_some());
     let mut groups: Vec<_> = alone.chunks(1).collect();
     groups.extend((!sharing.is_empty()).then_some(&sharing[..]));
-    let shown = if args.jobs > 1 {
-        side_by_side(project, ui, &groups, vm, args)?
+    // Each quick test works in a folder of its own, so they can't disturb each other.
+    let quick = tests.iter().all(|test| test.about.layer == Layer::Quick);
+    let jobs = args.jobs.unwrap_or(if quick { 3 } else { 1 });
+    let shown = if jobs > 1 {
+        side_by_side(project, ui, &groups, vm, args, jobs)?
     } else {
         let run = |group: &&[&Test]| run_group(project, ui, group, vm, args);
         groups.iter().map(run).collect::<Result<Vec<_>>>()?
@@ -170,7 +173,7 @@ fn choose<'a>(all: &'a [Test], args: &TestArgs) -> Result<Vec<&'a Test>> {
             tests.len()
         );
     }
-    if args.jobs > 1 && tests.iter().any(|test| test.about.layer == Layer::Speed) {
+    if args.jobs > Some(1) && tests.iter().any(|test| test.about.layer == Layer::Speed) {
         bail!("a benchmark runs alone, so leave out --jobs");
     }
     Ok(tests)
@@ -230,6 +233,7 @@ fn side_by_side(
     groups: &[&[&Test]],
     vm: &str,
     args: &TestArgs,
+    jobs: usize,
 ) -> Result<Vec<Vec<Shown>>> {
     let mut shown = vec![Vec::new(); groups.len()];
     let mut error = None;
@@ -243,7 +247,7 @@ fn side_by_side(
         Some((index, done))
     };
     let items = groups.iter().enumerate().collect();
-    lanes::each(args.jobs, items, work, |done| {
+    lanes::each(jobs, items, work, |done| {
         let Some((index, done)) = done else {
             return;
         };

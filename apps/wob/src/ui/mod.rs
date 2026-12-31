@@ -1,9 +1,12 @@
+mod advice;
 mod json;
 mod plain;
 mod prove;
 mod record;
 mod rich;
+mod status;
 pub mod theme;
+pub mod welcome;
 
 #[cfg(test)]
 mod tests;
