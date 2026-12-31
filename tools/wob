@@ -13,7 +13,7 @@ build_wob() {
     echo "Building wob, once for this version" >&2
     mkdir -p "$LAB/tools/wob"
     # Static, because the Linux in Docker is newer than some computers.
-    RUSTFLAGS='-C target-feature=+crt-static' "$ROOT/tools/cargo.sh" build --quiet --locked --package wob \
+    RUSTFLAGS='-C target-feature=+crt-static -C strip=symbols' "$ROOT/tools/cargo.sh" build --quiet --locked --package wob \
         --target x86_64-unknown-linux-gnu >&2
     cp "$LAB/cache/cargo/target/x86_64-unknown-linux-gnu/debug/wob" "$program.new"
     mv "$program.new" "$program"

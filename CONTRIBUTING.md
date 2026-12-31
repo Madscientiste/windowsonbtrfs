@@ -29,13 +29,14 @@ The [usage guide](docs/guide.md#install) shows how to install Windows on btrfs i
 1. Make a branch from `dev`. Keep it to one subject. `main` only holds [what is released](#releases).
 2. Write simple code. Follow [the rule for comments](#comments).
 3. Add a test that fails without your fix. The [test page](tests/README.md) shows how a test is made.
-4. Run the tests that need no virtual machine, then the ones for the part you changed. The
-   [test page](tests/README.md#the-layers) says which ones to run before a merge.
+4. `tools/wob` is the one command to build and test. It needs [Rust](https://rustup.rs) or Docker. Run the tests that
+   need no virtual machine, then the ones for the part you changed. The [test page](tests/README.md#the-layers) says
+   which ones to run before a merge.
 
    ```sh
-   cargo wob build bootloader      # once: two of the quick tests need it
-   cargo wob test --layer quick
-   cargo wob test NAME --mine      # on the driver and boot loader of your files
+   tools/wob build bootloader      # once: two of the quick tests need it
+   tools/wob test --layer quick
+   tools/wob test NAME --mine      # on the driver and boot loader of your files
    ```
 
    `--mine` builds both, and makes a virtual machine (VM) that has them. Without it, a test uses an older build.

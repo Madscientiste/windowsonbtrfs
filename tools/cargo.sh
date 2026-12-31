@@ -5,7 +5,7 @@ set -euo pipefail
 . "$(dirname "$0")/lab/env.sh"
 cd "$ROOT"
 ! command -v cargo >/dev/null || exec cargo "$@"
-command -v docker >/dev/null || die "this needs Rust (https://rustup.rs) or Docker (https://docs.docker.com/engine/install)"
+command -v docker >/dev/null || die "this needs Docker (https://docs.docker.com/get-docker/) or Rust (https://rustup.rs)"
 
 # The same Rust as the code checks have.
 rust="$(sed -n 's/^FROM \(rust:[^ ]*\) AS rust$/\1/p' tools/check/Dockerfile)"
