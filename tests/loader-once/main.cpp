@@ -144,7 +144,7 @@ int main() {
     expect("the hibernation file is used up", 3, [](auto&, auto&) { hibernated = "WAKE"; });
 
     check("without a key, it goes on, and the screen names the snapshot", once_announce(&menu[3]) &&
-          screen == "Starting the snapshot \"Today, 18:30\". For the menu, press a key.\n");
+                                                                              screen == "Starting the snapshot \"Today, 18:30\". For the menu, press a key.\n");
     key_pressed = true;
     check("with a key, the menu comes, and does not get that key", !once_announce(&menu[3]) && !key_pressed);
 
@@ -153,7 +153,7 @@ int main() {
     once_leave_mark();
     auto* m = (loader_mark*)variables[mark].data.data();
     check("Windows can read the version of the loader, until the next restart", variables[mark].attributes == 6 &&
-          variables[mark].data.size() == 64 && m->can == LOADER_CAN_START_ONCE && !strcmp(m->build, "1234567 2026-12-31"));
+                                                                                    variables[mark].data.size() == 64 && m->can == LOADER_CAN_START_ONCE && !strcmp(m->build, "1234567 2026-12-31"));
 
     puts(failures ? "FAIL" : "PASS");
     return failures != 0;

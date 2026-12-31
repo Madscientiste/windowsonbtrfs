@@ -98,6 +98,7 @@ files = [
 "system/bootloader/src/start/funcoverride.cpp" = ["backup-start", "secure-boot"]
 "system/bootloader/src/start/hw.cpp" = ["backup-start", "secure-boot"]
 "system/bootloader/src/start/peload.cpp" = ["backup-start", "boot-log", "secure-boot"]
+"system/bootloader/src/start/once.cpp" = ["boot", "boot-log-disk", "loader-once", "snapshot"]
 "system/bootloader/src/start/sleepnote.cpp" = ["changed-while-asleep", "hibernate", "snapshot-asleep"]
 "system/driver/ntfs-checks.py" = ["boot", "features", "ntfs-checks", "ntfs-scan", "store-install"]
 "system/driver/ntfs-checks.toml" = ["boot", "features", "ntfs-checks", "ntfs-scan", "store-install"]
