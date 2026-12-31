@@ -356,12 +356,13 @@ A run before a release still gives each test its own Windows.
   must find both disks sound.
 - **`same-name`:** four programs create the same file at once. Exactly one may
   succeed each time.
-- **`list-while-deleting/test.sh VM`:** a normal user lists a folder in four threads for a minute. Other threads make, rename and
+- **`list-while-deleting`:** lists a folder in four threads for a minute. Other threads make, rename and
   delete junctions, symbolic links, folders and pipes in it. All of them must keep going. Each list must have the 100
   junctions that stay, with the right kind of link, and `btrfs check` must find no error.
-- **`move-to-subvolume/test.sh VM`:** moves a folder with 21 files, a stream and hard links into another btrfs subvolume, and
-  back. Windows restarts between the steps, so the driver must open each file itself. The files must keep their content,
-  and `btrfs check` must find no error.
+- **`move-to-subvolume`:** moves a folder with 21 files, a stream and a hard link into another btrfs subvolume, and
+  back. Windows restarts between the steps, so the driver must open each file itself. A file with one more name outside
+  what moves must stay where it is, alone or in a folder. A write and a delete through that other name must then reach
+  only this file. The same moves run during transactions, and nothing may freeze. `btrfs check` must find no error.
 - **`same-hash-names/test.sh VM`:** btrfs keeps the names of a folder that share a hash in one item of the disk index,
   and an item has a fixed limit. The test makes such names until no more fit: new files, folders, subvolumes and
   snapshots, renames, moves, hard links, deletes, a cancelled transaction, and streams. Each name too many must get an

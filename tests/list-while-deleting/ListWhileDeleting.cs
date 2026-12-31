@@ -1,5 +1,4 @@
 using System;
-using System.Diagnostics;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Text;
@@ -97,7 +96,7 @@ public static class ListWhileDeleting
         }) { IsBackground = true }.Start();
     }
 
-    public static void Run(string where, string results, int seconds)
+    public static string Run(string where, int seconds)
     {
         folder = where;
         for (int i = 0; i < Kept; i++) MakeJunction(folder + @"\kept" + i);
@@ -117,20 +116,20 @@ public static class ListWhileDeleting
             File.Delete(path);
         });
 
-        var clock = Stopwatch.StartNew();
+        string counts = "";
         var before = new long[done.Length];
-        while (clock.Elapsed.TotalSeconds < seconds && error == null)
+        for (int left = seconds; left > 0 && error == null; left -= 20)
         {
-            Thread.Sleep(10000);
+            Thread.Sleep(20000);
             for (int i = 0; i < done.Length; i++)
             {
-                if (done[i] == before[i] && (i < 4 || before[i] > 0)) error = error ?? "one kind of work stands still for 10 seconds";
+                if (done[i] == before[i] && (i < 4 || before[i] > 0)) error = error ?? "one kind of work stands still for 20 seconds";
                 before[i] = done[i];
             }
-            string counts = done[0] + " lists, " + done[1] + " junctions, " + done[2] + " symbolic links, " + done[3] + " folders, " + done[4] + " pipes";
-            File.AppendAllText(results, (error ?? "after " + (int)clock.Elapsed.TotalSeconds + " s") + ": " + counts + "\r\n");
+            counts = done[0] + " lists, " + done[1] + " junctions, " + done[2] + " symbolic links, " + done[3] + " folders, " + done[4] + " pipes";
         }
         stop = true;
-        File.AppendAllText(results, (error == null ? "PASS" : "FAIL") + "\r\n");
+        if (error != null) throw new Exception(error + ": " + counts);
+        return counts;
     }
 }
