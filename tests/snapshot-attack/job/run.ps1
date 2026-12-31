@@ -1,5 +1,6 @@
 param([string]$Out)
-. "$PSScriptRoot\tool.ps1"
+$job = $PSScriptRoot
+. "$job\tool.ps1"
 # Starts a step of bob.ps1 as bob. Await waits for its end.
 function Bob($step, $at) {
     # The password of an account that only lives in this VM.
