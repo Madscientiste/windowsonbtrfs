@@ -1366,20 +1366,29 @@ EFI_STATUS enable_paging(EFI_HANDLE image_handle, EFI_BOOT_SERVICES* bs, LIST_EN
         return Status;
     }
 
-    Status = bs->GetMemoryMap(&size, mapdesc, &key, &descsize, &version);
-    if (EFI_ERROR(Status)) {
-        print_error("GetMemoryMap", Status);
-        return Status;
-    }
-
 #ifdef DEBUG
     print_string("Calling ExitBootServices" ELLIPSIS "\n");
 #endif
 
+    // The firmware refuses the key when it changed its memory map after we asked for it, so ask again. After the first
+    // refusal, it only has to answer these two calls.
+    const UINTN room = size;
+    for (int tries = 1; tries <= 10; tries++) {
+        size = room;
+        Status = bs->GetMemoryMap(&size, mapdesc, &key, &descsize, &version);
+        if (EFI_ERROR(Status)) {
+            print_error("GetMemoryMap", Status);
+            return Status;
+        }
+
 #ifdef TEST_EXIT
-    key++; // the firmware refuses this one
+        if (tries <= TEST_EXIT)
+            key++; // the firmware refuses this one
 #endif
-    Status = bs->ExitBootServices(image_handle, key);
+        Status = bs->ExitBootServices(image_handle, key);
+        if (Status != EFI_INVALID_PARAMETER)
+            break;
+    }
     if (EFI_ERROR(Status)) {
         print_error("ExitBootServices", Status);
         return Status;

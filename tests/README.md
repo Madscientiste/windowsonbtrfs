@@ -241,8 +241,8 @@ A run before a release still gives each test its own Windows.
 - **`boot-log/test.sh VM`:** starts Windows with Microsoft's loader, also from the older loader in the menu with Secure
   Boot on. Then my loader starts it itself, with Secure Boot off. A build with
   `DEFINE=TEST_FREEZE=20` then hangs while it links file 20. Its menu must start my normal loader as the older one, and
-  Windows must come. In a build with `DEFINE=TEST_EXIT`, the firmware refuses to end. The log must have the right last
-  step for each start. About 6 minutes.
+  Windows must come. With `DEFINE=TEST_EXIT=3`, the firmware refuses three times to end, and Windows must still come.
+  With 99, it always refuses. The log must have the right last step for each start. About 7 minutes.
 - **`boot-log-disk/test.sh VM [PART]`:** starts the loader of this VM in a small VM without Windows, about 25 times. The
   log must keep its size. When it is missing, read-only or of another size, the start must go on, and no byte of the
   disk may change. The power is cut after each write, and `fsck.fat` must find no damage. After a failed start, the menu must say so and offer the older loader. With Secure
