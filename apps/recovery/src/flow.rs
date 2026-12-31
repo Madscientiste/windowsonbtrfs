@@ -130,11 +130,17 @@ pub fn keep(reporter: &Reporter) -> Result<()> {
 
 pub fn daily(reporter: &Reporter) -> Result<()> {
     let _turn = wait_for_turn(60 * A_MINUTE)?;
-    Place::find()?.open_folder(true)?;
     let disk = Disk::read()?;
     let now = windows::now();
     let mut keep = task::settings()?.keep as usize;
-    match rules::daily(&disk.snapshots, now, windows::space()?.0) {
+    let free = windows::space()?.0;
+    match rules::daily(&disk.snapshots, disk.runs_normal, now, free) {
+        Daily::NotNormal => {
+            reporter.say(&Event::Skipped {
+                reason: "a snapshot runs now, and is not kept",
+            });
+            return Ok(());
+        }
         Daily::DiskFull => {
             reporter.say(&Event::Skipped {
                 reason: "C: has less than 10 GB free",
@@ -149,6 +155,8 @@ pub fn daily(reporter: &Reporter) -> Result<()> {
             take_named(now.to_string(), true, reporter)?;
         }
     }
+    // It also repairs who can change this folder.
+    Place::find()?.open_folder(true)?;
     let disk = Disk::read()?;
     let mut failed = vec![];
     for old in rules::too_old(&disk.snapshots, keep) {

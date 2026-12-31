@@ -14,6 +14,7 @@ use windows_sys::Win32::{
         FILE_TRAVERSE, GetDiskFreeSpaceExW,
     },
     System::{
+        LibraryLoader::{LOAD_LIBRARY_SEARCH_SYSTEM32, SetDefaultDllDirectories},
         Registry::{
             HKEY_LOCAL_MACHINE, KEY_ALL_ACCESS, REG_OPTION_NON_VOLATILE, REG_OPTION_VOLATILE,
             RRF_RT_REG_SZ, RegCloseKey, RegCreateKeyExW, RegGetValueW,
@@ -38,6 +39,10 @@ pub const SETTINGS: &str = r"SOFTWARE\WindowsOnBtrfs";
 
 /// This key is gone after a restart. Until then, the loader's note no longer says what starts by default.
 pub const KEPT: &str = r"SOFTWARE\WindowsOnBtrfs\KeptSinceStart";
+
+pub fn libraries_from_system32() -> bool {
+    unsafe { SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_SYSTEM32) != 0 }
+}
 
 pub fn now() -> Stamp {
     let mut t = unsafe { std::mem::zeroed() };
