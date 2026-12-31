@@ -11,7 +11,7 @@ mkdir "$TMP/job" "$TMP/bin"
 cat >"$TMP/start.ps1" <<'PS'
 $port = New-Module -AsCustomObject { function Open {} function Close {} function Write($text) { [Console]::Out.Write($text) } }
 function New-Object { if ("$args" -like '*SerialPort*') { $port } else { Microsoft.PowerShell.Utility\New-Object @args } }
-New-Item -ItemType Directory /tmp/lab/before | Out-Null
+New-Item -ItemType Directory /tmp/lab/before, /tmp/lab/before/old | Out-Null
 & /tmp/t/job/run-tests.ps1 /tmp/t
 PS
 for file in "$ROOT"/tools/lab/guest/*.ps1; do sed 's|C:\\lab\\|/tmp/lab/|g; s|C:\\lab|/tmp/lab|g' "$file" >"$TMP/job/${file##*/}"; done
@@ -33,12 +33,16 @@ try dies <<<'function Change { Pass "one"; exit 0 }'
 try indented <<<'function Change { Pass "one" }
     function  Check { Fail "two" }'
 
+try wrong <<<'function Change { One } function One { Pass "one" } function Chek { Fail "two" }'
+try global <<<'function Change { Pass "one" } function global:Check { Fail "two" }'
+try word <<<'function Change { Pass "one"; "PASSWORD wrong" }'
+try gone <<<'function Change { Pass "one"; Remove-Item /tmp/lab/before/old }'
 try leaves <<<'function Change { Pass "one"; New-Item /tmp/lab/left | Out-Null }'
 
 image="wob-check:$(sha256sum "$ROOT/tools/check/Dockerfile" | cut -c 1-12)"
 docker image inspect "$image" >/dev/null 2>&1 || docker build -q -t "$image" - <"$ROOT/tools/check/Dockerfile" >/dev/null
-docker run --rm --network none --user "$(id -u):$(id -g)" -e HOME=/tmp -v "$TMP:/tmp/t" "$image" \
-    sh -c 'ln -s "$(command -v pwsh)" /tmp/t/bin/powershell.exe; PATH=/tmp/t/bin:$PATH exec pwsh -NoProfile -File /tmp/t/start.ps1' \
+in_docker() { docker run --rm --network none --user "$(id -u):$(id -g)" -e HOME=/tmp -v "$TMP:/tmp/t" "$image" "$@"; }
+in_docker sh -c 'ln -s "$(command -v pwsh)" /tmp/t/bin/powershell.exe; PATH=/tmp/t/bin:$PATH exec pwsh -NoProfile -File /tmp/t/start.ps1' \
     >"$TMP/said" 2>&1 || die "FAIL: the tests did not run: $(cat "$TMP/said")"
 
 failed=0
@@ -60,6 +64,16 @@ says throws "START Change" "FAIL Change stopped: two" "END Change 0 1" "START Ch
     "START Clean" "NOTE it cleaned" "END Clean 0 0" "DONE 0"
 says dies "START Change" "PASS one" "DONE 0"
 says indented "START Change" "PASS one" "END Change 1 0" "START Check" "FAIL two" "END Check 0 1" "DONE 0"
+says wrong "FAIL nobody calls the function Chek" "START Change" "PASS one" "END Change 1 0" "DONE 0"
+says global "FAIL nobody calls the function global:Check" "START Change" "PASS one" "END Change 1 0" "DONE 0"
+says word "START Change" "PASS one" "NOTE PASSWORD wrong" "END Change 1 0" "DONE 0"
+says gone "START Change" "PASS one" "END Change 1 0" "FAIL left behind: file /tmp/lab/before/old is gone" "DONE 1"
 says leaves "START Change" "PASS one" "END Change 1 0" "FAIL left behind: file /tmp/lab/left is new" "DONE 1"
+# Nothing at all in the list means that Windows could not be read.
+if ! empty="$(in_docker pwsh -NoProfile -Command '. /tmp/t/job/state.ps1; Get-State none' 2>&1)" &&
+    [[ "$empty" == *"the state of Windows is empty"* ]]; then echo "PASS empty"; else
+    echo "FAIL empty said: $empty"
+    failed=1
+fi
 [ "$failed" = 0 ] || die "FAIL: a test told something else"
 echo "PASS: ${#names[@]} small tests"

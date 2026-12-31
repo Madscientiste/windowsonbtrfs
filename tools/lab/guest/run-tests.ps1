@@ -32,6 +32,11 @@ foreach ($test in $plan) {
     $name = $test[0]
     $code = [Management.Automation.Language.Parser]::ParseInput((Get-Content -Raw "$job\$name\test.ps1"), [ref]$null, [ref]$null)
     $functions = $code.FindAll({ $args[0] -is [Management.Automation.Language.FunctionDefinitionAst] }, $true).Name
+    # A wrong name, such as "Chek", must not leave a check out in silence.
+    $called = $code.FindAll({ $args[0] -is [Management.Automation.Language.CommandAst] }, $true) | ForEach-Object { $_.GetCommandName() }
+    foreach ($function in $functions | Where-Object { 'Change', 'Check', 'Clean' -notcontains $_ -and $called -notcontains $_ }) {
+        Say $name "FAIL nobody calls the function $function"
+    }
     foreach ($part in 'Change', 'Check', 'Clean') {
         if ($functions -contains $part) { Start-Part $name $part $test[1] }
     }

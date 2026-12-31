@@ -70,10 +70,13 @@ A test that starts Windows more than once, or that checks the disk from Linux, k
 
 ```sh
 cargo wob test same-name new-nodes link-list --together
+cargo wob prove same-name new-nodes --together
 ```
 
 Only a test in one file can do this. Windows starts once and runs them one after the other, in your order. A test with
-`last = "why"` in its `test.toml` goes after the others. The disk is checked once, at the end. The right test gets the blame:
+`last = "why"` in its `test.toml` goes after the others. The disk is checked once, at the end.
+
+The right test gets the blame:
 
 - **A test that failed** runs again alone. When it passes there, it still counts as a failure.
 - **A test that did not run,** because Windows stopped before it, runs alone too. That is its first try.
@@ -82,6 +85,8 @@ Only a test in one file can do this. Windows starts once and runs them one after
 **Something left behind is a failure.** Before and after each test, `wob` lists the user's files, programs, apps,
 services, tasks, users and the driver's settings. The test's own folder stays until the end. A file that is gone can't
 be checked, and the disk check comes after the last test.
+
+With `prove`, a test that only fails beside others is "unclear", and never a proof.
 
 A run before a release still gives each test its own Windows.
 

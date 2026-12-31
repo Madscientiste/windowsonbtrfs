@@ -103,6 +103,9 @@ pub struct ProveArgs {
     /// How many VMs may run at once. It always waits when the whole computer runs 4
     #[arg(long, default_value_t = LIMIT)]
     pub jobs: usize,
+    /// Run the tests that can share a Windows in one for each driver
+    #[arg(long, conflicts_with = "extra")]
+    pub together: bool,
     /// VM on btrfs that gets both drivers
     #[arg(long, default_value = DEFAULT_VM)]
     pub vm: String,
@@ -232,6 +235,7 @@ mod tests {
             before: Some("HEAD~2".into()),
             times: 3,
             jobs: 4,
+            together: false,
             vm: "win11-alt".into(),
             extra: vec!["10".into(), "two words".into()],
         };
