@@ -33,7 +33,8 @@ struct computer {
     uint32_t acpi_type = EfiACPIReclaimMemory, acpi_length = 52, revision = 0x1000a;
     uint64_t first = 0;   // the entry before the right one
     int at_end = 0;       // this many bytes of the right table are left before a forbidden page
-    bool list_lost = false, named = true;
+    bool list_lost = false, named = true, no_acpi = false, right_first = false;
+    bool roomy = false; // the list has 68 KB of memory
     std::u16string vendor = u"EDK II";
 };
 
@@ -69,7 +70,11 @@ static bool hands_over(const computer& c) {
     memset(acpi, 0, 4096);
     std::vector<uint8_t> xsdt(52);
     uint64_t parts[] = { c.first, (uint64_t)fadt };
-    RSDP_DESCRIPTOR rsdp = { .revision = c.acpi, .xsdt_physical_address = c.list_lost ? (uint64_t)low + 4096 : (uint64_t)acpi };
+    if (c.right_first)
+        std::swap(parts[0], parts[1]);
+    alignas(4096) static uint8_t large[0x11000];
+    auto list = c.roomy ? large : acpi;
+    RSDP_DESCRIPTOR rsdp = { .revision = c.acpi, .xsdt_physical_address = c.list_lost ? (uint64_t)low + 4096 : (uint64_t)list };
     memcpy(xsdt.data(), "XSDT", 4);
     memcpy(&xsdt[4], &c.acpi_length, 4);
     memcpy(&xsdt[36], parts, 16);
@@ -78,11 +83,11 @@ static bool hands_over(const computer& c) {
         xsdt[c.acpi_broken] ^= 1;
     if (c.summed)
         fix(xsdt, 9, 52);
-    memcpy(acpi, xsdt.data(), 52);
+    memcpy(list, xsdt.data(), 52);
     memcpy(fadt, "FACP\0\0\0\0\0\0TESTER........\x30\x12\0\0", c.at_end ? c.at_end : 28);
 
     EFI_CONFIGURATION_TABLE tables[3] = { { ACPI_20_TABLE_GUID, &rsdp } };
-    EFI_SYSTEM_TABLE st = { .FirmwareVendor = c.named ? (CHAR16*)c.vendor.c_str() : nullptr, .FirmwareRevision = c.revision, .NumberOfTableEntries = 1 };
+    EFI_SYSTEM_TABLE st = { .FirmwareVendor = c.named ? (CHAR16*)c.vendor.c_str() : nullptr, .FirmwareRevision = c.revision, .NumberOfTableEntries = !c.no_acpi };
     if (c.older)
         tables[st.NumberOfTableEntries++] = { SMBIOS_TABLE_GUID, two.data() };
     if (c.newer)
@@ -96,6 +101,7 @@ static bool hands_over(const computer& c) {
     } map[] = { { { EfiConventionalMemory, 0, start - 4096, 0, 1 + c.before, 0 }, ~0ull },
                 { { c.type, 0, start, 0, 1, c.attribute }, ~0ull },
                 { { c.acpi_type, 0, (uint64_t)acpi, 0, 1, 0 }, ~0ull },
+                { { EfiReservedMemoryType, 0, (uint64_t)large, 0, 17, 0 }, ~0ull },
                 { { EfiReservedMemoryType, 0, 0, 0, 1, 0 }, ~0ull } };
     static_assert(sizeof(map[0]) == 48);
     efi_memory_map = &map[0].it;
@@ -134,6 +140,10 @@ int main() {
     for (uint64_t first : std::vector<uint64_t>{ 0, 1, place + 4096, 0x7fffffff0000, 0xdead000000000000, ~0ull, ~0ull - 27 })
         all = all && maker({ .first = first }) == u"TESTER - 1230";
     expect(all, "an entry that is empty or points nowhere is skipped");
+    expect(maker({ .right_first = true }) == u"TESTER - 1230", "the first entry counts too");
+    expect(maker({ .no_acpi = true }).empty(), "a firmware without ACPI tables gives no name");
+    expect(maker({ .acpi_length = 0x10000, .roomy = true }) == u"TESTER - 1230" && maker({ .acpi_length = 0x10001, .roomy = true }).empty(),
+           "a list over 64 KB is refused");
     all = maker({ .list_lost = true }).empty() && maker({ .at_end = 27 }).empty() && maker({ .at_end = 4 }).empty();
     for (uint32_t length : { 0u, 4u, 35u, 36u, 44u, 51u, 4097u, 0x10000034u, ~0u })
         all = all && maker({ .acpi_length = length }).empty();
@@ -189,6 +199,17 @@ int main() {
     expect(hands_over({ .table = std::string("\0\x05\0\0\x01\x01No\0\0", 10) }) && told().empty(), "a BIOS part too short for a version has none");
     auto text = std::string("\0\x06\0\0\0\x01", 6) + std::string(129, 'x') + std::string("\0\0", 2);
     expect(hands_over({ .table = text }) && told().empty(), "a version text that is too long stays out");
+
+    // A system part (type 1) of SIZE bytes, with an ID made of ONE byte.
+    auto system = [](size_t size, char one) { return std::string("\x01") + (char)size + std::string(6, 0) + std::string(size - 8, one) + std::string("\0", 2); };
+    auto board = system(27, 'c');
+    board[0] = 4;
+    auto id = [](const std::string& table) { return hands_over({ .table = table }) ? std::string((char*)&block.HardwareConfigurationId, 16) : "no table"; };
+    std::string none(16, 0);
+    expect(id(board + system(24, 'a') + system(27, 'b') + good_table) == std::string(16, 'a') && id(system(23, 'a') + system(27, 'b')) == std::string(16, 'b'),
+           "Windows gets the computer's own ID, from the first part that has one");
+    expect(id(good_table) == none && id(system(27, 0)) == none && id(system(27, '\xff')) == none, "a firmware without an ID gives none");
+    expect(refuses({ .table = system(27, 'a') + "x" }) && !memcmp(&block.HardwareConfigurationId, none.data(), 16), "a damaged table gives no ID");
 
     all = refuses({ .before = 1 });
     for (uint32_t type : { EfiReservedMemoryType, EfiACPIReclaimMemory, EfiACPIMemoryNVS, EfiBootServicesData, EfiConventionalMemory })
