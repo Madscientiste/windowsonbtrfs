@@ -1,0 +1,24 @@
+[package]
+name = "wob-snapshot"
+version = "0.1.0"
+edition = "2024"
+description = "Takes and manages the snapshots of a Windows on btrfs, from the running Windows"
+license = "LGPL-3.0-or-later"
+publish = false
+
+[dependencies]
+anyhow = "1"
+clap = { version = "4.6", features = ["derive"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[target.'cfg(windows)'.dependencies]
+wob-disk = { path = "../../crates/disk" }
+windows-sys = { version = "0.61", features = [
+    "Win32_Foundation",
+    "Win32_Security",
+    "Win32_Storage_FileSystem",
+    "Win32_System_Registry",
+    "Win32_System_SystemInformation",
+    "Win32_System_WindowsProgramming",
+] }

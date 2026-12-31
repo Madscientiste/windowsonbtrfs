@@ -1,0 +1,78 @@
+//! Takes and keeps the snapshots of C:, in the running Windows.
+
+// The rules are tested on Linux too, where nothing calls them.
+#![cfg_attr(not(windows), allow(dead_code))]
+
+mod event;
+#[cfg(windows)]
+mod flow;
+mod rules;
+#[cfg(windows)]
+mod windows;
+
+use std::process::ExitCode;
+
+use clap::{Parser, Subcommand};
+
+use event::{Event, Reporter};
+
+#[derive(Parser)]
+#[command(about = "Take and manage snapshots of C:. Run it as administrator")]
+#[command(args_conflicts_with_subcommands = true, arg_required_else_help = false)]
+struct Cli {
+    #[command(subcommand)]
+    command: Option<Command>,
+    /// Take a snapshot with this label, as "take" does
+    label: Option<String>,
+    /// Take one with this whole name, for tests
+    #[arg(
+        short = 'n',
+        value_name = "NAME",
+        hide = true,
+        conflicts_with = "label"
+    )]
+    name: Option<String>,
+    /// The old way to write "keep"
+    #[arg(long, hide = true)]
+    keep: bool,
+    /// Print one JSON object per line
+    #[arg(long, global = true)]
+    json: bool,
+}
+
+#[derive(Subcommand)]
+enum Command {
+    /// Take a snapshot
+    Take { label: Option<String> },
+    /// Make the Windows that runs now the one that starts by default
+    Keep,
+}
+
+fn main() -> ExitCode {
+    let cli = Cli::parse();
+    let reporter = Reporter { json: cli.json };
+    match run(cli, &reporter) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => {
+            reporter.say(&Event::Error {
+                message: format!("{error:#}"),
+            });
+            ExitCode::FAILURE
+        }
+    }
+}
+
+#[cfg(windows)]
+fn run(cli: Cli, reporter: &Reporter) -> anyhow::Result<()> {
+    match cli.command {
+        None if cli.keep => flow::keep(reporter),
+        None => flow::take(cli.label, cli.name, reporter),
+        Some(Command::Take { label }) => flow::take(label, None, reporter),
+        Some(Command::Keep) => flow::keep(reporter),
+    }
+}
+
+#[cfg(not(windows))]
+fn run(_: Cli, _: &Reporter) -> anyhow::Result<()> {
+    anyhow::bail!("this program only works in Windows")
+}
