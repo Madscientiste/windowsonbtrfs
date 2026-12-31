@@ -29,7 +29,7 @@ WORDS = Path(os.environ.get("WOB_PRIVATE") or Path.home() / ".config/wob/private
 AI = r"(?<![\w.-])(?<!jean )claude|anthropic|codex|openai|chatgpt|gpt-\d|gemini|copilot|cursor(agent)?\b"
 AI_AUTHOR = re.compile(rf"^\s*co-authored-by:.*({AI})|generated (with|by) .{{0,3}}({AI})", re.I)
 # A home folder, and addresses that only work inside somebody's own network.
-HOME = r"(?:(?<![\w.-])/(?:home|Users)/|\b[A-Za-z]:\\+Users\\+)(?!(?:Public|Default|Shared)\b)[\w-]+(?:\.[\w-]+)*"
+HOME = r"(?:/home/|(?<![\w.-])/Users/|\b[A-Za-z]:\\+Users\\+)(?!(?:Public|Default|Shared)\b)[\w-]+(?:\.[\w-]+)*"
 ADDRESS = r"(?<![\w.])(?:10\.\d{1,3}|192\.168|172\.(?:1[6-9]|2\d|3[01])|100\.(?:6[4-9]|[7-9]\d|1[01]\d|12[0-7]))(?:\.\d{1,3}){2}(?!\.?\w)"
 # Code from other projects stays as it is.
 COPIED = re.compile(r"system/[^/]+/libs/")
@@ -136,8 +136,14 @@ def is_ascii(base, file):
     return old.returncode != 0 or old.stdout.isascii()
 
 
+def new_commits(base, head):
+    """Without those of dev: they are public, and a branch on top of another one can have newer ones than its base."""
+    dev = ["^origin/dev"] if ask("rev-parse", "--verify", "--quiet", "origin/dev").returncode == 0 else []
+    return lines_of("rev-list", "--reverse", f"{base}..{head}", *dev)
+
+
 def check_texts(base, head, private):
-    commits = lines_of("rev-list", "--reverse", f"{base}..{head}")
+    commits = new_commits(base, head)
     ascii_before = {}
     for commit in commits:
         short = commit[:7]
@@ -194,7 +200,7 @@ def base_of(branch):
     return f"origin/{name or 'dev'}"
 
 
-def check_push(head, base):
+def check_push(head, base, branch):
     if ask("rev-parse", "--verify", "--quiet", f"{base}^{{commit}}").returncode:
         raise CannotCheck(f"there is no branch {base}. Get it with: git fetch origin")
     private = Private(base)
@@ -202,7 +208,8 @@ def check_push(head, base):
         code = pool.submit(check_code, head)
         texts = pool.submit(lambda: list(dict.fromkeys(check_texts(base, head, private))))
         try:
-            problems = texts.result() + code.result()
+            name = [f"the name of the branch: {what}" for what in in_line(branch, private)]
+            problems = name + texts.result() + code.result()
         except CannotCheck as error:
             raise CannotCheck(private.hide(str(error))) from None
     numbers = [line.split("\t")[:2] for line in lines_of("diff", "--numstat", f"{base}...{head}")]
@@ -210,7 +217,7 @@ def check_push(head, base):
     if size > MOST_LINES:
         print(f"note: {size} changed lines against {base}, over {MOST_LINES}. Only a useful refactor or many renames may be larger.")
         print("      A branch on top of another one: name that one, as in tools/check/push.py origin/BRANCH")
-    tell(problems, private, f"{len(lines_of('rev-list', f'{base}..{head}'))} commits, {size} changed lines against {base}")
+    tell(problems, private, f"{len(new_commits(base, head))} commits, {size} changed lines against {base}")
     return bool(problems)
 
 
@@ -245,7 +252,8 @@ def pushed():
         if there.startswith("refs/tags/") and commit.strip("0"):
             print("note: this pushes a tag too, and nothing checks it. Only a release makes one.")
         if there.startswith("refs/heads/") and commit.strip("0"):
-            yield commit, base_of(there.removeprefix("refs/heads/"))
+            branch = there.removeprefix("refs/heads/")
+            yield commit, base_of(branch), branch
 
 
 def main():
@@ -261,8 +269,9 @@ def main():
         if args.text:
             return check_files(args.text)
         if args.hook:
-            return max([check_push(commit, base) for commit, base in pushed()], default=False)
-        return check_push(git("rev-parse", "HEAD").decode().strip(), args.base or base_of(""))
+            return max([check_push(*branch) for branch in pushed()], default=False)
+        branch = git("branch", "--show-current").decode().strip()
+        return check_push(git("rev-parse", "HEAD").decode().strip(), args.base or base_of(""), branch)
     except CannotCheck as error:
         print(f"error: {error}\nFAIL: a check could not run, so nobody knows if this is fine.")
         return 2
