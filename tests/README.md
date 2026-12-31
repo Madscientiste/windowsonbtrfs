@@ -1,6 +1,6 @@
 # Tests
 
-Each folder is one test. `cargo wob test` lists them, and `cargo wob test NAME` runs one. A test works on
+Each folder is one test. `tools/wob test` lists them, and `tools/wob test NAME` runs one. A test works on
 a throwaway copy of a VM, so nothing it breaks stays broken.
 
 A test has three parts:
@@ -17,14 +17,14 @@ passes one day, the test fails too, so the list stays true.
 For a quick try, no test is needed. This runs one line in a throwaway Windows and prints the answer:
 
 ```sh
-cargo wob try -c 'Get-Volume -DriveLetter C'
+tools/wob try -c 'Get-Volume -DriveLetter C'
 ```
 
 Ideas for faster and smaller tests are on [their own page](planned-tools.md).
 
 ## The layers
 
-`cargo wob test --layer NAME` runs all the tests of a layer, one after the other. With `--jobs 3`,
+`tools/wob test --layer NAME` runs all the tests of a layer, one after the other. With `--jobs 3`,
 up to 3 run side by side.
 
 `--changed` runs only the tests that your changes can break. When a new test or a new source file arrives, give it a line
@@ -38,8 +38,8 @@ next layer doesn't start, unless you add `--keep-going`.
 | Layer | What it needs | When to run it |
 | --- | --- | --- |
 | `quick` | No VM, a few seconds | on every change |
-| `features` | A throwaway VM per test | when the driver or the boot loader changes |
-| `damage` | A throwaway VM per test | before a merge |
+| `features` | A throwaway VM per test | when the driver or the boot loader changes, up to [the limit](#how-much-testing-is-enough) |
+| `damage` | A throwaway VM per test | before a merge, up to [the limit](#how-much-testing-is-enough) |
 | `story` | A throwaway VM per test, for longer | before a release |
 | `speed` | The whole computer | when you work on speed |
 
@@ -47,6 +47,41 @@ Two computers never give the same speed, so a benchmark always compares NTFS and
 
 **Disk space:** when a test ends, `wob` removes its virtual disks and keeps the logs in `.lab/runs`. Start it
 with `KEEP=1` to look at the disks. A test makes small disks on top of a base VM, never full copies.
+
+## How much testing is enough
+
+Every change belongs to one of three zones. The zone is the worst thing that a mistake there can do. A change that
+touches two zones takes the stricter one. When the list and the worst mistake disagree, the worst mistake decides.
+
+| Zone | What is in it | Tests before a merge, at most | Reviews, at most |
+| --- | --- | --- | --- |
+| **Red:** you lose files, or Windows doesn't start | driver, boot loader, installer, updates, resizing `C:`, deleting or restoring snapshots | one hour of VM time | 2 |
+| **Orange:** a button or a tool fails | the rest of WoB Manager, the tools of the lab | 15 minutes of VM time, only when it needs Windows | 1 |
+| **Green:** something looks wrong | the screens of `wob`, docs, texts | the `quick` tests, no VM | 1 short one |
+
+**What to run for red:** the `quick` tests, the test of your fix, and the tests of the part you changed. A change
+that writes to the disk also gets one power cut test.
+
+**How often:**
+
+- **A test runs once,** on the finished code. The test of a fix also runs once without the fix.
+- **A test that waits for a rare moment,** such as two programs at once, runs at most 20 times. Repeats inside one run
+  don't count.
+- **Power cuts:** at most 200, at the moments when the disk changes.
+- **A random test** runs for at most 10 minutes.
+
+**When you reach the limit:**
+
+- **All passed:** the change is safe enough. Nobody asks for one more test.
+- **A test failed:** fix it, then run that test and the tests of the changed part again. These runs don't count in
+  the limit. After three rounds, stop and say what you know.
+- **A review asked for a fix:** only the tests of what it changed run again. The pull request names the commit of each
+  result.
+- **A small problem is left:** it becomes an issue, and doesn't stop the merge.
+- **Files can be lost, or Windows can't start:** this always stops the merge.
+
+**Before a release,** all the tests run once, on the last commit. After a fix, only the ones that failed run again.
+So a bug can reach `dev`, but the full run comes before anybody installs it.
 
 ## One file for a test
 
@@ -74,8 +109,8 @@ A test that starts Windows more than once, or that checks the disk from Linux, k
 ## Several tests in one Windows
 
 ```sh
-cargo wob test same-name new-nodes link-list --together
-cargo wob prove same-name new-nodes --together
+tools/wob test same-name new-nodes link-list --together
+tools/wob prove same-name new-nodes --together
 ```
 
 Only a test in one file can do this. Windows starts once and runs them one after the other, in your order. A test with

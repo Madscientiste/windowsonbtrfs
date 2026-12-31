@@ -14,9 +14,12 @@ use std::{
 };
 
 use anyhow::{Result, bail};
-use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, System, UpdateKind};
 
 use crate::{disk, event::Event, project::Project, stop, ui::Ui};
+use view::{scan_lab_vms, vm_system};
+
+mod view;
+pub use view::{Slot, inspect};
 
 /// More VMs at once make tests fail for no real reason.
 pub const LIMIT: usize = 4;
@@ -114,8 +117,7 @@ impl Lane {
                 free.push((lock, path));
             } else {
                 let owner = fs::read_to_string(path)?.trim().parse().unwrap_or(0);
-                // The VM of a script that is gone keeps the place busy, and counts by itself.
-                if owner == 0 || Path::new(&format!("/proc/{owner}")).exists() {
+                if counts(owner) {
                     held.push(owner);
                 }
             }
@@ -130,6 +132,11 @@ impl Lane {
         }
         Ok(Some(Self { _locks: lanes }))
     }
+}
+
+/// The VM of a script that is gone keeps the place busy, and counts by itself.
+fn counts(owner: u32) -> bool {
+    owner == 0 || Path::new(&format!("/proc/{owner}")).exists()
 }
 
 /// `held` has the `wob` process of each lane. `vms` has the ancestors of each running VM.
@@ -159,29 +166,12 @@ fn vm_owners() -> Result<Vec<Vec<u32>>> {
     if std::env::var_os("WOB_COUNT_VMS").is_some_and(|count| count == "0") {
         return Ok(Vec::new());
     }
-    let Ok(mut system) = System::new() else {
+    let Some(system) = vm_system() else {
         bail!("can't count the running VMs");
     };
-    let commands = ProcessRefreshKind::nothing().with_cmd(UpdateKind::Always);
-    system.refresh_processes_specifics(ProcessesToUpdate::All, true, commands);
-    let parent = |pid: Pid| system.process(pid).and_then(|process| process.parent());
-    Ok(system
-        .processes()
-        .values()
-        .filter(|process| process.thread_kind().is_none())
-        .filter(|process| {
-            let words: Vec<_> = process
-                .cmd()
-                .iter()
-                .map(|word| word.to_string_lossy())
-                .collect();
-            is_lab_vm(&words)
-        })
-        .map(|process| {
-            std::iter::successors(process.parent(), |pid| parent(*pid))
-                .map(Pid::as_u32)
-                .collect()
-        })
+    Ok(scan_lab_vms(&system)
+        .into_iter()
+        .map(|v| v.ancestors)
         .collect())
 }
 
