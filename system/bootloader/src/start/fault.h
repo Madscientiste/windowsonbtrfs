@@ -6,6 +6,7 @@
 
 // What our own start of Windows does now. It shows in the top right corner, and in the message about a fault.
 void boot_step(std::string_view what);
+const char* current_step();
 // From here on, a processor fault prints where it happened and the current step.
 void catch_faults();
 void release_faults();
