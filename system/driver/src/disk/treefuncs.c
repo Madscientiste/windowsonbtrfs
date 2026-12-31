@@ -1653,7 +1653,8 @@ static NTSTATUS handle_batch_collision(device_extension* Vcb, batch_item* bi, tr
                         while (le != listhead) {
                             batch_item* bi3 = CONTAINING_RECORD(le, batch_item, list_entry);
 
-                            if (keycmp(bi3->key, bi2->key) != -1) {
+                            // After the deletes of the same item, which make room for it.
+                            if (keycmp(bi3->key, bi2->key) == 1) {
                                 InsertHeadList(le->Blink, &bi2->list_entry);
                                 inserted = true;
                                 break;

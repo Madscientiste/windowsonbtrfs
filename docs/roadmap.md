@@ -67,9 +67,6 @@ means that I have not seen it there.
 
 **Bugs that can hurt**
 
-- **Many names with the same hash:** btrfs turns each file name into a number, its hash. When too many names in one
-  folder share one, `C:` becomes read-only until a restart. This almost never happens by accident. See [issue
-  31](../../../issues/31).
 - **A rename to a place inside a file,** such as `plain.txt\x`: Windows crashes. Normal programs almost never do that.
   A fix is in progress.
 - **No warning when `C:` becomes read-only:** programs get an error, but Windows shows no message.
