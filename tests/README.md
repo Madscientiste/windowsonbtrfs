@@ -27,6 +27,11 @@ Ideas for faster and smaller tests are on [their own page](planned-tools.md).
 `cargo wob test --layer NAME` runs all the tests of a layer, one after the other. With `--jobs 3`,
 up to 3 run side by side.
 
+`--changed` runs only the tests that your changes can break. When a new test or a new source file arrives, give it a line
+in [covers.toml](covers.toml). Without one, a change there runs almost every test. The `quick` tests always run,
+unless only pages changed. The test `unit` fails when no line names a new test, or when a test uses a file of another
+test and the list doesn't say so.
+
 `--layer quick,features,damage` runs three layers, the quickest first. When a test of one layer fails, the
 next layer doesn't start, unless you add `--keep-going`.
 
@@ -70,10 +75,13 @@ A test that starts Windows more than once, or that checks the disk from Linux, k
 
 ```sh
 cargo wob test same-name new-nodes link-list --together
+cargo wob prove same-name new-nodes --together
 ```
 
 Only a test in one file can do this. Windows starts once and runs them one after the other, in your order. A test with
-`last = "why"` in its `test.toml` goes after the others. The disk is checked once, at the end. The right test gets the blame:
+`last = "why"` in its `test.toml` goes after the others. The disk is checked once, at the end.
+
+The right test gets the blame:
 
 - **A test that failed** runs again alone. When it passes there, it still counts as a failure.
 - **A test that did not run,** because Windows stopped before it, runs alone too. That is its first try.
@@ -82,6 +90,8 @@ Only a test in one file can do this. Windows starts once and runs them one after
 **Something left behind is a failure.** Before and after each test, `wob` lists the user's files, programs, apps,
 services, tasks, users and the driver's settings. The test's own folder stays until the end. A file that is gone can't
 be checked, and the disk check comes after the last test.
+
+With `prove`, a test that only fails beside others is "unclear", and never a proof.
 
 A run before a release still gives each test its own Windows.
 
@@ -186,10 +196,10 @@ A run before a release still gives each test its own Windows.
   `DEFINE=TEST_FREEZE=20` then hangs while it links file 20. Its menu must start my normal loader as the older one, and
   Windows must come. In a build with `DEFINE=TEST_EXIT`, the firmware refuses to end. The log must have the right last
   step for each start. About 6 minutes.
-- **`boot-log-disk/test.sh [PART]`:** starts my loader in a small VM without Windows, about 25 times. The log must keep
-  its size, and a full or read-only partition must not stop a start. The power is cut after each write, and `fsck.fat`
-  must find no damage. After a failed start, the menu must say so and offer the older loader. With Secure Boot on, one
-  without a signature must be refused. It takes about 3 minutes.
+- **`boot-log-disk/test.sh VM [PART]`:** starts the loader of this VM in a small VM without Windows, about 25 times. The
+  log must keep its size, and a full or read-only partition must not stop a start. The power is cut after each write,
+  and `fsck.fat` must find no damage. After a failed start, the menu must say so and offer the older loader. With Secure
+  Boot on, one without a signature must be refused. It takes about 3 minutes.
 - **`older-loader/test.sh`:** updates the boot loader on a small boot partition, with made-up loaders. The one from before
   must stay as the only older one when it worked. When the boot log says that it froze or came back, the one before it
   must stay. A test build never counts as one that worked. The older one has a signature when Secure Boot is on. The
