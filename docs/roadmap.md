@@ -109,7 +109,8 @@ The [requirements](requirements.md) say what must work before I call this ready,
   written four times. The [architecture](architecture.md) has the plan.
 - **A small background program:** it warns you when `C:` becomes read-only or when a drive gets worse. The driver
   already counts the errors of each drive, but [a driver can't show a message](architecture.md#what-i-chose-and-why).
-- **Automatic snapshots:** one each day, and one before a new driver. The last 7 daily ones stay.
+- **Automatic snapshots:** one before a new driver. A daily one works in a virtual machine, but you must
+  [switch it on](guide.md#take-a-snapshot) yourself.
 - **Faster small writes:** after the core, because every speed trick in the old code would be written twice.
 - **Snapshots on another disk or in the cloud:** snapshots on the same disk are lost with it. This needs its own
   design first.

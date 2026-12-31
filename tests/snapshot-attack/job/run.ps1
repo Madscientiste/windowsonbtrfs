@@ -53,6 +53,35 @@ try {
     Check 'the list has nothing that leads out through a link' ($names -notcontains 'Planted')
     Check 'it is whole, also with a folder that has the name of our mark' ((Kind $real) -eq 'by_hand')
 
+    # Nine fakes of 2031 are there.
+    $day = Get-Date
+    foreach ($n in 1..3) { Set-Date $day.AddDays($n) | Out-Null; Tool daily | Out-Null }
+    $old = (Tool list).snapshots | Where-Object kind -EQ 'daily' | Select-Object -Last 1
+    $held = [IO.File]::Open("C:\Snapshots\Daily\$($old.name)\Windows\System32\ntoskrnl.exe", 'Open', 'Read', 'Read')
+    Tool settings --keep 1 | Out-Null
+    Set-Date $day.AddDays(4) | Out-Null
+    $last = Tool daily
+    $held.Close()
+    $all = (Tool list).snapshots
+    $daily = @($all | Where-Object kind -EQ 'daily')
+    Check 'one that can not go does not stop the others, and is reported' ($last.event -eq 'error' -and $daily.Count -eq 2 -and $daily[1].id -eq $old.id)
+    Check 'it leaves the fakes' (@($all.name -like '2031-*').Count -eq 9)
+    Check 'the kernel behind the planted link is there' (Test-Path C:\Windows\System32\ntoskrnl.exe)
+
+    # A program that someone moved here keeps the rights of where it was.
+    Copy-Item "$job\snapshot.exe" C:\bob\snapshot.exe
+    Remove-Item $tool
+    [IO.File]::Move('C:\bob\snapshot.exe', $tool)
+    icacls $tool /grant 'Users:M' | Out-Null
+    Check 'no daily task for a program that others can change' ((Tool settings --daily on).event -eq 'error')
+    Remove-Item $tool
+    Copy-Item "$job\snapshot.exe" $tool
+    icacls $folder /grant 'Users:M' | Out-Null
+    Check 'and none in a folder that others can change' ((Tool settings --daily on).event -eq 'error')
+    icacls $folder /remove:g Users | Out-Null
+    $small = & $tool.ToLower() --json settings --daily on | ConvertFrom-Json
+    Check 'the task is made when only administrators can, also with a path in small letters' $small.daily
+
     $held = [IO.File]::Open("$($real.path)\Windows\System32\ntoskrnl.exe", 'Open', 'Read', 'Read')
     Check 'a deletion that can not start says so' ((Tool delete (Id $real)).event -eq 'error')
     $held.Close()

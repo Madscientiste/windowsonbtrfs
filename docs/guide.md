@@ -119,8 +119,18 @@ Open a terminal as administrator in Windows, and give the snapshot a label:
 C:\snapshot.exe "Before the update"
 ```
 
-It prints the new folder, such as `C:\Snapshots\2026-12-28 20.45 Before the update`. Nothing takes snapshots
-by itself yet.
+It prints the new folder, such as `C:\Snapshots\2026-12-28 20.45 Before the update`. To get one each day
+too, switch it on. This runs as Windows itself, so the tool must be in `C:\Program Files`, where other programs
+can't change it:
+
+```bat
+mkdir "C:\Program Files\Windows on btrfs"
+cd "C:\Program Files\Windows on btrfs"
+copy C:\snapshot.exe .
+.\snapshot.exe settings --daily on
+```
+
+The newest 7 daily ones stay. The ones you take yourself always stay.
 
 ## Go back to a snapshot
 

@@ -32,7 +32,7 @@ use windows_sys::{
 };
 use wob_disk::windows::fs_control;
 
-use crate::rights::{self, Descriptor, ONLY_ADMINISTRATORS_WRITE};
+use crate::rights::{self, Descriptor, ONLY_ADMINISTRATORS_WRITE, Rights};
 
 const GET_FILE_IDS: u32 = 0x0022_20a6;
 const FIRST_FILE: u64 = 0x100;
@@ -195,15 +195,15 @@ impl Node {
                 "a link or a subvolume is in its place. Delete that first",
             ));
         }
-        if rights::read(&folder.file)?.others_can_change() {
+        if folder.rights()?.others_can_change() {
             rights::set(&folder.file, &rights)?;
         }
         Ok(folder)
     }
 
     /// Needs READ_CONTROL.
-    pub fn owner(&self) -> io::Result<String> {
-        Ok(rights::read(&self.file)?.owner)
+    pub fn rights(&self) -> io::Result<Rights> {
+        rights::read(&self.file)
     }
 
     pub fn file(&self) -> &File {

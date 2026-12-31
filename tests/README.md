@@ -165,6 +165,8 @@ with `KEEP=1` to look at the disks. A test makes small disks on top of a base VM
   older files, and work again after a delete.
 - **`snapshot/test.sh VM`:** takes snapshots, breaks Windows on purpose, then picks a
   snapshot in the boot menu. The old state must be back.
+- **`snapshot-manager/test.sh VM`:** takes, lists and deletes snapshots with `snapshot.exe`, and keeps one that was
+  started. It moves the clock through eight days: the daily run must delete the oldest daily one, and nothing else.
 - **`snapshot-attack/test.sh VM`:** a normal user plants links and own subvolumes in the folder of the snapshots. The
   snapshot program, which has all rights, must change nothing outside a snapshot.
 - **`boot-manager-update/test.sh VM`:** Windows writes a new boot manager on the boot partition, as it does for

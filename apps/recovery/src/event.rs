@@ -12,22 +12,42 @@ pub enum Event<'a> {
         /// The Windows that runs now is the one that starts by default.
         runs_normal: bool,
         free: u64,
+        #[serde(flatten)]
+        settings: Settings,
+        /// Daily snapshots are on, but the disk is too full for them.
+        paused: bool,
         snapshots: &'a [Snapshot],
     },
     /// The files that are deleted so far.
     Progress {
         files: u64,
     },
+    /// The number is read back from the disk, so the snapshot is really there.
     Taken {
+        id: u64,
+        name: String,
         path: String,
     },
     Deleted {
         name: &'a str,
     },
     Kept,
+    /// The daily run took nothing, and why.
+    Skipped {
+        reason: &'static str,
+    },
+    Settings(Settings),
     Error {
         message: String,
     },
+}
+
+#[derive(Clone, Copy, Serialize)]
+pub struct Settings {
+    /// Windows takes one snapshot each day.
+    pub daily: bool,
+    /// How many of the daily ones stay.
+    pub keep: u32,
 }
 
 pub struct Reporter {
@@ -67,6 +87,8 @@ fn in_words(event: &Event) -> String {
         Event::List {
             runs_normal,
             free,
+            settings: _,
+            paused,
             snapshots,
         } => {
             let mut lines =
@@ -78,6 +100,9 @@ fn in_words(event: &Event) -> String {
                         .into(),
                 );
             }
+            if *paused {
+                lines.push("The daily snapshots wait until 10 GB are free.".into());
+            }
             lines.push(format!(
                 "{:.1} GB free. To go back: restart, and choose Snapshots in the boot menu.",
                 *free as f64 / 1e9
@@ -85,9 +110,14 @@ fn in_words(event: &Event) -> String {
             lines.join("\n")
         }
         Event::Progress { files } => format!("  {files} files deleted"),
-        Event::Taken { path } => path.clone(),
+        Event::Taken { path, .. } => path.clone(),
         Event::Deleted { name } => format!("deleted {name}"),
         Event::Kept => "kept".into(),
+        Event::Skipped { reason } => format!("no daily snapshot: {reason}"),
+        Event::Settings(s) => {
+            let daily = if s.daily { "on" } else { "off" };
+            format!("daily snapshots: {daily}, the last {} stay", s.keep)
+        }
         Event::Error { message } => format!("error: {message}"),
     }
 }
