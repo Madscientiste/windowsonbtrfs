@@ -145,8 +145,10 @@ with `KEEP=1` to look at the disks. A test makes small disks on top of a base VM
   older files, and work again after a delete.
 - **`snapshot/test.sh VM`:** takes snapshots, breaks Windows on purpose, then picks a
   snapshot in the boot menu. The old state must be back.
-- **`snapshot-manager/test.sh VM`:** takes, lists and deletes snapshots with `snapshot.exe`, and keeps one that was
+- **`snapshot-manager/test.sh VM`:** takes, lists and deletes snapshots with `wob-snapshot.exe`, and keeps one that was
   started. It moves the clock through eight days: the daily run must delete the oldest daily one, and nothing else.
+- **`manager/test.sh VM`:** does the same in WoB Manager, by its controls and by keyboard.
+  The window must answer within a second during a deletion.
 - **`boot-manager-update/test.sh VM`:** Windows writes a new boot manager on the boot partition, as it does for
   Secure Boot. My loader must still be there, and Windows must start twice more.
 - **`backup-start/test.sh VM`:** picks "backup start" in the boot menu. My own loader must start Windows alone.

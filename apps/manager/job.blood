@@ -1,0 +1,100 @@
+/// Runs one of our programs, which do the real work, and reads its JSON lines.
+namespace manager
+
+struct Job { process: u64 = 0, pipe: u64 = 0, line: Vec<u8> = [], lines: Vec<Vec<u8>> = [], error: str = "" }
+
+@repr(C) @derive(Copy)
+struct Startup {
+    size: u32 = 104
+    reserved: u64 = 0
+    desktop: u64 = 0
+    title: u64 = 0
+    x: u32 = 0
+    y: u32 = 0
+    w: u32 = 0
+    h: u32 = 0
+    columns: u32 = 0
+    rows: u32 = 0
+    fill: u32 = 0
+    /// The three handles at the end count.
+    flags: u32 = 0x100
+    show: u16 = 0
+    more: u16 = 0
+    more_at: u64 = 0
+    input: u64
+    output: u64
+    errors: u64
+}
+
+@repr(C) @derive(Copy)
+struct Started { process: u64 = 0, thread: u64 = 0, process_id: u32 = 0, thread_id: u32 = 0 }
+
+extern service Win {
+    fn appearance(@ptr mut words: [u32], count: u32) -> u32 = "blood_win_system_appearance"
+    fn open_file(@ptr name: [u16], access: u32, share: u32, security: u64, how: u32, flags: u32, template: u64) -> u64 = "CreateFileW"
+    fn close(file: u64) -> i32 = "CloseHandle"
+    fn pipe(mut read: u64, mut write: u64, security: u64, size: u32) -> i32 = "CreatePipe"
+    fn inherit(handle: u64, mask: u32, flags: u32) -> i32 = "SetHandleInformation"
+    fn start_program(name: u64, @ptr mut command: [u16], process: u64, thread: u64, inherit: i32, flags: u32, env: u64, folder: u64, startup: Startup, mut started: Started) -> i32 = "CreateProcessW"
+    fn waiting(pipe: u64, buffer: u64, size: u32, read: u64, mut waiting: u32, left: u64) -> i32 = "PeekNamedPipe"
+    fn read(file: u64, @ptr mut to: [u8], size: u32, mut got: u32, overlapped: u64) -> i32 = "ReadFile"
+    fn wait(handle: u64, ms: u32) -> u32 = "WaitForSingleObject"
+    fn exit_code(process: u64, mut code: u32) -> i32 = "GetExitCodeProcess"
+}
+
+/// Windows text: UTF-16, ended by a zero.
+fn wide(s: str) -> Vec<u16> {
+    let out: Vec<u16> = []
+    for c in s.chars() {
+        if c >= 0x10000u32 {
+            out.push((0xD800u32 + ((c - 0x10000u32) >> 10u32)).to_u16())
+            out.push((0xDC00u32 + ((c - 0x10000u32) & 0x3FFu32)).to_u16())
+        } else { out.push(c.to_u16()) }
+    }
+    out.push(0u16)
+    out
+}
+
+fn Job.start(mut j: Job, program: str, options: str) -> bool needs { Win } {
+    let read: u64 = 0
+    let write: u64 = 0
+    if Win.pipe(mut read, mut write, 0, 0) == 0 { return false }
+    let nothing = Win.open_file(wide("NUL"), 0xC0000000u32, 3, 0, 3, 0, 0)
+    let _ = Win.inherit(write, 1, 1)
+    let _ = Win.inherit(nothing, 1, 1)
+    let started = Started {}
+    let command = wide("$program --json $options")
+    let ok = Win.start_program(0, mut command, 0, 0, 1, 0x08000000u32, 0, 0, Startup { input: nothing, output: write, errors: nothing }, mut started) != 0
+    let _ = Win.close(write)
+    let _ = Win.close(nothing)
+    if !ok {
+        let _ = Win.close(read)
+        return false
+    }
+    let _ = Win.close(started.thread)
+    j = Job { process: started.process, pipe: read }
+    true
+}
+
+/// Reads what came since last time, without waiting. Gives back true when the program has closed its output.
+fn Job.read(mut j: Job) -> bool needs { Win } {
+    let buf = Vec.filled<u8>(4096, 0u8)
+    loop {
+        let waiting: u32 = 0
+        if Win.waiting(j.pipe, 0, 0, 0, mut waiting, 0) == 0 { return true }
+        if waiting == 0 { return false }
+        let got: u32 = 0
+        if Win.read(j.pipe, mut buf, if waiting > 4096 { 4096 } else { waiting }, mut got, 0) == 0 { return true }
+        for i in 0..got.to_u64() {
+            if buf[i] == 10u8 { j.lines.push(std.mem.replace(mut j.line, [])) } else { j.line.push(buf[i]) }
+        }
+    }
+}
+
+fn Job.close(mut j: Job) -> u32 needs { Win } {
+    let code: u32 = 1
+    if Win.wait(j.process, 10000) == 0 { let _ = Win.exit_code(j.process, mut code) }
+    let _ = Win.close(j.pipe)
+    let _ = Win.close(j.process)
+    code
+}

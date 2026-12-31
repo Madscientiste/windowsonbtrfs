@@ -7,6 +7,9 @@ Package {
         Dep { name: "motion", source: .Blood },
     ]
     ffi: Ffi {
-        symbols: ["blood_win_system_appearance"]
+        symbols: [
+            "blood_win_system_appearance", "CreateFileW", "CloseHandle", "CreatePipe", "SetHandleInformation",
+            "CreateProcessW", "PeekNamedPipe", "ReadFile", "WaitForSingleObject", "GetExitCodeProcess",
+        ]
     }
 }

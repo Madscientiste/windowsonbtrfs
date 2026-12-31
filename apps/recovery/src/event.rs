@@ -90,7 +90,7 @@ impl Reporter {
                 }
                 if !runs_normal {
                     println!(
-                        "A snapshot was started. To make this Windows the normal one: snapshot keep"
+                        "A snapshot was started. To make this Windows the normal one: wob-snapshot keep"
                     );
                 }
                 if *paused {

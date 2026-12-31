@@ -1,0 +1,133 @@
+# Drives the real window through UI Automation, which screen readers use too, and with real keys.
+# wob-snapshot.exe then says whether it happened.
+param([string]$Out)
+$ErrorActionPreference = 'Stop'
+$job = Split-Path -Parent $MyInvocation.MyCommand.Path
+$folder = 'C:\Program Files\Windows on btrfs'
+Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, System.Windows.Forms, System.Drawing
+$ui = [Windows.Automation.AutomationElement]
+$children = [Windows.Automation.TreeScope]::Descendants
+function Say($text) { $text | Out-File -Append -Encoding ascii "$Out\results.txt" }
+function Check($what, $ok) { Say "$(if ($ok) { 'ok' } else { 'FAIL' }): $what" }
+function Tool { @(& "$folder\wob-snapshot.exe" --json @args)[-1] | ConvertFrom-Json }
+function Labels { @((Tool list).snapshots | ForEach-Object label) }
+
+# The controls whose name is like this, that can be used now.
+function Find($name) {
+    $all = $window.FindAll($children, [Windows.Automation.Condition]::TrueCondition)
+    @($all | Where-Object { $_.Current.Name -like $name -and $_.Current.IsEnabled })
+}
+function Wait-For($name, $seconds = 30) {
+    foreach ($i in 1..($seconds * 4)) {
+        $found = Find $name
+        if ($found) { return $found }
+        Start-Sleep -Milliseconds 250
+    }
+    Shot 'missing'
+    throw "the window never showed $name"
+}
+function Click($name) {
+    $pattern = [Windows.Automation.InvokePattern]::Pattern
+    $buttons = @(Wait-For $name | Where-Object { $_.GetSupportedPatterns() -contains $pattern })
+    $buttons[0].GetCurrentPattern($pattern).Invoke()
+    Start-Sleep -Milliseconds 700
+}
+function Press($keys) { [Windows.Forms.SendKeys]::SendWait($keys); Start-Sleep -Milliseconds 700 }
+function Focus { $ui::FocusedElement.Current.Name }
+function Shot($name) {
+    $b = New-Object Drawing.Bitmap 1600, 1200
+    [Drawing.Graphics]::FromImage($b).CopyFromScreen(0, 0, 0, 0, $b.Size)
+    $b.Save("$Out\$name.png")
+}
+function Open-Window {
+    $exe = Get-ChildItem "$folder\*.exe" | Where-Object Name -NE 'wob-snapshot.exe'
+    $script:program = Start-Process $exe.FullName -PassThru
+    foreach ($i in 1..60) {
+        Start-Sleep -Milliseconds 500
+        $program.Refresh()
+        if ($program.MainWindowHandle -ne 0) { break }
+    }
+    $script:window = $ui::FromHandle($program.MainWindowHandle)
+    # Keys go to the window in front.
+    (New-Object -ComObject WScript.Shell).AppActivate($program.Id) | Out-Null
+    Wait-For '* free on C:' | Out-Null
+}
+
+try {
+    if (!(Test-Path "$job\first.txt")) {
+        'x' | Set-Content "$job\first.txt"
+        New-Item -ItemType Directory $folder | Out-Null
+        Copy-Item "$job\wob-snapshot.exe", "$job\window\*.exe" $folder
+        Open-Window
+        Check 'an empty list says what to do' ((Find 'No snapshots yet').Count -eq 1)
+
+        Click 'Take a snapshot'
+        Check 'the name has the focus' ((Focus) -eq 'Name')
+        Press 'a/b'
+        Check 'a wrong name is explained' ((Find "A name can't contain*").Count -eq 1)
+        Press '{BACKSPACE 3}From the window{ENTER}'
+        Wait-For 'Snapshot taken' | Out-Null
+        Check 'take works, with only the keyboard' ((Labels) -contains 'From the window')
+        Shot 'taken'
+        Click 'Take a snapshot'
+        Press '{ESC}'
+        Check 'Escape closes the dialog' ((Find 'Cancel').Count -eq 0 -and (Labels).Count -eq 2)
+
+        Click 'Delete'
+        Check 'the question names the snapshot' ((Find '"From the window"*goes away for good*').Count -eq 1)
+        Check 'Cancel has the focus' ((Focus) -eq 'Cancel')
+        Press '{ENTER}'
+        Check 'Enter on Cancel deletes nothing' ((Find 'Cancel').Count -eq 0 -and (Labels) -contains 'From the window')
+        Click 'Delete'
+        Press '+{TAB}'
+        Check 'Shift and Tab goes to Delete' ((Focus) -eq 'Delete')
+        Press '{ENTER}'
+        Wait-For 'Deleting the snapshot... *files are gone*' 60 | Out-Null
+        Shot 'deleting'
+        $slowest = 0
+        while (!(Find 'Snapshot deleted') -and !$program.HasExited) {
+            # Windows waits up to 5 seconds for the answer.
+            $time = Measure-Command { $program.Refresh(); $program.Responding }
+            $slowest = [Math]::Max($slowest, $time.TotalSeconds)
+            Start-Sleep 1
+        }
+        Check "the window answers during a deletion, after $slowest s at most" ($slowest -lt 1)
+        Check 'delete works' ((Labels) -notcontains 'From the window')
+
+        Click 'Settings'
+        $switch = (Find 'Daily snapshots' | Where-Object { $_.Current.ControlType.ProgrammaticName -like '*CheckBox' })
+        $switch.GetCurrentPattern([Windows.Automation.TogglePattern]::Pattern).Toggle()
+        Start-Sleep 5
+        Click '+'
+        Start-Sleep 3
+        $settings = Tool settings
+        Check 'the settings are saved' ($settings.daily -and $settings.keep -eq 8)
+        Tool settings --daily off | Out-Null
+        Shot 'settings'
+        Click 'Snapshots'
+        Check 'the navigation goes back to the snapshots' ((Find 'Take a snapshot').Count -eq 1)
+        Tool take 'To start' | Out-Null
+        Stop-Process $program
+        Say 'first done'
+        return
+    }
+    if (!(Test-Path "$job\second.txt")) {
+        'x' | Set-Content "$job\second.txt"
+        Check 'a copy runs, and is not the normal Windows' (!(Tool list).runs_normal)
+        Open-Window
+        Shot 'copy'
+        Click 'Keep this Windows'
+        Check 'Cancel has the focus here too' ((Focus) -eq 'Cancel')
+        Press '+{TAB}{ENTER}'
+        Wait-For 'The PC starts this Windows from now on' | Out-Null
+        Check 'keep works' (Tool list).runs_normal
+        Start-Sleep 2
+        Check 'the window no longer offers it' ((Find 'Keep this Windows').Count -eq 0)
+        Stop-Process $program
+        Say 'second done'
+        return
+    }
+    $list = Tool list
+    Check 'the kept Windows starts' ($list.runs_normal -and $list.snapshots[0].kind -eq 'copy')
+    Say 'third done'
+} catch { Say "FAIL: $_ $($_.InvocationInfo.PositionMessage)" }
