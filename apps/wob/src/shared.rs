@@ -32,14 +32,9 @@ pub struct Shared<'a> {
     pub rerun: Option<String>,
 }
 
-pub struct Found {
-    /// One for each test, in the same order.
-    pub answers: Vec<Answer>,
-    pub run: PathBuf,
-}
-
 impl Shared<'_> {
-    pub fn run(&self, project: &Project, ui: &dyn Ui) -> Result<Found> {
+    /// Returns the answer of each test, in the same order, and the folder of the run.
+    pub fn run(&self, project: &Project, ui: &dyn Ui) -> Result<(Vec<Answer>, PathBuf)> {
         static COUNT: AtomicU32 = AtomicU32::new(0);
         let now = SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs();
         let count = COUNT.fetch_add(1, Ordering::SeqCst);
@@ -85,11 +80,11 @@ impl Shared<'_> {
         ui.emit(&Event::Finished {
             task: &self.task,
             ok: answers.iter().all(|answer| *answer == Answer::Passed),
-            seconds: told.timeline.elapsed().as_secs(),
+            seconds: told.timeline.start.elapsed().as_secs(),
             log: &told.log_path,
             rerun: self.rerun.as_deref(),
         });
-        Ok(Found { answers, run })
+        Ok((answers, run))
     }
 
     fn make_job(&self, project: &Project, job: &Path) -> Result<()> {
@@ -227,7 +222,6 @@ struct Port {
 }
 
 impl Port {
-    /// The new whole lines.
     fn lines(&mut self) -> Result<Vec<String>> {
         if let Ok(mut file) = File::open(&self.path) {
             file.seek(SeekFrom::Start(self.at))?;

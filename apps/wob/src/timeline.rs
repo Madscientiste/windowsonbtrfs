@@ -1,11 +1,6 @@
 //! Everything that happens in a run, in one list with one clock: that of this computer.
 
-use std::{
-    fs::File,
-    io::Write,
-    path::Path,
-    time::{Duration, Instant},
-};
+use std::{fs::File, io::Write, path::Path, time::Instant};
 
 use anyhow::Result;
 use serde::Serialize;
@@ -44,7 +39,7 @@ impl Moment {
 
 /// Keeps the moments in memory and in `timeline.jsonl`, for a look back.
 pub struct Timeline {
-    start: Instant,
+    pub start: Instant,
     file: File,
     pub moments: Vec<Moment>,
     /// The number of the last line of the tests, and whether one got lost.
@@ -61,10 +56,6 @@ impl Timeline {
             last: 0,
             lost: false,
         })
-    }
-
-    pub fn elapsed(&self) -> Duration {
-        self.start.elapsed()
     }
 
     pub fn host(&mut self, text: impl Into<String>) -> Result<&Moment> {
