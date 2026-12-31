@@ -24,6 +24,7 @@
 #include "quibbleproto.h"
 #include "btrfs.h"
 #include "check.h"
+#include "owner.h"
 
 #define Z_SOLO
 #define ZLIB_INTERNAL
@@ -35,6 +36,8 @@
 #define ZSTD_STATIC_LINKING_ONLY
 
 #include "zstd/zstd.h"
+
+#define NTACL_HASH 0x45922146 // of "security.NTACL"
 
 #define __S_IFDIR 0040000
 
@@ -2677,6 +2680,52 @@ static EFI_STATUS get_subvol_path(volume* vol, uint64_t subvol, LIST_ENTRY* path
     return EFI_SUCCESS;
 }
 
+static folder_owner find_owner(volume* vol, root* r, uint64_t inode_num) {
+    KEY searchkey = { .obj_id = inode_num, .obj_type = TYPE_XATTR_ITEM, .offset = NTACL_HASH };
+    folder_owner owner = { .known = false };
+    traverse_ptr tp;
+
+    if (EFI_ERROR(find_item(vol, r, &tp, &searchkey)))
+        return owner;
+
+    bool found = keycmp(tp.key, &searchkey) == 0 && owner_from_xattrs(tp.item, tp.itemlen, &owner);
+
+    free_traverse_ptr(&tp);
+
+    if (found)
+        return owner;
+
+    // Windows saves no rights when the owner is linked to a user of Linux: then their number says who it is.
+    searchkey.obj_type = TYPE_INODE_ITEM;
+    searchkey.offset = 0xffffffffffffffff;
+
+    if (EFI_ERROR(find_item(vol, r, &tp, &searchkey)))
+        return owner;
+
+    if (tp.key->obj_id == inode_num && tp.key->obj_type == TYPE_INODE_ITEM && tp.itemlen >= sizeof(INODE_ITEM)) {
+        owner.uid = ((INODE_ITEM*)tp.item)->st_uid;
+        owner.known = true;
+    }
+
+    free_traverse_ptr(&tp);
+
+    return owner;
+}
+
+static system_owners find_owners(volume* vol, root* r) {
+    static WCHAR name[] = L"Windows";
+    system_owners owners = { 0 };
+    root* windows;
+    uint64_t inode_num;
+
+    owners.top = find_owner(vol, r, SUBVOL_ROOT_INODE);
+
+    if (!EFI_ERROR(find_file_in_dir(vol, r, SUBVOL_ROOT_INODE, name, sizeof(name) / sizeof(WCHAR) - 1, &windows, &inode_num)))
+        owners.windows = find_owner(vol, windows, inode_num);
+
+    return owners;
+}
+
 static EFI_STATUS EFIAPI list_subvols(EFI_LIST_SUBVOLS_PROTOCOL* This, UINTN* Count, EFI_SUBVOL_INFO* Subvols) {
     EFI_STATUS Status;
     volume* vol = _CR(This, volume, list_subvols_proto);
@@ -2689,6 +2738,11 @@ static EFI_STATUS EFIAPI list_subvols(EFI_LIST_SUBVOLS_PROTOCOL* This, UINTN* Co
             return Status;
         }
     }
+
+    system_owners normal = { 0 };
+
+    if (*Count > 0 && vol->fsroot)
+        normal = find_owners(vol, vol->fsroot);
 
     for (LIST_ENTRY* le = vol->roots.Flink; le != &vol->roots; le = le->Flink) {
         root* r = _CR(le, root, list_entry);
@@ -2713,6 +2767,14 @@ static EFI_STATUS EFIAPI list_subvols(EFI_LIST_SUBVOLS_PROTOCOL* This, UINTN* Co
             info->created = r->root_item.otime.seconds;
             info->readonly = r->root_item.flags & 1;
             info->is_default = r == vol->fsroot;
+
+            system_owners owners = find_owners(vol, r);
+
+            // nobody can make the top of the disk, so it counts as root's
+            if (r->id == BTRFS_ROOT_FSTREE)
+                owners.top = (folder_owner){ .known = true };
+
+            info->owner = who_made(&owners, &normal);
             info->name[0] = 0;
 
             while (!IsListEmpty(&pathbits)) {

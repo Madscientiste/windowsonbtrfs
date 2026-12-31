@@ -175,7 +175,7 @@ mod tests {
         choice: Windows\noptions: MSLOADER\n   8.31 s  looking for a hibernated session\n\
         started by: microsoft\nlog: 7 writes, 11 ms\n   8.35 s  handed over to Windows\n";
 
-    /// The bytes that the loader writes: make_file() and save() in bootlog.cpp.
+    /// The bytes that the loader writes: make_blank() and save() in bootlog.cpp.
     fn file(texts: &[(u32, &str)]) -> Vec<u8> {
         let mut file = vec![b' '; BLOCK * BLOCKS as usize];
         (1..=BLOCKS as usize).for_each(|end| file[end * BLOCK - 1] = b'\n');

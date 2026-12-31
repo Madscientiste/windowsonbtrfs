@@ -185,10 +185,11 @@ boot_log() {
 # Windows makes its own loader the first boot choice again once it can read this partition, and
 # that loader can't read btrfs. So Quibble takes its place too, and the original stays beside it.
 put_quibble() {
-    local esp="$1" build="$2" ini="$3" dir name names=(Boot/bootx64.efi WindowsOnBtrfs/loader.efi)
+    local esp="$1" build="$2" ini="$3" dir name names=(Boot/bootx64.efi WindowsOnBtrfs/loader.efi) log_dirs=(WindowsOnBtrfs)
     if ! mdir -i "$esp" ::/EFI/WindowsOnBtrfs >/dev/null 2>&1; then
         # Not from our installer: the VM only knows Microsoft's place.
         names=(Boot/bootx64.efi Microsoft/Boot/bootmgfw.efi)
+        log_dirs=(Boot Microsoft/Boot) # beside the loader, whichever of the two starts
         mdir -i "$esp" ::/EFI/Microsoft/Boot/bootmgfw-microsoft.efi >/dev/null 2>&1 ||
             mren -i "$esp" ::/EFI/Microsoft/Boot/bootmgfw.efi ::/EFI/Microsoft/Boot/bootmgfw-microsoft.efi
     fi
@@ -199,11 +200,14 @@ put_quibble() {
         mcopy -o -i "$esp" "$ini" "$dir/freeldr.ini"
         mcopy -o -i "$esp" "$build/btrfs.efi" "$dir/drivers/btrfs.efi"
     done
-    dir=::/EFI/WindowsOnBtrfs
-    if [ -f "$build/boot.log" ] && mdir -i "$esp" "$dir" >/dev/null 2>&1 && ! mdir -i "$esp" "$dir/boot.log" >/dev/null 2>&1 &&
-        has_room "$esp" 131072; then
-        mcopy -i "$esp" "$build/boot.log" "$dir/boot.log"
-    fi
+    [ -f "$build/boot.log" ] || return 0
+    # The loader never makes this file, and only uses one of the right size.
+    for dir in "${log_dirs[@]}"; do
+        name="::/EFI/$dir/boot.log"
+        if [ "$({ mtype -i "$esp" "$name" 2>/dev/null || true; } | wc -c)" != 131072 ] && has_room "$esp" 131072; then
+            mcopy -o -i "$esp" "$build/boot.log" "$name"
+        fi
+    done
 }
 
 # has_room ESP BYTES: whether a file of this size still leaves 2 MB on ESP, a FAT partition for mtools.

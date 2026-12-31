@@ -8,6 +8,8 @@ btrfs by itself.
 1. **The menu:** the computer starts `EFI\WindowsOnBtrfs\loader.efi`, which is mine. Microsoft's loader stays in
    its own place, `EFI\Microsoft\Boot\bootmgfw.efi`. Windows replaces that file when it updates its boot
    manager, so mine can't be there. Windows' own boot entry (`{bootmgr}`) also points to my file.
+   The menu leaves out a system that a normal user made: it looks at who owns its top folder and its
+   Windows folder. When that can't be read, the menu shows it with "Unknown owner".
 2. **The files:** my small `btrfs.efi` gives the firmware access to btrfs, and Microsoft's loader reads Windows
    through the firmware. For a snapshot, it shows the snapshot as if it were the whole disk.
 3. **The note:** Microsoft's loader only tells Windows on which partition it starts. So the boot loader leaves the disk's

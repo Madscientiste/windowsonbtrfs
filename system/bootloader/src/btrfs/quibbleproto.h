@@ -68,6 +68,7 @@ typedef struct {
     BOOLEAN readonly;
     BOOLEAN is_default;
     char name[256];
+    UINT8 owner; // a subvol_owner of btrfs/owner.h. At the end, so that an older loader still finds the name.
 } EFI_SUBVOL_INFO;
 
 typedef struct _EFI_LIST_SUBVOLS_PROTOCOL EFI_LIST_SUBVOLS_PROTOCOL;

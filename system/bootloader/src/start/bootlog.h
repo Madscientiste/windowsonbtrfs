@@ -4,7 +4,7 @@
 
 // The diary of each start (docs/boot-log.md). Without a log, or once it is closed, every function does nothing.
 
-// Finds the log, or makes it. It writes nothing about this start yet.
+// Finds the log. It writes nothing about this start yet.
 void bootlog_open();
 // One sentence for the menu when the last start never got to its hand-over, or an empty text.
 const char* bootlog_trouble();

@@ -22,6 +22,7 @@
 #include "x86.h"
 #include "print.h"
 #include "quibbleproto.h"
+#include "btrfs/owner.h"
 #include "signatures/sigload.h"
 #include "start/bootlog.h"
 #include "start/spare.h"
@@ -579,6 +580,19 @@ static void name_snapshot(boot_option* opt, const EFI_SUBVOL_INFO* info, int64_t
     }
 }
 
+// A damaged disk can hide who made it. The snapshot may be a good one, so the menu shows it with this warning.
+static char* warn_about_owner(const char* detail) {
+    static const char warning[] = "Unknown owner. ";
+    char s[sizeof(warning) + sizeof(EFI_SUBVOL_INFO::name)], *p;
+
+    p = stpcpy(s, warning);
+
+    if (detail)
+        p = stpcpy(p, detail);
+
+    return copy_string(s, p - s);
+}
+
 // Fills out with the snapshots of one Windows that can start, newest first. Returns how many.
 static unsigned int find_snapshots(const boot_option* opt, boot_option* out, unsigned int max) {
     EFI_BOOT_SERVICES* bs = systable->BootServices;
@@ -612,6 +626,9 @@ static unsigned int find_snapshots(const boot_option* opt, boot_option* out, uns
     if (EFI_ERROR(bs->AllocatePool(EfiLoaderData, count * sizeof(EFI_SUBVOL_INFO), (void**)&infos)))
         return 0;
 
+    for (UINTN i = 0; i < count; i++)
+        infos[i].owner = SUBVOL_OWNER_UNKNOWN; // an older btrfs.efi doesn't fill this in
+
     if (EFI_ERROR(list->ListSubvols(list, &count, infos)))
         return 0;
 
@@ -633,7 +650,7 @@ static unsigned int find_snapshots(const boot_option* opt, boot_option* out, uns
         char s[40], *p;
 
         // Read-only ones are fine: the Windows driver runs a copy of them.
-        if (infos[i].is_default)
+        if (infos[i].is_default || infos[i].owner == SUBVOL_OF_A_USER)
             continue;
 
         if (EFI_ERROR(open->OpenSubvol(open, infos[i].id, &top)))
@@ -650,6 +667,10 @@ static unsigned int find_snapshots(const boot_option* opt, boot_option* out, uns
             continue;
 
         name_snapshot(&snap, &infos[i], today, &when);
+
+        if (infos[i].owner == SUBVOL_OWNER_UNKNOWN)
+            snap.detail = warn_about_owner(snap.detail);
+
         snap.snapshot = true;
         snap.system_path = opt->system_path;
 
