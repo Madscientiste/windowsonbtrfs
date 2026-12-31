@@ -51,7 +51,7 @@ pub fn run(project: &Project, ui: &dyn Ui, args: &TryArgs) -> Result<bool> {
     vm.env.push(("RUN_DIR", run.to_string_lossy().into_owned()));
     vm.env
         .push(("DISK_DIR", disk.path().to_string_lossy().into_owned()));
-    let _lane = Lane::wait(project, ui)?;
+    let _lane = Lane::wait(project, ui, 1)?;
     let finished = vm.run(project, ui)?;
 
     let out = run.join("out");

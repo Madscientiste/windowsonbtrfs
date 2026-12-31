@@ -24,7 +24,11 @@ Ideas for faster and smaller tests are on [their own page](planned-tools.md).
 
 ## The layers
 
-`cargo wob test --layer NAME` runs all the tests of a layer, one after the other.
+`cargo wob test --layer NAME` runs all the tests of a layer, one after the other. With `--jobs 3`,
+up to 3 run side by side.
+
+`--layer quick,features,damage` runs three layers, the quickest first. When a test of one layer fails, the
+next layer doesn't start, unless you add `--keep-going`.
 
 | Layer | What it needs | When to run it |
 | --- | --- | --- |

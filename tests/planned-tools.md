@@ -13,8 +13,8 @@ Building the driver takes 15 seconds, so it is not the problem.
 
 ## The rule: each layer trusts the one below
 
-My rule: a layer is tested once, in its own place. The layer above starts from its finished result
-and doesn't test it again. A test loads only what it needs, and a stand-in plays the rest.
+Each layer is tested once, in its own place. The layer above starts from its finished result and doesn't
+test it again. A test loads only what it needs, and a stand-in plays the rest.
 
 | Layer | Its own test | The next layer then trusts |
 | --- | --- | --- |
@@ -108,17 +108,15 @@ smaller by itself:
 3. If nothing fails again, it says so, and keeps the timeline. Two runs never have exactly the same timing, so each try
    runs a few times.
 
-## One experiment first
+## Four tests at once, or three?
 
-An unclear result counts as "no".
-
-| Before tool | Try | Stop when |
-| --- | --- | --- |
-| 2 | Run the 13 measured tests with four side by side | it takes over 30 minutes, or two tests fail only because of load. Then use three |
+This isn't measured yet, and the measurement comes before tool 2 is built. Four are worth it when the 13 measured tests take less than 30 minutes together, and at most one
+of them fails only because the server is busy. Otherwise, also when
+the result is unclear, three is the better number.
 
 ## Not now
 
-- **Compressing the base VMs** saves about 16 GB. But all agents share them, and nobody may change one that another
-  agent made. The other ways to save space come first.
+- **Compressing the base VMs** saves about 16 GB. But everyone who tests on the server shares them, so changing
+  one can break somebody else's test. The other ways to save space are safer.
 - **Saving a running Windows** and going on from there saves about 35 seconds for each start. But the old driver is
   inside, it hides mistakes at the start, and my server's QEMU 6.2 can't save its NVMe disk.
