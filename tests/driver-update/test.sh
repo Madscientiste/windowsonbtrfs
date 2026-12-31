@@ -55,8 +55,7 @@ start() {
 }
 # next NAME: the job goes on with its next step.
 next() {
-    mdel -i "$job" ::/job/done
-    start "$1" "$ROOT/tools/lab/vm.sh" again "$RUN/vm"
+    start "$1" env NEW_JOB=1 "$ROOT/tools/lab/vm.sh" again "$RUN/vm"
 }
 # from_linux WORD: the way back from Linux must answer with a line that starts with WORD.
 from_linux() {
@@ -73,26 +72,28 @@ folder() {
 
 start 1 env RUN_DIR="$RUN/vm" "$ROOT/tools/lab/vm.sh" run "$VM" "$RUN/job"
 
-# A driver with the signature of someone else, and the new one when there is none.
+# A driver with the signature of someone else, a third one, and the new one when there is none.
 cp "$RUN/vm/out/old.sys" "$RUN/drivers/"
 [ -z "${NEW_DRIVER:-}" ] || cp "$NEW_DRIVER" "$RUN/drivers/new.sys"
 docker build -q -t lab-winbtrfs "$ROOT/system/driver" >/dev/null
 docker run --rm --network none --user "$(id -u):$(id -g)" -v "$RUN/drivers:/drivers" -v "$LAB/cache/test-signing:/key:ro" \
     lab-winbtrfs bash -euc '
     cd /drivers
-    sign() { osslsigncode sign -ph -h sha256 -n "Another build" -certs "$1/cert.pem" -key "$1/key.pem" -in old.sys -out "$2"; }
+    sign() { osslsigncode sign -ph -h sha256 -n "$2" -certs "$1/cert.pem" -key "$1/key.pem" -in old.sys -out "$2"; }
     [ -f new.sys ] || sign /key new.sys
+    sign /key third.sys
     openssl req -x509 -newkey rsa:2048 -nodes -days 30 -subj "/CN=Stranger" -addext extendedKeyUsage=codeSigning \
         -keyout /tmp/key.pem -out /tmp/cert.pem 2>/dev/null
     sign /tmp stranger.sys' >"$RUN/sign.log" 2>&1 || die "can't sign the drivers, see $RUN/sign.log"
 folder new "$RUN/drivers/new.sys"
+folder third "$RUN/drivers/third.sys"
 folder stranger "$RUN/drivers/stranger.sys"
 folder damaged "$RUN/drivers/new.sys"
 printf x >>"$RUN/damaged/btrfs.sys"
 sum="$(sha256sum <"$RUN/drivers/new.sys" | cut -c 1-64)"
 name="${sum:0:8}"
 printf '%s\r\n' "$sum" "btrfs-${name^^}.sys" >"$RUN/new.txt"
-mcopy -s -i "$job" "$RUN"/{new,stranger,damaged,new.txt} ::/job/
+mcopy -s -i "$job" "$RUN"/{new,third,stranger,damaged,new.txt} ::/job/
 echo "old driver: $(sha256sum <"$RUN/drivers/old.sys" | cut -c 1-8), new driver: $name"
 
 if [ -n "${NEW_LOADER_DIR:-}" ]; then
@@ -100,8 +101,7 @@ if [ -n "${NEW_LOADER_DIR:-}" ]; then
     loader "$NEW_LOADER_DIR" "$RUN/vm"
 fi
 next 2
-mdel -i "$job" ::/job/done
-start 3-asleep env ASLEEP=1 "$ROOT/tools/lab/vm.sh" again "$RUN/vm"
+start 3-asleep env NEW_JOB=1 ASLEEP=1 "$ROOT/tools/lab/vm.sh" again "$RUN/vm"
 header="$("$ROOT/tools/lab/check-disk.sh" "$RUN/vm/disk.qcow2" python3 -I "$HERE/../hibernate/header.py" "$BTRFS" {})"
 [ "$header" = HIBR ] || die "FAIL: Windows did not hibernate"
 start 3-awake "$ROOT/tools/lab/vm.sh" again "$RUN/vm"

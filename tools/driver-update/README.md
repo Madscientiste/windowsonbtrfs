@@ -27,7 +27,9 @@ The driver must have the same signature as the one that Windows uses now. Two bu
    powershell -ExecutionPolicy Bypass -File update.ps1
    ```
 
-3. When it says `Done`, restart. When it says `STOPPED`, Windows still uses the old driver.
+3. When it says `Done`, restart. When it says `STOPPED`, it did not install this driver.
+
+Each update needs a restart before the next one. So the way back is always a driver that Windows has started with.
 
 With `-From` and the checksum of a driver, the script stops when Windows uses another one. That is for an update that was only
 tested on one driver.

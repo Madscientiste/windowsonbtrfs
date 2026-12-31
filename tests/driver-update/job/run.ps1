@@ -75,6 +75,7 @@ switch ($step) {
         $sum, $null = Get-Content "$job\old.txt"
         Update new '-From', $sum
         Update new
+        Update third
     }
     3 {
         Save

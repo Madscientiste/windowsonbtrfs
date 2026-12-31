@@ -6,7 +6,8 @@
 2: stranger\update.ps1: STOPPED: This driver has another signature than the one in use, so Windows could refuse it. Nothing was changed.
 2: new\update.ps1 -From 0000000000000000000000000000000000000000000000000000000000000000: STOPPED: This update is not for OLD.sys. Nothing was changed.
 2: new\update.ps1 -From old: Done. Old driver: OLD.sys. New driver: NEW.sys. Restart Windows now.
-2: new\update.ps1: This driver is already installed.
+2: new\update.ps1: STOPPED: Restart Windows first, so that it uses NEW.sys. Or take that update back with -Undo. Nothing was changed.
+2: third\update.ps1: STOPPED: Restart Windows first, so that it uses NEW.sys. Or take that update back with -Undo. Nothing was changed.
 3: runs the new driver from NEW.sys, the way back is OLD.sys
 3: 1 of 1 files are whole
 3: new\update.ps1: This driver is already installed.

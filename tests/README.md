@@ -309,11 +309,11 @@ A run before a release still gives each test its own Windows.
 - **`driver-update/test.sh VM`:** gives a Windows another build of the driver with
   [`tools/driver-update`](../tools/driver-update/README.md), and takes it back. In nine starts, it installs the same update
   twice, hibernates with the new driver, and goes back from Windows and from Linux. After each start, the files must be whole
-  and the disk check clean. The update must also refuse a damaged driver, and one with another signature. The old driver
-  is the one of the VM. `NEW_DRIVER=FILE` is the new one. Without it, the test signs the driver of the VM once
-  more, which gives another file with the same code. `LOADER_DIR=FOLDER` tries another boot loader. With
-  `NEW_LOADER_DIR=FOLDER` too, a new loader comes first, and at the end each one goes back alone. It took 38 minutes on a
-  busy computer.
+  and the disk check clean. The update must also refuse a damaged driver, one with another signature, and a second update
+  before a restart. The old driver is the one of the VM. `NEW_DRIVER=FILE` is the new one. Without it, the test signs the
+  driver of the VM once more, which gives another file with the same code. `LOADER_DIR=FOLDER` tries another boot loader.
+  With `NEW_LOADER_DIR=FOLDER` too, a new loader comes first, and at the end each one goes back alone. It took 38 minutes
+  on a busy computer.
 - **`changed-while-asleep/test.sh VM [--untouched | --log]`:** Windows hibernates while it writes, and
   Linux then adds 200 files to its disk. Windows must start fresh, and the 200 files must stay whole. The boot log must
   show that the boot loader saw the change before it woke Windows. With `--untouched` Linux adds nothing, and Windows
