@@ -28,8 +28,9 @@ Ideas for faster and smaller tests are on [their own page](planned-tools.md).
 up to 3 run side by side.
 
 `--changed` runs only the tests that your changes can break. When a new test or a new source file arrives, give it a line
-in [covers.toml](covers.toml). Without one, a change there runs almost every test. The test `unit` fails when a test
-uses a file of another test and the list doesn't say so.
+in [covers.toml](covers.toml). Without one, a change there runs almost every test. The `quick` tests always run,
+unless only pages changed. The test `unit` fails when no line names a new test, or when a test uses a file of another
+test and the list doesn't say so.
 
 `--layer quick,features,damage` runs three layers, the quickest first. When a test of one layer fails, the
 next layer doesn't start, unless you add `--keep-going`.
@@ -355,6 +356,13 @@ A run before a release still gives each test its own Windows.
   through all folders. The setup of a new Windows reads that list.
 - **`same-name`:** four programs create the same file at once. Exactly one may
   succeed each time.
+- **`same-hash-names/test.sh VM`:** btrfs keeps the names of a folder that share a hash in one item of the disk index,
+  and an item has a fixed limit. The test makes such names until no more fit: new files, folders, subvolumes and
+  snapshots, renames, moves, hard links, deletes, a cancelled transaction, and streams. Each name too many must get an
+  error, `C:` must stay writable, and Windows and Linux must still read every file.
+- **`many-links/test.sh VM`:** gives one file more names in a folder than one item of the disk index holds. First one name
+  too many, then hundreds at once, then hundreds added, removed and renamed in one save. Each save must end. After a
+  restart, no link and no other file may be missing, and Linux must find a sound disk.
 - **`benchmark/test.sh ROUNDS VM VM...`:** compares the speed of the same Windows in several
   VMs. Run nothing else on the machine during it.
 - **`benchmark/real-computer.ps1`:** measures one disk of a real computer in about a minute. Run it in Windows, from a
