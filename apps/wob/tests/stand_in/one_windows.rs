@@ -1,7 +1,11 @@
 use super::*;
 
-/// For a test with a `test.ps1`, `says.txt` has what it sends. The word STOP ends Windows.
-pub const VM_SH: &str = r#"mkdir -p "$RUN_DIR/out"; touch "$RUN_DIR/disk.qcow2"
+/// They come after the common ones, and take their place.
+pub const SCRIPTS: &[(&str, &str)] = &[
+    (
+        "tools/lab/vm.sh",
+        // For a test with a `test.ps1`, `says.txt` has what it sends. The word STOP ends Windows.
+        r#"mkdir -p "$RUN_DIR/out"; touch "$RUN_DIR/disk.qcow2"
 [ -f "$3/plan.txt" ] || cp "$3/results.txt" "$RUN_DIR/out/"
 n=0
 while read -r name _; do
@@ -9,13 +13,15 @@ while read -r name _; do
         [ "$line" != STOP ] || { echo "error: Windows crashed"; exit 1; }
         n=$((n + 1)); echo "WOB $n $name $line" >>"$RUN_DIR/serial.log"
     done <"$3/$name/says.txt"
-done < <(cat "$3/plan.txt" 2>/dev/null)"#;
+done < <(cat "$3/plan.txt" 2>/dev/null)"#,
+    ),
+    ("tools/lab/guest/run-tests.ps1", ""),
+];
 
 #[test]
 fn a_test_in_one_file_must_reach_its_end() {
     let repository = Repository::new();
-    let about = "summary = \"A test\"\nlayer = \"features\"\n";
-    repository.write("tests/a/test.toml", about);
+    repository.write("tests/a/test.toml", "summary = 'x'\nlayer = 'features'\n");
     repository.write("tests/a/test.ps1", "");
     for (says, code, told) in [
         ("START A\nPASS one\nEND A 1 0\nDONE\n", 0, "PASS one"),

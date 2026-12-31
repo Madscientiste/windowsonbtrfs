@@ -13,12 +13,10 @@ mod results;
 
 #[path = "stand_in/disk.rs"]
 mod disk;
-
-#[path = "stand_in/side_by_side.rs"]
-mod side_by_side;
-
 #[path = "stand_in/one_windows.rs"]
 mod one_windows;
+#[path = "stand_in/side_by_side.rs"]
+mod side_by_side;
 
 const SCRIPTS: &[(&str, &str)] = &[
     (
@@ -27,9 +25,11 @@ const SCRIPTS: &[(&str, &str)] = &[
     ),
     ("tools/lab/sign-efi.sh", ""),
     ("tools/lab/update-bootloader.sh", ""),
-    ("tools/lab/vm.sh", one_windows::VM_SH),
+    (
+        "tools/lab/vm.sh",
+        r#"mkdir -p "$RUN_DIR/out"; cp "$3/results.txt" "$RUN_DIR/out/""#,
+    ),
     ("tools/lab/linux-vm.sh", ""),
-    ("tools/lab/guest/run-tests.ps1", ""),
     ("tools/lab/loaded-driver.cs", ""),
     ("tools/lab/answer/lab-runner.ps1", ""),
     (
@@ -78,7 +78,7 @@ struct Repository(tempfile::TempDir);
 impl Repository {
     fn new() -> Self {
         let new = Self(tempfile::tempdir().unwrap());
-        for (path, text) in SCRIPTS {
+        for (path, text) in SCRIPTS.iter().chain(one_windows::SCRIPTS) {
             new.write(path, &format!("#!/usr/bin/env bash\nset -e\n{text}\n"));
             let mode = fs::Permissions::from_mode(0o755);
             fs::set_permissions(new.path().join(path), mode).unwrap();
