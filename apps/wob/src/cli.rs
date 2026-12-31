@@ -93,7 +93,7 @@ pub struct ProveArgs {
     /// Run them on Windows on NTFS too, where they must pass
     #[arg(long)]
     pub ntfs: bool,
-    /// Commit with the old driver [default: where your branch left origin/main]
+    /// Commit with the old driver [default: where your branch left origin/dev]
     #[arg(long, value_name = "COMMIT")]
     pub before: Option<String>,
     /// Run each test this many times on each side, for a bug that comes at random. One run is
