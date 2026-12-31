@@ -25,9 +25,6 @@ fn SettingsPage.hear(mut p: SettingsPage, event: str, line: [u8]) fails { std.js
 
 fn SettingsPage.draw(p: SettingsPage, a: App, mut v: ui.View<Msg>) {
     let look = a.look
-    say(mut v, "title", "Settings", .Title, look.text)
-    v.describe_heading()
-    a.status(mut v)
     v.col("cards", ui.Box { gap: 4.0 }) { mut v =>
         let card = card_style(mut v, look)
         v.row("daily", ui.Box { gap: 16.0, align: .Center, style: card }) { mut v =>
@@ -36,8 +33,6 @@ fn SettingsPage.draw(p: SettingsPage, a: App, mut v: ui.View<Msg>) {
                 say(mut v, "title", "Daily snapshots", .Body, look.text)
                 say(mut v, "about", "One each day at midnight, or as soon as the PC is on again.", .Caption, look.soft)
             }
-            let state = v.style(ui.Style { font: font(.Body), color: .Some(look.text) })
-            v.text("state", if p.daily { "On" } else { "Off" }, state)
             switch(mut v, look, "switch", "Daily snapshots", p.daily, .Settings(.Daily(!p.daily)))
         }
         v.row("keep", ui.Box { gap: 16.0, align: .Center, style: card }) { mut v =>

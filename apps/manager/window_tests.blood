@@ -1,6 +1,9 @@
 /// Tests without Windows: the pages are laid out in memory, and nothing starts a program.
 namespace manager
 
+priv fn window() -> ui.Id { ui.key("root").child("window") }
+priv fn page(name: str) -> ui.Id { window().child("body").child("page").child(name).child("center").child("column") }
+
 priv fn click(mut a: App, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
     let _ = a.act(move msg, mut cmds)
     cmds
@@ -44,7 +47,7 @@ test "delete asks first, and Cancel has the focus" {
     let w = ui.Scene.open<Msg>(512, 900.0, 680.0)
     let sh = ui.FakeShell {}
     let _ = w.step_with(a, mut sh, ui.OutlineText {}, draw)
-    let delete = ui.key("root").child("body").child("page").child("list").child("s279").child("delete")
+    let delete = page("snapshots").child("s279").child("delete")
     w.input_with(mut a, .Activate(delete), draw, click)
     assert a.snapshots.dialog == .Delete { id: 279 } && a.idle()
     let _ = w.step_with(a, mut sh, ui.OutlineText {}, draw)
@@ -63,7 +66,7 @@ test "the Windows that runs has no delete button" {
     let w = ui.Scene.open<Msg>(512, 900.0, 680.0)
     let sh = ui.FakeShell {}
     let _ = w.step_with(a, mut sh, ui.OutlineText {}, draw)
-    let list = ui.key("root").child("body").child("page").child("list")
+    let list = page("snapshots")
     assert w.rect_of(list.child("s290").child("words")) is .Some(_)
     assert w.rect_of(list.child("s290").child("delete")) is .None
     assert w.rect_of(list.child("s5").child("delete")) is .None
@@ -84,16 +87,40 @@ test "a second change waits for the first one" {
     assert second.options == "take -- \"Before\""
 }
 
-test "the navigation opens a page, and shows only icons in a narrow window" {
+test "a page is centred, never wider than 1000, and shows only icons beside it in a narrow window" {
     let a = App.demo(Look.new(false, 0x005fb8), "list")
     let sh = ui.FakeShell {}
-    let w = ui.Scene.open<Msg>(512, 1040.0, 700.0)
+    let w = ui.Scene.open<Msg>(1024, 1600.0, 700.0)
     let _ = w.step_with(a, mut sh, ui.OutlineText {}, draw)
-    let nav = ui.key("root").child("body").child("nav").child("Settings")
+    let .Some(r) = w.rect_of(page("snapshots").child("s279")) else { assert false; return }
+    assert r.w == 1000.0 && r.x == 400.0
+    let nav = window().child("body").child("nav").child("Settings")
     assert w.rect_of(nav.child("shown").child("label")) is .Some(_)
     w.input_with(mut a, .Activate(nav.child("hit")), draw, click)
     assert a.page == .Settings
-    let small = ui.Scene.open<Msg>(512, 600.0, 500.0)
+    let small = ui.Scene.open<Msg>(1024, 500.0, 500.0)
     let _ = small.step_with(a, mut sh, ui.OutlineText {}, draw)
     assert small.rect_of(nav.child("shown").child("label")) is .None
+    let .Some(s) = small.rect_of(page("settings").child("cards").child("daily")) else { assert false; return }
+    assert s.x >= 48.0 && s.x + s.w <= 500.0
+}
+
+test "letters on Mica keep their weight" {
+    let looks = [Look.new(true, 0x60cdff), Look.new(false, 0x005fb8)]
+    for look in looks {
+        let a = App.demo(look, "snapshots")
+        let w = ui.Scene.open<Msg>(1024, 1040.0, 700.0)
+        let sh = ui.Window.headless(theme_of(look))
+        let _ = w.step_with(a, mut sh, ui.OutlineText {}, draw)
+        let titles: u64 = 0
+        for r in sh.core.fb.runs {
+            if r.size_milli != 448u16 { continue }
+            titles += 1
+            assert r.align & (ui.engine.RUN_ON_LIGHT | ui.engine.RUN_ON_DARK) == if look.dark { ui.engine.RUN_ON_LIGHT } else { ui.engine.RUN_ON_DARK }
+        }
+        assert titles == 1
+        let holes: u64 = 0
+        for q in sh.core.fb.quads { if q.kind == ui.engine.QUAD_VIBRANCY { holes += 1 } }
+        assert holes == 1
+    }
 }
