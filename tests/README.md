@@ -117,8 +117,8 @@ with `KEEP=1` to look at the disks. A test makes small disks on top of a base VM
 - **`loader-rules/test.sh`:** checks the boot loader's rules that need no Windows disk, on Linux. Test
   mode must not pass in any spelling. A signer without the code signing use must be refused. A second
   signature inside the first must count. A 250-letter name must stay inside its message. Windows is only told about
-  Secure Boot when its build, its kernel's own code and its registry fit. It takes about 15 seconds, and needs the
-  boot loader's sources from one build.
+  Secure Boot when its build, its kernel's own code and its registry fit. A damaged firmware table about the computer
+  is never passed on. It takes about 15 seconds, and needs the boot loader's sources from one build.
 - **`loader-damage/test.sh`:** runs the boot loader's btrfs reader on Linux, on two small disks that it damages in
   memory. With one bad copy of the index, every file must still be right. With no good copy left, the reader must
   give an error, never wrong data. It then reads disks with made-up contents, to catch crashes. It takes about
@@ -163,6 +163,7 @@ with `KEEP=1` to look at the disks. A test makes small disks on top of a base VM
 - **`boot-manager-update/test.sh VM`:** Windows writes a new boot manager on the boot partition, as it does for
   Secure Boot. My loader must still be there, and Windows must start twice more.
 - **`backup-start/test.sh VM`:** picks "backup start" in the boot menu. My own loader must start Windows alone.
+  Windows must then know the maker, the model and the BIOS version of the computer.
 - **`snapshot-asleep/test.sh VM`:** hibernates a snapshot, then writes 500 MB from the normal Windows. The snapshot
   must then start fresh. Its old session would write with an old idea of the disk.
 - **`snapshot-after-cut/test.sh VM`:** cuts the power while Windows writes safely, then starts
