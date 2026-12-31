@@ -1,33 +1,33 @@
 # The boot loader
 
-Quibble with our fixes. It shows the boot menu, then hands over to Microsoft's own loader, which can't read
+Quibble with my fixes. It shows the boot menu, then hands over to Microsoft's own loader, which can't read
 btrfs by itself.
 
 ## What happens at a start
 
-1. **The menu:** the computer starts `EFI\WindowsOnBtrfs\loader.efi`, which is ours. Microsoft's loader stays in
+1. **The menu:** the computer starts `EFI\WindowsOnBtrfs\loader.efi`, which is mine. Microsoft's loader stays in
    its own place, `EFI\Microsoft\Boot\bootmgfw.efi`. Windows replaces that file when it updates its boot
-   manager, so ours can't be there. Windows' own boot entry (`{bootmgr}`) also points to our file.
-2. **The files:** our small `btrfs.efi` gives the firmware access to btrfs, and Microsoft's loader reads Windows
+   manager, so mine can't be there. Windows' own boot entry (`{bootmgr}`) also points to my file.
+2. **The files:** my small `btrfs.efi` gives the firmware access to btrfs, and Microsoft's loader reads Windows
    through the firmware. For a snapshot, it shows the snapshot as if it were the whole disk.
-3. **The note:** Microsoft's loader only tells Windows on which partition it starts. So we leave the disk's
-   ID and the snapshot's number in the firmware's memory. Our driver reads that note.
+3. **The note:** Microsoft's loader only tells Windows on which partition it starts. So the boot loader leaves the disk's
+   ID and the snapshot's number in the firmware's memory. My driver reads that note.
 4. **The hand-over:** Microsoft's loader starts Windows. Windows then gets the hypervisor, processor fixes, a
    random kernel address and the TPM's record of the start.
 
-A menu entry does this with `/MSLOADER` in the `Options=` line of `freeldr.ini`. Without it, our own loader starts
+A menu entry does this with `/MSLOADER` in the `Options=` line of `freeldr.ini`. Without it, my own loader starts
 Windows itself, without those four things. It also does so in three other cases:
 
 - Microsoft's loader comes back with an error.
 - The snapshot was hibernated. Its old session must not come back on a disk that changed.
-- Secure Boot is on, and the [driver policy](../driver/policy/make.sh) is missing from the boot partition.
-  Microsoft's loader would then refuse our driver.
+- Secure Boot is on, and the [driver policy](../driver/policy/README.md) is missing from the boot partition.
+  Microsoft's loader would then refuse my driver.
 
 **What this does not catch:** Microsoft's loader can stop on its own error screen, and then it never comes back.
 That happens when the policy file is there but Windows refuses it. Restart, and pick "backup start" in the menu:
 that entry has no `/MSLOADER`.
 
-**Two disks with the same btrfs ID**, such as a copy made with `dd`, are not supported. Our loader, Microsoft's
+**Two disks with the same btrfs ID**, such as a copy made with `dd`, are not supported. My loader, Microsoft's
 loader and the driver could each pick another one. Unplug the copy before you start Windows.
 
 ## Where things are
@@ -42,7 +42,7 @@ loader and the driver could each pick another one. Unplug the copy before you st
 - `funcoverride.cpp`: picks the version of some kernel functions that fits the processor.
 - `reg.cpp`: reads the Windows registry. `hivelog.cpp` repairs it after a power cut.
 - `hw.cpp`: finds the disks and the rest of the hardware. `mem.cpp`: memory.
-- `fault.cpp`: says where our own start stops. The top right corner of the screen shows the current step, such as
+- `fault.cpp`: says where the loader's own start stops. The top right corner of the screen shows the current step, such as
   `linking file 47, btrfs.sys, to ntoskrnl.exe`. A processor fault also prints its place in `quibble.efi`.
 - `bootlog.cpp`: writes each start in a log on the boot partition, before each main step.
   [This page](../../docs/boot-log.md) has its format.
@@ -55,11 +55,11 @@ loader and the driver could each pick another one. Unplug the copy before you st
 - `menu.cpp`: reads `freeldr.ini`, the list of menu entries, and finds the snapshots of each Windows. It also
   draws the simple text menu. `print.cpp` draws text.
 
-**`src/signatures/`:** checks each program that our loader loads, when Secure Boot is on.
+**`src/signatures/`:** checks each program that my loader loads, when Secure Boot is on.
 
 - `sigcheck.cpp`: the check. `sigload.cpp`: its firmware side.
   [This page](../../docs/loader-signatures.md) has the design.
-- `keys/`: the certificates that the check trusts. `build.sh` adds the one of our btrfs driver.
+- `keys/`: the certificates that the check trusts. `build.sh` adds the one of my btrfs driver.
   One script there checks that certificate, and one turns all of them into code.
 - `mbedtls-config.h`: the parts of the Mbed TLS library that the check needs.
 
@@ -81,9 +81,9 @@ that you made, because it writes into that VM.
 
 Quibble is by Mark Harmstone (https://github.com/maharmstone/quibble, commit c830ce7), with Windows 11 support by
 Jorgen Lundman and others. The btrfs reader is https://github.com/maharmstone/btrfs-efi, commit 75d1593. A fix from
-a newer version does not come in by itself. Bring in what we want by hand, one commit per fix.
+a newer version does not come in by itself. Bring in each useful fix by hand, one commit per fix.
 
-**Licence:** all of it, our changes from December 2026 included, is under the LGPL, version 3 or later. Its text is
+**Licence:** all of it, my changes from December 2026 included, is under the LGPL, version 3 or later. Its text is
 in [LICENCE](LICENCE). It builds on the GPL, whose text is in [LICENCE.GPL](LICENCE.GPL). The code in `libs/` has its
 own licence, at the top of its files or beside them. `src/btrfs/lzo.c` comes from LZO 0.22 by Markus Oberhumer,
 from 1996, which was under the LGPL. The downloaded libraries have their own licences too.
