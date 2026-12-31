@@ -12,7 +12,7 @@ use anyhow::{Context, Result, bail, ensure};
 use windows_sys::Win32::{
     Storage::FileSystem::{
         FILE_ADD_SUBDIRECTORY, FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT,
-        FILE_READ_ATTRIBUTES, FILE_TRAVERSE,
+        FILE_READ_ATTRIBUTES, FILE_TRAVERSE, GetDiskFreeSpaceExW,
     },
     System::{
         Registry::{
@@ -91,6 +91,8 @@ pub fn snapshot_id(path: &Path) -> Result<Option<u64>> {
 
 /// The place of the snapshots on this disk.
 pub struct Place {
+    /// The Windows that runs now.
+    pub running: u64,
     /// It is the same folder for every Windows on this disk.
     pub folder: PathBuf,
 }
@@ -114,7 +116,7 @@ impl Place {
             drive.join("$Root")
         };
         let folder = top.join("Snapshots");
-        Ok(Self { folder })
+        Ok(Self { running, folder })
     }
 
     /// Takes a snapshot of the Windows that runs now. Returns its folder.
@@ -166,4 +168,12 @@ pub fn keep() -> Result<()> {
         RegCloseKey(key);
     }
     Ok(())
+}
+
+pub fn free_space() -> Result<u64> {
+    let mut free = 0;
+    let ok =
+        unsafe { GetDiskFreeSpaceExW(wide(DRIVE).as_ptr(), null_mut(), null_mut(), &mut free) };
+    ensure!(ok != 0, "Windows did not say how much space is free");
+    Ok(free)
 }
