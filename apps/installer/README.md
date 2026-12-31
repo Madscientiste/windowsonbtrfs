@@ -14,12 +14,15 @@ does seven steps:
 4. **Driver:** adds my btrfs driver to the new Windows.
 5. **Boot loader:** puts my boot loader on the new boot partition, in front of Microsoft's, with an
    empty [boot log](../../docs/boot-log.md).
-6. **Settings:** copies an answer file, if the stick has one.
+6. **Settings:** copies an answer file, if the stick has one. Also puts [WoB Manager](../manager/README.md) in
+   `C:\Program Files\Windows on btrfs`, and makes the folders for the snapshots. When a file of WoB Manager can't be
+   copied, Windows is installed without it, and the last screen says so.
 7. **Boot entry:** adds "Windows on btrfs" to the computer's own boot list, after the systems that are there. So the
    computer keeps starting what it started before. Only the next start goes to the new Windows by itself.
 
 The first account that signs in is linked to the first user of a Linux: see
-[permissions.md](../../docs/permissions.md).
+[permissions.md](../../docs/permissions.md). That first sign-in also adds WoB Manager to the Start menu, and turns the
+daily snapshots on. The newest 7 stay.
 
 It has its own boot partition, so it never changes the system files of another Windows or of a Linux. One file may
 change: each Windows keeps a copy of the computer's boot entries in `BCD`, and refreshes it when it starts.

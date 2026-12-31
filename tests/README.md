@@ -144,6 +144,7 @@ A run before a release still gives each test its own Windows.
   It needs the first half of that policy: run `tools/lab/policy-template.sh VM` once before.
   With `VENTOY=1`, a real Ventoy starts my ISO, and the answers come from the `wob` folder beside it.
   `install/ventoy.sh` makes that stick.
+  With `UNREADABLE=1`, a part of one file of WoB Manager on my stick gives a read error. Windows must be installed and start without it.
 - **`install-laptop/test.sh [VM]`:** the same installation on a computer with two disks. The first disk holds
   an older Windows on NTFS and a free space. The second disk holds an Arch Linux and the only boot
   partition, which all systems share. The new Windows must reach the desktop, the Linux must not change,
