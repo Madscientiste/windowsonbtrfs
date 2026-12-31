@@ -8,5 +8,5 @@ struct load_config {
     u64 more[4];
 };
 _Static_assert(__builtin_offsetof(struct load_config, dll_flags) == 78, "winnt.h: IMAGE_LOAD_CONFIG_DIRECTORY64");
-const struct load_config _load_config_used = {.size = sizeof(struct load_config), .dll_flags = 0x800};
+const struct load_config _load_config_used = { .size = sizeof(struct load_config), .dll_flags = 0x800 };
 #pragma comment(linker, "/include:_load_config_used")
