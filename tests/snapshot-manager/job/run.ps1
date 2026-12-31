@@ -4,12 +4,16 @@ $job = $PSScriptRoot
 . "$job\tool.ps1"
 Add-Type -Path "$job\btrfs.cs"
 function Daily { @((Tool list).snapshots | Where-Object kind -EQ 'daily') }
+function Big($name) { @('pagefile.sys', 'hiberfil.sys', 'swapfile.sys' | Where-Object { [IO.File]::Exists("C:\Snapshots\$name\$_") }).Count }
 
 if (!(Test-Path "$job\first.txt")) {
     'x' | Set-Content "$job\first.txt"
     New-Item -ItemType Directory $folder | Out-Null
     Copy-Item "$job\wob-snapshot.exe" $tool
     'before' | Set-Content C:\lab\state.txt
+    # Fast Startup would turn a normal shutdown into a hibernation too.
+    reg add 'HKLM\SYSTEM\CurrentControlSet\Control\Session Manager\Power' /v HiberbootEnabled /t REG_DWORD /d 0 /f | Out-Null
+    powercfg /h on
 
     $new = Tool take 'By hand Daily'
     Check 'take says where the snapshot is' ($new.event -eq 'taken' -and (Test-Path "$($new.path)\Windows"))
@@ -49,6 +53,23 @@ if (!(Test-Path "$job\first.txt")) {
     Check 'the scheduled task takes one' ((Daily).Count -eq 8)
     Check 'the task goes away' (!(Tool settings --daily off).daily)
 
+    # As this program took it before it left out the big files. With hibernation off, only this one holds that file.
+    [Btrfs]::Snapshot('C:\', 'C:\Snapshots', '2026-01-02 00.00 Old')
+    Check 'an old snapshot has the big files' ((Big '2026-01-02 00.00 Old') -eq 3)
+    $size = (Get-Item -Force C:\hiberfil.sys).Length
+    powercfg /h off
+    $before = (Get-PSDrive C).Free
+    Tool daily | Out-Null
+    # The driver frees the space at its next save.
+    foreach ($i in 1..30) { $freed = (Get-PSDrive C).Free - $before; if ($freed -gt 0.9 * $size) { break }; Start-Sleep 2 }
+    Check "the daily run takes them out, and $freed bytes come back" ((Big '2026-01-02 00.00 Old') -eq 0 -and $freed -gt 0.9 * $size)
+    Check 'that snapshot is read-only again' (((Tool list).snapshots | Where-Object label -EQ 'Old').read_only)
+    [Btrfs]::Snapshot('C:\', 'C:\Snapshots', 'Of Linux')
+    [Btrfs]::Snapshot('C:\', 'C:\Snapshots', '2026-01-02 00.00 Writable')
+    attrib -r 'C:\Snapshots\2026-01-02 00.00 Writable'
+    Tool daily | Out-Null
+    foreach ($other in 'Of Linux', '2026-01-02 00.00 Writable') { Check "$other keeps its files" ((Big $other) -eq 2) }
+
     # Its name would put it first in the boot menu, and the next start picks the first one there.
     New-Item -ItemType Directory C:\bob | Out-Null
     Copy-Item "$job\plant.ps1", "$job\btrfs.cs" C:\bob
@@ -66,7 +87,8 @@ $list = Tool list
 if (!(Test-Path "$job\second.txt")) {
     'x' | Set-Content "$job\second.txt"
     Check 'a copy runs, and is not the normal Windows' (!$list.runs_normal -and $list.snapshots[0].running -and $list.snapshots[0].kind -eq 'copy')
-    Check 'the list still has all of them' ($list.snapshots.Count -eq 11)
+    Check 'Windows makes its hibernation file again' ([IO.File]::Exists('C:\hiberfil.sys'))
+    Check 'the list still has all of them' ($list.snapshots.Count -eq 14)
     Check 'a snapshot from here goes beside the others' ((Tool take 'From the copy').path -like 'C:\$Root\Snapshots\*')
     # A snapshot of the first Windows holds the folder of the copy that runs now.
     [Btrfs]::Snapshot('C:\$Root', 'C:\$Root\Snapshots', '2026-01-01 00.00 Of the first')
