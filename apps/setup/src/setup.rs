@@ -10,7 +10,7 @@ use std::{
 use anyhow::{Context, Result, bail, ensure};
 use windows::Win32::UI::Shell::{FOLDERID_CommonPrograms, FOLDERID_ProgramFiles};
 
-use crate::windows::{self as system, ENTRY, SETTINGS};
+use crate::windows::{self as system, ENTRY};
 
 /// Empty in the copy that stays on the PC. That one only registers and removes.
 const FILES: &[(&str, &[u8])] = include!(concat!(env!("OUT_DIR"), "/files.rs"));
@@ -161,8 +161,9 @@ fn snapshots(folder: &Path, daily: &str) -> Result<()> {
 }
 
 pub fn remove(quiet: bool) -> Result<()> {
-    let question = "Remove WoB Manager from this PC?\n\nYour snapshots stay, and the boot menu still shows them. Windows \
-                    makes no new daily ones. The btrfs driver stays too, because Windows needs it to start.";
+    let question = "Remove WoB Manager from this PC?\n\nYour snapshots and settings stay, and the boot menu still shows \
+                    the snapshots. Windows makes no new daily ones. The btrfs driver stays too, because Windows needs it to \
+                    start.";
     let folder = folder()?;
     if !quiet && !system::ask(question) || !wait_until_closed(&folder, quiet)? {
         return Ok(());
@@ -178,7 +179,7 @@ pub fn remove(quiet: bool) -> Result<()> {
         system::delete_later(&own)?;
     }
     absent(fs::remove_dir_all(&folder)).context("Some files of WoB Manager are still there")?;
-    system::delete_key(SETTINGS)?;
+    // The settings stay: without the number of daily snapshots, the next setup would start with 7 and delete the rest.
     // Until here, the list of installed apps still offers to remove it.
     system::delete_key(ENTRY)?;
     if !quiet {
