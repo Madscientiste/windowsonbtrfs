@@ -48,6 +48,7 @@ add_executable(quibble src/start/apiset.cpp
     src/misc.cpp
     src/start/peload.cpp
     src/start/reg.cpp
+    src/start/once.cpp
     src/start/sleepnote.cpp
     src/start/spare.cpp
     src/btrfs/crc32c.c

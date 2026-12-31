@@ -8,6 +8,10 @@
 void bootlog_open();
 // One sentence for the menu when the last start never got to its hand-over, or an empty text.
 const char* bootlog_trouble();
+// Whether that was a normal start. A snapshot can be broken itself, and says nothing about the boot loader.
+bool bootlog_blames_loader();
+// Puts the snapshot's name in that sentence.
+void bootlog_name_snapshot(const boot_option* options, unsigned int num);
 // Writes what the loader does next, with all facts since the last step.
 void bootlog_step(std::string_view what);
 // The same for a long step without disk access. If it takes over 3 seconds, the log also gets boot_step's last text.

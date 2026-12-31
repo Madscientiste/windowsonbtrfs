@@ -50,6 +50,8 @@ loader and the driver could each pick another one. Unplug the copy before you st
   `linking file 47, btrfs.sys, to ntoskrnl.exe`. A processor fault also prints its place in `quibble.efi`.
 - `bootlog.cpp`: writes each start in a log on the boot partition, before each main step.
   [This page](../../docs/boot-log.md) has its format.
+- `once.cpp`: starts a snapshot once, when WoB Manager asked for it before the restart. It also tells Windows which version
+  this loader is.
 - `spare.cpp`: starts an older boot loader, when the last start failed and a person chooses it.
 - `debug.cpp`: for a kernel debugger over the network.
 

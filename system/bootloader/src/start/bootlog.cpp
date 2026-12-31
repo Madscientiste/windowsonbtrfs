@@ -25,6 +25,7 @@ static EFI_EVENT watch;
 static uint64_t began, ticks_per_ms, spent;
 static unsigned int writes, errors;
 static char trouble[255];        // print_string takes no more
+static uint64_t failed_snapshot; // its number, when the last start was one that stopped
 
 static bool put_at(uint64_t pos, const void* data, size_t size) {
     UINTN done = size;
@@ -131,6 +132,7 @@ static bool says_nothing(const char* s, std::string_view last) {
 }
 
 static void look_back(const char* all, uint64_t newest) {
+    static const char snapshot[] = "\nchoice: snapshot ";
     std::string_view last;
     unsigned int count = 0;
     char* p;
@@ -143,11 +145,24 @@ static void look_back(const char* all, uint64_t newest) {
             continue;
         if (end == "handed over to Windows")
             break;
+
+        std::string_view block(s, BLOCK);
+        size_t at = block.find(snapshot);
+
+        if (at != block.npos) {
+            for (at += sizeof(snapshot) - 1; n == newest && s[at] >= '0' && s[at] <= '9'; at++)
+                failed_snapshot = (failed_snapshot * 10) + s[at] - '0';
+            continue;
+        }
         if (count++ == 0)
             last = end;
     }
-    if (count == 0)
+    if (count == 0) {
+        if (failed_snapshot)
+            stpcpy(trouble, "The last start was a snapshot. It stopped before Windows.");
         return;
+    }
+    failed_snapshot = 0;
     p = stpcpy(trouble, "The last ");
     if (count > 1)
         p = stpcpy(dec_to_str(p, count), " starts with this boot loader stopped before Windows, the last one ");
@@ -168,6 +183,17 @@ static void look_back(const char* all, uint64_t newest) {
 
 const char* bootlog_trouble() {
     return trouble;
+}
+
+bool bootlog_blames_loader() {
+    return trouble[0] && !failed_snapshot;
+}
+
+void bootlog_name_snapshot(const boot_option* options, unsigned int num) {
+    for (unsigned int i = 0; failed_snapshot && i < num; i++) {
+        if (options[i].snapshot && options[i].subvol == failed_snapshot)
+            stpcpy(stpcpy(stpcpy(trouble, "The snapshot \""), options[i].name), "\" stopped before Windows. Your normal Windows is not changed.");
+    }
 }
 
 static void add(std::string_view s) {

@@ -1,0 +1,2 @@
+summary = "Find a new version, and refuse one with a wrong signature"
+layer = "story"

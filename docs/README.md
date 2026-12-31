@@ -58,6 +58,7 @@ apps/            what a person runs
   resize/          grow or shrink the Windows partition
   recovery/        take, list, keep and delete snapshots
   manager/         WoB Manager, the window for these tools
+  updater/         finds and installs new versions
   logs/            say how the last starts of Windows went
 system/          what runs under Windows
   driver/          btrfs driver, real source code
@@ -72,7 +73,7 @@ tools/           helpers used only while building
   converter/       NTFS to btrfs, for tests
   driver-update/   give an installed Windows another build of the driver, and take it back
   check/           checks the code before a commit
-  release.sh       makes a release, only for the maintainer
+  release.sh       makes a release, only for the maintainer (release-files.sh builds its files)
 tests/           one folder per test
 docs/            only what covers several parts
   features/        features that a person switches on

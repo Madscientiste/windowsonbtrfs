@@ -18,7 +18,7 @@ use crate::{
     event::{Event, Reporter},
     list::Disk,
     node::Node,
-    remove,
+    once, remove, restart,
     rights::{self, Descriptor, ONLY_ADMINISTRATORS},
     rules::{self, Daily, Snapshot},
     task,
@@ -59,6 +59,8 @@ fn wait_for_turn(limit: Duration) -> Result<File> {
 pub fn list(reporter: &Reporter) -> Result<()> {
     let disk = Disk::read()?;
     let ((free, size), settings) = (windows::space()?, task::settings()?);
+    let loader = restart::loader();
+    let can = loader.as_ref().map_or(0, |l| l.can);
     reporter.say(&Event::List {
         version: option_env!("WOB_VERSION"),
         runs_normal: disk.runs_normal,
@@ -66,6 +68,10 @@ pub fn list(reporter: &Reporter) -> Result<()> {
         size,
         paused: settings.daily && free < rules::ROOM,
         settings,
+        loader_can: can,
+        can_start_once: can & once::START_ONCE != 0,
+        loader: loader.map(|l| l.build),
+        restart_waits: restart::waits_for_restart(),
         snapshots: &disk.snapshots,
     });
     Ok(())
@@ -92,6 +98,14 @@ fn take_named(name: String, daily: bool, reporter: &Reporter) -> Result<()> {
 pub fn delete(which: &str, reporter: &Reporter) -> Result<()> {
     let _turn = wait_for_turn(A_MINUTE)?;
     let disk = Disk::read()?;
+    let snapshot = find(&disk, which)?;
+    if let Some(why) = snapshot.locked {
+        bail!("this one can't be deleted. {why}");
+    }
+    remove(snapshot, reporter)
+}
+
+fn find<'a>(disk: &'a Disk, which: &str) -> Result<&'a Snapshot> {
     let mut matching = disk
         .snapshots
         .iter()
@@ -104,10 +118,7 @@ pub fn delete(which: &str, reporter: &Reporter) -> Result<()> {
             "two snapshots are named \"{which}\". Give the number from \"wob-snapshot list\" instead"
         );
     }
-    if let Some(why) = snapshot.locked {
-        bail!("this one can't be deleted. {why}");
-    }
-    remove(snapshot, reporter)
+    Ok(snapshot)
 }
 
 fn remove(snapshot: &Snapshot, reporter: &Reporter) -> Result<()> {
@@ -126,6 +137,36 @@ pub fn keep(reporter: &Reporter) -> Result<()> {
     windows::keep()?;
     reporter.say(&Event::Kept);
     Ok(())
+}
+
+/// The other changes wait until the PC restarts, or until this gives up.
+pub fn start(which: &str, wait: u64, reporter: &Reporter) -> Result<()> {
+    let _turn = wait_for_turn(A_MINUTE)?;
+    let disk = Disk::read()?;
+    let snapshot = find(&disk, which)?;
+    if let Some(why) = once::refusal(snapshot) {
+        bail!("this one can't start. {why}");
+    }
+    ensure!(
+        restart::loader().is_some_and(|l| l.can & once::START_ONCE != 0),
+        "the boot loader is too old for this. Restart, and choose the snapshot in the boot menu"
+    );
+    let id = Node::open(Path::new(windows::DRIVE), 0)
+        .and_then(|drive| drive.disk())
+        .context("ask the driver which disk C: is")?;
+    reporter.say(&Event::Restarting);
+    restart::start(&id, snapshot.id, Duration::from_secs(wait))
+}
+
+/// Windows can end `start` during a restart that the user then cancels. Its choice must not wait for a later restart, so
+/// every other run of this program removes it. While `start` still waits, it has the lock.
+pub fn forget_choice() {
+    if Place::find().is_ok()
+        && restart::is_chosen()
+        && let Ok(_turn) = wait_for_turn(Duration::ZERO)
+    {
+        let _ = restart::forget();
+    }
 }
 
 pub fn daily(reporter: &Reporter) -> Result<()> {

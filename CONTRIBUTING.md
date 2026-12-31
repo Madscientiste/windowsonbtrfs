@@ -128,7 +128,7 @@ of WinBtrfs. Only the maintainer makes a release, with one command:
 
 ```sh
 tools/release.sh            # shows the last release, and what is new on dev
-tools/release.sh minor      # shows it again, asks, then releases v0.2.0 after v0.1.3
+tools/release.sh minor      # shows it again, builds and asks, then releases v0.2.0 after v0.1.3
 ```
 
 - **`patch`** is for fixes, **`minor`** for new features, and **`major`** for a large step, such as the first version that is
@@ -137,7 +137,8 @@ tools/release.sh minor      # shows it again, asks, then releases v0.2.0 after v
   read it on the page of the release.
 - **`main` never gets a commit of its own.** Don't merge `dev` into it with a pull request, because that adds one.
 
-A release holds the source code. It has no ready-made driver or installer yet.
+A release also holds the setup file of WoB Manager, and what it installs: the driver and the programs. It has no USB
+installer yet. [How to make one](docs/signing.md) has all steps, for the maintainer.
 
 ## Using AI
 

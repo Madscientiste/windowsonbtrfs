@@ -35,6 +35,7 @@ use wob_disk::windows::fs_control;
 use crate::rights::{self, Descriptor, ONLY_ADMINISTRATORS_WRITE, Rights};
 
 const GET_FILE_IDS: u32 = 0x0022_20a6;
+const GET_UUID: u32 = 0x0022_20e2;
 const FIRST_FILE: u64 = 0x100;
 const SHARE_ALL: u32 = FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE;
 
@@ -239,6 +240,13 @@ impl Node {
     }
 
     /// The number of the snapshot that this is the top of.
+    /// The id of its btrfs disk. The boot loader's note has it too, but that is gone when Windows wakes after hibernation.
+    pub fn disk(&self) -> io::Result<[u8; 16]> {
+        let mut id = [0; 16];
+        dos(fs_control(&self.file, GET_UUID, &[], &mut id).0)?;
+        Ok(id)
+    }
+
     pub fn snapshot(&self) -> Option<u64> {
         (self.ids.file == FIRST_FILE).then_some(self.ids.snapshot)
     }

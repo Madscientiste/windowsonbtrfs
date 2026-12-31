@@ -273,3 +273,9 @@ unpack_blood() {
     tar -xzf "$1.tar.gz" -C "$1.part"
     mv "$1.part" "$1"
 }
+
+# The version of the programs: WOB_VERSION, or the tag of the release that this folder is at. Other builds have none.
+use_version() {
+    local tag
+    [ -n "${WOB_VERSION:-}" ] || ! tag="$(git -C "$ROOT" describe --exact-match --tags --match 'v*' 2>/dev/null)" || export WOB_VERSION="${tag#v}"
+}
