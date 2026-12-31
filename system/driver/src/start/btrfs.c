@@ -2230,7 +2230,7 @@ NTSTATUS delete_fileref(_In_ file_ref* fileref, _In_ bool make_orphan, _In_opt_ 
                     le = le->Flink;
                 }
             }
-        } else if (fileref->fcb->inode == BTRFS_FIRST_FREE_OBJECTID && fileref->fcb->subvol->parent == fileref->parent->fcb->subvol->id) { // valid subvolume
+        } else if (fileref->fcb->subvol->parent == fileref->parent->fcb->subvol->id) { // valid subvolume
             if (fileref->fcb->subvol->root_item.refs > 1) {
                 fileref->fcb->subvol->root_item.refs--;
 
