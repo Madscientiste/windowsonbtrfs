@@ -1693,6 +1693,9 @@ void unlock_saving(void);
 bool is_gone(NTSTATUS Status);
 void end_disk_write(void);
 
+// in sleepnote.c
+void leave_sleep_note(void);
+
 // in treelog.c
 void init_log(device_extension* Vcb);
 void discard_log(_Requires_exclusive_lock_held_(_Curr_->tree_lock) device_extension* Vcb);
