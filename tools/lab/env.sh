@@ -48,6 +48,17 @@ one_at_a_time() {
     (flock 9 && "${@:2}") 9>"$LAB/locks/making-$1"
 }
 
+# without_place COMMAND...: use it in ( ), or with & after it. A program in the background can stay when its script is
+# gone. It would keep the place of tools/lab/place.py, so this closes all files that the script has open.
+without_place() {
+    local file
+    for file in /proc/self/fd/*; do
+        file="${file##*/}"
+        [ "$file" -le 2 ] || exec {file}>&-
+    done
+    exec "$@"
+}
+
 # fetch URL SHA256 FILE: downloads FILE once and checks its hash.
 fetch() { [ -f "$3" ] || one_at_a_time "$(basename "$3")" download "$@"; }
 download() {

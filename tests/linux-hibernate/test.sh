@@ -22,7 +22,7 @@ cp "$HERE/init" "$TMP/root/init"
 (cd "$TMP/root" && find . | cpio -o -H newc --quiet) >"$TMP/initrd"
 
 boot() { # boot CASE MODE [FREEZE]
-    timeout 3m qemu-system-x86_64 -machine q35,accel=kvm -cpu host -smp 2 -m 1G -display none -no-reboot -nic none \
+    "$ROOT/tools/lab/place.py" timeout 3m qemu-system-x86_64 -name lab-linux-hibernate -machine q35,accel=kvm -cpu host -smp 2 -m 1G -display none -no-reboot -nic none \
         -kernel "$TMP/vmlinuz" -initrd "$TMP/initrd" -append "console=ttyS0 no_console_suspend mode=$2 freeze=${3:-0}" \
         -serial stdio -monitor none -drive "file=$TMP/swap.raw,if=virtio,format=raw" \
         -drive "file=$TMP/data.raw,if=virtio,format=raw" </dev/null | tr -d '\r' >>"$RUN/$1.log" || true

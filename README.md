@@ -121,16 +121,16 @@ command downloads it from Microsoft, and you need your own licence for it.
 > I don't recommend converting an existing Windows from NTFS to btrfs. It mostly works, but it may cause unknown
 > issues or leave Windows in a bad state. Install a new Windows with my installer instead.
 
-You need [Docker](https://docs.docker.com/get-docker/), [Rust](https://rustup.rs), [uv](https://docs.astral.sh/uv/) and
-about 60 GB of free disk space. You also need `sgdisk`, from the package `gptfdisk` on Arch or `gdisk` on Ubuntu. The
-first command checks all of this except Rust. It also checks KVM, the part of Linux that runs virtual machines.
+You need [Docker](https://docs.docker.com/get-docker/), [uv](https://docs.astral.sh/uv/) and about 60 GB of free disk
+space. You also need `sgdisk`, from the package `gptfdisk` on Arch or `gdisk` on Ubuntu. The first command checks all of
+this. It also checks KVM, the part of Linux that runs virtual machines.
 
 ```sh
-cargo wob setup                      # check your computer
+tools/wob setup                      # check your computer
 tools/lab/fetch-windows.sh 11        # download Windows 11 from Microsoft
-cargo wob build driver
-cargo wob build bootloader
-cargo wob build installer            # make the USB stick, as a file
+tools/wob build driver
+tools/wob build bootloader
+tools/wob build installer            # make the USB stick, as a file
 mkdir -p .lab/vms
 tests/install/test.sh win11-btrfs    # install Windows from that stick
 ```

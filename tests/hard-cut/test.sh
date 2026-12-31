@@ -26,7 +26,7 @@ record() {
         kill -0 "$vm" 2>/dev/null || die "the VM did not start, see $RUN/vm.log"
         sleep 0.1
     done
-    python3 -I "$HERE/watch.py" "$RUN/vm/serial.log" "$RUN/vm/writes.raw" "$RUN/safe-at.txt" &
+    without_place python3 -I "$HERE/watch.py" "$RUN/vm/serial.log" "$RUN/vm/writes.raw" "$RUN/safe-at.txt" &
     watch=$!
     for ((t = 0; t < 1500; t++)); do
         sleep 0.2
