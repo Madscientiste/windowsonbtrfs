@@ -13,6 +13,7 @@ for name in PK KEK db; do
     [ -f "$KEYS/$name.crt" ] || openssl req -x509 -newkey rsa:2048 -sha256 -nodes -days 3650 \
         -subj "/CN=Windows on btrfs lab $name" -keyout "$KEYS/$name.key" -out "$KEYS/$name.crt" 2>/dev/null
 done
+[ ! -f "$BUILD/boot.log" ] || cp "$BUILD/boot.log" "$OUT/"
 docker build -q -t lab-winbtrfs "$ROOT/system/driver" >/dev/null
 docker run --rm --network none --user "$(id -u):$(id -g)" \
     -v "$BUILD:/in:ro" -v "$OUT:/out" -v "$KEYS:/key:ro" lab-winbtrfs bash -euc '
