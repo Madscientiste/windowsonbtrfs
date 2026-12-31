@@ -20,16 +20,16 @@ Then read only what your task needs:
 
 ## Use the tools
 
-Each command below replaces a script of your own, and has a test. Those that start a VM wait until there is room.
+Each command below replaces a script of your own, and waits for room when it starts a VM.
 
 | You want to | Use |
 | --- | --- |
 | build a part | `tools/wob build driver`, or `bootloader`, `converter`, `installer` |
-| run a test on your files | `tools/wob test NAME --mine` |
-| give a test more arguments | `tools/wob test NAME -- ARG...`, never its `test.sh` by hand |
+| run a test on your files | `tools/wob test NAME --mine`, except where a page says so |
+| give a test more arguments | `tools/wob test NAME -- ARG...`, never its `test.sh` by hand, except where a page says so |
 | show that a driver fix works | `tools/wob prove NAME --ntfs` |
 | run a few lines in a throwaway Windows | `tools/wob try -c 'Get-Volume'` |
-| start VMs from a script | `tools/lab/place.py ./script.sh`, or `--vms 2` for 2 at once |
+| start VMs from a script | `tools/lab/place.py ./script.sh`, or `--vms 2` for 2 at once. The script must not call `tools/wob`, which takes a place by itself |
 | check code, texts and authors before a push | `tools/check/push.py` |
 | check the text of a pull request or an issue | `tools/check/push.py --text body.md` |
 | run `cargo` | `tools/cargo.sh test -p wob` |
@@ -81,6 +81,8 @@ All worktrees and all agents on a computer use the same `.lab` folder, in the ma
 
 ## Changes
 
+- **Users can have only Windows:** somebody with only Windows must be able to install and update everything. Never make a
+  step for users need a Linux.
 - **Pull requests:** fill in the template, and get a fresh review of the last commit. At most 700 changed lines: see
   [the rule and its two exceptions](CONTRIBUTING.md#keep-it-small).
 - **Before each push:** run `tools/check/push.py`. The repository is public, and a push can't be taken back.
