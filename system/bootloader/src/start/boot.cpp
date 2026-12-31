@@ -28,6 +28,7 @@
 #include "reg.h"
 #include "fault.h"
 #include "bootlog.h"
+#include "spare.h"
 #include "peload.h"
 #include "misc.h"
 #include "win.h"
@@ -4859,8 +4860,8 @@ static EFI_STATUS change_stack(EFI_BOOT_SERVICES* bs, EFI_HANDLE image_handle, c
     return EFI_SUCCESS;
 }
 
-static EFI_STATUS create_file_device_path(EFI_BOOT_SERVICES* bs, EFI_DEVICE_PATH* fs, const wchar_t* path,
-                                          EFI_DEVICE_PATH_PROTOCOL** pdp) {
+EFI_STATUS create_file_device_path(EFI_BOOT_SERVICES* bs, EFI_DEVICE_PATH* fs, const wchar_t* path,
+                                   EFI_DEVICE_PATH_PROTOCOL** pdp) {
     EFI_STATUS Status;
     size_t path_len, fslen, fplen;
     FILEPATH_DEVICE_PATH* fp;
@@ -6004,6 +6005,7 @@ static void EFIAPI stack_changed(EFI_BOOT_SERVICES* bs, EFI_HANDLE image_handle)
     // shouldn't return
     release_faults(); // the firmware frees our memory, and the table in it
 
+    bootlog_step("coming back from our own start of Windows"); // "handed over" may be in the log already
     print_error("boot", Status);
     bootlog_end("stopped: our own start of Windows failed");
 
@@ -6090,7 +6092,7 @@ static void get_edid(EFI_BOOT_SERVICES* bs, EFI_HANDLE image_handle) {
 
 extern "C"
 EFI_STATUS EFIAPI efi_main(EFI_HANDLE ImageHandle, EFI_SYSTEM_TABLE* SystemTable) {
-    EFI_STATUS Status, left;
+    EFI_STATUS Status, pe_left = EFI_SUCCESS, reg_left;
 
     systable = SystemTable;
     image_handle = ImageHandle;
@@ -6160,15 +6162,16 @@ EFI_STATUS EFIAPI efi_main(EFI_HANDLE ImageHandle, EFI_SYSTEM_TABLE* SystemTable
     // FIXME - unload drivers
 
 end:
-    left = pe_unregister();
-    if (EFI_ERROR(left))
-        print_error("pe_unregister", left);
+    pe_left = pe_unregister();
+    if (EFI_ERROR(pe_left))
+        print_error("pe_unregister", pe_left);
 
 end2:
-    left = reg_unregister();
-    if (EFI_ERROR(left))
-        print_error("reg_unregister", left);
+    reg_left = reg_unregister();
+    if (EFI_ERROR(reg_left))
+        print_error("reg_unregister", reg_left);
     bootlog_end("stopped: the boot loader gave up");
+    start_chosen_spare(EFI_ERROR(pe_left) ? pe_left : reg_left);
 
     return Status;
 }

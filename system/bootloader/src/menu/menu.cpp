@@ -22,7 +22,9 @@
 #include "x86.h"
 #include "print.h"
 #include "quibbleproto.h"
+#include "signatures/sigload.h"
 #include "start/bootlog.h"
+#include "start/spare.h"
 
 typedef struct {
     LIST_ENTRY list_entry;
@@ -37,10 +39,8 @@ typedef struct {
 } ini_value;
 
 #define VERSION "Quibble " PROJECT_VER
-#define VERSIONW L"Quibble " PROJECT_VERW
 
 #define URL "https://github.com/maharmstone/quibble"
-#define URLW L"https://github.com/maharmstone/quibble"
 
 static boot_option* options = NULL;
 static unsigned int num_options, selected_option;
@@ -709,6 +709,22 @@ static void add_snapshots() {
     selected_option = new_selected;
 }
 
+static char spare_name[] = "Windows, with the older boot loader";
+
+// Only after a start that failed. The default choice stays as it is.
+static void add_spare() {
+    static char detail[] = "For when the new boot loader stops before Windows";
+    static wchar_t name[] = L"Windows, with the older boot loader";
+    boot_option* all;
+
+    if (!bootlog_trouble()[0] || !spare_exists() ||
+        EFI_ERROR(systable->BootServices->AllocatePool(EfiLoaderData, sizeof(boot_option) * (num_options + 1), (void**)&all)))
+        return;
+    memcpy(all, options, sizeof(boot_option) * num_options);
+    all[num_options++] = { spare_name, name, nullptr, nullptr, detail, false };
+    options = all;
+}
+
 static EFI_STATUS draw_box(EFI_SIMPLE_TEXT_OUT_PROTOCOL* con, unsigned int x, unsigned int y,
                            unsigned int w, unsigned int h) {
     EFI_STATUS Status;
@@ -987,23 +1003,19 @@ EFI_STATUS show_menu(EFI_SYSTEM_TABLE* systable, boot_option** ret) {
             return Status;
         }
 
-        Status = con->OutputString(con, (CHAR16*)(VERSIONW L"\r\n"));
-        if (EFI_ERROR(Status)) {
-            print_error("OutputString", Status);
-            return Status;
-        }
-
-        Status = con->OutputString(con, (CHAR16*)(URLW L"\r\n"));
-        if (EFI_ERROR(Status)) {
-            print_error("OutputString", Status);
-            return Status;
-        }
-
         Status = con->QueryMode(con, con->Mode->Mode, &cols, &rows);
         if (EFI_ERROR(Status)) {
             print_error("QueryMode", Status);
             return Status;
         }
+
+        std::string_view trouble = bootlog_trouble();
+
+        // There are two lines above the box.
+        if (trouble.size() > (cols * 2) - 1)
+            trouble.remove_suffix(trouble.size() - (cols * 2) + 1);
+        print_string(trouble.empty() ? VERSION "\n" URL : trouble);
+        print_string("\n");
     }
 
     // FIXME - BCD support
@@ -1022,6 +1034,10 @@ EFI_STATUS show_menu(EFI_SYSTEM_TABLE* systable, boot_option** ret) {
 
     if (timer > 0) {
         add_snapshots();
+        add_spare();
+        sig_serial("LOADER-LOG ");
+        sig_serial(bootlog_trouble());
+        sig_serial("\r\n");
         bootlog_step("waiting for a choice");
     }
 
@@ -1222,6 +1238,8 @@ EFI_STATUS show_menu(EFI_SYSTEM_TABLE* systable, boot_option** ret) {
     }
 
     *ret = &options[selected_option];
+    if ((*ret)->name == spare_name)
+        choose_spare();
 
     if (gop_console) {
         memset(framebuffer, 0, gop_info.PixelsPerScanLine * gop_info.VerticalResolution * 4); // clear screen
@@ -1243,7 +1261,7 @@ EFI_STATUS show_menu(EFI_SYSTEM_TABLE* systable, boot_option** ret) {
         }
     }
 
-    Status = EFI_SUCCESS;
+    Status = (*ret)->name == spare_name ? EFI_ABORTED : EFI_SUCCESS;
 
 end:
     if (cursor_visible && !gop_console)

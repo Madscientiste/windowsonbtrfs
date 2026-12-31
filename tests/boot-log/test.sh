@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
-# The boot log of three starts, one after the other on the same disk (docs/boot-log.md):
+# The boot log of five starts, one after the other on the same disk (docs/boot-log.md):
 #   1. Microsoft's loader starts Windows, with Secure Boot on when the VM has it.
 #   2. Our own loader does, with Secure Boot off.
 #   3. A build of our loader hangs while it links file 20, and the power goes. The log must name that file.
+#   4. The menu of that build starts our normal loader as the older one, without Microsoft's. Windows must come.
+#   5. The firmware refuses to end for our loader. The log must not leave it at "handed over to Windows".
 # Usage: tests/boot-log/test.sh VM      (a VM with Windows on btrfs)
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -27,10 +29,11 @@ get_esp() {
         "driver=raw,offset=$ESP_START,size=$ESP_SIZE,file.driver=qcow2,file.file.filename=$RUN/vm/disk.qcow2" "$RUN/esp.raw"
 }
 fsck_text() { sed '$d' <(fsck.fat -n "$RUN/esp.raw"); } # without the count of files
-# install BUILD INI: puts a loader and its menu on the boot partition of the run's disk, and makes a new job disk.
+# install BUILD INI [OLDER]: puts a loader and its menu on the boot partition of the run's disk, and makes a new job disk.
 install() {
     get_esp
     put_quibble "$RUN/esp.raw" "$1" "$2"
+    [ -z "${3:-}" ] || mcopy -o -i "$RUN/esp.raw" "$3/quibble.efi" ::/EFI/WindowsOnBtrfs/loader-old.efi
     fsck_text >"$RUN/fsck.txt"
     qemu-io -f qcow2 -c "write -q -s $RUN/esp.raw $ESP_START $ESP_SIZE" "$RUN/vm/disk.qcow2"
     job_disk
@@ -77,17 +80,36 @@ install "$LOADER" "$RUN/freeldr.ini"
 mtype -i "$RUN/vm/job.img@@1M" ::/out/results.txt
 check 2 "secure boot: off" "started by: own" "handed over to Windows"
 
+# start_until TEXT: starts the VM, and takes its power away once the log has that text.
+start_until() {
+    "$ROOT/tools/lab/vm.sh" again "$RUN/vm" >>"$RUN/vm.log" 2>&1 &
+    pid=$!
+    for _ in $(seq 60); do
+        sleep 2
+        get_esp
+        ! grep -q "$1" <(mtype -i "$RUN/esp.raw" ::/EFI/WindowsOnBtrfs/boot.log 2>/dev/null) || break
+    done
+    python3 -I "$ROOT/tools/lab/qmp.py" "$RUN/vm/qmp.sock" quit
+    wait "$pid" || true
+    pid=
+}
 BUILD="$name" DEFINE=TEST_FREEZE=20 "$ROOT/system/bootloader/build.sh"
-install "$LAB/bootloader-$name" "$RUN/freeldr.ini"
+install "$LAB/bootloader-$name" "$RUN/freeldr.ini" "$LOADER"
+start_until 'still busy'
+check 3 "started by: own" "still busy with: linking file 20, "
+
+job_disk
 "$ROOT/tools/lab/vm.sh" again "$RUN/vm" >>"$RUN/vm.log" 2>&1 &
 pid=$!
-for _ in $(seq 60); do
-    sleep 2
-    get_esp
-    ! grep -q 'still busy' <(mtype -i "$RUN/esp.raw" ::/EFI/WindowsOnBtrfs/boot.log 2>/dev/null) || break
-done
-python3 -I "$ROOT/tools/lab/qmp.py" "$RUN/vm/qmp.sock" quit # the power goes
-wait "$pid" || true
+python3 "$HERE/../snapshot/keys.py" "$RUN/vm" "$RUN/older" up ret
+wait "$pid" || die "FAIL: Windows did not start by the older loader, see $RUN/vm.log"
 pid=
-check 3 "started by: own" "still busy with: linking file 20, "
+mtype -i "$RUN/vm/job.img@@1M" ::/out/results.txt
+check 4 "starting the older boot loader"
+check 5 "started by: own" "handed over to Windows"
+
+BUILD="$name" DEFINE=TEST_EXIT "$ROOT/system/bootloader/build.sh"
+install "$LAB/bootloader-$name" "$RUN/freeldr.ini"
+start_until 'stopped: '
+check 6 "error: boot returned EFI_INVALID_PARAMETER" "stopped: our own start of Windows failed"
 echo "PASS"

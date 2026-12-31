@@ -52,7 +52,7 @@ Another one froze. The loader was busy with one file for three seconds, so it wr
 **The blocks:** the file has 64 blocks of 2,048 bytes. Each start of the computer has one block.
 
 - **Its number:** a block in use begins with `=== start N ===` and a line feed. `N` starts at 1 and grows by one at
-  each start. It has at most 9 digits.
+  each start. It has at most 9 digits. After start 999999999, the file is made empty and `N` is 1 again.
 - **Its place:** start `N` is in block `N modulo 64`, counted from 0. So start 57 is at byte 57 x 2048, and start 64 is
   at byte 0. The new start replaces the oldest one.
 - **Its end:** spaces fill the rest of the block, and its last byte is a line feed.
@@ -85,15 +85,38 @@ Each step is written before it begins. So the last step of a block tells how the
 
 | Last step | What happened |
 | --- | --- |
-| `handed over to Windows` | Our loader finished its work. |
+| `handed over to Windows` | Our loader finished its work. When the firmware then refuses to end, later steps follow. |
 | `waiting for a choice` | The computer went off in the menu. That is no failure. |
 | `left the menu` | Somebody left the menu without starting Windows. That is no failure. |
+| `starting the older boot loader` | Somebody chose the older loader in the menu. That one writes its own block, if it has a log. |
+| `the older boot loader did not start Windows` | The firmware refused the older loader, or that loader came back. An `error` line may say why. |
 | `log pauses here: ...` | Writing was too slow, or the block was full. The loader then only writes its last step. That one did not come, so the start ended later, and we don't know where. |
 | `still busy with: ...` | The loader froze. The text names the file. |
 | `stopped: ...` | The loader gave up, and the text says why. |
 | Anything else | The start ended during this step: a freeze, a power cut, or somebody who turned the computer off. |
 
 The last block can also be the start that runs right now. A program inside Windows always sees its own start there.
+
+## After a start that failed
+
+The loader looks in the log for its own last start. When that one failed, the menu says so in one sentence:
+
+> The last start with this boot loader stopped before Windows at this step: linking file 47, btrfs.sys, to
+> ntoskrnl.exe.
+
+After several failures in a row, it also says how many. The message stays until this version of the loader hands over to
+Windows. These starts change nothing, so the loader skips them:
+
+- **One that ended in the menu**, or where the log ends with a pause.
+- **One of another version**, by its `loader` line. An older loader that works does not repair this one.
+
+**The older loader:** the menu then also offers `EFI\WindowsOnBtrfs\loader-old.efi`, when that file is there. It comes
+below the entries for Windows, and above "Snapshots". The default choice stays the normal start, so nothing changes
+without a person. Whoever updates the loader can keep the one before it under this name. There is only ever one, and it
+uses the same `freeldr.ini` and `drivers` folder. The installer does not make this file yet.
+
+**With Secure Boot on**, the firmware checks the signature of the older loader, as for any program it starts. When it
+refuses, the loader says so and restarts the computer after a key.
 
 ## Why the log can't harm the boot partition
 
