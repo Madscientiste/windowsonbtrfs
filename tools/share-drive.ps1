@@ -1,4 +1,4 @@
-# Lets our btrfs driver write to one data drive that Linux shares. docs/shared-drive.md says how to use it.
+# Lets our btrfs driver write to one data drive that Linux shares. docs/features/shared-drive.md says how to use it.
 # Usage, as administrator: share-drive.ps1 -Label LABEL -Uuid UUID, or share-drive.ps1 -Uuid UUID -Off
 param([string]$Label, [Parameter(Mandatory)][string]$Uuid, [switch]$Off)
 $ErrorActionPreference = 'Stop'

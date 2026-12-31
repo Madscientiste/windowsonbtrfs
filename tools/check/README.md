@@ -13,7 +13,7 @@ tools/check/test.sh             # proves that each check can fail
 To run the first one at each commit, turn on the hook once: `git config core.hooksPath .githooks`.
 
 - **A merge without a conflict:** Git runs no `pre-commit` for it. Use `--all` after a merge.
-- **Your own hooks for all repositories:** ours run your `pre-commit` and your `commit-msg` first. Git skips your other ones.
+- **Your own hooks for all repositories:** the project's hooks run your `pre-commit` and your `commit-msg` first. Git skips your other ones.
 
 ## What is checked
 
@@ -29,7 +29,7 @@ To run the first one at each commit, turn on the hook once: `git config core.hoo
 
 - **Broken settings:** when a tool can't work or complains, the check fails too.
 - **Copied code:** `lines` and `copied-lines` leave out whole files from other projects. `COPIED` in `run.py` lists them.
-- **Our driver and boot loader:** they started as copies too, but we change them, so they count.
+- **My driver and boot loader:** they started as copies too, but I change them, so they count.
 
 ## The rules
 
@@ -42,7 +42,7 @@ The rules catch mistakes. They don't stop a person who wants to get around them.
 - **`wob-output`:** in `apps/wob`, only `src/ui/` prints.
 
 Rust code in the driver gets stricter settings of Clippy: no `unwrap`, no `expect`, no `panic!` and no `list[i]`. They
-start to count when `system/driver/core` exists. They apply to that crate and to each of our crates that it uses.
+start to count when `system/driver/core` exists. They apply to that crate and to each of the project's crates that it uses.
 A crate that needs Rust's standard library doesn't compile there.
 
 ## Old code

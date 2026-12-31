@@ -1,636 +1,284 @@
 # Windows checks for "NTFS"
 
-Some parts of Windows ask a volume for the name of its file system. Our driver answers
-"Btrfs". Some of these parts then refuse to work, or take another path. This page lists
-every such place we found, what it does with the answer, and what we should answer.
+Some parts of Windows ask a disk "which file system are you?", and stop working when the answer is not "NTFS". This
+page explains who asks, why, and what the driver answers.
 
-The same list is kept as data in [../system/driver/ntfs-checks.toml](../system/driver/ntfs-checks.toml):
-one entry per Windows file. This page explains the entries. The data file is the one to
-change.
+## The short answer
 
-## How the list was made
+- **The driver says "Btrfs"** to almost everyone. It is the truth, and it keeps NTFS-only tools away from the disk.
+- **It says "NTFS" to 8 files of Windows.** Each one only compares the name, and then works the same way on any file
+  system. Without that answer, Store apps don't register and `mklink /J` refuses.
+- **It says "NTFS" to every 32-bit program,** because it can't see which file asks in them. That is an open risk.
+- **Drivers and Windows' kernel always hear "Btrfs".**
 
-- **First search:** every file in `C:\Windows\System32` that holds the UTF-16 text "NTFS". There
-  were 72 such files, from Windows 11 build 10.0.26300.
-- **Reading:** a script found each place in the code that uses the text. Microsoft's public
-  symbols then gave the name of the function around it. Each function was read in the
-  disassembly. All files but one have public symbols. `AppXDeploymentServer.dll` has none,
-  and was read by hand.
-- **The scan:** `system/driver/ntfs-scan.py` now repeats the search on a whole Windows image, in more
-  places and in any usual letter case. It found 171 more files. Four of them are not read:
-  `ntfs.sys` and `refs.sys` are the file systems themselves, and two app files were not in the image. A few
-  others only have a guess, and the data file says so. The section "Scanning a new Windows build" explains
-  the scan.
+The list of files is data: [`ntfs-checks.toml`](../system/driver/ntfs-checks.toml) has one entry for each Windows file
+that holds the text "NTFS". An entry says what the file does with the answer, and how I know. This page explains the
+groups. To change an answer, change the data file.
 
-Each entry has an evidence label:
+## The two questions a program can ask
 
-- **code:** read in the disassembly.
-- **documented:** a public page says so. The link is given.
-- **guess:** reasoning only. Never a fact until a test proves it.
+Many programs only ask the second one.
+
+- **"What can you do?"** Windows has a list of features for this, such as named streams or a change journal. A change
+  journal is NTFS' list of the files that changed. The driver should say yes only to what works. So it reports no change
+  journal: it answers [three requests about it](../system/driver/store-apps.md), but keeps no records.
+- **"What is your name?"** The answer is "Btrfs", or "NTFS" for a file on the list.
+
+A file joins the list only with proof of what it does after it hears "NTFS". A backup or repair tool that hears it may
+read or write NTFS structures on the disk. That can damage files.
+
+## Why Windows asks
+
+I read the code around each check. Three things came out of it.
+
+- **The name stands in for a feature.** Almost every NTFS feature sits behind a check of the name, or of a
+  [type number](#the-filter-drivers). So a real feature in the driver rarely changes anything alone.
+- **Windows Search is the one exception.** It reads the volume's "supports a change journal" flag, which is the right
+  way to ask.
+- **Most files don't care.** They only show the text, log it, or format a new volume with it.
 
 ## The four kinds of check
 
-- **needs-feature:** after the check, the code uses a real NTFS feature. Examples: a
-  control code our driver refuses, shadow copies, or file encryption (EFS). A control code
-  ("FSCTL") is a request a program sends to the file system, such as "give me the change
-  journal".
-- **raw-disk:** the code reads or writes NTFS structures on the disk itself, below the
-  file system. Telling it "NTFS" can damage data.
-- **name-only:** the code compares the name and then works the same way on any file
-  system. These are the ones a different answer can fix.
+Each entry in the data file has one kind, in its field `category`.
+
+- **needs-feature:** after the check, the code uses a real NTFS feature. Examples are shadow copies, file encryption
+  (EFS), or a control code that the driver refuses. A control code is a request that a program sends to the file
+  system, such as "give me the change journal". Their names start with `FSCTL`.
+- **raw-disk:** the code reads or writes NTFS structures on the disk itself, below the file system. Telling it "NTFS"
+  can damage data.
+- **name-only:** the code compares the name, and then works the same way on any file system. Only these can gain from
+  another answer.
 - **text-only:** the text is only shown, logged, or used to format a new volume.
 
-Counts over the 72 files:
-
-| Kind | Files | Answer they need |
-| --- | --- | --- |
-| needs-feature | 31 | 27 keep "Btrfs", 4 don't care |
-| name-only | 15 | 8 need "NTFS", 5 keep "Btrfs", 2 don't care |
-| raw-disk | 10 | 8 keep "Btrfs", 2 don't care |
-| text-only | 16 | none care |
-
-So only 8 files are helped by the answer "NTFS". All eight get it from our driver.
-
-## Why Windows asks, after reading all the files
-
-- **None of the new files needs the answer "NTFS" today.** The driver's list keeps its 8 files. One more may
-  join it: WinGet asks the name to know if a file can carry the "from the internet" mark, which btrfs can.
-- **A real feature rarely changes anything alone.** Almost every feature sits behind a check of the name, or of
-  a type number that Windows takes from the name of the driver itself (`\Driver\btrfs`). Evidence: code.
-- **The one exception is Windows Search.** It asks for the change journal with a flag, the right way.
-- **OneDrive files on demand can't work.** Its filter needs type number 2, and only NTFS' own driver gets it.
-  It then needs the NTFS volume data, a change journal and the list of links. Microsoft also documents
-  that it only supports NTFS.
-
-What this means for our driver, best value first:
-
-| Work | Who gains | Size | Needs a name answer |
-| --- | --- | --- | --- |
-| Change journal | Windows Search finds changes without watching folders | large | no |
-| Upgrade from an ISO | the yearly Windows upgrade, when started by hand | not known | probably, for `Setup.exe` |
-| NTFS volume data, bitmap, moving blocks | Optimize Drives, shadow copies: we replace those | large, risky | yes |
-
-Two small ones are done (former patch 43): the driver says that short names are off, and only Windows' kernel can
-write the names that start with `$Kernel.`.
-
-If the driver ever reports a file's change number (`FSCTL_READ_FILE_USN_DATA`), it must change on every write.
-Defender uses it to skip files it has already scanned.
-
-## What a person notices, most important first
-
-### Store apps
-
-Built-in apps such as Notepad register and start, because this file gets the answer "NTFS". Installing an app from
-the Microsoft Store is not tested yet.
-
-**What asks:** `AppXDeploymentServer.dll`, in a part its own log calls `fspolicy.cpp`.
-Evidence: code.
-
-**What it does:** it reads two numbers from the registry, `SupportedInternalFSTypes` and
-`SupportedExternalFSTypes`, under `HKLM\Software\Microsoft\Windows\CurrentVersion\Appx`.
-Each bit stands for one name: FAT, FAT32, exFAT, NTFS, XRFS, ReFS, CimFS. It then opens
-the install folder and asks `GetVolumeInformationByHandleW` for the name. When the name is
-not in the list, it fails with 0x80073CFD. Microsoft lists that code as
-"ERROR_INSTALL_PREREQUISITE_FAILED"
-([documented](https://learn.microsoft.com/windows/win32/appxpkg/troubleshooting)).
-
-**Why:** a pure name list. No bit can stand for "Btrfs", so a registry change can't help.
-
-**What a person sees without that answer:** "Windows cannot deploy to path ... of file system type Btrfs".
-On a new Windows, the taskbar never appears. Measured.
-
-**Best fix:** answer "NTFS" to this file, as the driver does now. Measured on a converted Windows:
-Notepad, Terminal and two of Windows' own packages register again.
-
-**Test:** `$p = Get-AppxPackage Microsoft.WindowsNotepad; Add-AppxPackage
--DisableDevelopmentMode -Register "$($p.InstallLocation)\AppxManifest.xml"`. Expected: no
-error. The lab job `tests/features/job/run.ps1` already has this check.
-
-**Related:** `StorSvc.dll`, `StorageService::SupportsAppXInstall`, accepts FAT32, exFAT and
-NTFS. Guess: it decides which drives Settings offers for new apps. It is already in the
-driver list.
-
-### Lock screen widgets
-
-**What asks:** `SettingsHandlers_nt.dll` and `twinui.pcshell.dll`, both in
-`LockScreenWidgetPackageHelperBase::IsFileSystemSupported`. Evidence: code.
-
-**What it does:** it looks for the text "NTFS" inside the name of the volume that holds a
-widget package.
-
-**What a person sees:** guess: widgets from Store packages are not offered on the lock
-screen.
-
-**Best fix:** answer "NTFS" to both files, as the driver does now. No test shows the problem yet.
-
-**Test:** missing. First find a widget package and watch it on NTFS and on btrfs.
-
-### Administrator rights (UAC)
-
-**What asks:** `mpr.dll`, in `MprIsStandardMSFileSystem`, `MprGetConnection` and
-`WNetGetUniversalNameW`. Evidence: code.
-
-**What it does:** it treats only NTFS as a standard local Microsoft file system.
-
-**What a person sees:** without the answer "NTFS", the UAC prompt could not raise rights
-(the driver's own comment). It works today.
-
-**Test:** `Start-Process cmd -Verb RunAs`, by hand. Expected: the prompt shows. For another
-function of `mpr.dll`, `tests/ntfs-checks` has an automatic check.
-
-### Windows Search
-
-It runs on btrfs, without the answer "NTFS".
-
-**What asks:** `mssrch.dll`, in `FileNameIndexingUtils::IsLocalNtfsVolume`. Evidence: code.
-
-**What it does:** on a local NTFS volume, Search asks `FSCTL_GET_NTFS_VOLUME_DATA` for the
-number of NTFS file records. If that fails, it counts 0. Zero is under its limit, so it
-then picks its "Mft" way of listing files. That way reads the change journal and the NTFS
-record list (`FSCTL_QUERY_USN_JOURNAL`, `FSCTL_ENUM_USN_DATA`). Our driver refuses both.
-On any other name, Search walks the folders instead, which works.
-
-Search decides about the change journal in another way: `IsUsnJournalSupportedForPath`
-reads the volume's "supports a change journal" flag. That is the right way to ask, and our
-driver does not set the flag.
-
-**Best fix:** keep "Btrfs". Answering "NTFS" would send Search into the NTFS path.
-
-**Test:** `tests/ntfs-checks` starts the service, and it must still run after 20 seconds. Windows itself
-starts it about 3 minutes after a boot. Before that, `Get-Service WSearch` shows "stopped", which is normal.
-
-### SysMain
-
-**What asks:** `sysmain.dll`, in `PfsVolumeGetInfo` and `DvcInfoGetFileSystemInfo`.
-Evidence: code.
-
-**What it does:** on NTFS it asks `FSCTL_GET_NTFS_VOLUME_DATA` for cluster sizes. If the
-name is not NTFS, or the request fails, it asks the plain size question. Both ways work.
-`DvcInfoGetFileSystemInfo` only serves ReadyBoost cache sticks.
-
-**What a person saw:** SysMain stopped with "Element not found" (1168). It is the service that
-preloads programs. Former patch 41 fixes it.
-
-**Cause:** not the name. SysMain keeps a list of volumes, made from Windows' list of devices with
-a "volume" interface. A device interface is how Windows announces a device to programs. The btrfs
-boot volume had none, so C: was missing from SysMain's list. Evidence: test, with
-`tests/sysmain/job/Volumes.cs`, which lists volumes the same way.
-
-When it starts, SysMain sets up its part for hybrid drives (`HbDrvStart`). That part looks for the
-system volume in the list (`HbDrvGetSystemVolumeInfo`), found nothing, and returned 1168. SysMain
-then stopped with that error. Evidence: code.
-
-**Why only sometimes:** `HbDrvStart` gives up quietly when it can't open ReadyBoost's control
-device (`SmuGetControlDeviceHandle`). Only when that open works does it look for C:. Evidence:
-code. Measured on btrfs: SysMain had stopped after each of 5 boots. In one restart loop it ran 3
-times, then failed 37 times in a row. In another VM it ran 5 times out of 5. Guess: the open
-depends on what the previous SysMain still holds.
-
-**Why the boot volume had no interface:** WinBtrfs makes the boot volume's device itself, early,
-and did not report it to Plug and Play (`boot_add_device`). Windows refuses an interface for such
-a device. Other btrfs volumes have one.
-
-**Fix, in former patch 41:** the driver reports the boot volume to Plug and Play. It differs from other
-btrfs volumes in three ways, each for a measured reason. Evidence: test.
-
-- **Which device is reported:** a volume has two devices. One is hidden and reported, with a made-up
-  name. The other is above it, has the name `\Device\Btrfs{...}` and holds the mount. An interface
-  always leads to the reported device, and SysMain compares that device's name with the name
-  behind C:. So for the boot volume the named device itself is reported, as Windows does for its
-  own volumes.
-- **No driver package:** the boot volume has its own hardware id, `BtrfsBootVolume`, and says it
-  needs no driver above it. With the id of other volumes, Windows installed `btrfs-vol.inf` for it
-  at the next boot. That set the driver's service up again, logged 150 warnings and asked for a
-  restart.
-- **Started before use:** Windows refuses every open on a new device until it has started it. So
-  the driver waits for the start. Only then does it give the volume its boot name and tell the
-  mount manager.
-
-Measured over three boots: the device is started with no problem code and no restart wanted.
-
-**Later, every btrfs volume:** other btrfs volumes are now reported the same way, so they need no setup file
-either. Their hardware id is `BtrfsDataVolume`, and their device id starts with `Btrfs\Data-`. Only C: waits for
-its start, keeps its own name and can't be disabled. The old device id kept problem code 28 on such a volume from the
-older driver. Windows remembered that it had found no setup file for it.
-`Get-Volume` and `mountvol` show C: once. SysMain runs, and the driver's file stays the same.
-
-**What did not work:** four earlier tries gave the driver's bus device a volume interface instead.
-The open then reached the bus device, not the volume. Sending it on gave "access denied"
-(`c0000022`). Replacing the interface's link gave "name collision" (`c0000035`), or Plug and Play
-made its own link again.
-
-**Test:** `tests/sysmain`. The volume list must hold C:, Windows must show C: once, and the boot
-volume must be a started device. SysMain must run after two boots and after 5 restarts. It passes
-on NTFS and on btrfs, and fails without former patch 41.
-
-### Junctions and fsutil
-
-**What asks:** `cmd.exe`, `MaybeVolumeLocalNTFS`, called by `mklink /J`. And `fsutil.exe`,
-whose 5 helpers (`IsVolumeLocalNTFS` and the like) guard about 50 subcommands. Evidence:
-code.
-
-**What it does:** a name check, then each command sends its own control code. A command
-our driver does not support then fails with "Incorrect function", which is a clean
-refusal.
-
-**Best fix:** "NTFS", as today.
-
-**Test:** `cmd /c mklink /J C:\wobt\j C:\wobt\d`. Expected: "Junction created".
-
-### Optimize Drives and TRIM
-
-**What asks:** `defragsvc.dll`, `_GetVolumeDefragmentableStatus` and
-`_CreateVolumeForFileSystem`. Evidence: code.
-
-**What it does:** it has one engine for NTFS, one for REFS and one for CSVFS. The NTFS
-engine reads the volume bitmap and moves files. Our driver refuses both requests.
-
-**What a person sees:** Optimize Drives says the drive can't be optimized. The weekly
-"retrim" of an SSD does not run on C:. Our driver can trim on its own (`balance.c`).
-
-**Best fix:** keep "Btrfs". Answering "NTFS" only trades this message for a failure.
-
-**Test:** `Optimize-Volume -DriveLetter C -Analyze -Verbose`. Expected: a clear error.
-
-### System Restore, shadow copies, backups
-
-**What asks:** `srrstr.dll` and `sdrsvc.dll` (`IsNTFS`), `swprv.dll`, `vssapi.dll`,
-`VSSVC.exe`, `sdengin2.dll`, `wbadmin.exe`. Evidence: code.
-
-**What it does:** System Restore and backups use shadow copies. Windows' own provider
-(`swprv.dll`) supports NTFS and ReFS only.
-
-**Why:** a shadow copy saves old disk blocks into a hidden file. Windows writes that file
-by its position on the disk, and that position must never move. Btrfs moves data on each
-write. Guess: an answer "NTFS" here could let Windows write over btrfs data.
-
-**What a person sees:** System Restore can't protect C:. Our boot menu snapshots do that
-job instead.
-
-**Best fix:** keep "Btrfs". Never answer "NTFS" to these files.
-
-**Test:** `Enable-ComputerRestore -Drive C:\`. Expected: a clear error, and `btrfs check`
-stays clean.
-
-### BitLocker and Device encryption
-
-**What asks:** `fveapi.dll` and `fveapibase.dll` (`CheckSystemVolume`, which returns
-0x8031002B), and `SystemSettings.DeviceEncryptionHandlers.dll`
-(`GetIsSupportedFsVolume`). Evidence: code.
-
-**What a person sees:** BitLocker and Device encryption are not offered.
-
-**Best fix:** keep "Btrfs". Guess: with "NTFS", Windows would start to encrypt a volume
-that our boot loader, Quibble, can't read. The computer would then not start.
-
-**Test:** `manage-bde -status C:`. Expected: no encryption, and `manage-bde -on C:` fails.
-
-### Check disk and repair
-
-**What asks:** `shell32.dll` (the Check button in drive Properties), `svsvc.dll` (Spot
-Verifier), `autochk.exe`, `untfs.dll`, `fmifs.dll`, `mispace.dll` (`Repair-Volume`).
-Evidence: code.
-
-**What it does:** these run the NTFS checker, `untfs.dll`. It reads and writes NTFS
-structures on the raw disk.
-
-**Best fix:** keep "Btrfs". This is the most dangerous place for a wrong answer.
-
-**Test:** `chkdsk C:`. Expected: the btrfs checker runs, or chkdsk says it can't check;
-the NTFS checker never runs.
-
-### Disk Management and partitions
-
-**What asks:** `vds.exe`, `dmvdsitf.dll`, `mispace.dll`,
-`SettingsHandlers_Storage.dll`, `setupcl.dll`. Evidence: code.
-
-**What it does:** grow and shrink use `FSCTL_EXTEND_VOLUME` and `FSCTL_SHRINK_VOLUME`. Our
-driver refuses both. Settings also refuses to mount a volume into a folder unless the
-folder is on NTFS or ReFS.
-
-**What a person sees:** Shrink Volume is greyed out, and Disk Management can't grow C:.
-
-**Best fix:** keep "Btrfs". [`wob-resize`](../apps/resize/README.md) shrinks and grows C: instead.
-
-**Test:** `Get-PartitionSupportedSize -DriveLetter C`. Expected: a clear error or no
-change, never a resize.
-
-### Reset this PC and recovery
-
-**What asks:** `ResetEngine.dll`, `WinREAgent.dll`, `ReAgent.dll`, `MBR2GPT.EXE`,
-`bootsect.exe`. Evidence: code.
-
-**What it does:** these format new partitions with NTFS. `ResetEngine.dll` also "cleans
-NTFS metadata" with a control code on the volume.
-
-**What a person sees:** guess: a reset that formats replaces btrfs with NTFS.
-
-**Best fix:** keep "Btrfs". Test only on a VM snapshot.
-
-### File encryption (EFS)
-
-**What asks:** `cipher.exe`, `rekeywiz.exe`. Evidence: code. EFS needs NTFS, and our
-driver refuses its control codes. Already listed in [status.md](status.md).
-
-### Small changes in behaviour
-
-- **Thumbnails:** `thumbcache.dll` keys thumbnails by file ID on NTFS, by path otherwise.
-- **COM+ logs:** `comsvcs.dll` puts strict rights on a new log file only on NTFS. "NTFS"
-  is the safer answer here.
-- **Task Scheduler:** `mstask.dll` and `taskcomp.dll` keep an "is NTFS" flag. What reads it
-  was not traced.
-- **Robocopy:** `Robocopy.exe` notes whether source and target are NTFS or ReFS. What
-  depends on it was not traced.
-- **Drive labels:** `windows.storage.dll` and `shell32.dll` pick a label length from the
-  name.
-- **Sandboxed apps:** `processmodel.dll` attaches the BFS filter to a volume only when it
-  is NOT NTFS. Guess: answering "NTFS" there would remove that filter.
-
-### Company and server features
-
-BranchCache (`PeerDistSvc.dll`, `PeerDistCacheProvider.dll`, `PeerDistCleaner.dll`,
-`PeerDistSh.dll`), Work Folders (`workfolderssvc.dll`), File Server Resource Manager
-(`srmclient.dll`, `srmscan.dll`), cluster volumes (`fsavailux.exe`, `pstask.dll`), and the
-integrity scrub (`discan.dll`). All refuse btrfs. None matters on a home laptop.
-
-## Files that only show or log the text
-
-`bdesvc.dll`, `cnvfat.dll`, `computestorage.dll`, `esentutl.exe`, `fltMC.exe`,
-`ntoskrnl.exe`, `ntkrla57.exe`, `ReAgent.dll`, `SessEnv.dll`, `SpaceControl.dll`,
-`vmrdvcore.dll`, `windlp.dll`, `WinREAgent.dll`, `wpx.dll`, `wsp_fs.dll`,
-`wsp_health.dll`, `wsp_sr.dll`, and the boot loader `winload.exe`, which Quibble replaces.
-
-## OneDrive and the filter drivers
-
-The scan reached these places on 2026-12-27. Entries are in the data file.
-
-- **OneDrive:** `SyncEngine.dll`, in the OneDrive installer, asks the volume for its name. NTFS,
-  ReFS, FAT32 and FAT each get a type number. Any other name, so "Btrfs", is "NotSupported". What
-  OneDrive does next was not traced. Evidence: code.
-- **The text scan can't see the filters below:** they compare a number, not a text. Their entries
-  have `found_by`, so the scan does not call them gone.
-
-A filter is a driver that sits above a file system and sees every request on its volumes. Windows'
-Filter Manager, `fltMgr.sys`, runs them. When a volume mounts, Filter Manager asks each filter
-whether it wants that volume, and passes it the volume's file system type number. A filter can
-say no. These numbers are fixed by Windows: 2 is NTFS, 28 is ReFS, 0 is "unknown".
-
-### How Filter Manager picks the number
-
-Read in `fltMgr.sys` from Windows 11 build 26300, with Microsoft's public symbols. Evidence: code.
-
-1. **The driver's name:** when a file system registers, `FltpAttachToFileSystemDevice` reads the
-   name of the driver that owns it, such as `\FileSystem\Ntfs`.
-2. **A fixed table:** `FltpInitVolume` looks that name up in a table called `FsTypes`, ignoring
-   case. The table has 31 names, for example `\FileSystem\Ntfs` (2), `\FileSystem\Refs` and
-   `\FileSystem\Refsv1` (both 28), `\FileSystem\Fastfat` (3) and `\FileSystem\cimfs` (30).
-3. **No match gives 0:** the number stays "unknown". `FltpGetNameSupportVolumeInfo` does the same
-   lookup for file names.
-
-So the number comes from the driver's name only. What the volume answers to "which file system are
-you?" plays no part. Our driver's name is `\Driver\btrfs`: WinBtrfs installs it as a plain kernel
-driver. It gets 0.
-
-Measured with `fltmc` on 2026-12-27, the same Windows on NTFS and on btrfs. Evidence: test.
-
-| | NTFS VM | btrfs VM |
-| --- | --- | --- |
-| `fltmc volumes`, C: | `\Device\HarddiskVolume3`, NTFS | `\Device\Btrfs{...}`, `<Unknown>` |
-| Filters attached to C: | FileInfo, UCPD, WdFilter, Wof, applockerfltr, bfs, bindflt, luafv | FileInfo, UCPD, WdFilter, bfs |
-
-`CldFlt` and `wcifs` had no instance on either VM. They attach when needed: CldFlt for a OneDrive
-folder, wcifs for a container. `luafv` is the filter that redirects old programs' writes away from
-`Program Files` (UAC virtualization). It takes only the number 2, NTFS: `LuafvInstanceSetup` answers
-"do not attach" to any other. Evidence: code. On NTFS it then sets up its use of the change journal
-(`LuafvInitializeUsn`). Guess: on btrfs those old programs get "access denied" instead of a redirect.
-
-### What each filter accepts
-
-Each filter's "set up an instance" function compares the number. Evidence: code.
+Here is the data file today. "Any" means that the answer changes nothing that a person sees.
+
+| Kind | Files | "NTFS" | "Btrfs" | Any |
+| --- | --- | --- | --- | --- |
+| needs-feature | 58 | 0 | 45 | 13 |
+| name-only | 37 | 8 | 17 | 12 |
+| raw-disk | 37 | 0 | 17 | 20 |
+| text-only | 111 | 0 | 0 | 111 |
+| not read yet | 4 | 0 | 4 | 0 |
+
+Each entry also says how I know: `code` (read in the disassembly), `documented` (a public page says so), or `guess`.
+A guess is never a fact until a test proves it.
+
+## What a person notices
+
+### The files that hear "NTFS"
+
+- **Store apps:** `AppXDeploymentServer.dll` builds a list of allowed names from two numbers in the registry. No bit
+  can stand for "Btrfs", so a registry change can't help. Without the answer, the error is 0x80073CFD: "Windows cannot
+  deploy to path ... of file system type Btrfs". On a new Windows, the taskbar then never appears. With it, built-in
+  apps such as Notepad register and start. Store apps need more than the name:
+  [the marks of Windows' kernel](../system/driver/store-apps.md).
+- **Where new apps are saved:** `StorSvc.dll` accepts FAT32, exFAT and NTFS. My guess is that it decides which drives
+  Settings offers.
+- **Administrator rights (UAC):** `mpr.dll` treats only NTFS as a standard local file system. Without the answer, the
+  UAC prompt could not raise rights.
+- **Junctions:** `mklink /J` in `cmd.exe` accepts NTFS and ReFS only.
+- **`fsutil`:** about 50 subcommands check the name first, then send their own control code. One that the driver
+  doesn't support fails with "Incorrect function", which is a clean refusal.
+- **Lock screen widgets:** `SettingsHandlers_nt.dll` and `twinui.pcshell.dll` look for the text "NTFS" in the name of
+  the volume that holds a widget package. My guess is that widgets from Store packages are not offered otherwise.
+- **COM+ logs:** `comsvcs.dll` puts strict rights on a new log file only on NTFS.
+
+### The files that hear "Btrfs", and why
+
+For most of these tools, btrfs has another way to do the job: see [what to use instead](alternatives.md).
+
+- **Windows Search:** it runs. On NTFS, `mssrch.dll` asks for the number of NTFS file records. If that fails, it
+  counts 0 and still picks its NTFS way of listing files, which reads the change journal. On any other name, Search
+  walks the folders, which works. So "NTFS" would make Search worse.
+- **Check disk and repair:** the Check button, `chkdsk`, `autochk.exe` and `Repair-Volume` run the NTFS checker. It
+  reads and writes NTFS structures on the raw disk. This is the most dangerous place for a wrong answer.
+- **System Restore, shadow copies and backups:** Windows' own shadow copy provider supports NTFS and ReFS only. A
+  shadow copy saves old disk blocks into a hidden file, and Windows writes that file by its place on the disk. That
+  place must never move, and btrfs moves data on each write. So System Restore can't protect `C:`.
+- **BitLocker and Device encryption:** they are not offered. My guess: with "NTFS", Windows would encrypt a volume
+  that the boot loader can't read, and the computer would not start.
+- **Optimize Drives:** its NTFS engine reads the volume bitmap and moves files. The driver refuses both. The tool says
+  that the drive can't be optimized. "NTFS" would only trade that message for a failure.
+- **Disk Management:** growing and shrinking use two control codes that the driver refuses. Shrink Volume is greyed
+  out. [`wob-resize`](../apps/resize/README.md) does that job.
+- **Reset this PC and recovery:** these tools format new partitions with NTFS. My guess is that a reset that formats
+  replaces btrfs with NTFS. Try it only on a virtual machine.
+- **File encryption (EFS):** it needs NTFS, and the driver refuses its control codes.
+- **OneDrive:** `SyncEngine.dll` gives a type to NTFS, ReFS, FAT32 and FAT. Any other name is "NotSupported". Its
+  files on demand also need [a filter](#the-filter-drivers) that only accepts NTFS.
+- **WinGet:** it uses the name to know if a file can carry the "from the internet" mark. That mark is a named stream,
+  which btrfs has. So a downloaded installer has no mark today. This file may join the list once a test shows that the
+  stream is written. It lies in a subfolder of `System32`, so the driver must first accept that folder.
+- **Sandboxed apps:** `processmodel.dll` attaches a filter named `bfs` only when the volume is not NTFS. My guess is
+  that "NTFS" would remove it.
+- **Small differences:** `thumbcache.dll` keys thumbnails by path, not by file ID. The shell picks a label length
+  from the name. Task Scheduler and Robocopy note the name, and I didn't trace what reads it.
+- **Company and server features:** BranchCache, Work Folders, File Server Resource Manager, cluster volumes and the
+  integrity scrub all refuse btrfs. None matters on a home laptop.
+
+### Not every failure is the name
+
+SysMain, the service that preloads programs, stopped with "Element not found" (1168). It does ask for the name, but
+both of its paths work. The cause was elsewhere: SysMain looks for `C:` in Windows' list of volume devices, and the
+btrfs boot volume was not in it. The driver now reports each volume to Plug and Play, and SysMain runs. The test
+`sysmain` checks it. So read the code before you add a file to the list.
+
+## The filter drivers
+
+A filter is a driver that sits above a file system and sees every request on its volumes. Windows' Filter Manager,
+`fltMgr.sys`, runs them. When a volume mounts, Filter Manager asks each filter whether it wants that volume. It passes
+a type number for the file system: 2 is NTFS, 27 is the cluster file system CsvFs, 28 is ReFS, 0 is "unknown". A
+filter that doesn't know the number answers "do not attach" and leaves the volume alone. That is a clean refusal.
+
+**The number comes from the driver's name, not from the volume's answer.** Filter Manager reads the name of the driver
+that owns the file system, such as `\FileSystem\Ntfs`. It looks that name up in a fixed table of 31 names, ignoring
+case. No match gives 0. So nothing the driver says to "what is your name?" can change a filter. The scan for the
+text "NTFS" can't find these filters either, because they compare a number. I added four of them to the data file by
+hand. `luafv.sys` has no entry yet. An entry made by hand needs the field `found_by`, which says how it was found.
+Without it, the scan reports the file as gone.
 
 | Filter | What it does | Numbers it accepts |
 | --- | --- | --- |
-| `cldflt.sys` | OneDrive files on demand (cloud files) | 2 only (NTFS) |
+| `cldflt.sys` | OneDrive files on demand | 2 (NTFS) |
+| `luafv.sys` | sends an old program's writes away from `Program Files` | 2 (NTFS) |
 | `wof.sys` | compressed system files (`compact /compactos`) | 2 and 28 (NTFS, ReFS) |
 | `wcifs.sys` | the file system of containers and Windows Sandbox | 2, 6, 13, 28 (NTFS, SMB, network, ReFS) |
-| `bindflt.sys` | folder bindings, used by containers and packaged apps | 2, 6, 13, 27, 28, 30 (also CSV and CimFS) |
+| `bindflt.sys` | folder bindings, for containers and packaged apps | 2, 6, 13, 27, 28, 30 (also CsvFs and CimFS) |
 
-Any other number gets `STATUS_FLT_DO_NOT_ATTACH`, and the filter leaves the volume alone. That is
-a clean refusal.
-
-### What our driver would have to do to get 2
-
-Only the driver's name counts, so the driver would have to be called `\FileSystem\Ntfs`. A driver's
-name must be unique, and Windows' own `ntfs.sys` uses that one. Whichever loads second fails. A
-laptop still has NTFS volumes: the recovery partition, USB sticks. Either they stop mounting, or our
-driver doesn't load and Windows doesn't start. This is not possible in a safe way.
-
-Two other ways were checked:
-
-- **A file system service:** WinBtrfs could register as a file system service instead of a plain
-  driver. Its name then becomes `\FileSystem\btrfs`, which is not in the table either. Still 0.
-- **The name `\FileSystem\Refsv1`:** it gives 28, ReFS. Windows 11 ships `refsv1.sys` for old ReFS
-  volumes and loads it only when it meets one. Guess: that is rare on a laptop. With 28, `wof`,
-  `wcifs` and `bindflt` would attach, but `cldflt` still would not. And an old ReFS volume could no
-  longer mount.
-
-### What each filter would then expect from us
-
-Found in each filter's code, with public symbols. Evidence: code, unless marked.
-
-- **`cldflt.sys`:** when it attaches, it opens `\$Extend\$Reparse:$R:$INDEX_ALLOCATION`, NTFS'
-  hidden index of all reparse points, and lists it. A reparse point is a tag on a file that a filter
-  acts on; OneDrive's placeholders are reparse points with the tag 0x9000001A. It also sends
-  `FSCTL_GET_NTFS_VOLUME_DATA`, `FSCTL_QUERY_USN_JOURNAL` and `FSCTL_CREATE_USN_JOURNAL`. A USN
-  journal is NTFS' change journal. Our driver has no such index and refuses all three requests. It
-  keeps its data in named streams, such as `:${3D0CE612-FDEE-43f7-8ACA-957BEC0CCBA0}.Metadata` and
-  `.Bitmap.N`.
-- **`wof.sys`:** it moves a file's data into a named stream, `:WofCompressedData`, and marks the
-  file with a reparse point. It also reads the reparse index above. It enlists in file transactions
-  (`FltEnlistInTransaction`). Our driver accepts these, but other programs see the changes before the
-  commit. [The design](transactions.md) says why.
-- **`wcifs.sys` and `bindflt.sys`:** they work with their own reparse tags. Their code also holds
-  `FSCTL_DUPLICATE_EXTENTS_TO_FILE` (copy by sharing blocks), `FSCTL_QUERY_USN_JOURNAL` and
-  `FSCTL_MARK_HANDLE`. Which of their paths send these was not traced.
-- **Transactions:** `cldflt`, `wcifs` and `bindflt` call `IoGetTransactionParameterBlock`, so they
-  look for transacted opens. Guess: to refuse or pass them, not to use them.
+**What the driver does:** the installer names it `\FileSystem\CsvFs`. Of the five filters, only `bindflt` accepts that
+number, and packaged apps such as Windows Terminal need it. No file of Windows 11 uses that name.
+[Why the driver calls itself CsvFs](../system/driver/store-apps.md#why-the-driver-calls-itself-csvfs) has the details.
+Without that name, the driver is `\Driver\btrfs` and gets 0.
 
 ### The danger of claiming it
 
-- **Half an attach:** with a number it trusts, a filter takes every NTFS feature for granted. Guess:
-  where our driver refuses a request during the attach, the filter either gives up cleanly or keeps
-  going without what it needed.
-- **OneDrive could lose files:** to free space, OneDrive keeps only a placeholder and the data stays
-  in the cloud. The placeholder lives in a reparse point and a named stream. If either is lost or
-  refused later, the file has no local copy and can't be read offline. Guess.
-- **Compressed system files:** `compact /compactos:always` would move the data of Windows' own files
-  into `:WofCompressedData`. Our driver keeps a named stream inside one btrfs tree node, so a stream
-  holds less than 16 KB (code: `adsmaxlen` in `create.c`). Guess: larger files would fail, or worse,
-  end up half written.
-- **Every other filter changes path too:** Defender's `WdFilter.sys` and backup or antivirus
-  filters from other companies read the same number. Guess: some then use NTFS-only requests or read
-  NTFS structures from the disk, as the disk tools above do.
+I could give the driver a name that gets 2 or 28. I don't, for these reasons.
 
-**Proposal:** keep 0. Don't rename the driver. For OneDrive's files on demand, a small NTFS volume is
-the safe route. One example is a virtual disk file on C: that holds the OneDrive folder. Guess: not
-tested. ReFS through the name `\FileSystem\Refsv1` is only worth a try in an experimental build, with
-a test for each of `wof`, `wcifs` and `bindflt` first.
+- **The name of NTFS is taken.** A driver's name must be unique, and Windows' own `ntfs.sys` uses `\FileSystem\Ntfs`.
+  Whichever loads second fails. A laptop still has NTFS volumes, such as the recovery partition and USB sticks. Either
+  they stop mounting, or the btrfs driver doesn't load and Windows doesn't start.
+- **The names of ReFS wake up `wof`,** and folder listings then fail. `cldflt` would still refuse, so OneDrive gains
+  nothing.
+- **A filter that trusts the number takes every feature for granted.** When it attaches, `cldflt` asks for the NTFS
+  volume data and gives up when that fails. It also asks for the change journal. The driver refuses these requests.
+  My guess: a filter then either gives up cleanly, or keeps going without what it needed.
+- **OneDrive could lose files.** To free space, OneDrive keeps only a placeholder, and the data stays in the cloud.
+  The placeholder lives in a reparse point and a named stream. A reparse point is a mark on a file that a filter acts
+  on. If either is lost or refused later, the file has no local copy. This is a guess.
+- **Compressed system files could break.** `wof` moves a file's data into a named stream, `:WofCompressedData`. The
+  driver keeps a named stream inside one btrfs tree node, so a stream holds less than 16 KB. My guess: larger files
+  would fail, or end up half written. `wof` also joins file transactions, which
+  [work differently here](../system/driver/transactions.md).
+- **Every other filter changes path too.** Defender's `WdFilter.sys` and the filters of backup or antivirus programs
+  read the same number. My guess: some then send NTFS-only requests, or read NTFS structures from the disk.
 
-## Choosing who gets "NTFS"
+For OneDrive's files on demand, the safe route is a small NTFS volume. One example is a virtual disk file on `C:` that
+holds the OneDrive folder. I didn't test it.
 
-### The three options
-
-1. **Today's list:** answer "NTFS" only when the call comes through a listed file.
-2. **Everyone except disk tools:** answer "NTFS" to every program, and "Btrfs" only to
-   tools that would read or write NTFS structures.
-3. **Real support:** add the missing feature or control code, so no lie is needed.
-
-### What goes wrong with option 2
-
-Option 2 sounds simpler. The inventory shows it is not.
-
-- **Search gets worse:** `mssrch.dll` would take its NTFS path and fail on the change
-  journal (read in the code).
-- **Data at risk:** shadow copies, System Restore and BitLocker would start real work on
-  btrfs. This is a guess. But being wrong costs lost data or a computer that won't start.
-- **Disk tools:** chkdsk, format, defrag, Disk Management and Reset each need an entry.
-  The deny list would be longer than today's allow list.
-- **Unknown programs:** some third-party tools read NTFS structures from the raw disk when
-  they see "NTFS". Examples: disk imagers that copy only used blocks, undelete tools, and
-  fast file search tools. No list can name them all. Guess: an image backup could then miss
-  data without any error.
-- **32-bit programs already get option 2:** the driver answers "NTFS" to every 32-bit
-  program. Older 32-bit disk tools share this risk today.
-
-### How refusals are handled
-
-With the answer "NTFS", these files send control codes our driver refuses:
-
-- **Clean:** `fsutil.exe` prints "Incorrect function". `sysmain.dll` falls back to the
-  plain size question (read in the code).
-- **Worse:** `mssrch.dll` treats the failed `FSCTL_GET_NTFS_VOLUME_DATA` as 0 records and
-  then picks the NTFS path (read in the code).
-- **Not traced:** defrag, Disk Management and backup tools. Their refusals are probably
-  clean error messages (guess).
-
-### ReFS and Dev Drive
-
-ReFS is Microsoft's other file system. A Dev Drive is a ReFS volume
-([documented](https://learn.microsoft.com/windows/dev-drive/)). In the code read here:
-
-- **Accept ReFS:** `cmd.exe`, `fsutil.exe`, `defragsvc.dll`, the shadow copy files,
-  `wbadmin.exe`, Disk Management, `Robocopy.exe`, Settings mount folders.
-- **Refuse ReFS:** `mpr.dll`, `StorSvc.dll` (new apps), `mssrch.dll` (NTFS path),
-  `srrstr.dll`, BitLocker's system check, lock screen widgets, BranchCache, Work Folders.
-- **Store apps:** ReFS has a bit in the registry mask. Its default value was not read.
-  Users report that packaged apps fail on ReFS
-  ([Microsoft Q&A](https://learn.microsoft.com/en-us/answers/questions/1292510/how-to-install-uwp-or-packaged-apps-to-an-refs-vol)).
-
-So Microsoft ships ReFS with gaps of its own: no Store apps, no System Restore, no OneDrive.
-Answering "ReFS" instead of "NTFS" would not fix Store apps or UAC.
-
-### Callers in the kernel
-
-The driver only lies to requests from user mode (`btrfs.c`, `Irp->RequestorMode ==
-UserMode`). Drivers and filters always get "Btrfs". Filter Manager gives each filter a file
-system type number. That number comes from the driver's name, not from our answer (code: see
-"How Filter Manager picks the number" above). So no answer can change a kernel filter such as
-OneDrive's. In the kernel files searched,
-`ntoskrnl.exe` never asks a volume for its name.
-
-### Recommendation
-
-Keep option 1, as a data-driven allow list. Add option 3 where a feature is cheap and
-proven to matter. Don't take option 2.
-
-The allow list stays short: 8 files out of 72. Each entry has a reason. Four have a
-test, and the other four say why they have none. Every other file gets the true answer, and the true
-answer is the safe one.
-
-Later, a change journal would help Search, backups and sync tools.
-
-## How the driver uses the list
+## How the driver chooses its answer
 
 ```mermaid
 flowchart LR
-  data["ntfs-checks.toml"] --> gen["system/driver/ntfs-checks.py"]
+  scan["ntfs-scan.py: scan of a Windows image"] --> data["ntfs-checks.toml"]
+  data --> gen["ntfs-checks.py"]
   gen --> table["list built into the driver"]
   gen --> tests["checks for the lab"]
-  scan["system/driver/ntfs-scan.py: scan of a Windows image"] --> data
   table --> policy["name-policy.c: which name for this program?"]
   query["a program asks for the name"] --> policy
 ```
 
-When Windows changes, we change the data file. No code changes, and no file name is written by hand
-in the driver.
+When Windows changes, I change the data file. No file name is written by hand in the driver.
 
 ### Which name a program gets
 
-`system/driver/src/windows/name-policy.c` holds the rules, in this order:
+[`name-policy.c`](../system/driver/src/windows/name-policy.c) holds the rules, in this order:
 
-1. **Drivers and Windows' kernel:** "Btrfs".
-2. **32-bit programs:** "NTFS". The driver can't see which file asks in them.
+1. **Drivers and Windows' kernel:** "Btrfs". In the kernel files that I searched, `ntoskrnl.exe` never asks anyway.
+2. **32-bit programs:** "NTFS". The driver can't see through the layer that runs them, so it can't tell which file
+   asks.
 3. **A listed file is part of the call:** "NTFS".
 4. **Everyone else:** "Btrfs".
 
-For example, `svchost.exe` runs many services. When the app installer inside it asks, the call comes
-from `AppXDeploymentServer.dll`, so the answer is "NTFS". When Search asks, the answer is "Btrfs".
+For example, `svchost.exe` runs many services. When the app installer inside it asks, the call comes through
+`AppXDeploymentServer.dll`, so the answer is "NTFS". When a service whose files are not on the list
+asks from another `svchost.exe`, the answer is "Btrfs".
 
 ### How it knows the caller
 
-The driver looks at each address in the program's chain of calls. It asks Windows' kernel which file
-is loaded there. The file must have a listed name and be in `System32`, or in the component store
-(`WinSxS`), where Windows keeps the same files under a second name. Only Windows itself can change
-those folders. A copy of `mpr.dll` in another folder gets the true name.
+The driver walks the program's chain of calls. For each address, it asks Windows' kernel which file is loaded there.
+The file must have a listed name, and sit directly in `Windows\System32`. A folder of the component store, `WinSxS`,
+counts too: Windows keeps the same files there under a second name. Only Windows itself can change those folders. A
+copy of `mpr.dll` in another folder gets the true name.
 
-The first version read the list of loaded files from the program's own memory. A program can change
-that list, so we no longer use it.
+I don't read the list of loaded files from the program's own memory, because a program can change that list.
+
+### Why not "NTFS" for everyone
+
+It sounds simpler to say "NTFS" to all, and "Btrfs" only to the disk tools. The list shows why it is not.
+
+- **Search gets worse,** as said above.
+- **Data is at risk.** Shadow copies, System Restore and BitLocker could start real work on btrfs. That is a guess,
+  but being wrong costs lost data or a computer that won't start.
+- **The list of exceptions would be longer.** `chkdsk`, format, defrag, Disk Management and Reset each need an entry.
+- **Nobody can list other people's programs.** Disk imagers, undelete tools and fast file search tools read NTFS
+  structures from the raw disk when they see "NTFS". An image backup could then miss data without any error.
+- **32-bit programs already live with this.** An old 32-bit disk tool has this risk today.
+
+"ReFS" is no better. ReFS is Microsoft's other file system. `mpr.dll`, `StorSvc.dll` and the lock screen widgets
+refuse it, and [users report][refs-apps] that packaged apps fail on it. So it would not fix Store apps or UAC.
+
+[refs-apps]: https://learn.microsoft.com/answers/questions/1292510/how-to-install-uwp-or-packaged-apps-to-an-refs-vol
+
+So the list stays short. Every other file gets the true answer, and the true answer is the safe one.
 
 ### Tests from the same data
 
-An entry can have a `check`: a few lines of PowerShell that fail when the file does not work.
-`cargo wob test ntfs-checks --vm VM` runs them all. A file that gets "NTFS" must have a check, or say
-in `untested` why not. The build stops if it has neither.
+An entry can have a `check`: a few lines of PowerShell that fail when the file doesn't work.
+`cargo wob test ntfs-checks --vm VM` runs them all. A file that gets "NTFS" must have a check, or say in `untested`
+why it has none. The build stops if it has neither. Today 4 of the 8 files have a check.
 
-### Scanning a new Windows build
+## Scanning a new Windows build
 
-One command repeats the search on a Windows image, and compares it with the data file:
+One command searches a Windows image again, and compares the result with the data file:
 
 ```sh
 system/driver/ntfs-scan.py                       # .lab/iso/win11.iso
 system/driver/ntfs-scan.py ~/Downloads/new.iso   # or an install.wim, .esd, the first .swm, or a folder
 ```
 
-It needs `wimlib-imagex`, and `7z` or `osirrox` for an ISO. It takes about 3 minutes, and keeps
-the files it unpacked in `.lab/cache/ntfs-scan` (about 10 GB). Delete that folder when done.
+It needs `wimlib-imagex`, and `7z` or `osirrox` for an ISO. It takes about 3 minutes. It keeps the unpacked files in
+`.lab/cache/ntfs-scan`, about 10 GB: delete that folder when you are done.
 
-1. **Unpack:** System32 with all its subfolders, `SysWOW64`, `Program Files`, `Program Files (x86)`
-   (Store apps are in `Program Files\WindowsApps`), and `Windows\SystemApps`. It also opens the
-   OneDrive installer, which carries OneDrive's own files inside it.
-2. **Search:** "NTFS", "Ntfs" and "ntfs", in ASCII and UTF-16. Other mixes, like "ntFS" in
-   "ContentFSystem", are parts of other words, so they are skipped.
-3. **Name the functions:** it finds each instruction that loads the text, and the function
-   around it. Microsoft's public symbols give the name. Without symbols the function is
-   "unnamed".
-4. **Compare** with the data file, by folder and file name. A version number in a folder name
-   is ignored, so a new Edge is not a new file.
+1. **Unpack:** `System32` with its subfolders, `SysWOW64`, both `Program Files` folders (Store apps are in
+   `Program Files\WindowsApps`) and `Windows\SystemApps`. It also opens the OneDrive installer, which carries
+   OneDrive's files.
+2. **Search:** "NTFS", "Ntfs" and "ntfs", in ASCII and UTF-16. Other mixes, like "ntFS" in "ContentFSystem", are parts
+   of other words.
+3. **Name the functions:** it finds each instruction that loads the text, and the function around it. Microsoft's
+   public symbols give the name. Without symbols, the function is "unnamed".
+4. **Compare** with the data file, by folder and file name. A version number in a folder name is ignored, so a new
+   Edge is not a new file.
 
-The report lists files added, files gone, and files whose functions changed. It also lists the
-files without public symbols, whose functions can't be compared. `SysWOW64` holds 32-bit copies,
-so it is only counted. Files without code, like translations, are only counted too.
+The report lists the files added, the files gone, and the files whose functions changed. It also lists the files
+without public symbols, whose functions can't be compared. `SysWOW64` holds 32-bit copies, so its files are only
+counted. So are files without code, such as translations.
 
-The exit code is 0 when the data file matches, and 1 when a person has to look. After reading
-the report, `system/driver/ntfs-scan.py --write` adds each new file as "unreviewed" and writes the new
-function names. An unreviewed file always gets "Btrfs": `system/driver/ntfs-checks.py check` refuses
-anything else. It also refuses "NTFS" for a file outside System32, because the driver only
-trusts that folder. `tests/ntfs-scan` tests the scan on small made-up files.
+The exit code is 0 when the data file matches, and 1 when a person has to look. After you read the report, `--write`
+adds each new file as "unreviewed" and writes the new function names. Then read the code around each new check, and
+give the entry its `category` and its `answer`.
+
+`system/driver/ntfs-checks.py check` guards two rules. An unreviewed file always gets "Btrfs". And no file outside
+`System32` gets "NTFS", because the driver only trusts that folder.
 
 ## Not proven
 
-- **Why SysMain failed only sometimes:** the ReadyBoost device open was read in the code, not traced live.
+- **32-bit programs:** they all hear "NTFS", without proof of what each one does next.
 - **Danger of "NTFS" for shadow copies, BitLocker and Reset:** reasoning, not tested.
-- **Visible effect of the lock screen widget check:** a guess.
-- **What the filters do on btrfs if they get 2 or 28:** reasoning from their code, never tried.
-- **Files that only have a guess:** in the data file, their entry says `evidence = "guess"`. For example,
-  `FileSyncConfig.exe` of OneDrive.
-- **Four files are not read:** in the data file, their category is "unreviewed".
+- **What the filters do on btrfs with the number 2 or 28:** reasoning from their code. Only `wof` with 28 was tried.
+- **Lock screen widgets and "where new apps are saved":** the visible effect is a guess, and neither has a check.
+- **Old programs that write to `Program Files`:** `luafv` normally sends such a write to another folder. My guess is
+  that they get "access denied" on btrfs instead.
+- **Object IDs:** the driver reports that it supports them, but a program can only read them. That needs a check.
+- **Six files only have a guess:** their entry says `evidence = "guess"`. One is OneDrive's `FileSyncConfig.exe`.
+- **Four files are not read:** `ntfs.sys` and `refs.sys` are the file systems themselves. The other two are app files
+  that were not in the image.

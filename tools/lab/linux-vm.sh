@@ -12,6 +12,7 @@ tell_trouble
 DISK="${1:?usage: linux-vm.sh DISK.qcow2 SCRIPT [OUT]}"
 [ "$DISK" = prepare ] || SCRIPT="${2:?usage: linux-vm.sh DISK.qcow2 SCRIPT [OUT]}"
 CACHE="$LAB/cache/linux-vm-2"
+# shellcheck disable=SC2329  # one_at_a_time calls it
 make_linux() {
     [ ! -f "$CACHE/base.cpio" ] || return 0
     mkdir -p "$CACHE"
