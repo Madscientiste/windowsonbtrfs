@@ -25,19 +25,14 @@ The tests check this with a normal hibernation. Fast Startup itself was not test
 ## When Linux hibernates
 
 Linux keeps the drive mounted while it hibernates. If Windows writes to it in between, Linux writes on after waking
-up, and Windows' new files are lost. So protect Linux first, with this line in
-`/etc/tmpfiles.d/freeze-filesystems.conf`:
+up, and Windows' new files are lost. So protect Linux first, with
+[the script that closes the drive before Linux hibernates](shared-drive-sleep.md).
 
-```
-w /sys/power/freeze_filesystems - - - - 1
-```
-
-This needs Linux 6.16 or later. After a restart, `cat /sys/power/freeze_filesystems` must print `1`. If the file is
-missing, the line does nothing, and Linux is not protected.
-
-Linux then saves every file system before it sleeps, also before a suspend. When it wakes up, btrfs makes a changed
-drive read-only, with "super block on devid 1 got modified unexpectedly". Unmount it and mount it again, or restart.
-`tests/linux-hibernate` shows both cases with Arch's kernel 7.3.11, in a VM.
+Without systemd, set `/sys/power/freeze_filesystems` to `1` at each start. This needs Linux 6.16 or later. When Linux
+wakes up, btrfs then makes a changed drive read-only, with "super block on devid 1 got modified unexpectedly".
+Unmount it and mount it again, or restart. Do that before you run `fstrim`: a trim would still follow the old memory, and
+wipe what Windows wrote. The same goes for the `discard` option of btrfs, so mount the drive with `nodiscard`.
+`tests/linux-hibernate` shows what happens with and without this setting.
 
 ## Limits
 

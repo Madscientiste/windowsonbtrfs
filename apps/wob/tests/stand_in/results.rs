@@ -53,9 +53,13 @@ fn a_known_check_that_never_ran_is_no_proof() {
         repository.write(path, &format!("{old}{line}\n"));
     };
     change("tools/lab/swap-driver.sh", r#"touch "$vm/freeldr.ini""#);
-    let stops = r#"vm="$LAB/vms/$2"; echo "sha256 $(sha256sum <"$vm/btrfs.sys")" >"$RUN_DIR/out/driver.txt"
-grep -q good "$vm/btrfs.sys" || { : >"$RUN_DIR/out/results.txt"; echo "error: the job never finished"; exit 1; }"#;
-    change("tools/lab/vm.sh", stops);
+    let stops = r#"vm="$LAB/vms/$2"; mkdir -p "$RUN_DIR/out"; echo "sha256 $(sha256sum <"$vm/btrfs.sys")" >"$RUN_DIR/out/driver.txt"
+grep -q good "$vm/btrfs.sys" || { echo "error: the job never finished"; exit 1; }
+cp "$3/results.txt" "$RUN_DIR/out/""#;
+    repository.write(
+        "tools/lab/vm.sh",
+        &format!("#!/usr/bin/env bash\n{stops}\n"),
+    );
     let about = "summary = \"A test\"\nlayer = \"features\"\n[[known]]\ncheck = \"two\"\n";
     let about = format!("{about}says = \"it broke\"\npage = \"docs/why.md\"\n");
     repository.write("tests/job/test.toml", &about);

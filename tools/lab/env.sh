@@ -109,6 +109,9 @@ pack_winbtrfs() {
 # on_btrfs VM: whether this base VM starts from btrfs. Only those have a freeldr.ini.
 on_btrfs() { [ -f "$LAB/vms/$1/freeldr.ini" ]; }
 
+# loader_of VM: the folder of its boot loader. A VM of `cargo wob` names it, and another VM has the build of BUILD.
+loader_of() { cat "$LAB/vms/$1/loader-dir" 2>/dev/null || echo "$LAB/bootloader${BUILD:+-$BUILD}"; }
+
 # can_replace VM: stops if the base VM exists, except when the same BUILD made it and no other VM is made from it.
 can_replace() {
     local dir="$LAB/vms/$1" disk backing
@@ -198,9 +201,11 @@ same_loader() { cmp -s -i 1024 -n $(($(stat -c %s "$1") - 1024)) "$1" "$2"; }
 
 # loader_version: what the boot log calls this build. It gets a "+" when a file is changed or DEFINE is set, because two
 # different builds can then have the same version. A build with another DRIVER_CERT gets no "+".
+# `cargo wob` builds a copy without git: there, the name of the build takes the place of the commit.
 loader_version() {
     local version
-    version="$(git -C "$ROOT" log -1 --format='%h %cs' 2>/dev/null)" || version=unknown
+    version="$(git -C "$ROOT" log -1 --format='%h %cs' 2>/dev/null)" || version="${BUILD:-unknown} $(date +%F)"
+    version="${version#wob-}"
     { [ -z "${DEFINE:-}" ] && git -C "$ROOT" diff --quiet HEAD -- system/bootloader 2>/dev/null; } || version="${version/ /+ }"
     echo "$version"
 }

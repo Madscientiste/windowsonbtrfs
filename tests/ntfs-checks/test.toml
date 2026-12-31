@@ -1,3 +1,2 @@
 summary = "Try each Windows file that insists on the name NTFS"
 layer = "features"
-args = ["{vm}"]

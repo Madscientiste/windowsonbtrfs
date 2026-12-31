@@ -8,12 +8,13 @@
 #   remembered: neither a start that ended in the menu nor a good one of another loader makes it forget the failure.
 #   snapshot: a snapshot that failed does not make the menu offer the older loader.
 #   secure: with Secure Boot on, the older loader only starts with a good signature.
-# Usage: tests/boot-log-disk/test.sh [PART]...
+# Usage: tests/boot-log-disk/test.sh VM [PART]...      (it only takes the boot loader of VM)
 # STARTS=70 makes "many" start 70 times (default 4).
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 . "$HERE/../../tools/lab/env.sh"
-loader="$LAB/bootloader${BUILD:+-$BUILD}"
+loader="$(loader_of "${1:?usage: test.sh VM [PART]...}")"
+shift
 [ -f "$loader/quibble.efi" ] || die "no boot loader in $loader: run system/bootloader/build.sh first"
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
