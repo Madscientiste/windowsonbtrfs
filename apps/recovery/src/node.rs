@@ -59,8 +59,9 @@ pub struct Entry {
 }
 
 impl Entry {
-    pub fn is_folder(&self) -> bool {
-        is_folder(self.attributes) && self.ids != STAND_IN
+    /// A link to a folder is a folder itself, and can hold files that no path leads to.
+    pub fn can_hold_files(&self) -> bool {
+        self.attributes & FILE_ATTRIBUTE_DIRECTORY != 0
     }
 
     pub fn is_snapshot(&self) -> bool {
@@ -75,7 +76,7 @@ impl Entry {
         } else {
             0
         };
-        let look = if self.is_folder() {
+        let look = if self.can_hold_files() {
             FILE_LIST_DIRECTORY
         } else {
             0
@@ -244,6 +245,14 @@ impl Node {
 
     pub fn is_folder(&self) -> bool {
         is_folder(self.attributes) && self.ids != STAND_IN
+    }
+
+    pub fn can_hold_files(&self) -> bool {
+        self.attributes & FILE_ATTRIBUTE_DIRECTORY != 0 && self.ids != STAND_IN
+    }
+
+    pub fn is_link(&self) -> bool {
+        self.attributes & FILE_ATTRIBUTE_REPARSE_POINT != 0
     }
 
     fn is_file(&self) -> bool {

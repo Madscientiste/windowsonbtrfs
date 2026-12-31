@@ -37,6 +37,7 @@ try {
     Bob-Now 'mark' 'C:'
     New-Item -ItemType Directory C:\bob\race | Out-Null
     Bob-Now 'many' 'C:\bob\race'
+    Bob-Now 'full-link' 'C:\bob'
     # Bob is the first one to make the folder for the snapshots.
     Bob-Now 'link' 'C:\Snapshots'
     Bob-Now 'fakes' 'C:\Snapshots'
@@ -102,7 +103,8 @@ try {
     Await 'swap' $swap
     Check 'the files behind the link are all there' (@(Get-ChildItem C:\victim -Recurse -File).Count -eq 40)
     if ($said.event -ne 'deleted') { $said = Tool delete (Id $real) }
-    Check 'the snapshot is deleted' ($said.event -eq 'deleted' -and !(Kind $real))
+    Check 'the snapshot is deleted, with the files that were in a link' ($said.event -eq 'deleted' -and !(Kind $real))
+    Bob-Now 'leftover' $real.path
 } catch {
     Check "$_ $($_.ScriptStackTrace)" $false
 }
