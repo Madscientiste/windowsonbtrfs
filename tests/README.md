@@ -77,10 +77,10 @@ with `KEEP=1` to look at the disks. A test makes small disks on top of a base VM
   With `/sys/power/freeze_filesystems` 1, the drive must turn read-only and lose nothing. About 2 minutes.
 - **`shared-drive-sleep/test.sh [CASE]...`:** an Arch with systemd and udisks hibernates with
   `tools/shared-drive-sleep.sh` installed, and another Linux writes to the shared drive. The new files must show, the
-  disk check must be clean, and only the programs that use the drive may end. 22 cases: the drive is free, busy,
+  disk check must be clean, and only the programs that use the drive may end. 23 cases: the drive is free, busy,
   absent, or missing after waking up, changed or not, held by a container, or changed just before a power cut. Trims must
-  not touch it. When the script can't protect it, such as with a mounted disk image, Arch must not hibernate. With `WINDOWS=VM`, a Windows with our driver makes the
-  change. About 18 minutes.
+  not touch it. When the script can't protect it, such as with a mounted disk image, Arch must not hibernate. With
+  `WINDOWS=VM`, a Windows with our driver makes the change. About 19 minutes.
 - **`linux-disk-asleep/test.sh VM`:** Windows hibernates, then a real Linux changes files on its own disk, and Windows
   wakes up. The session must go on, because Windows only reads that disk, and the changes must show. A file that was
   open during sleep must give an error, not old data. The test also writes to the bare disk as an administrator, and

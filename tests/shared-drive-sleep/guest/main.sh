@@ -189,10 +189,23 @@ if [ "$case" = idle-gap-mount ]; then
     systemctl daemon-reload
     systemctl add-requires systemd-hibernate.service gap.service
 fi
+over() { [ -z "$(systemctl list-jobs --no-legend)" ]; }
+if [ "$case" = busy-notes ]; then
+    # Two notes of the script fail. First the one that the drive must be compared: Linux may not hibernate then.
+    printf '#!/bin/sh\ncase "$*" in *.compare) exit 1 ;; esac\nexec /usr/bin/touch "$@"\n' >/usr/local/bin/touch
+    chmod 755 /usr/local/bin/touch
+    systemctl hibernate
+    sleep 1
+    within 60 over
+    within 20 trims_as_before && journal "No hibernation: the drive can't be protected" && say REFUSED without the first note
+    rm /usr/local/bin/touch
+    # Then, once, the one that the drive changed.
+    printf '#!/bin/sh\ncase "$*" in "-c %%i /sys/fs/btrfs/"*) mkdir /tmp/failed 2>/dev/null && exit 1 ;; esac\nexec /usr/bin/stat "$@"\n' >/usr/local/bin/stat
+    chmod 755 /usr/local/bin/stat
+fi
 
 say HIBERNATING
 systemctl hibernate
-over() { [ -z "$(systemctl list-jobs --no-legend)" ]; }
 sleep 1
 within 60 over
 say AWAKE
@@ -300,6 +313,7 @@ if [[ "$case" != absent && "$case" != busy-missing ]]; then
     either LINUX-FILES right wrong same /tmp/linux.sums
     either NEW-WRITE ok refused dd if=/dev/urandom of="$at/linux/after" bs=1M count=20 conv=fsync
 fi
+[ ! -d /tmp/failed ] || say FAILED the second note
 [[ "$case" != busy* ]] || either PLAYER runs ended runs music-player
 either BYSTANDER runs ended runs 'sleep 7777'
 [[ "$case" != *udisks* ]] || either EJECT ok refused runuser -u ada -- udisksctl unmount -b /dev/vdc1

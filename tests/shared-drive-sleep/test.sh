@@ -13,7 +13,8 @@ TMP="$(mktemp -d -p "$RUN" sleep-XXXXXX)"
 trap 'rm -rf "$TMP"' EXIT
 CASES=("$@")
 [ $# != 0 ] || CASES=(idle-fstab idle-udisks idle-auto busy-changed busy-session busy-same busy-unprotected absent busy-log busy-outside busy-container
-    busy-trim busy-covered busy-killed busy-missing refuse idle-gap-auto idle-gap-mount busy-image busy-hookless busy-network busy-balance)
+    busy-trim busy-covered busy-killed busy-missing refuse idle-gap-auto idle-gap-mount busy-image busy-hookless busy-network busy-balance
+    busy-notes)
 
 PKG="$LAB/cache/arch-kernel/linux-7.3.11.arch1-2-x86_64.pkg.tar.zst"
 fetch https://archive.archlinux.org/packages/l/linux/linux-7.3.11.arch1-2-x86_64.pkg.tar.zst \
@@ -114,7 +115,7 @@ for case in "${CASES[@]}"; do
     fi
     want "$case" 'CHECK clean' 'BYSTANDER runs' 'REMOVE clean'
     [[ "$case" = absent || "$case" = busy-missing ]] || want "$case" 'DRIVE writable' 'TRIMS allowed again' 'LINUX-FILES right' 'NEW-WRITE ok'
-    case "$case" in idle* | busy-changed | busy-session | busy-outside | busy-container | busy-trim | busy-hookless | busy-network) want "$case" 'OTHER-WROTE' 'OTHER-FILES right' ;; esac
+    case "$case" in idle* | busy-changed | busy-session | busy-outside | busy-container | busy-trim | busy-hookless | busy-network | busy-notes) want "$case" 'OTHER-WROTE' 'OTHER-FILES right' ;; esac
     case "$case" in
     idle-udisks) want "$case" 'EJECT ok' ;;
     busy-changed)
@@ -132,6 +133,7 @@ for case in "${CASES[@]}"; do
     busy-container) want "$case" 'VISIBLE and read-only' 'CLOSED the last program' ;;
     busy-same) want "$case" 'PLAYER runs' 'PROGRAM-WRITES ok' 'SUSPEND leaves' ;;
     busy-hookless) want "$case" 'PLAYER ended' ;;
+    busy-notes) want "$case" 'REFUSED' 'FAILED the second note' 'PLAYER ended' ;;
     busy-network) want "$case" 'SPARED all programs' 'PLAYER ended' ;;
     busy-missing) want "$case" 'MISSING in the journal' 'PLAYER runs' ;;
     busy-killed)
