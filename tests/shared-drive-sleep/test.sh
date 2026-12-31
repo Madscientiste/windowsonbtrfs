@@ -114,7 +114,7 @@ for case in "${CASES[@]}"; do
     fi
     want "$case" 'CHECK clean' 'BYSTANDER runs' 'REMOVE clean'
     [[ "$case" = absent || "$case" = busy-missing ]] || want "$case" 'DRIVE writable' 'TRIMS allowed again' 'LINUX-FILES right' 'NEW-WRITE ok'
-    case "$case" in idle* | busy-changed | busy-session | busy-outside | busy-container | busy-trim | busy-hookless | busy-network) want "$case" 'OTHER-FILES right' ;; esac
+    case "$case" in idle* | busy-changed | busy-session | busy-outside | busy-container | busy-trim | busy-hookless | busy-network) want "$case" 'OTHER-WROTE' 'OTHER-FILES right' ;; esac
     case "$case" in
     idle-udisks) want "$case" 'EJECT ok' ;;
     busy-changed)
