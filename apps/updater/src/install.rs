@@ -5,6 +5,8 @@ use std::{
     os::windows::process::CommandExt,
     path::Path,
     process::{Command, Stdio},
+    thread::sleep,
+    time::Duration,
 };
 
 use anyhow::{Context, Result, bail, ensure};
@@ -77,6 +79,24 @@ pub fn install(version: Version) -> Result<Event> {
     loader::install(&release, &folder)?;
     put(&release, &folder, &running)?;
     Ok(Event::Installed { version })
+}
+
+/// It only comes back when the PC did not restart. A program with unsaved work can stop a restart, because shutdown.exe
+/// forces nothing with a time of 0.
+pub fn restart() -> Result<Event> {
+    let output = Command::new(r"C:\Windows\System32\shutdown.exe")
+        .args(["/r", "/t", "0"])
+        .stdin(Stdio::null())
+        .creation_flags(CREATE_NO_WINDOW)
+        .output()
+        .context("start shutdown.exe")?;
+    ensure!(
+        output.status.success(),
+        "Windows refused to restart. {}",
+        String::from_utf8_lossy(&output.stderr).trim()
+    );
+    sleep(Duration::from_secs(60));
+    bail!("the PC did not restart. Close your programs, and try again")
 }
 
 fn put(release: &Release, folder: &Path, running: &Path) -> Result<()> {

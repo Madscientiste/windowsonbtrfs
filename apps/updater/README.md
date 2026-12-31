@@ -7,6 +7,7 @@ wob-update check
 wob-update check --now
 wob-update install 0.2.0
 wob-update import-key
+wob-update restart
 wob-update settings --check off
 ```
 

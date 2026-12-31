@@ -29,11 +29,9 @@ mv "$RUN/release/files/WoB-Manager-Setup.exe" "$RUN/job/"
 cp "$RUN/release/files/"*.{exe,sys,json,minisig} "$RUN/job/releases/v$VERSION/"
 echo "$VERSION" >"$RUN/job/list.txt"
 
-RUN_DIR="$RUN/vm" "$ROOT/tools/lab/vm.sh" run "$VM" "$RUN/job" >"$RUN/vm.log" 2>&1
-check first
-# The job stops in the middle, and goes on when Windows wakes up.
-ASLEEP=1 start second
-grep -q '^going to sleep' "$RUN/vm/out/results.txt" || die "FAIL: the second start did not finish, see $RUN/vm.log"
+# The window restarts Windows in the middle, and the job goes on there. Then it sleeps, and goes on when Windows wakes up.
+ASLEEP=1 RUN_DIR="$RUN/vm" "$ROOT/tools/lab/vm.sh" run "$VM" "$RUN/job" >"$RUN/vm.log" 2>&1
+grep -q '^going to sleep' "$RUN/vm/out/results.txt" || die "FAIL: Windows did not fall asleep, see $RUN/vm.log"
 start third
 check second
 # "Snapshots" is the last line of the menu. The newest one is from after the update.

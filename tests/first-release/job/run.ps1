@@ -32,8 +32,10 @@ function First {
     Press '+{TAB}{ENTER}'
     Wait-For 'Restart the PC to finish the update' 180 | Out-Null
     Shot 'installed'
-    Stop-Process $program
     Check 'until the restart, the old driver runs' ((Running-Sum) -ne $new)
+    Click 'Restart now'
+    Start-Sleep 120
+    Check 'the button restarts the PC' $false
 }
 
 function Second {

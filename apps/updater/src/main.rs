@@ -54,6 +54,8 @@ enum Command {
         /// With db.key and db.pem in it. Without one, it looks on all disks
         folder: Option<PathBuf>,
     },
+    /// Restart the PC, which starts an installed version
+    Restart,
     /// Show or change whether it asks GitHub once a day
     Settings {
         #[arg(long, value_name = "on|off", value_parser = clap::builder::BoolishValueParser::new())]
@@ -91,6 +93,7 @@ fn run(command: &Command) -> anyhow::Result<Event> {
     match command {
         Command::Check { now } => check::check(*now),
         Command::Install { version } => return install::install(*version),
+        Command::Restart => return install::restart(),
         Command::ImportKey { folder } => {
             loader::import_key(folder.as_deref()).and_then(|()| check::state())
         }
