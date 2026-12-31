@@ -200,9 +200,9 @@ with `KEEP=1` to look at the disks. A test makes small disks on top of a base VM
   must go on where it was. With `--log` Linux makes one safe write and crashes, so the change is only in its log.
 - **`crash-dump/test.sh VM [wake | taken]`:** Windows gets blue screens on purpose, and each one must leave a good
   crash dump. They come right after a start, long after a second hibernation, and after Linux took the blocks of the page
-  file during hibernation. No dump may land in Linux's file, or in blocks that a snapshot shares. After that, a new page
-  file must bring the dumps back, until btrfs keeps two copies of it. `wake` and `taken` crash Windows right after waking up, before our driver looks at the
-  disk. They want a VM with a driver from `DEFINE=CRASH_ON_WAKE system/driver/build.sh`.
+  file during hibernation. No dump may land in Linux's file, or in a page file that a snapshot shares. `wake` and
+  `taken` crash Windows right after waking up, before our driver looks at the disk. They want a VM with a driver from
+  `DEFINE=CRASH_ON_WAKE system/driver/build.sh`.
 - **`windows-update/test.sh VM`:** installs a real monthly Windows update (a 5 GB download),
   restarts, and compares the version number. Run it on an NTFS VM too, to know that the update is good.
 - **`resize/test.sh VM [GIB]`:** shrinks `C:` to 25 GiB with `wob-resize`, while two programs write

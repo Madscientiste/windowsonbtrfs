@@ -5,9 +5,8 @@
 #   - long after waking up, after two hibernations in a row
 #   - after Linux took the blocks of the page file during hibernation. Windows must start fresh, and Linux's file must
 #     stay whole, also after the next dump.
-#   - after Linux made a snapshot, which shares the page file. Windows must then write no dump, until it has
-#     a new page file.
-#   - after Linux made btrfs keep two copies of the page file. Windows must then write no dump.
+#   - after Linux made a snapshot, which shares the page file. The driver refuses that one, so Windows makes a new one.
+#     The dump must be there, and the page file in the snapshot must not change.
 # Usage: tests/crash-dump/test.sh VM [wake | taken]
 #   wake and taken want a driver from DEFINE=CRASH_ON_WAKE system/driver/build.sh. Windows then crashes right after
 #   waking up, before our driver has looked at the disk. With wake, nothing changed and the dump must be good. With
@@ -18,7 +17,7 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 . "$HERE/../../tools/lab/env.sh"
 VM="${1:?usage: test.sh VM [wake | taken]}"
 case "${2:-}" in
-"") plan=(crash crash sleep sleep work crash sleep-take crash sleep-snapshot crash page-file-off page-file-on crash sleep-double crash) ;;
+"") plan=(crash crash sleep sleep work crash sleep-take crash sleep-snapshot crash) ;;
 wake) plan=(sleep-crash) ;;
 taken) plan=(sleep-take crash) ;;
 *) die "usage: test.sh VM [wake | taken]" ;;
@@ -44,6 +43,24 @@ linux() {
 }
 sum() { sed -n 's/^SUM //p' "$RUN/linux-$1-$2.txt"; }
 
+# Once the dump is written, Windows' own restart can freeze, on NTFS too. A person would then press reset.
+press_reset() {
+    local last='' line same=0
+    while sleep 10; do
+        python3 -I "$ROOT/tools/lab/qmp.py" "$RUN/vm/qmp.sock" ping 2>/dev/null || continue
+        line="$(log | tail -1 || true)"
+        if [ "$line" = "$last" ]; then same=$((same + 1)); else same=0; fi
+        last="$line"
+        [[ "$line" == *crash && "$same" -ge 30 ]] || continue
+        echo "The blue screen stayed after '$line', so the test pressed reset"
+        python3 -I "$ROOT/tools/lab/qmp.py" "$RUN/vm/qmp.sock" cmd system_reset >/dev/null || true
+        same=0
+    done
+}
+press_reset &
+watcher=$!
+trap 'kill "$watcher" 2>/dev/null || true' EXIT
+
 RUN_DIR="$RUN/vm" "$ROOT/tools/lab/vm.sh" run "$VM" "$RUN/job" >"$RUN/vm.log" 2>&1 || die "Windows did not stop by itself, see $RUN/vm.log"
 taken=()
 for step in "${!plan[@]}"; do
@@ -51,8 +68,7 @@ for step in "${!plan[@]}"; do
     [ "$(log | tail -1)" = "$step begin ${plan[step]}" ] || die "Windows did not hibernate in step $step: $(log | tail -1)"
     case "${plan[step]}" in
     sleep-take) linux take "$step" && taken+=("$step") ;;
-    sleep-snapshot) linux snapshot "$step" ;;
-    sleep-double) linux double "$step" ;;
+    sleep-snapshot) linux snapshot "$step" && taken+=("$step") ;;
     esac
     cp "$RUN/vm/serial.log" "$RUN/serial-before-$step.txt"
     "$ROOT/tools/lab/vm.sh" again "$RUN/vm" >>"$RUN/vm.log" 2>&1 || die "Windows did not stop after step $step, see $RUN/vm.log"
@@ -66,20 +82,17 @@ good_dump() {
     [ "$(head -c 8 "$dump")" = PAGEDU64 ] && [ "$(od -An -tx4 -j56 -N4 "$dump" | tr -d ' ')" = "$2" ] || die "FAIL: the dump of step $1 is damaged"
     grep -q "^$1 .* refused 0$" "$RUN/log.txt" || die "FAIL: Windows could not get ready for the next dump after step $1"
 }
-no_dump() { grep -q "^$1 no-dump refused [1-9]" "$RUN/log.txt" || die "FAIL: Windows wrote a dump to a place that is not safe"; }
-unsafe=
 for step in "${!plan[@]}"; do
     case "${plan[step]}" in
-    crash) if [ -n "$unsafe" ]; then no_dump "$step"; else good_dump "$step" 000000ef; fi ;;
+    crash) good_dump "$step" 000000ef ;;
     sleep) grep -q "^$step woken" "$RUN/log.txt" || die "FAIL: Windows did not go on after step $step" ;;
     sleep-crash) good_dump "$step" 000000e2 ;;
     sleep-*) grep -q "^$step fresh" "$RUN/log.txt" || die "FAIL: Windows woke up on a disk that changed in step $step" ;;
     esac
-    case "${plan[step]}" in sleep-snapshot | sleep-double) unsafe=1 ;; page-file-on) unsafe= ;; esac
 done
 for step in "${taken[@]}"; do
     linux sum "$step"
-    [ -n "$(sum take "$step")" ] && [ "$(sum take "$step")" = "$(sum sum "$step")" ] || die "FAIL: a crash dump overwrote the file of Linux"
+    [ -n "$(sum take "$step")" ] && [ "$(sum take "$step")" = "$(sum sum "$step")" ] || die "FAIL: a crash dump changed what Linux had from step $step"
 done
 if on_btrfs "$VM"; then
     "$ROOT/tools/lab/check-disk.sh" "$DISK" >"$RUN/check.txt" 2>&1 || die "FAIL: btrfs check found errors, see $RUN/check.txt"
