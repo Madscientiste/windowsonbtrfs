@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Builds the one file that puts WoB Manager on a Windows on btrfs. All its programs and licences are inside.
 # Usage: apps/setup/build.sh [OUT.exe]          (.lab/manager/WoB-Manager-Setup.exe by default)
+#        apps/setup/build.sh OUT.exe FOLDER     the same, with programs that apps/manager/build-all.sh made before
 #        apps/setup/build.sh OUT.exe --empty    the copy that stays on the PC, to remove WoB Manager
 # It links with LLVM's linker, because GNU's leaves _load_config_used out.
 # WOB_VERSION=1.2.3 gives it that version. A build on the tag of a release takes the version from there.
@@ -9,13 +10,17 @@ set -euo pipefail
 OUT="$(realpath -m "${1:-$LAB/manager/WoB-Manager-Setup.exe}")"
 CACHE="$LAB/cache/installer"
 mkdir -p "$CACHE/cargo" "$(dirname "$OUT")"
-tag="$(git -C "$ROOT" describe --exact-match --tags --match 'v*' 2>/dev/null)" && export WOB_VERSION="${tag#v}"
+use_version
 programs=()
 if [ "${2:-}" != --empty ]; then
-    TMP="$(mktemp -d)"
-    trap 'rm -rf "$TMP"' EXIT
-    "$ROOT/apps/manager/build-all.sh" "$TMP/programs"
-    programs=(-v "$TMP/programs:/programs:ro" -e WOB_PROGRAMS=/programs)
+    from="${2:-}"
+    if [ -z "$from" ]; then
+        TMP="$(mktemp -d)"
+        trap 'rm -rf "$TMP"' EXIT
+        from="$TMP/programs"
+        "$ROOT/apps/manager/build-all.sh" "$from"
+    fi
+    programs=(-v "$(realpath "$from"):/programs:ro" -e WOB_PROGRAMS=/programs)
 fi
 docker build -q -t lab-installer - <"$ROOT/apps/installer/Dockerfile" >/dev/null
 docker run --rm -i --cpus 8 --memory 6g --user "$(id -u):$(id -g)" -e CARGO_HOME=/cargo -e WOB_VERSION "${programs[@]}" \
