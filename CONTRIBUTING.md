@@ -7,6 +7,8 @@ Thank you for helping. This page says how to report a problem and how to send a 
 [Open an issue](../../issues/new/choose) and choose one of the two forms. Write about one problem or one idea per issue.
 A real example is the most useful part.
 
+A security problem doesn't go in an issue. [This page](SECURITY.md) says how to report it in private.
+
 Each issue gets two kinds of labels:
 
 - **Its type:** `type: bug`, `type: feature` or `type: docs`.
