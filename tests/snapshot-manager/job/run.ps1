@@ -1,6 +1,7 @@
 # Three starts: the normal Windows, then a daily snapshot from the boot menu, then the Windows that was kept.
 param([string]$Out)
-. "$PSScriptRoot\tool.ps1"
+$job = $PSScriptRoot
+. "$job\tool.ps1"
 function Daily { @((Tool list).snapshots | Where-Object kind -EQ 'daily') }
 
 if (!(Test-Path "$job\first.txt")) {
