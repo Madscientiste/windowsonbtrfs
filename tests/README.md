@@ -38,8 +38,8 @@ next layer doesn't start, unless you add `--keep-going`.
 | Layer | What it needs | When to run it |
 | --- | --- | --- |
 | `quick` | No VM, a few seconds | on every change |
-| `features` | A throwaway VM per test | when the driver or the boot loader changes |
-| `damage` | A throwaway VM per test | before a merge |
+| `features` | A throwaway VM per test | when the driver or the boot loader changes, up to [the limit](#how-much-testing-is-enough) |
+| `damage` | A throwaway VM per test | before a merge, up to [the limit](#how-much-testing-is-enough) |
 | `story` | A throwaway VM per test, for longer | before a release |
 | `speed` | The whole computer | when you work on speed |
 
@@ -51,12 +51,12 @@ with `KEEP=1` to look at the disks. A test makes small disks on top of a base VM
 ## How much testing is enough
 
 Every change belongs to one of three zones. The zone is the worst thing that a mistake there can do. A change that
-touches two zones takes the stricter one.
+touches two zones takes the stricter one. When the list and the worst mistake disagree, the worst mistake decides.
 
 | Zone | What is in it | Tests before a merge, at most | Reviews, at most |
 | --- | --- | --- | --- |
-| **Red:** you lose files, or Windows doesn't start | driver, boot loader, installer, updates, deleting or restoring snapshots | one hour of VM time | 2 |
-| **Orange:** a button or a tool fails | the rest of WoB Manager, the tools of the lab | one VM run of 15 minutes, only when it needs Windows | 1 |
+| **Red:** you lose files, or Windows doesn't start | driver, boot loader, installer, updates, resizing `C:`, deleting or restoring snapshots | one hour of VM time | 2 |
+| **Orange:** a button or a tool fails | the rest of WoB Manager, the tools of the lab | 15 minutes of VM time, only when it needs Windows | 1 |
 | **Green:** something looks wrong | the screens of `wob`, docs, texts | the `quick` tests, no VM | 1 short one |
 
 **What to run for red:** the `quick` tests, the test of your fix, and the tests of the part you changed. A change
@@ -65,15 +65,18 @@ that writes to the disk also gets one power cut test.
 **How often:**
 
 - **A test runs once,** on the finished code. The test of a fix also runs once without the fix.
-- **A test that waits for a rare moment,** such as two programs at once, repeats it at most 20 times.
+- **A test that waits for a rare moment,** such as two programs at once, runs at most 20 times. Repeats inside one run
+  don't count.
 - **Power cuts:** at most 200, at the moments when the disk changes.
 - **A random test** runs for at most 10 minutes.
 
 **When you reach the limit:**
 
 - **All passed:** the change is safe enough. Nobody asks for one more test.
-- **A test failed:** fix it, then run that test and the tests of the changed part again. After three rounds, stop and
-  say what you know.
+- **A test failed:** fix it, then run that test and the tests of the changed part again. These runs don't count in
+  the limit. After three rounds, stop and say what you know.
+- **A review asked for a fix:** only the tests of what it changed run again. The pull request names the commit of each
+  result.
 - **A small problem is left:** it becomes an issue, and doesn't stop the merge.
 - **Files can be lost, or Windows can't start:** this always stops the merge.
 
