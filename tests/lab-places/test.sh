@@ -95,7 +95,7 @@ SH
 cat >"$TMP/bin/swtpm" <<'SH'
 #!/usr/bin/env bash
 sleep 60 >/dev/null 2>&1 &
-echo $! >>"$TPMS"
+echo $! | tee -a "$TPMS" >"$(sed 's/.*--pid file=\([^ ]*\).*/\1/' <<<"$*")"
 SH
 chmod +x "$TMP/bin/"*
 export PATH="$TMP/bin:$PATH" RUNNING="$TMP/running" TPMS="$TMP/tpms"
