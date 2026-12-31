@@ -10,6 +10,8 @@ pc_with_key() {
     [ -e "$from/secure-boot" ] || die "$1 has Secure Boot off"
     key "$linux/old/db" # one that the firmware doesn't trust
     key "$linux/root/var/lib/sbctl/keys/db"
+    mkdir "$linux/root/db"
+    echo "of another program" >"$linux/root/db/db.pem" # it is looked at first
     truncate -s 300M "$linux.img"
     mkfs.btrfs -q --rootdir "$linux" "$linux.img" >/dev/null
     cp -R "$from/"{tpm,freeldr.ini,os.txt,secure-boot} "$to/"
