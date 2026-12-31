@@ -40,7 +40,7 @@ saves() { # the number of saves, and where the log is
     echo "STEP SAVES $1 $(dd if="$TMP/shared.raw" bs=4096 skip=272 count=1 status=none | od -An -tu8 -j72 -N32 | xargs)"
 }
 change() { # change CASE UUID
-    local step=write vm
+    local step="write" vm
     [ "$1" != busy-log ] || step=cut
     if [ -z "${WINDOWS:-}" ]; then
         # The sleeping Arch still needs its own disk as it was.
