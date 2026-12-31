@@ -22,11 +22,13 @@ D
 one_at_a_time wob-cargo make_image
 
 # All checkouts share the downloads. Each has its own builds, because cargo only compares the dates of the files, and
-# would take the older code of another checkout for this one.
+# would take the older code of another checkout for this one. They leave out what only a debugger and a faster second build
+# need: with that, they are over three times as large.
 mkdir -p "$LAB/cache/cargo" target/docker
 git="$(git rev-parse --path-format=absolute --git-common-dir)"
 cpus="$(nproc)"
 [ "$cpus" -le 6 ] || cpus=6
 exec docker run --rm --init --cpus "$cpus" --memory 6g --user "$(id -u):$(id -g)" \
     -e HOME=/tmp -e CARGO_HOME=/cargo -e CARGO_TARGET_DIR="$ROOT/target/docker" -e RUSTFLAGS="${RUSTFLAGS:-}" \
+    -e CARGO_PROFILE_DEV_DEBUG=0 -e CARGO_INCREMENTAL=0 \
     -v "$LAB/cache/cargo:/cargo" -v "$git:$git" -v "$ROOT:$ROOT" -w "$ROOT" "$image" cargo "$@"

@@ -1,4 +1,4 @@
-# Which tests run after a change in a file. `cargo wob test --changed` reads this.
+# Which tests run after a change in a file. `tools/wob test --changed` reads this.
 #
 # A folder ends with /. A change inside a test's own folder runs that test.
 # A file that is not here runs all the tests of the layers in `whole`, so a missing line costs time and never a test.

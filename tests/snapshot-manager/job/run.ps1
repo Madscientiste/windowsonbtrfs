@@ -2,6 +2,7 @@
 param([string]$Out)
 $job = $PSScriptRoot
 . "$job\tool.ps1"
+Add-Type -Path "$job\btrfs.cs"
 function Daily { @((Tool list).snapshots | Where-Object kind -EQ 'daily') }
 
 if (!(Test-Path "$job\first.txt")) {
@@ -56,6 +57,12 @@ if (!(Test-Path "$job\second.txt")) {
     Check 'a copy runs, and is not the normal Windows' (!$list.runs_normal -and $list.snapshots[0].running -and $list.snapshots[0].kind -eq 'copy')
     Check 'the list still has all of them' ($list.snapshots.Count -eq 11)
     Check 'a snapshot from here goes beside the others' ((Tool take 'From the copy').path -like 'C:\$Root\Snapshots\*')
+    # A snapshot of the first Windows holds the folder of the copy that runs now.
+    [Btrfs]::Snapshot('C:\$Root', 'C:\$Root\Snapshots', '2026-01-01 00.00 Of the first')
+    $around = (Tool list).snapshots | Where-Object label -EQ 'Of the first'
+    $said = Tool delete $around.id
+    $after = (Tool list).snapshots | Where-Object id -EQ $around.id
+    Check 'a snapshot around the running Windows is refused, and stays whole' ($said.event -eq 'error' -and $said.message -match 'subvolumes' -and $after.kind -eq 'by_hand')
     # The settings are in this key. "keep" makes it when it is not there.
     Remove-Item -Recurse HKLM:\SOFTWARE\WindowsOnBtrfs
     Check 'keep works' ((Tool keep).event -eq 'kept')
