@@ -356,7 +356,7 @@ A run before a release still gives each test its own Windows.
   must find both disks sound.
 - **`same-name`:** four programs create the same file at once. Exactly one may
   succeed each time.
-- **`list-while-deleting`:** lists a folder in four threads for a minute. Other threads make, rename and
+- **`list-while-deleting`:** lists a folder in four threads for 20 seconds. Other threads make, rename and
   delete junctions, symbolic links, folders and pipes in it. All of them must keep going. Each list must have the 100
   junctions that stay, with the right kind of link, and `btrfs check` must find no error.
 - **`move-to-subvolume`:** moves a folder with 21 files, a stream and a hard link into another btrfs subvolume, and

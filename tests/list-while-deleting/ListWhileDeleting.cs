@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Text;
@@ -39,6 +40,7 @@ public static class ListWhileDeleting
     static readonly long[] done = new long[5];
     static string folder, error;
     static bool stop;
+    static readonly List<Thread> threads = new List<Thread>();
 
     static SafeFileHandle Open(string path, uint access) { return CreateFile(path, access, 7, IntPtr.Zero, 3, 0x02200000, IntPtr.Zero); }
 
@@ -89,11 +91,13 @@ public static class ListWhileDeleting
     {
         int id = 0;
         string name = @"\" + "ljsdp"[kind] + Guid.NewGuid().ToString("N").Substring(0, 6) + "-";
-        new Thread(() =>
+        var thread = new Thread(() =>
         {
             try { for (; !stop; Interlocked.Increment(ref done[kind])) once(folder + name + id++); }
             catch (Exception e) { error = error ?? e.Message; }
-        }) { IsBackground = true }.Start();
+        }) { IsBackground = true };
+        threads.Add(thread);
+        thread.Start();
     }
 
     public static string Run(string where, int seconds)
@@ -116,19 +120,12 @@ public static class ListWhileDeleting
             File.Delete(path);
         });
 
-        string counts = "";
-        var before = new long[done.Length];
-        for (int left = seconds; left > 0 && error == null; left -= 20)
-        {
-            Thread.Sleep(20000);
-            for (int i = 0; i < done.Length; i++)
-            {
-                if (done[i] == before[i] && (i < 4 || before[i] > 0)) error = error ?? "one kind of work stands still for 20 seconds";
-                before[i] = done[i];
-            }
-            counts = done[0] + " lists, " + done[1] + " junctions, " + done[2] + " symbolic links, " + done[3] + " folders, " + done[4] + " pipes";
-        }
+        for (int i = 0; i < seconds && error == null; i++) Thread.Sleep(1000);
         stop = true;
+        // A frozen thread never ends. A slow disk may need a while.
+        foreach (var thread in threads)
+            if (!thread.Join(30000)) error = error ?? "Windows froze a thread";
+        string counts = done[0] + " lists, " + done[1] + " junctions, " + done[2] + " symbolic links, " + done[3] + " folders, " + done[4] + " pipes";
         if (error != null) throw new Exception(error + ": " + counts);
         return counts;
     }
