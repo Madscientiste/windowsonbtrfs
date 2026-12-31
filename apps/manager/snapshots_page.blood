@@ -82,10 +82,7 @@ fn SnapshotsPage.hear(mut p: SnapshotsPage, event: str, line: [u8]) -> Heard fai
         }
         "progress" => .Doing("Deleting the snapshot... ${thousands(said.u64_or("files", 0)?)} files are gone. You can keep using the PC.")
         "taken" => .Done(Note { tone: .Good, title: "Snapshot taken", text: "" })
-        "deleted" => {
-            let freed = said.u64_or("freed", 0)?
-            .Done(Note { tone: .Good, title: "Snapshot deleted", text: if freed > 100000000u64 { "${size(freed)} more is free." } else { "" } })
-        }
+        "deleted" => .Done(Note { tone: .Good, title: "Snapshot deleted", text: "" })
         "kept" => .Done(Note { tone: .Good, title: "The PC starts this Windows from now on", text: "" })
         _ => .Nothing
     }

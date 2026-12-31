@@ -30,7 +30,6 @@ pub enum Event<'a> {
     },
     Deleted {
         name: &'a str,
-        freed: u64,
     },
     Kept,
     /// The daily run took nothing, and why.
@@ -103,9 +102,7 @@ impl Reporter {
             }
             Event::Progress { files } => println!("  {files} files deleted"),
             Event::Taken { path, .. } => println!("{path}"),
-            Event::Deleted { name, freed } => {
-                println!("deleted {name}: {:.1} GB more free", *freed as f64 / 1e9)
-            }
+            Event::Deleted { name } => println!("deleted {name}"),
             Event::Kept => println!("kept"),
             Event::Skipped { reason } => println!("no daily snapshot: {reason}"),
             Event::Settings(s) => {

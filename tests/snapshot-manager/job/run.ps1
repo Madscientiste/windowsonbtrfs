@@ -30,10 +30,11 @@ if (!(Test-Path "$job\first.txt")) {
     Check 'the list has it, and the normal Windows runs' ($list.snapshots.id -contains $new.id -and $list.runs_normal -and $list.snapshots.Count -eq 2 -and $list.snapshots[0].running)
     Check 'the Windows that runs is not deleted' ((Tool delete 5).event -eq 'error' -and (Test-Path C:\Windows))
 
-    # Only the first daily one holds this file, so its space comes back with that one.
+    # Only the first daily one holds these 2 GB, so their space comes back with that one. Windows itself
+    # writes some hundred MB when the clock jumps.
     $bytes = New-Object byte[] 64MB
     (New-Object Random 1).NextBytes($bytes)
-    foreach ($n in 1..8) { [IO.File]::WriteAllBytes("C:\lab\big-$n.bin", $bytes); $bytes[$n]++ }
+    foreach ($n in 1..32) { [IO.File]::WriteAllBytes("C:\lab\big-$n.bin", $bytes) }
     Check 'the first daily run takes one' ((Tool daily).event -eq 'taken')
     Check 'the second one of that day does not' ((Tool daily).event -eq 'skipped')
     Remove-Item C:\lab\big-*.bin
@@ -43,11 +44,13 @@ if (!(Test-Path "$job\first.txt")) {
     $oldest = (Daily)[-1].name
     'a later day' | Set-Content C:\lab\state.txt
     Set-Date $day.AddDays(7) | Out-Null
+    $before = (Get-PSDrive C).Free
     $last = Tool daily
+    $freed = (Get-PSDrive C).Free - $before
     Check 'the eighth daily run deletes the oldest one' ($last.event -eq 'deleted' -and $last.name -eq $oldest)
     Check 'seven daily ones stay again' ((Daily).Count -eq 7 -and (Daily).name -notcontains $oldest)
     Check 'the one by hand stays' (@((Tool list).snapshots | Where-Object label -EQ 'By hand Daily').Count -eq 1)
-    Check "the deletion gave its space back: $($last.freed) bytes" ($last.freed -gt 400MB)
+    Check "the deletion gave its space back: $freed bytes" ($freed -gt 1GB)
 
     Check 'the number is saved' ((Tool settings --keep 9).keep -eq 9)
     Check 'the task is made' (Tool settings --daily on).daily
