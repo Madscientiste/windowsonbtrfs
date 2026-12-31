@@ -4,6 +4,7 @@
 #include <string.h>
 #include <wchar.h>
 #include <intrin.h>
+#include "bootlog.h"
 #include "fault.h"
 #include "misc.h"
 #include "quibble.h"
@@ -58,12 +59,12 @@ static void serial(const char* s) {
 [[noreturn]] static void stop(const char* what, uintptr_t where, const uint64_t* address) {
     static bool stopping;
     static char s[400];
-    char* p;
+    char *p, *reason;
 
     // Drawing the message can fail too. Then this runs again, and only the serial port gets it.
     if (!stopping) {
         stopping = true;
-        p = stpcpy(s, "\nThe boot loader stopped: ");
+        p = reason = stpcpy(s, "\nThe boot loader stopped: ");
         p = stpcpy(p, what);
         // The place inside quibble.efi, so that it does not depend on where the firmware put it.
         p = stpcpy(p, " at loader+");
@@ -76,6 +77,7 @@ static void serial(const char* s) {
         p = stpcpy(p, step);
         p = stpcpy(p, ".\n");
         print_string(s);
+        bootlog_end("stopped: ", reason);
     }
     serial(s); // last: a port that never gets ready makes each letter wait
     while (true) {
@@ -105,6 +107,10 @@ void boot_step(std::string_view what) {
     memcpy(step, what.data(), size);
     step[size] = 0;
     print_corner(step);
+}
+
+const char* current_step() {
+    return step;
 }
 
 void fault_entries(idt_entry* idt, uint16_t selector) {
