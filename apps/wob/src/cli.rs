@@ -28,7 +28,7 @@ pub struct Cli {
 pub enum Command {
     /// Check that this computer can build and test the project
     Setup,
-    /// Show who uses the places for VMs, and what fills the lab
+    /// Show running VMs, lab space, builds, and the last 10 runs
     Status,
     /// Build one part of the project
     Build { part: Part },
