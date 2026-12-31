@@ -17,7 +17,8 @@ function Id($taken) { (Listed $taken).id }
 function Kind($taken) { (Listed $taken).kind }
 # Starts a step of bob.ps1 as bob. Await waits for its end.
 function Bob($step, $at) {
-    $password = ConvertTo-SecureString 'Lab-pass-1' -AsPlainText -Force
+    # The password of an account that only lives in this VM.
+    $password = (New-Object Net.NetworkCredential('bob', 'Lab-pass-1')).SecurePassword
     $user = New-Object Management.Automation.PSCredential('bob', $password)
     $line = "powershell -NoProfile -ExecutionPolicy Bypass -File C:\bob\bob.ps1 $step `"$at`" > C:\bob\$step.txt 2>&1"
     Set-Content "C:\bob\$step.cmd" "@$line" -Encoding ascii
