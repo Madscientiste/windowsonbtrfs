@@ -22,6 +22,7 @@
 #include "x86.h"
 #include "print.h"
 #include "quibbleproto.h"
+#include "btrfs/owner.h"
 #include "signatures/sigload.h"
 #include "start/bootlog.h"
 #include "start/spare.h"
@@ -624,6 +625,9 @@ static unsigned int find_snapshots(const boot_option* opt, boot_option* out, uns
 
     if (EFI_ERROR(bs->AllocatePool(EfiLoaderData, count * sizeof(EFI_SUBVOL_INFO), (void**)&infos)))
         return 0;
+
+    for (UINTN i = 0; i < count; i++)
+        infos[i].owner = SUBVOL_OWNER_UNKNOWN; // an older btrfs.efi doesn't fill this in
 
     if (EFI_ERROR(list->ListSubvols(list, &count, infos)))
         return 0;

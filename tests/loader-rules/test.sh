@@ -108,4 +108,10 @@ echo "Who made a system in the menu."
 gcc -g -c -fsanitize=address,undefined "$ROOT/system/bootloader/src/btrfs/owner.c" -o "$TMP/owner.o"
 g++ -g -std=c++20 -fsanitize=address,undefined "-I$ROOT/system/bootloader/src" "$HERE/owner.cpp" "$TMP/owner.o" -o "$TMP/owner"
 "$TMP/owner" || fail "the menu would show a system of the wrong user, or hide a good one"
+
+echo "An older loader and a new btrfs.efi agree on the list of snapshots."
+cmp <(sed 1,16d "$ROOT/system/bootloader/src/quibbleproto.h") <(sed 1,16d "$ROOT/system/bootloader/src/btrfs/quibbleproto.h") ||
+    fail "the two copies of quibbleproto.h differ"
+build subvols
+"$TMP/subvols" || fail "an older loader would show snapshots without their names"
 echo PASS

@@ -2680,8 +2680,8 @@ static EFI_STATUS get_subvol_path(volume* vol, uint64_t subvol, LIST_ENTRY* path
     return EFI_SUCCESS;
 }
 
-static folder_owner find_owner(volume* vol, root* r) {
-    KEY searchkey = { .obj_id = SUBVOL_ROOT_INODE, .obj_type = TYPE_XATTR_ITEM, .offset = NTACL_HASH };
+static folder_owner find_owner(volume* vol, root* r, uint64_t inode_num) {
+    KEY searchkey = { .obj_id = inode_num, .obj_type = TYPE_XATTR_ITEM, .offset = NTACL_HASH };
     folder_owner owner = { .known = false };
     traverse_ptr tp;
 
@@ -2702,7 +2702,7 @@ static folder_owner find_owner(volume* vol, root* r) {
     if (EFI_ERROR(find_item(vol, r, &tp, &searchkey)))
         return owner;
 
-    if (tp.key->obj_id == SUBVOL_ROOT_INODE && tp.key->obj_type == TYPE_INODE_ITEM && tp.itemlen >= sizeof(INODE_ITEM)) {
+    if (tp.key->obj_id == inode_num && tp.key->obj_type == TYPE_INODE_ITEM && tp.itemlen >= sizeof(INODE_ITEM)) {
         owner.uid = ((INODE_ITEM*)tp.item)->st_uid;
         owner.known = true;
     }
@@ -2712,17 +2712,22 @@ static folder_owner find_owner(volume* vol, root* r) {
     return owner;
 }
 
-static EFI_SUBVOL_OWNER who_made(volume* vol, root* r, const folder_owner* windows) {
+static system_owners find_owners(volume* vol, root* r) {
+    static WCHAR name[] = L"Windows";
+    system_owners owners = { 0 };
+    root* windows;
+    uint64_t inode_num;
+
     // nobody can make the top of the disk
     if (r->id == BTRFS_ROOT_FSTREE)
-        return SUBVOL_OURS;
+        owners.top.known = true;
+    else
+        owners.top = find_owner(vol, r, SUBVOL_ROOT_INODE);
 
-    folder_owner owner = find_owner(vol, r);
+    if (!EFI_ERROR(find_file_in_dir(vol, r, SUBVOL_ROOT_INODE, name, sizeof(name) / sizeof(WCHAR) - 1, &windows, &inode_num)))
+        owners.windows = find_owner(vol, windows, inode_num);
 
-    if (!owner.known)
-        return SUBVOL_OWNER_UNKNOWN;
-
-    return owner_is_ours(&owner, windows) ? SUBVOL_OURS : SUBVOL_OF_A_USER;
+    return owners;
 }
 
 static EFI_STATUS EFIAPI list_subvols(EFI_LIST_SUBVOLS_PROTOCOL* This, UINTN* Count, EFI_SUBVOL_INFO* Subvols) {
@@ -2738,10 +2743,10 @@ static EFI_STATUS EFIAPI list_subvols(EFI_LIST_SUBVOLS_PROTOCOL* This, UINTN* Co
         }
     }
 
-    folder_owner windows = { .known = false };
+    system_owners normal = { 0 };
 
     if (*Count > 0 && vol->fsroot)
-        windows = find_owner(vol, vol->fsroot);
+        normal = find_owners(vol, vol->fsroot);
 
     for (LIST_ENTRY* le = vol->roots.Flink; le != &vol->roots; le = le->Flink) {
         root* r = _CR(le, root, list_entry);
@@ -2766,7 +2771,10 @@ static EFI_STATUS EFIAPI list_subvols(EFI_LIST_SUBVOLS_PROTOCOL* This, UINTN* Co
             info->created = r->root_item.otime.seconds;
             info->readonly = r->root_item.flags & 1;
             info->is_default = r == vol->fsroot;
-            info->owner = who_made(vol, r, &windows);
+
+            system_owners owners = find_owners(vol, r);
+
+            info->owner = who_made(&owners, &normal);
             info->name[0] = 0;
 
             while (!IsListEmpty(&pathbits)) {

@@ -216,7 +216,8 @@ A run before a release still gives each test its own Windows.
   mode must not pass in any spelling. A signer without the code signing use must be refused. A second
   signature inside the first must count. A 250-letter name must stay inside its message. Windows is only told about
   Secure Boot when its build, its kernel's own code and its registry fit. A damaged firmware table about the computer
-  is never passed on. It takes about 15 seconds, and needs the boot loader's sources from one build.
+  is never passed on. The menu leaves out a system that a normal user made, and keeps every good one. An older loader
+  still finds the names of the snapshots. It takes about 15 seconds, and needs the boot loader's sources from one build.
 - **`loader-sleep/test.sh`:** runs the boot loader's check of a hibernated Windows' disk on Linux, in 15 cases. Any
   change and any doubt must stop the wake. It takes a few seconds, and needs the boot loader's sources from one build.
 - **`loader-damage/test.sh`:** runs the boot loader's btrfs reader on Linux, on two small disks that it damages in

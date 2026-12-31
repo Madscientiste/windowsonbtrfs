@@ -1,4 +1,4 @@
-// Reads who owns the top folder of a subvolume.
+// Reads who made the system in a subvolume.
 // SPDX-License-Identifier: LGPL-3.0-or-later
 
 #include "owner.h"
@@ -77,20 +77,34 @@ bool owner_from_xattrs(const void* item, size_t size, folder_owner* owner) {
     return false;
 }
 
-bool owner_is_ours(const folder_owner* owner, const folder_owner* windows) {
+static subvol_owner who_owns(const folder_owner* owner, const folder_owner* normal) {
     if (!owner->known)
-        return false;
+        return SUBVOL_OWNER_UNKNOWN;
 
-    if (owner->sid_size == 0)
-        return owner->uid == 0 || (windows->known && windows->sid_size == 0 && windows->uid == owner->uid);
-
-    if (windows->known && windows->sid_size == owner->sid_size && memcmp(windows->sid, owner->sid, owner->sid_size) == 0)
-        return true;
+    if (owner->sid_size == 0 && owner->uid == 0)
+        return SUBVOL_OURS;
 
     for (unsigned int i = 0; i < sizeof(trusted) / sizeof(trusted[0]); i++) {
         if (owner->sid_size == sid_size(trusted[i]) && memcmp(trusted[i], owner->sid, owner->sid_size) == 0)
-            return true;
+            return SUBVOL_OURS;
     }
 
-    return false;
+    if (!normal->known)
+        return SUBVOL_OWNER_UNKNOWN;
+
+    if (owner->sid_size != normal->sid_size)
+        return SUBVOL_OF_A_USER;
+
+    bool same = owner->sid_size == 0 ? owner->uid == normal->uid : memcmp(owner->sid, normal->sid, owner->sid_size) == 0;
+
+    return same ? SUBVOL_OURS : SUBVOL_OF_A_USER;
+}
+
+subvol_owner who_made(const system_owners* system, const system_owners* normal) {
+    subvol_owner top = who_owns(&system->top, &normal->top), windows = who_owns(&system->windows, &normal->windows);
+
+    if (top == SUBVOL_OF_A_USER || windows == SUBVOL_OF_A_USER)
+        return SUBVOL_OF_A_USER;
+
+    return top == SUBVOL_OURS ? windows : top;
 }

@@ -59,24 +59,43 @@ static folder_owner who(const bytes& item) {
     return owner;
 }
 
+static subvol_owner made(const folder_owner& top, const folder_owner& windows, const folder_owner& normal) {
+    system_owners system = { top, windows }, both = { normal, normal };
+    return who_made(&system, &both);
+}
+
 int main() {
     const std::string NAME = "security.NTACL";
     const bytes bob = sid({ 21, 1, 2, 3, 1001 }), administrators = sid({ 32, 544 });
     const bytes installer = sid({ 80, 956008885, 3418522649, 1831038044, 1853292631, 2271478464 });
-    folder_owner owner, windows = who(xattr(NAME, rights(installer))), nobody = {};
+    const folder_owner windows = who(xattr(NAME, rights(installer))), user = who(xattr(NAME, rights(bob))), nobody = {};
+    folder_owner owner;
 
     for (const bytes& ours : { sid({ 18 }), administrators, installer })
-        expect("an owner of Windows itself counts", owner_is_ours(&(owner = who(xattr(NAME, rights(ours)))), &windows));
-    owner = who(xattr(NAME, rights(bob)));
-    expect("a user is known, and does not count", owner.known && !owner_is_ours(&owner, &windows));
-    expect("the owner of C:\\ counts", owner_is_ours(&owner, &owner));
-    expect("nor does the group of all users", !owner_is_ours(&(owner = who(xattr(NAME, rights(sid({ 32, 545 }))))), &windows));
+        for (const folder_owner& normal : { windows, user, nobody })
+            expect("an owner of Windows itself counts", made(who(xattr(NAME, rights(ours))), windows, normal) == SUBVOL_OURS);
+    expect("a user does not count", made(user, user, windows) == SUBVOL_OF_A_USER);
+    expect("the owner of the normal Windows counts", made(user, user, user) == SUBVOL_OURS);
+    owner = who(xattr(NAME, rights(sid({ 32, 545 }))));
+    expect("nor does the group of all users", made(owner, owner, windows) == SUBVOL_OF_A_USER);
+
+    expect("both folders count: the Windows folder", made(windows, user, windows) == SUBVOL_OF_A_USER);
+    expect("both folders count: the top folder", made(user, windows, windows) == SUBVOL_OF_A_USER);
+    expect("a user's folder counts more than an unknown one",
+           made(nobody, user, windows) == SUBVOL_OF_A_USER && made(user, nobody, windows) == SUBVOL_OF_A_USER);
+    expect("one unknown owner is enough for the warning",
+           made(windows, nobody, windows) == SUBVOL_OWNER_UNKNOWN && made(nobody, windows, windows) == SUBVOL_OWNER_UNKNOWN);
+    system_owners mixed = { windows, user }, normal = { windows, user };
+    expect("a snapshot has the same two owners as the normal Windows", who_made(&mixed, &normal) == SUBVOL_OURS);
+    mixed = { user, windows };
+    expect("each folder has its own owner to be like", who_made(&mixed, &normal) == SUBVOL_OF_A_USER);
+    expect("when the normal Windows has no known owner, a user's snapshot stays", made(user, user, nobody) == SUBVOL_OWNER_UNKNOWN);
 
     // Two names with one hash share an item.
     bytes two = xattr("user.other", rights(administrators)), second = xattr(NAME, rights(bob));
     two.insert(two.end(), second.begin(), second.end());
     owner = who(two);
-    expect("the other name in the item does not count", owner.known && !owner_is_ours(&owner, &windows));
+    expect("the other name in the item does not count", made(owner, owner, windows) == SUBVOL_OF_A_USER);
     expect("without our name, there are no rights", !read(xattr("user.other", rights(administrators)), owner));
 
     const bytes good = xattr(NAME, rights(administrators));
@@ -93,8 +112,8 @@ int main() {
     expect("one more does not", !who(xattr(NAME, rights(sid(std::vector<uint32_t>(16, 7))))).known);
 
     folder_owner root = { .known = true, .uid = 0 }, linux_user = { .known = true, .uid = 1000 };
-    expect("root of Linux counts", owner_is_ours(&root, &windows));
-    expect("a user of Linux does not", !owner_is_ours(&linux_user, &windows) && !owner_is_ours(&linux_user, &nobody));
-    expect("an unknown owner does not", !owner_is_ours(&nobody, &nobody));
+    expect("root of Linux counts", made(root, root, windows) == SUBVOL_OURS && made(root, root, nobody) == SUBVOL_OURS);
+    expect("a user of Linux does not", made(linux_user, linux_user, windows) == SUBVOL_OF_A_USER);
+    expect("the same user of Linux counts", made(linux_user, linux_user, linux_user) == SUBVOL_OURS);
     return wrong != 0;
 }
