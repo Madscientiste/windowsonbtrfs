@@ -101,6 +101,7 @@ dd if=/dev/urandom of="$at/linux/big" bs=1M count=50
 sync
 sums "$at" linux/big >/tmp/linux.sums
 may_trim="$(trims)"
+trims_as_before() { [ "$(trims)" = "$may_trim" ]; }
 echo "trims: $may_trim" >/dev/ttyS0
 ./shared-drive-sleep.sh install "$uuid" >/dev/ttyS0 2>&1
 as_ada --unit=bystander sleep 7777
@@ -294,7 +295,8 @@ esac
 journalctl -b -o short-monotonic -u 'shared-drive-*' -u systemd-hibernate --no-pager | sed 's/^/JOURNAL /' >/dev/ttyS0
 dmesg | grep -i btrfs | tail -20 | sed "s/^/DMESG /" >/dev/ttyS0
 if [[ "$case" != absent && "$case" != busy-missing ]]; then
-    either TRIMS "allowed again" "still off" test "$(trims)" = "$may_trim"
+    # "open" compares the drive first, and that takes a moment on a slow disk.
+    either TRIMS "allowed again" "still off" within 20 trims_as_before
     either LINUX-FILES right wrong same /tmp/linux.sums
     either NEW-WRITE ok refused dd if=/dev/urandom of="$at/linux/after" bs=1M count=20 conv=fsync
 fi
