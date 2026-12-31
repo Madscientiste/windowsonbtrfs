@@ -1,11 +1,21 @@
 # Runs in a Windows with Secure Boot on. The first start reports the boot options, then does two things an
-# attacker with admin rights could do, and restarts. The second start reports the boot options again.
+# attacker with admin rights could do, and restarts. The second start reports the boot options again, and what
+# Windows says about Secure Boot. The third start does the same, with Secure Boot off.
 param([string]$Out)
 $ErrorActionPreference = 'Stop'
 $job = Split-Path -Parent $MyInvocation.MyCommand.Path
 $options = (Get-ItemProperty HKLM:\SYSTEM\CurrentControlSet\Control).SystemStartOptions
 if (Test-Path "$job\second") {
-    "second: $options" | Out-File -Append "$Out\options.txt"
+    $start = if (Test-Path "$job\third") { 'third' } else { 'second' }
+    Add-Type -Namespace Lab -Name Nt -MemberDefinition '[DllImport("ntdll.dll")] public static extern int NtQuerySystemInformation(int what, byte[] data, int size, out int got);'
+    $data = New-Object byte[] 2
+    $got = 0
+    $status = [Lab.Nt]::NtQuerySystemInformation(145, $data, 2, [ref]$got) # SystemSecureBootInformation
+    $state = (Get-ItemProperty HKLM:\SYSTEM\CurrentControlSet\Control\SecureBoot\State -ErrorAction SilentlyContinue).UEFISecureBootEnabled
+    "${start}: $options" | Out-File -Append "$Out\options.txt"
+    "$start state: firmware=$(Confirm-SecureBootUEFI) registry=$state status=$status enabled=$($data[0]) capable=$($data[1])" |
+        Out-File -Append "$Out\options.txt"
+    New-Item -ItemType File -Force "$job\third" | Out-Null
     return
 }
 "first: $options" | Out-File "$Out\options.txt"
