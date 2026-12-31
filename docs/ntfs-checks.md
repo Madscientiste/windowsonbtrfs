@@ -187,7 +187,8 @@ flowchart LR
   query["a program asks for the name"] --> policy
 ```
 
-When Windows changes, I change the data file. No file name is written by hand in the driver.
+All names come from the data file, and none is written by hand in the driver. A new version of Windows needs an
+update of the data file, with proof for each new name that gets "NTFS".
 
 ### Which name a program gets
 
