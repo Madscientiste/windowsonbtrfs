@@ -6,7 +6,7 @@ $windows=Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion'
 $system=[IO.DriveInfo]::new($PSScriptRoot.Substring(0,1)).DriveFormat
 if($system -eq 'Btrfs'){
  $app=Get-ItemProperty HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\WindowsOnBtrfsManager -ErrorAction SilentlyContinue
- $system="Windows on btrfs $(if($app){$app.DisplayVersion}else{'of an unknown version'})"
+ $system="btrfs $(if($app){$app.DisplayVersion}else{'without a version'})"
 }
 # Nothing here may say whose computer it is: people put this file in public places.
 $report=[ordered]@{

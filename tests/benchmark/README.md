@@ -6,7 +6,8 @@ scripts in this folder.
 ## Measure your computer
 
 This needs only Windows. Put [`real-computer.ps1`](real-computer.ps1) and [`compare.ps1`](compare.ps1) in one folder on the
-disk that you want to measure. Plug the computer in, close big programs, and run this in a terminal in that folder:
+disk that you want to measure. Plug the computer in, close big programs, and wait some minutes after a start of Windows.
+Then run this in a terminal in that folder:
 
 ```bat
 powershell -ExecutionPolicy Bypass -File real-computer.ps1
