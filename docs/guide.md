@@ -186,6 +186,9 @@ tools/lab/update-driver.sh win11-btrfs
 It starts from the Windows you installed. What you changed in `my-windows` is not in it. The script
 stops if `win11-btrfs-patched` already exists.
 
+To change only the driver of a Windows that is already installed, use [the update scripts](../tools/driver-update/README.md).
+They keep the old driver for the way back.
+
 ## Open your Linux files
 
 Windows shows the btrfs disks of a Linux as drives, and needs no setup for them. It can read them, but not write to

@@ -212,6 +212,13 @@ with `KEEP=1` to look at the disks. A test makes small disks on top of a base VM
 - **`changed-while-asleep/test.sh VM [--untouched]`:** Windows hibernates while it writes, and
   Linux then adds 200 files to its disk. Windows must start fresh, and the 200 files must stay whole.
   With `--untouched` Linux adds nothing, and Windows must go on where it was.
+- **`driver-update/test.sh VM`:** gives a Windows another build of the driver with
+  [`tools/driver-update`](../tools/driver-update/README.md), and takes it back. In nine starts, it installs the same update
+  twice, hibernates with the new driver, and goes back from Windows and from Linux. After each start, the files must be whole
+  and the disk check clean. The update must also refuse a damaged driver, and one with another signature. The old driver
+  is the one of the VM. `NEW_DRIVER=FILE` is the new one. Without it, the test signs the driver of the VM once
+  more, which gives another file with the same code. `LOADER_DIR=FOLDER` tries another boot loader. It took 38 minutes on
+  a busy computer.
 - **`windows-update/test.sh VM`:** installs a real monthly Windows update (a 5 GB download),
   restarts, and compares the version number. Run it on an NTFS VM too, to know that the update is good.
 - **`resize/test.sh VM [GIB]`:** shrinks `C:` to 25 GiB with `wob-resize`, while two programs write

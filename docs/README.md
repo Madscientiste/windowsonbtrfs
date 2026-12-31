@@ -68,6 +68,7 @@ crates/          Rust code that the apps share
 tools/           helpers used only while building
   lab/             test VMs
   converter/       NTFS to btrfs, for tests
+  driver-update/   give an installed Windows another build of the driver, and take it back
   check/           checks the code before a commit
   release.sh       makes a release, only for the maintainer
 tests/           one folder per test
