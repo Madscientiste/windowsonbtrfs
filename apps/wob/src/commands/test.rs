@@ -17,19 +17,31 @@ use crate::{
     project::{DEFAULT_VM, Layer, Project, Test},
     runner::Script,
     shared::Shared,
+    silence,
     source::Source,
     stop,
     timeline::Answer,
     ui::Ui,
 };
 
-/// What a test showed, with a second try after a failure.
+/// What a test showed, with a second try after a run without a result.
 #[derive(Clone, Copy, PartialEq)]
 enum Shown {
     Passed,
     /// Not a pass: the test or the driver is not stable.
     SecondTry,
     Failed,
+    NoResult,
+}
+
+impl Shown {
+    fn of(answer: &Answer) -> Self {
+        match answer {
+            Answer::Passed => Self::Passed,
+            Answer::Failed(_) => Self::Failed,
+            Answer::Unclear(_) | Answer::DidNotRun => Self::NoResult,
+        }
+    }
 }
 
 pub fn run(project: &Project, ui: &dyn Ui, args: &TestArgs) -> Result<bool> {
@@ -44,10 +56,10 @@ pub fn run(project: &Project, ui: &dyn Ui, args: &TestArgs) -> Result<bool> {
     let mut layers = args.layer.clone();
     let mut args = args.clone();
     if args.changed {
-        all = changed(project, ui, all, &layers)?;
+        let needs_none = changed(project, ui, &mut all, &args)?;
         if args.dry_run || all.is_empty() {
             list(ui, &all);
-            return Ok(true);
+            return Ok(args.dry_run || needs_none);
         }
         layers = all.iter().map(|test| test.about.layer).collect();
         args.mine |= all.iter().any(Test::uses_vm);
@@ -60,6 +72,7 @@ pub fn run(project: &Project, ui: &dyn Ui, args: &TestArgs) -> Result<bool> {
     layers.sort();
     layers.dedup();
     let mut ok = true;
+    let several = layers.len() > 1;
     for layer in layers {
         let name = format!("{layer:?}").to_lowercase();
         if !ok && !args.keep_going {
@@ -72,11 +85,16 @@ pub fn run(project: &Project, ui: &dyn Ui, args: &TestArgs) -> Result<bool> {
         let tests = of_layer(ui, &all, layer);
         ok &= run_all(project, ui, &tests, &vm, &args, &format!("{name}: "))?;
     }
+    if several {
+        let message = ["not all layers passed", "all layers passed"][usize::from(ok)];
+        ui.emit(&Event::Summary { ok, message });
+    }
     Ok(ok)
 }
 
 /// The tests that the changes can break. It says for each file which ones and why, and which tests it leaves out.
-fn changed(project: &Project, ui: &dyn Ui, all: Vec<Test>, layers: &[Layer]) -> Result<Vec<Test>> {
+/// Returns whether the changes need no test.
+fn changed(project: &Project, ui: &dyn Ui, all: &mut Vec<Test>, args: &TestArgs) -> Result<bool> {
     let covers = Covers::read(project)?;
     let old = Source::before(&project.root)?;
     let files = Source::now(&project.root)?.changed_since(&project.root, &old)?;
@@ -86,7 +104,7 @@ fn changed(project: &Project, ui: &dyn Ui, all: Vec<Test>, layers: &[Layer]) -> 
     });
     let mut picked = BTreeSet::new();
     for file in &files {
-        let pick = covers.pick(file, &all)?;
+        let pick = covers.pick(file, all)?;
         ui.emit(&Event::Item {
             kind: "file",
             name: file,
@@ -96,14 +114,14 @@ fn changed(project: &Project, ui: &dyn Ui, all: Vec<Test>, layers: &[Layer]) -> 
     }
     let mut tests = Vec::new();
     let mut skipped = 0;
-    for test in all.into_iter().filter(|test| picked.contains(&test.name)) {
+    for test in all.drain(..).filter(|test| picked.contains(&test.name)) {
         let needs = test.about.needs.as_ref();
         let needs = needs.map(|needs| format!("it needs {needs}"));
         let reason = if let Some(needs) = &needs {
             needs
         } else if test.about.layer == Layer::Speed {
             "a benchmark runs alone. Run it by its name"
-        } else if !layers.is_empty() && !layers.contains(&test.about.layer) {
+        } else if !args.layer.is_empty() && !args.layer.contains(&test.about.layer) {
             "its layer is not in --layer"
         } else {
             tests.push(test);
@@ -115,18 +133,21 @@ fn changed(project: &Project, ui: &dyn Ui, all: Vec<Test>, layers: &[Layer]) -> 
             reason,
         });
     }
+    let needs_none = !files.is_empty() && picked.is_empty();
     if tests.is_empty() {
         let message = match skipped {
-            0 => "nothing to test in these changes".into(),
+            0 if needs_none => "these changes need no test".into(),
+            0 => "nothing changed, so no test ran".into(),
             1 => "nothing ran, 1 test skipped".into(),
             _ => format!("nothing ran, {skipped} tests skipped"),
         };
         ui.emit(&Event::Summary {
-            ok: true,
+            ok: args.dry_run || needs_none,
             message: &message,
         });
     }
-    Ok(tests)
+    *all = tests;
+    Ok(needs_none)
 }
 
 fn run_all(
@@ -259,7 +280,7 @@ fn side_by_side(
     error.map_or(Ok(shown), Err)
 }
 
-/// Returns whether every test passed at its first try.
+/// Returns whether there were tests, and every one passed at its first try.
 fn tell(ui: &dyn Ui, tests: &[&Test], shown: &[Shown], title: &str) -> bool {
     let names = |wanted: Shown| -> Vec<&str> {
         let pairs = tests.iter().zip(shown);
@@ -269,19 +290,21 @@ fn tell(ui: &dyn Ui, tests: &[&Test], shown: &[Shown], title: &str) -> bool {
     let mut message = format!("{title}{} passed", names(Shown::Passed).len());
     for (what, names) in [
         ("failed", names(Shown::Failed)),
+        ("without a result", names(Shown::NoResult)),
         ("passed only at the second try", names(Shown::SecondTry)),
     ] {
         if !names.is_empty() {
             message += &format!(", {} {what}: {}", names.len(), names.join(", "));
         }
     }
-    let ok = shown.iter().all(|shown| *shown == Shown::Passed);
-    if !title.is_empty() || tests.len() > 1 || shown.contains(&Shown::SecondTry) {
-        ui.emit(&Event::Summary {
-            ok,
-            message: &message,
-        });
+    if shown.is_empty() {
+        message = format!("{title}no test ran");
     }
+    let ok = !shown.is_empty() && shown.iter().all(|shown| *shown == Shown::Passed);
+    ui.emit(&Event::Summary {
+        ok,
+        message: &message,
+    });
     ok
 }
 
@@ -316,7 +339,7 @@ fn run_group(
             Answer::Passed => Ok(Shown::Passed),
             // It has no result yet, so this is its first try.
             Answer::DidNotRun => run_one(project, ui, test, vm, args),
-            _ if args.once => Ok(Shown::Failed),
+            _ if args.once => Ok(Shown::of(&answer)),
             _ => {
                 let task = format!("test {} alone", test.name);
                 let _lane = Lane::wait(project, ui, 1)?;
@@ -326,10 +349,10 @@ fn run_group(
                     extra: &args.extra,
                     rerun: Some(rerun_command(&[test], args)),
                 };
-                match start(project, ui, test, run)?.0 {
-                    Answer::Passed => Ok(Shown::SecondTry),
-                    _ => Ok(Shown::Failed),
-                }
+                Ok(match Shown::of(&start(project, ui, test, run)?.0) {
+                    Shown::Passed => Shown::SecondTry,
+                    shown => shown,
+                })
             }
         }
     };
@@ -362,18 +385,15 @@ fn run_one(
         if stop::requested() {
             bail!("stopped");
         }
-        Ok(answer == Answer::Passed)
+        Ok::<_, anyhow::Error>(Shown::of(&answer))
     };
-    if try_it(format!("test {}", test.name))? {
-        return Ok(Shown::Passed);
+    let first = try_it(format!("test {}", test.name))?;
+    if first != Shown::NoResult || args.once {
+        return Ok(first);
     }
-    if args.once {
-        return Ok(Shown::Failed);
-    }
-    Ok(if try_it(format!("test {} again", test.name))? {
-        Shown::SecondTry
-    } else {
-        Shown::Failed
+    Ok(match try_it(format!("test {} again", test.name))? {
+        Shown::Passed => Shown::SecondTry,
+        shown => shown,
     })
 }
 
@@ -405,9 +425,9 @@ pub fn start(project: &Project, ui: &dyn Ui, test: &Test, run: Alone) -> Result<
     script.task = run.task;
     script.rerun = run.rerun;
     script.show_output = test.about.layer == Layer::Speed;
-    let (ok, run) = script.run_in(project, ui)?;
-    let failed = Answer::Failed("FAIL its script".into());
-    Ok((if ok { Answer::Passed } else { failed }, run))
+    script.quick = test.about.layer == Layer::Quick;
+    script.quiet = Some(silence::limit(test.about.seconds.unwrap_or(0))?);
+    script.run_in(project, ui)
 }
 
 fn rerun_command(tests: &[&Test], args: &TestArgs) -> String {

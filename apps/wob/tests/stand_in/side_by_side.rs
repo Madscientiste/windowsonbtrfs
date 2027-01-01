@@ -5,7 +5,7 @@ fn passes_at(repository: &Repository, name: &str, good: u32) {
     let about = "summary = \"A test\"\nlayer = \"damage\"\nargs = []\n";
     repository.write(&format!("tests/{name}/test.toml"), about);
     let script = format!(
-        "#!/usr/bin/env bash\necho {name} >>\"$LAB/tries\"\n\
+        "#!/usr/bin/env bash\necho {name} >>\"$LAB/tries\"\ncat \"$LAB/trouble-{name}\"\n\
          [ \"$(grep -c '^{name}$' \"$LAB/tries\")\" -ge {good} ] || {{ echo \"FAIL: {name} broke\"; exit 1; }}\n"
     );
     let path = format!("tests/{name}/test.sh");
@@ -18,9 +18,10 @@ fn passes_at(repository: &Repository, name: &str, good: u32) {
 fn a_second_try_is_never_a_plain_pass() {
     let repository = Repository::new();
     passes_at(&repository, "shaky", 2);
+    repository.write(".lab/trouble-shaky", "QEMU exit 124\n");
     let (code, text) = repository.wob(&["test", "shaky"]);
     assert_eq!(code, Some(1), "{text}");
-    assert!(text.contains("FAIL: shaky broke"), "{text}");
+    assert!(text.contains("no result: QEMU exit 124"), "{text}");
     assert!(
         text.contains("0 passed, 1 passed only at the second try: shaky"),
         "{text}"
@@ -39,11 +40,12 @@ fn tests_that_run_side_by_side_are_all_told() {
         passes_at(&repository, "good", 1);
         passes_at(&repository, "shaky", 2);
         passes_at(&repository, "broken", 9);
+        repository.write(".lab/trouble-shaky", "QEMU exit 124\n");
         let (code, text) = repository.wob(&["test", "--layer", "damage", "--jobs", jobs]);
         assert_eq!(code, Some(1), "{text}");
         let sum = "1 passed, 1 failed: broken, 1 passed only at the second try: shaky";
         assert!(text.contains(sum), "{text}");
-        assert_eq!(text.matches("FAIL: broken broke").count(), 2, "{text}");
+        assert_eq!(text.matches("FAIL: broken broke").count(), 1, "{text}");
         assert!(text.contains("test shaky again: passed"), "{text}");
     }
 }
@@ -81,6 +83,7 @@ fn a_layer_only_starts_when_the_one_below_passed() {
     assert_eq!(code, Some(0), "{text}");
     let order = text.find("features: 2 passed").unwrap();
     assert!(order < text.find("damage: 1 passed").unwrap(), "{text}");
+    assert!(text.ends_with("PASS  all layers passed\n"), "{text}");
 
     let layers = ["test", "--layer", "damage,features", "--once"];
     let (code, text) = repository.wob(&layers);
@@ -124,10 +127,11 @@ fn only_the_tests_of_my_changes_run() {
     repository.git(COMMIT);
     repository.git(&["update-ref", "refs/remotes/origin/dev", "HEAD"]);
 
+    assert_eq!(repository.wob(&["test", "--changed"]).0, Some(1));
     repository.write("docs/page.md", "new\n");
     let (code, text) = repository.wob(&["test", "--changed"]);
     assert_eq!(code, Some(0), "{text}");
-    assert!(text.contains("nothing to test"), "{text}");
+    assert!(text.contains("PASS  these changes need no test"), "{text}");
 
     repository.write("system/driver/driver.c", "worse\n");
     let (code, text) = repository.wob(&["test", "--changed", "--once", "--keep-going"]);
@@ -170,7 +174,7 @@ fn a_moved_file_counts_and_a_skipped_test_is_no_pass() {
 
     repository.git(&["mv", "tools/used.sh", "tools/used.md"]);
     let (code, text) = repository.wob(&["test", "--changed"]);
-    assert_eq!(code, Some(0), "{text}");
+    assert_eq!(code, Some(1), "{text}");
     assert!(text.contains("far: skipped, it needs a stick"), "{text}");
     assert!(text.contains("nothing ran, 1 test skipped"), "{text}");
 }

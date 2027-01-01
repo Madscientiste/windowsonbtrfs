@@ -1,2 +1,3 @@
 summary = "Change files at random, and compare them with a copy"
 layer = "features"
+seconds = 600

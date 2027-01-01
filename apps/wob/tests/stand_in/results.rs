@@ -85,7 +85,10 @@ fn status_shows_how_each_run_ended() {
     let screen = fs::File::create(locks.join("screen-2")).unwrap();
     screen.try_lock().unwrap();
     let mode = fs::Permissions::from_mode(0o755);
-    for (n, sh) in [("ok-err", "echo 'error: ok'"), ("qfail", "echo x; exit 1")] {
+    for (n, sh) in [
+        ("ok-err", "echo 'error: ok'"),
+        ("qfail", "echo 'x: 42 Killed sleep'; exit 1"),
+    ] {
         repo.write(
             &format!("tests/{n}/test.toml"),
             "summary=\"x\"\nlayer=\"quick\"\nargs=[]\n",
@@ -95,7 +98,9 @@ fn status_shows_how_each_run_ended() {
         fs::set_permissions(repo.path().join(p), mode.clone()).unwrap();
     }
     assert_eq!(repo.wob(&["test", "ok-err"]).0, Some(0));
-    assert_eq!(repo.wob(&["test", "qfail"]).0, Some(1));
+    // It starts no VM, so the killed program is no trouble of the lab.
+    let (_, text) = repo.wob(&["test", "qfail"]);
+    assert!(text.ends_with("0 passed, 1 failed: qfail\n"), "{text}");
     let (code, json) = repo.wob(&["status", "--json"]);
     assert_eq!(code, Some(0), "{json}");
     let v: serde_json::Value = serde_json::from_str(json.trim()).unwrap();

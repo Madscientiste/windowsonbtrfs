@@ -1,2 +1,3 @@
 summary = "Install Chrome, VS Code and VLC from the internet, use them, restart, and use them again"
 layer = "story"
+seconds = 600

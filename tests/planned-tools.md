@@ -51,7 +51,7 @@ prints one line for each layer, and the path of the log only for a failure: `fea
 "disk check found errors"`.
 
 - **Gain:** the 44 minutes become about 19.
-- **Risk:** a busy server makes timing tests fail. So a failed test runs once more, alone, and both results are shown.
+- **Risk:** a busy server makes timing tests fail. Run such a test again alone before you blame the driver.
 - **Never side by side:** the `speed` layer.
 
 ### 3. A disk budget inside `wob test`

@@ -1,3 +1,4 @@
 summary = "Install Windows on a laptop with two disks, beside another Windows and a Linux"
 layer = "story"
 args = []
+seconds = 600

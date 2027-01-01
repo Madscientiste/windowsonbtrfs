@@ -8,13 +8,14 @@ use std::{
     time::SystemTime,
 };
 
-#[path = "stand_in/results.rs"]
-mod results;
-
 #[path = "stand_in/disk.rs"]
 mod disk;
+#[path = "stand_in/no_result.rs"]
+mod no_result;
 #[path = "stand_in/one_windows.rs"]
 mod one_windows;
+#[path = "stand_in/results.rs"]
+mod results;
 #[path = "stand_in/side_by_side.rs"]
 mod side_by_side;
 
@@ -250,7 +251,6 @@ fn a_vm_in_use_stays() {
     // Another `wob` cleans up in the middle of this test.
     let (code, text) = repository.wob_inside(&["test", "other", "--vm", oldest]);
     assert_eq!(code, Some(0), "{text}");
-
     let repository = Repository::new();
     old_vms(&repository, &old);
     // Here the oldest one is the base of the new one.

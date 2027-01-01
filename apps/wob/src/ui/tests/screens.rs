@@ -109,6 +109,7 @@ fn render_running(theme: Theme) -> String {
         ui.emit(&Event::Finished {
             task,
             ok: true,
+            no_result: false,
             seconds,
             log: ".lab/logs/ok.log",
             rerun: None,
@@ -168,6 +169,7 @@ fn render_failure_and_summary(theme: Theme) -> String {
     ui.emit(&Event::Finished {
         task: "test boot",
         ok: true,
+        no_result: false,
         seconds: 14,
         log: ".lab/logs/boot.log",
         rerun: Some("tools/wob test boot --mine"),
@@ -197,6 +199,7 @@ fn render_failure_and_summary(theme: Theme) -> String {
     ui.emit(&Event::Finished {
         task: "test power-cut",
         ok: false,
+        no_result: false,
         seconds: 48,
         log: ".lab/logs/1735581024-3-test-power-cut.log",
         rerun: Some("tools/wob test power-cut --mine -- 10"),
@@ -209,6 +212,7 @@ fn render_failure_and_summary(theme: Theme) -> String {
     ui.emit(&Event::Finished {
         task: "test data-drive",
         ok: true,
+        no_result: false,
         seconds: 31,
         log: ".lab/logs/data.log",
         rerun: Some("tools/wob test data-drive --mine"),

@@ -1,3 +1,4 @@
 summary = "Install Windows from our USB stick, beside a Linux that must not change"
 layer = "story"
 args = []
+seconds = 600

@@ -86,7 +86,7 @@ pub struct TestArgs {
     /// whole computer runs 4 VMs
     #[arg(long)]
     pub jobs: Option<usize>,
-    /// Don't run a failed test a second time
+    /// Don't run a test a second time when it ended without a result
     #[arg(long)]
     pub once: bool,
     /// Run the tests that can share a Windows in one, one after the other

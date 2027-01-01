@@ -8,16 +8,17 @@ use std::{
     process::{self, Command},
     sync::atomic::{AtomicU32, Ordering},
     thread,
-    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
+    time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
 use anyhow::Result;
 
 use crate::{
     event::Event,
-    port::{Port, cut_power},
+    port::Port,
     project::{Project, Test},
     runner::{Script, remove_disks},
+    silence,
     timeline::{Answer, Timeline},
     ui::{Recorder, Ui},
 };
@@ -82,9 +83,12 @@ impl Shared<'_> {
                 told.host(format!("{name}: {why}"))?;
             }
         }
+        let ok = answers.iter().all(|answer| *answer == Answer::Passed);
+        let failed = |answer: &Answer| matches!(answer, Answer::Failed(_));
         ui.emit(&Event::Finished {
             task: &self.task,
-            ok: answers.iter().all(|answer| *answer == Answer::Passed),
+            ok,
+            no_result: !ok && !answers.iter().any(failed),
             seconds: told.timeline.start.elapsed().as_secs(),
             log: &told.log_path,
             rerun: self.rerun.as_deref(),
@@ -125,10 +129,8 @@ impl Shared<'_> {
             vec!["run".into(), self.vm.clone(), text(run.join("job"))],
         );
         windows.env.push(("RUN_DIR", text(vm.clone())));
-        // Windows is never silent for 10 minutes, on top of the seconds that the tests ask for.
-        let limit = env::var("WOB_SILENCE").map(|text| text.parse());
-        let silence = Duration::from_secs(limit.unwrap_or(Ok(600))? + self.asked());
-        let trouble = told.follow(project, &windows, &vm, silence)?;
+        windows.quiet = Some(silence::limit(self.asked())?);
+        let trouble = told.follow(project, &windows, &vm)?;
         let again = || Answer::Failed("FAIL Windows started again".into());
         if let Some(trouble) = trouble.or(told.timeline.restarted.then(again)) {
             return Ok(Some(Trouble::Windows(trouble)));
@@ -208,26 +210,18 @@ impl Told<'_> {
         Ok(())
     }
 
-    /// Reads the serial port until the VM stops. Stops the VM itself when Windows says nothing for too long.
-    fn follow(
-        &mut self,
-        project: &Project,
-        windows: &Script,
-        vm: &Path,
-        silence: Duration,
-    ) -> Result<Option<Answer>> {
+    /// Reads the serial port until the VM stops.
+    fn follow(&mut self, project: &Project, windows: &Script, vm: &Path) -> Result<Option<Answer>> {
         let mut port = Port::of(vm);
-        let (ok, lines) = thread::scope(|scope| {
+        let (answer, lines) = thread::scope(|scope| {
             let script = scope.spawn(|| {
                 let record = Recorder::default();
-                let ok = windows.run(project, &record);
-                ok.map(|ok| (ok, record.lines()))
+                let done = windows.run_in(project, &record);
+                done.map(|(answer, _)| (answer, record.lines()))
             });
-            let mut heard = Instant::now();
             loop {
                 let done = script.is_finished();
                 for line in port.lines()? {
-                    heard = Instant::now();
                     if let Some(moment) = self.timeline.serial(&line)? {
                         let line = moment.line();
                         self.show(&line)?;
@@ -236,25 +230,17 @@ impl Told<'_> {
                 if done {
                     break;
                 }
-                if self.timeline.silent.is_none() && heard.elapsed() > silence {
-                    let text = format!(
-                        "unclear: Windows said nothing for {} s. A busy computer does that too. \
-                         To prove a fix for a freeze, let the test itself Fail after some seconds",
-                        silence.as_secs()
-                    );
-                    self.host(&text)?;
-                    self.timeline.silent = Some(text);
-                    self.host(cut_power(project, vm)?)?;
-                }
                 thread::sleep(Duration::from_millis(50));
             }
             script.join().expect("the thread of the VM does not panic")
         })?;
         fs::write(vm.with_file_name("vm.log"), lines.join("\n"))?;
-        if let Some(silent) = &self.timeline.silent {
-            return Ok(Some(Answer::Unclear(silent.clone())));
+        if let Answer::Unclear(why) = &answer {
+            self.host(format!("no result: {why}"))?;
+            self.timeline.silent = Some(why.clone());
+            return Ok(Some(answer));
         }
-        if ok {
+        if answer == Answer::Passed {
             return Ok(None);
         }
         let last = lines.last().map_or("it printed nothing", String::as_str);

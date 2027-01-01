@@ -33,6 +33,7 @@ pub struct TestFile {
     #[serde(default = "only_the_vm")]
     pub args: Vec<String>,
     /// How long a test of the new shape works. The user can give another number after `--`.
+    /// Every test may be quiet for this much longer than others.
     pub seconds: Option<u64>,
     /// Why it goes after the others in a shared Windows.
     pub last: Option<String>,
