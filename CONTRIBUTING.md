@@ -39,7 +39,8 @@ The [usage guide](docs/guide.md#install) shows how to install Windows on btrfs i
    `--mine` builds both, and makes a virtual machine (VM) that has them. Without it, a test uses an older build.
 
 5. Write commit messages like `fix(driver): keep the messages about one disk in order`.
-6. Get your branch ready. This needs Docker. It also works from a fork, and on a computer that can't run a VM:
+6. Get your branch ready. This needs Docker, and the packages of [the test lab](tools/lab/README.md#what-it-needs), which
+   are known for Arch and Ubuntu only. It also works from a fork, and on a computer that can't run a VM:
 
    ```sh
    tools/wob pr setup

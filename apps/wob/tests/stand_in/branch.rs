@@ -23,7 +23,8 @@ impl Fork {
         };
         script(
             "tools/check/push.py",
-            r#"echo "checked against $(tools/dev.sh)"; [ ! -e "$LAB/private" ]"#,
+            r#"echo "checked against $(tools/dev.sh)"; [ ! -e "$LAB/stop" ] || { kill -INT $PPID; exec sleep 9; }
+exit "$(cat "$LAB/private" 2>/dev/null || echo 0)""#,
         );
         script("tests/quick/test.sh", r#"[ ! -e "$LAB/broken" ]"#);
         let about = "summary = \"A test\"\nlayer = \"quick\"\n";
@@ -168,6 +169,8 @@ fn a_fork_gets_the_newest_dev_of_the_real_project() {
         assert!(tested.contains(&format!("commit {},", head.trim())));
         assert!(tested.contains("- `tools/wob test --layer quick`: 1 of 1 passed.\n"));
         assert!(tested.contains("- `tools/wob test fix --mine`: passed.\n"));
+        assert!(not.contains("In the pull request, add here"), "{not}");
+        assert!(text.contains("each run writes that file again"), "{text}");
         assert!(not.contains("- `needy`: it needs DISK.\n"), "{not}");
         assert!(
             text.contains(&tested) && text.contains(not.trim()),
@@ -175,6 +178,25 @@ fn a_fork_gets_the_newest_dev_of_the_real_project() {
         );
         assert_eq!(fork.ask(&["status", "--porcelain"]), "");
     }
+}
+
+#[test]
+fn a_new_wob_does_the_rest_itself() {
+    let fork = Fork::new();
+    fork.commit("docs/page.md", "new\n");
+    fork.repository.git(&["fetch", "-q", PROJECT, "dev:theirs"]);
+    fork.repository.git(&["switch", "-q", "theirs"]);
+    fork.commit("apps/wob/src/new.rs", "new\n");
+    fork.repository.git(&["push", "-q", PROJECT, "theirs:dev"]);
+    fork.repository.git(&["switch", "-q", "topic"]);
+    let (code, text) = fork.setup("");
+    assert_eq!(code, Some(2), "{text}");
+    assert!(
+        text.contains("changed wob itself. Run the same command again"),
+        "{text}"
+    );
+    assert!(!text.contains("started"), "{text}");
+    assert_eq!(fork.setup("").0, Some(0));
 }
 
 #[test]
@@ -204,6 +226,10 @@ fn what_is_not_ready_stops_at_once() {
     fork.repository.git(COMMIT);
     fork.repository.git(&["switch", "-q", "--detach"]);
     fork.refuses("", "you are on no branch");
+    let rebase = fork.repository.path().join(".git/rebase-merge");
+    fs::create_dir(&rebase).unwrap();
+    fork.refuses("", "finish your rebase first");
+    fs::remove_dir(rebase).unwrap();
     fork.repository.git(&["switch", "-qc", "dev"]);
     fork.refuses("", "you are on dev");
     fork.repository.git(&["switch", "-q", "topic"]);
@@ -259,14 +285,26 @@ fn what_did_not_pass_is_never_told_as_passed() {
     assert!(not.contains("- `quick`: it failed.\n"), "{not}");
     assert!(not.contains("- `fix`: it did not start, because"), "{not}");
 
-    fork.repository.write(".lab/private", "");
+    fork.repository.write(".lab/private", "1");
     let (code, text) = fork.setup("");
     assert_eq!(code, Some(1), "{text}");
     assert!(
         text.contains("no test ran") && !text.contains("test quick"),
         "{text}"
     );
+    assert!(text.contains("fix what the check found"), "{text}");
     assert!(!fork.repository.path().join("target/pr.md").exists());
+
+    for (file, why) in [
+        ("private", "push.py could not run, so no test ran"),
+        ("stop", "error: stopped, and no test ran"),
+    ] {
+        fork.repository.write(&format!(".lab/{file}"), "2");
+        let (code, text) = fork.setup("");
+        assert_eq!(code, Some(2), "{text}");
+        assert!(text.contains(why), "{text}");
+        assert!(!text.contains("fix what"), "{text}");
+    }
 }
 
 #[test]

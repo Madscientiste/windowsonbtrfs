@@ -71,9 +71,11 @@ project, and changes none of your remotes. `--changed`, `prove` and `tools/check
 
 1. It stops when a file has no commit yet, or when you are on `dev`.
 2. It merges the newest `dev` into your branch. On a conflict, it names the files, and your branch stays as it was.
+   When `dev` changed `wob` itself, it stops there, and you run it again.
 3. It runs `tools/check/push.py`.
 4. It runs the tests of your changes, as `--changed` does.
-5. It prints the "Tested" and "Not tested" parts for the pull request, and writes them to `target/pr.md`:
+5. It prints the "Tested" and "Not tested" parts for the pull request, and writes them to `target/pr.md`.
+   Add your notes in the pull request, because each run writes that file again:
 
 ```text
 ## Tested

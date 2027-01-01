@@ -17,10 +17,12 @@ use crate::{
     project::{DEFAULT_VM, Layer, Project, Test},
     runner::Script,
     source::{self, git},
+    stop,
+    timeline::Answer,
     ui::Ui,
 };
 
-/// Each checkout has its own, and Git ignores it.
+/// Each checkout has its own, and Git ignores it. Each run writes it again.
 const TEXT: &str = "target/pr.md";
 
 pub fn setup(project: &Project, ui: &dyn Ui) -> Result<bool> {
@@ -47,12 +49,20 @@ pub fn setup(project: &Project, ui: &dyn Ui) -> Result<bool> {
     let mut push = Script::new("check before a push", push, Vec::new());
     push.show_output = true;
     push.rerun = Some("tools/check/push.py".into());
-    if !push.run(project, ui)? {
-        ui.emit(&Event::Summary {
-            ok: false,
-            message: "not ready, and no test ran: fix what the check found, commit it, then run this again",
-        });
-        return Ok(false);
+    push.only_looks = true;
+    match push.run_in(project, ui)?.0 {
+        _ if stop::requested() => bail!("stopped, and no test ran"),
+        Answer::Passed => {}
+        Answer::Failed(_) => {
+            ui.emit(&Event::Summary {
+                ok: false,
+                message: "not ready, and no test ran: fix what the check found, commit it, then run this again",
+            });
+            return Ok(false);
+        }
+        Answer::Unclear(_) | Answer::DidNotRun => bail!(
+            "tools/check/push.py could not run, so no test ran. It says why above. Repair that, then run this again"
+        ),
     }
 
     let (ok, text) = run_tests(project, ui, &problems, &head)?;
@@ -70,13 +80,25 @@ pub fn setup(project: &Project, ui: &dyn Ui) -> Result<bool> {
     let ready = ["not ready, a test did not pass", "ready"][usize::from(ok)];
     ui.emit(&Event::Summary {
         ok,
-        message: &format!("{ready}. The text for the pull request is in {TEXT}"),
+        message: &format!(
+            "{ready}. Copy the text from {TEXT}, and add your notes in the pull request: each run writes that file again"
+        ),
     });
     Ok(ok)
 }
 
 /// The name of the branch, when everything in it has a commit.
 fn check_branch(root: &Path) -> Result<String> {
+    for state in ["rebase-merge", "rebase-apply"] {
+        if root
+            .join(git(root, &["rev-parse", "--git-path", state])?)
+            .exists()
+        {
+            bail!(
+                "finish your rebase first, with: git rebase --continue. Or drop it with: git rebase --abort"
+            );
+        }
+    }
     let branch = git(root, &["branch", "--show-current"])?;
     if ["", "dev", "main"].contains(&branch.as_str()) {
         let on = if branch.is_empty() {
@@ -108,9 +130,16 @@ fn merge_dev(root: &Path, branch: &str) -> Result<()> {
     if git(root, &["diff", "--quiet", &format!("{dev}...HEAD")]).is_ok() {
         bail!("this branch changes nothing in dev yet, so there is nothing to send");
     }
+    let old = git(root, &["rev-parse", "HEAD"])?;
     let message = format!("Merge dev into {branch}");
     // A person's own settings can refuse a merge commit.
     let Err(error) = git(root, &["merge", "--no-ff", "-m", &message, &dev]) else {
+        // This program is the one from before, and may not know what the new tests say.
+        if git(root, &["diff", "--quiet", &old, "HEAD", "--", "apps/wob"]).is_err() {
+            bail!(
+                "the newest dev is in your branch now, and it changed wob itself. Run the same command again"
+            );
+        }
         return Ok(());
     };
     let files = git(root, &["diff", "--name-only", "--diff-filter=U"])?;
@@ -254,7 +283,7 @@ fn text(
         .map(|(reason, names)| format!("{}: {reason}", names.join(", ")));
     format!(
         "## Tested\n\nAt the commit {head}, with the newest `dev` in it:\n\n{}\n**Not tested:**\n\n{}\n\
-         <!-- Add here what you know was not checked. -->\n",
+         <!-- In the pull request, add here what you know was not checked. -->\n",
         list(tested),
         list(reasons.collect()),
     )
