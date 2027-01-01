@@ -58,15 +58,16 @@ apps packaged like it.
 
 | State | What |
 | --- | --- |
-| **Works on my laptop** | My everyday apps, Windows Update, installing from a USB stick beside Linux and another Windows, starting from btrfs, Secure Boot with my own keys (in virtual machines, Windows now also sees that it is on), reading my Linux disks |
-| **Works in virtual machines** | Snapshots in the boot menu, WSL 2 and Docker Desktop, hibernation, crash dumps, resizing `C:`, one drive that Windows and Linux both write |
+| **Works on my laptop** | My everyday apps, Windows Update, installing from a USB stick beside Linux and another Windows, starting from btrfs, Secure Boot with my own keys (in virtual machines, Windows now also sees that it is on), WSL 2 and Docker Desktop, Vanguard (the anti-cheat program of Riot's games), reading my Linux disks |
+| **Works in virtual machines** | Snapshots in the boot menu, hibernation, crash dumps, resizing `C:`, one drive that Windows and Linux both write |
 | **Doesn't work yet** | Installing over an old Windows, Windows' own recovery screen, Windows Terminal on my laptop. I skip BitLocker and OneDrive for now |
 | **Known bugs** | A few rare cases can lose new files, crash Windows, or make `C:` read-only until a restart. [Here they are](docs/roadmap.md#what-doesnt-work-yet) |
-| **Not tested yet** | Games, a yearly Windows upgrade, a power cut on a real disk, my music programs on the laptop, and many other apps. The [roadmap](docs/roadmap.md#every-day) names the ones I tried |
+| **Not tested yet** | Most games, a yearly Windows upgrade, a power cut on a real disk, my music programs on the laptop, and many other apps. The [roadmap](docs/roadmap.md#every-day) names the ones I tried |
 
 ### Speed
 
-Deleting files is faster on btrfs, and most other things are slower. 100 % is the speed of NTFS, and a longer bar is better.
+In daily use, I notice no slowdown. In a benchmark, deleting files is faster on btrfs, and most other things are slower.
+100 % is the speed of NTFS, and a longer bar is better.
 
 **On my laptop.** This is what you would notice:
 
