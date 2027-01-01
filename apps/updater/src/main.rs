@@ -22,6 +22,8 @@ mod release;
 #[cfg(windows)]
 mod share;
 #[cfg(windows)]
+mod store;
+#[cfg(windows)]
 mod trust;
 #[cfg(windows)]
 mod web;
@@ -76,6 +78,8 @@ enum Command {
         on: bool,
         uuid: String,
     },
+    /// Repair the Store apps that an older driver left damaged
+    RepairStoreApps,
     /// Restart the PC, which starts an installed version
     Restart,
     /// Show or change whether it asks GitHub once a day
@@ -115,8 +119,15 @@ fn run(command: &Command) -> anyhow::Result<Event> {
     // Without it, the notes of the boot loader can't be read, and an old version would look new.
     wob_disk::windows::enable_privilege("SeSystemEnvironmentPrivilege", "look at this PC")?;
     match command {
-        Command::Check { now } => check::check(*now),
+        Command::Check { now } => {
+            // WoB Manager starts with a check, and "Check again" doesn't have to count them once more.
+            if !now && let Ok(apps) = store::look() {
+                say(&apps);
+            }
+            check::check(*now)
+        }
         Command::Install { version } => return install::install(*version),
+        Command::RepairStoreApps => return store::repair(),
         Command::Restart => return install::restart(),
         Command::ImportKey { folder, ask } => {
             let found = loader::import_key(folder.as_deref());

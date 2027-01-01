@@ -3,6 +3,7 @@ $job = $PSScriptRoot
 . "$job\tool.ps1"
 $tool = "$folder\wob-update.exe"
 function Asked { @(Get-Content "$job\requests.txt" -ErrorAction SilentlyContinue).Count }
+function Damaged { @(Get-AppxPackage -AllUsers | Where-Object { "$($_.Status)" -match 'Modified|NeedsRemediation' } | ForEach-Object Name) }
 function Found($updates) { $updates.new.version -join ' ' }
 
 try {
@@ -34,6 +35,19 @@ try {
     Copy-Item "$job\releases\v0.4.0\update.json.minisig" "$folder\updates\0.4.0.minisig"
     Check 'a wrong one in the folder does not count either' ((Tool settings).event -eq 'error')
     Remove-Item "$folder\updates\0.4.0.*"
+
+    # Windows marks a damaged app the same way.
+    [Windows.Management.Deployment.PackageManager, Windows.Management.Deployment, ContentType = WindowsRuntime] | Out-Null
+    $calculator = Get-AppxPackage Microsoft.WindowsCalculator
+    (New-Object Windows.Management.Deployment.PackageManager).SetPackageStatus($calculator.PackageFullName, 'Modified')
+    $damaged = Damaged
+    Check "the check counts the damaged Store apps: $($damaged.Count)" ($damaged -contains $calculator.Name -and (& $tool check | Select-Object -First 1 | ConvertFrom-Json).damaged -eq $damaged.Count)
+    $clock = [Diagnostics.Stopwatch]::StartNew()
+    $repaired = Tool repair-store-apps
+    Check "the repair leaves none, after $([int]$clock.Elapsed.TotalSeconds) seconds" ($repaired.event -eq 'store_apps' -and $repaired.damaged -eq 0 -and !(Damaged))
+    Start-Process "shell:AppsFolder\$($calculator.PackageFamilyName)!App"
+    foreach ($i in 1..30) { if (!(Get-Process CalculatorApp -ErrorAction SilentlyContinue)) { Start-Sleep 1 } }
+    Check 'the repaired Calculator starts, without a restart' (Get-Process CalculatorApp -ErrorAction SilentlyContinue)
 
     '0.3.0' | Set-Content "$job\list.txt"
     Tool settings --check off | Out-Null
