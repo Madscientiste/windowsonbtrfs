@@ -54,8 +54,6 @@ file system on both, that is possible:
 Backups also get easier and more modular. If you are crazy about organisation, as I am, you can have a subvolume for each
 category of things: music, gaming, and so on.
 
-### Bigger ideas
-
 A shared file system opens the door to some wild ideas, even if none of them exist yet.
 
 What if a shared partition held one program with both a Linux and a Windows binary, reading the same config? One
