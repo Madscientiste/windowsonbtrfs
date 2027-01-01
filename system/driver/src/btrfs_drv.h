@@ -1261,6 +1261,7 @@ root* find_default_subvol(_In_ _Requires_lock_held_(_Curr_->tree_lock) device_ex
 void do_shutdown(PIRP Irp);
 bool check_superblock_checksum(struct btrfs_super_block* sb);
 bool find_good_superblock(PDEVICE_OBJECT device, PFILE_OBJECT fileobj, ULONG to_read, struct btrfs_super_block* sb);
+bool is_newer_copy(struct btrfs_super_block* sb, struct btrfs_super_block* than);
 
 #ifdef _MSC_VER
 #define funcname __FUNCTION__
@@ -1671,8 +1672,8 @@ void count_cached_write(fcb* fcb, file_ref* fileref);
 bool cached_write_counted(fcb* fcb, ccb* ccb);
 NTSTATUS answer_end(PIRP Irp, void* buf, ULONG len, NTSTATUS Status);
 NTSTATUS drop_volume(device_extension* Vcb, PVPB newvpb, PIRP Irp);
-void flush_fcb_caches(device_extension* Vcb);
-void drop_fcb_caches(device_extension* Vcb);
+NTSTATUS flush_volume(device_extension* Vcb);
+NTSTATUS drop_fcb_caches(device_extension* Vcb);
 
 // in flushthread.c
 

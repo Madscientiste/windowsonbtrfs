@@ -4,7 +4,11 @@ param([string]$Out)
 $ErrorActionPreference = 'Stop'
 $job = Split-Path -Parent $MyInvocation.MyCommand.Path
 $round = (Get-Content "$job\round.txt").Trim()
+$second = "HKLM:\SYSTEM\CurrentControlSet\Services\btrfs\$((Get-Content "$job\uuid.txt").Trim())"
 if ($round -eq '0') {
+    # The driver only reads a second disk, unless it finds this value.
+    New-Item -Force $second | Out-Null
+    Set-ItemProperty $second Readonly 0 -Type DWord
     $key = 'HKLM:\SYSTEM\CurrentControlSet\Services\stornvme'
     Set-ItemProperty $key Start 0
     Remove-Item -Recurse "$key\StartOverride" -ErrorAction SilentlyContinue
@@ -12,6 +16,7 @@ if ($round -eq '0') {
 }
 $port = New-Object System.IO.Ports.SerialPort COM1, 115200
 $port.Open()
+if ($round -eq 'data') { & "$job\data.ps1" $second $port; return }
 $folder = "C:\lab\saved-$round"
 New-Item -ItemType Directory -Force $folder | Out-Null
 $data = New-Object byte[] 65536

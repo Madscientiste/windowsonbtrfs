@@ -1,16 +1,47 @@
 """Puts 4 KB of noise in the first copy of every index block of a btrfs partition, or damages its first superblock.
 
-The second copies stay good. Usage: damage.py PARTITION index|superblock
+The second copies stay good. "leftover" puts a newer superblock of another btrfs in the second place instead, as if the
+disk was formatted again. Usage: damage.py PARTITION index|superblock|leftover
 PARTITION is a file that shows the partition. It is changed.
 """
 
 import re
+import struct
 import subprocess
 import sys
 
 PIECE = 1 << 20
 SUPERBLOCK = 0x10000
+SECOND = 0x4000000
 path, what = sys.argv[1:]
+
+
+def crc32c(data):
+    crc = 0xFFFFFFFF
+    for byte in data:
+        crc ^= byte
+        for _ in range(8):
+            crc = crc >> 1 ^ (0x82F63B78 if crc & 1 else 0)
+    return crc ^ 0xFFFFFFFF
+
+
+if what == "leftover":
+    with open(path, "r+b", buffering=0) as disk:
+        disk.seek(SUPERBLOCK)
+        top = bytearray(disk.read(4096))
+        if top[196:198] != b"\0\0":
+            sys.exit("the superblock has no crc32c checksum")
+        for start in (32, 267, 283):  # the ID of the filesystem, of the device, and of the device's filesystem
+            top[start : start + 16] = bytes(b ^ 0xFF for b in top[start : start + 16])
+        struct.pack_into("<Q", top, 48, SECOND)
+        generation, root = struct.unpack_from("<QQ", top, 72)
+        node = struct.unpack_from("<I", top, 148)[0]
+        struct.pack_into("<QQ", top, 72, generation + 1000, root + node)
+        struct.pack_into("<I", top, 0, crc32c(top[32:]))
+        disk.seek(SECOND)
+        disk.write(top)
+    print(f"LEFTOVER superblock of generation {generation + 1000}, the real one has {generation}")
+    sys.exit()
 if what == "superblock":
     with open(path, "r+b", buffering=0) as disk:
         disk.seek(SUPERBLOCK + 300)

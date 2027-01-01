@@ -584,7 +584,7 @@ static NTSTATUS __stdcall drv_flush_buffers(_In_ PDEVICE_OBJECT DeviceObject, _I
     }
 
     if (fcb == Vcb->volume_fcb) {
-        Status = Vcb->readonly || Vcb->locked ? STATUS_SUCCESS : do_flush(Vcb);
+        Status = Vcb->readonly || Vcb->locked ? STATUS_SUCCESS : flush_volume(Vcb);
         goto check;
     }
 
@@ -2834,6 +2834,12 @@ bool find_good_superblock(PDEVICE_OBJECT device, PFILE_OBJECT fileobj, ULONG to_
     return good;
 }
 
+// A copy from before the disk was formatted again can have a higher generation.
+bool is_newer_copy(struct btrfs_super_block* sb, struct btrfs_super_block* than) {
+    return sb->generation > than->generation &&
+           RtlCompareMemory(sb->fsid, than->fsid, BTRFS_UUID_SIZE) == BTRFS_UUID_SIZE;
+}
+
 static NTSTATUS read_superblock(_In_ device_extension* Vcb, _In_ PDEVICE_OBJECT device, _In_ PFILE_OBJECT fileobj, _In_ uint64_t length) {
     NTSTATUS Status;
     struct btrfs_super_block* sb;
@@ -2885,7 +2891,7 @@ static NTSTATUS read_superblock(_In_ device_extension* Vcb, _In_ PDEVICE_OBJECT 
                 WARN("invalid node size %x\n", sb->nodesize);
             else if ((sb->nodesize % sb->sectorsize) != 0)
                 WARN("node size %x was not a multiple of sectorsize %x\n", sb->nodesize, sb->sectorsize);
-            else if (check_superblock_checksum(sb) && (valid_superblocks == 0 || sb->generation > Vcb->superblock.generation)) {
+            else if (check_superblock_checksum(sb) && (valid_superblocks == 0 || is_newer_copy(sb, &Vcb->superblock))) {
                 RtlCopyMemory(&Vcb->superblock, sb, sizeof(struct btrfs_super_block));
                 valid_superblocks++;
             }

@@ -1,2 +1,2 @@
-summary = "Windows starts and works when the first copy of every index block of its disk is damaged"
+summary = "Windows starts and works when the first copy of every index block of its disk is damaged, or a spare superblock is of another btrfs"
 layer = "damage"

@@ -26,10 +26,22 @@ foreach ($f in Get-ChildItem $dir -Filter 'a*.bin') {
 }
 $port.WriteLine('CHECK-DONE')
 if (Test-Path "$job\last.txt") { $port.Close(); return }
+Add-Type -Namespace Lab -Name Volume -MemberDefinition @'
+[DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+public static extern Microsoft.Win32.SafeHandles.SafeFileHandle CreateFile(string name, uint access, uint share, IntPtr sd, uint how, uint flags, IntPtr template);
+[DllImport("kernel32.dll", SetLastError = true)]
+public static extern bool FlushFileBuffers(Microsoft.Win32.SafeHandles.SafeFileHandle file);
+'@
+$volume = [Lab.Volume]::CreateFile('\\.\C:', [uint32]3221225472, 3, [IntPtr]::Zero, 3, 0, [IntPtr]::Zero)
 for ($n = $round * 100000; ; $n++) {
     $b = Content $n
-    # Programs have two ways to ask for a safe save: a flush at the end, or a write-through file.
-    if ($n % 2) {
+    # Programs have three ways to ask for a safe save: a flush of the file or of the whole volume, or a write-through file.
+    if ($n % 3 -eq 2) {
+        $f = [IO.File]::Create("$dir\a$n.bin")
+        $f.Write($b, 0, $b.Length)
+        $f.Flush()
+        if (-not [Lab.Volume]::FlushFileBuffers($volume)) { throw 'Windows could not flush the volume' }
+    } elseif ($n % 3) {
         $f = [IO.File]::Create("$dir\a$n.bin")
         $f.Write($b, 0, $b.Length)
         $f.Flush($true)

@@ -205,8 +205,8 @@ A run before a release still gives each test its own Windows.
 - **`features/job`:** tries the file features that Windows programs use, then Windows'
   own repair and install tools. Run it on the NTFS VM too, to know which failures are normal.
 - **`power-cut/test.sh VM [CUTS]`:** stops the VM dead while it writes, starts it again, and
-  checks that no file Windows had called safe is lost. It is milder than a real power cut: writes that the
-  disk still had in its own memory are kept.
+  checks that no file Windows had called safe is lost. Some files are only saved by a flush of the whole volume. The test
+  is milder than a real power cut: writes that the disk still had in its own memory are kept.
 - **`hard-cut/test.sh VM [CUTS]`:** closer to a real power cut. It records every write of a VM once, then cuts that recording
   at 12 moments. After each cut it throws away a random part of the writes that were not flushed, as a real disk
   can. The btrfs disk must be sound, and Linux must find every write that Windows had called safe. At the
@@ -263,12 +263,15 @@ A run before a release still gives each test its own Windows.
 - **`failing-disk/test.sh VM`:** an NVMe disk refuses every write. When it comes back after 15 seconds, no save may
   have failed. When it stays away, or when one sector stays bad, the program must get an error. The same holds when the
   disk only once refuses to confirm what it kept. After such an error, Windows must not call any file safe. Linux must
-  find every file that Windows called safe before.
+  find every file that Windows called safe before. A second disk fails too: first in one block of a file, then for every
+  write. Windows must say no to a flush and to a lock of that volume. It must still let go of it, and lock it once it
+  is mounted again as read-only.
 - **`linux-permissions/test.sh VM`:** Linux makes private and public files on the Windows disk. In Windows, the account
   that is linked to the Linux user must have the same rights as there, and another account must not get more. The
   linked user then saves files in the ways that programs do, and Linux must find its owner, group and mode again.
 - **`damaged-copies/test.sh VM`:** the same with a real Windows. It damages the first copy of every index block of
-  the disk, then the first superblock (the block that the rest is found from). Each time, Windows must start and
+  the disk, then the first superblock (the block that the rest is found from). Before that, it puts a newer superblock of
+  another btrfs in the second place, as a disk that was formatted again can have. Each time, Windows must start and
   find its files as they were.
 - **`secure-boot/test.sh VM`:** needs a VM with Secure Boot on, and tests my own loader. A good Windows must start. Then
   Windows asks for test mode, and the loader must ignore that. Windows also makes a driver without a
