@@ -2837,8 +2837,7 @@ bool find_good_superblock(PDEVICE_OBJECT device, PFILE_OBJECT fileobj, ULONG to_
 // A copy from before the disk was formatted again can have a higher generation.
 bool is_newer_copy(struct btrfs_super_block* sb, struct btrfs_super_block* than) {
     return sb->generation > than->generation &&
-           RtlCompareMemory(sb->fsid, than->fsid, BTRFS_UUID_SIZE) == BTRFS_UUID_SIZE &&
-           RtlCompareMemory(sb->dev_item.uuid, than->dev_item.uuid, BTRFS_UUID_SIZE) == BTRFS_UUID_SIZE;
+           RtlCompareMemory(sb->fsid, than->fsid, BTRFS_UUID_SIZE) == BTRFS_UUID_SIZE;
 }
 
 static NTSTATUS read_superblock(_In_ device_extension* Vcb, _In_ PDEVICE_OBJECT device, _In_ PFILE_OBJECT fileobj, _In_ uint64_t length) {
