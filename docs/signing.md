@@ -49,4 +49,5 @@ Before the second yes, WoB Manager does not see the release. Before the first on
 2. **After the update of a real computer:** run `tests/benchmark/real-computer.ps1` twice, plugged in and with no big program
    open. Compare the file that it saves with the one of the version before:
    [how to do it](../tests/benchmark/README.md#measure-your-computer).
-3. **Write the numbers** in [the speed page](../tests/benchmark/README.md), with the version and what else was different.
+3. **Write the numbers** in [the speed page](../tests/benchmark/README.md), with the version, the model of the disk and what
+   else was different. Keep the real computer and the virtual machine apart. `tests/benchmark/chart.py` draws the two charts.
