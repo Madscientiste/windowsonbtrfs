@@ -31,11 +31,12 @@ means that I have not seen it there.
 | Feature | VM | Laptop | Good to know |
 | --- | --- | --- | --- |
 | Go back to a snapshot | yes | not yet | A broken Windows starts again from an older state |
-| Take, delete and keep snapshots in a window | yes | not yet | [WoB Manager](../apps/manager/README.md). The installer puts it on `C:` |
+| Take, delete and keep snapshots in a window | yes | taking them, also each day | [WoB Manager](../apps/manager/README.md). The installer puts it on `C:` |
 | Keep saved files after a power cut | yes | not yet | Nothing that Windows had called safe was lost in 20 cuts, and in 36 harder ones |
 | Survive a disk that stops answering | yes | not yet | Programs wait for up to a minute, then `C:` becomes read-only. That happens at once when the disk can't confirm what it kept |
 | Start with a damaged index | yes | not yet | btrfs keeps two copies of its index, but only one on a SATA SSD. Your files have one copy |
 | Survive a full disk | yes | not yet | Windows says so when about 1.3 GB is left, keeps the older files, and works again after a delete |
+| Sleep (Modern Standby) | not tested | yes | |
 | Hibernation | yes | not yet | If Linux changed the disk in between, Windows starts fresh |
 | Crash dumps | yes | not yet | After a blue screen, Windows keeps a part of its memory in a file for later study |
 | [File transactions](../system/driver/transactions.md) | yes | not yet | Groups of file changes that all happen, or none does, also after a power cut. Windows installs its parts with them |
@@ -48,12 +49,12 @@ means that I have not seen it there.
 | Search in the taskbar | yes | yes | |
 | Notepad, Calculator and the Store | yes | Notepad | |
 | Packaged desktop apps, such as Windows Terminal | yes | yes, after a repair | They work in a new installation. On an older one, they may not start until you repair it by hand |
-| Optional features of Windows, such as Telnet | yes | not yet | |
+| Optional features of Windows, such as Telnet | yes | yes, Hyper-V and WSL | |
 | Windows Defender finds a virus | yes | not yet | It is slower than on NTFS, see below |
 | Windows Update | yes | yes | The update of December 2026, KB5143899. My laptop also got 50 driver updates |
 | WSL 2 and Docker Desktop | yes | yes, they start | In a virtual machine, their files are whole after two restarts |
 | Work with too little memory | yes | not yet | Windows works through a long shortage, with its page file on btrfs |
-| Resize `C:` | yes | not yet | With [`wob-resize`](../apps/resize/README.md), not with Windows' own tools |
+| Resize `C:` | yes | yes, from Linux | In Windows, with [`wob-resize`](../apps/resize/README.md), not with Windows' own tools. My laptop's `C:` grew to 511 GiB |
 | Find out why a start failed | yes | not yet | [`wob-logs`](../apps/logs/README.md) says it in one sentence, in Windows or from Linux |
 
 ### Share with Linux
@@ -148,5 +149,4 @@ those, and keeps no records.
 - A yearly Windows version upgrade.
 - Installing a new app from the Microsoft Store. Its updates of the built-in apps work.
 - A power cut on a real disk.
-- The light sleep of recent laptops (Modern Standby).
 - A Linux btrfs on a single partition of a USB disk.
