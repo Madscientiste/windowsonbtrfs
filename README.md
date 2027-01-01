@@ -69,7 +69,7 @@ apps packaged like it.
 In daily use, I notice no slowdown. In a benchmark, deleting files is faster on btrfs, and most other things are slower.
 100 % is the speed of NTFS, and a longer bar is better.
 
-**On my laptop.** This is what you would notice:
+**On my laptop,** in the benchmark:
 
 <img src="docs/images/speed-laptop.svg" width="700" alt="Speed of btrfs on my laptop, in percent of NTFS: delete small files 291, create small files 61, write a big file 55, safe small writes 48, read small files 28, read a big file 25">
 
