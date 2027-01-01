@@ -15,7 +15,7 @@ if(!$disk -and "${letter}:" -eq $env:SystemDrive){ $disk=Get-Disk|Where-Object I
 # Nothing here may say whose computer it is: people put this file in public places.
 $report=[ordered]@{
  system=$system
- disk=if($disk){"$(@($disk)[0].FriendlyName) ($(@($disk)[0].BusType))"}else{'unknown'}
+ disk=if($disk){"$(@($disk)[0].FriendlyName) ($(@($disk)[0].BusType))"}else{$null}
  date=(Get-Date).ToString('yyyy-MM-dd HH:mm',[Globalization.CultureInfo]::InvariantCulture)
  plugged_in=[Windows.Forms.SystemInformation]::PowerStatus.PowerLineStatus -ne 'Offline'
  memory_integrity=(Get-CimInstance -Namespace root\Microsoft\Windows\DeviceGuard Win32_DeviceGuard).SecurityServicesRunning -contains 2

@@ -127,7 +127,7 @@ The average of two rounds of `test.sh`, on 1 January 2027, with nothing else run
 - **Safe small writes are the weak point.** A program that asks "is it on the disk?" after each small write waits
   about 12 times longer.
 - **The two rounds can differ a lot.** Random writes, 32 at a time, went from 404 to 4,293 per second with the same driver.
-- **Reads of big files are left out.** They came from memory, faster than any disk.
+- **Reads of big files and random reads are left out.** On btrfs they came from memory, so they say nothing about the disk.
 
 ## The test computers
 
