@@ -20,7 +20,7 @@ means that I have not seen it there.
 | Feature | VM | Laptop | Good to know |
 | --- | --- | --- | --- |
 | Install from a USB stick, beside a Linux or another Windows | yes | yes | Only into free space. All systems still start. The copy takes about 8 minutes. The [guide](guide.md#install) has the steps |
-| Boot menu, with Windows and its snapshots | yes | Windows only | I have not started a snapshot on the laptop |
+| Boot menu, with Windows and its snapshots | yes | yes | |
 | "Backup start", when the normal start fails | yes | yes | It uses only my boot loader. My laptop started this way with Secure Boot on, before version 0.4.0 |
 | Secure Boot, with your own keys | yes | yes | Off during the installation. [How to switch it on](guide.md#use-secure-boot) |
 | Memory integrity and Hyper-V | yes | yes, memory integrity | With Secure Boot on, `wob-update hypervisor on` [turns them on](guide.md#use-secure-boot). [Small files are 10 to 25 percent slower](../tests/benchmark/README.md#on-a-real-laptop) with memory integrity |
@@ -30,14 +30,14 @@ means that I have not seen it there.
 
 | Feature | VM | Laptop | Good to know |
 | --- | --- | --- | --- |
-| Go back to a snapshot | yes | not yet | A broken Windows starts again from an older state |
+| Go back to a snapshot | yes | yes | A broken Windows starts again from an older state |
 | Take, delete and keep snapshots in a window | yes | taking them, also each day | [WoB Manager](../apps/manager/README.md). The installer puts it on `C:` |
 | Keep saved files after a power cut | yes | not yet | Nothing that Windows had called safe was lost in 20 cuts, and in 36 harder ones |
 | Survive a disk that stops answering | yes | not yet | Programs wait for up to a minute, then `C:` becomes read-only. That happens at once when the disk can't confirm what it kept |
 | Start with a damaged index | yes | not yet | btrfs keeps two copies of its index, but only one on a SATA SSD. Your files have one copy |
 | Survive a full disk | yes | not yet | Windows says so when about 1.3 GB is left, keeps the older files, and works again after a delete |
 | Sleep (Modern Standby) | not tested | yes | |
-| Hibernation | yes | not yet | If Linux changed the disk in between, Windows starts fresh |
+| Hibernation | yes | yes | If Linux changed the disk in between, Windows starts fresh. Sometimes Windows freezes when it wakes up |
 | Crash dumps | yes | not yet | After a blue screen, Windows keeps a part of its memory in a file for later study |
 | [File transactions](../system/driver/transactions.md) | yes | not yet | Groups of file changes that all happen, or none does, also after a power cut. Windows installs its parts with them |
 
