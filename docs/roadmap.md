@@ -47,7 +47,7 @@ means that I have not seen it there.
 | Programs | Chrome, VS Code, VLC, FL Studio | Edge, Chrome, Discord, Voicemeeter, T3 Code | All the apps I use every day work so far. Many others are not tested |
 | Search in the taskbar | yes | yes | |
 | Notepad, Calculator and the Store | yes | Notepad | |
-| Packaged desktop apps, such as Windows Terminal | yes | no | They work in a new installation. On my laptop they don't start yet |
+| Packaged desktop apps, such as Windows Terminal | yes | yes, after a repair | They work in a new installation. On an older one, they may not start until you repair it by hand |
 | Optional features of Windows, such as Telnet | yes | not yet | |
 | Windows Defender finds a virus | yes | not yet | It is slower than on NTFS, see below |
 | Windows Update | yes | yes | The update of December 2026, KB5143899. My laptop also got 50 driver updates |
