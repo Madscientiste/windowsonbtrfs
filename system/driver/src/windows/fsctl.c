@@ -3335,6 +3335,10 @@ NTSTATUS dismount_volume(device_extension* Vcb, bool shutdown, PIRP Irp) {
 
     txf_wait_ends(Vcb);
 
+    // Windows closes some files seconds after their pages are gone. Until then nobody could open the volume again.
+    if (!shutdown)
+        CcWaitForCurrentLazyWriterActivity();
+
     if (InterlockedDecrement(&Vcb->open_files) == 0)
         uninit(Vcb);
 
