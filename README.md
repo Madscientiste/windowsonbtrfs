@@ -30,30 +30,24 @@ Other screenshots, from my laptop:
 
 ## Why I made this
 
-I built this to recover more easily when Windows breaks, and to share storage better with Linux.
+I built this to recover faster when Windows breaks, and to share storage better with Linux.
 
-Bad updates happen too often, which makes it feel risky. Last year I lost files twice, and some were not in my
-backups yet. I still have PTSD from that, lol. On btrfs, a snapshot saves the state of the disk and barely uses
-extra space, making rollbacks almost free. It sits on the same disk, though, so it never replaces a real backup.
-But btrfs can also send a snapshot to my NAS or another disk, for an easy restore later. After the first full copy,
-it only sends what changed.
+Bad updates happen too often. Last year I lost files twice before they even hit my backups. On btrfs, snapshots save the
+disk state with almost no extra space, so rollbacks are basically free... kinda. Still, btrfs can send them to a NAS or
+another disk, and after the first full copy it only transfers what changed.
 
-I also want both systems to work better together. I still use Ableton, Traktor, and FL Studio, and not having them
-on Linux is a pain. Running Windows on btrfs is a first step toward making that split easier. Linux can already
-read that disk, and Windows now shows Linux's btrfs disks too. They are read-only by default. I'm working on [a drive that
-both systems can read and write](docs/features/shared-drive.md), and it already works in virtual machines.
+I also still need Windows for Ableton, Traktor, and FL Studio. Putting Windows on btrfs makes that split less annoying.
+Linux already reads the Windows drive, and Windows sees Linux's btrfs drives.
 
-### Bigger ideas
+[Using the same filesystem on both OSes](docs/features/shared-drive.md) cuts down on duplicate data:
 
-A shared file system opens the door to some wild ideas, even if none of them exist yet.
+- **Games:** Share the installs and the saves.
+- **Music:** Keep heavy sample packs and Traktor/rekordbox playlists in one place.
+- **Configs:** Share settings across OSes where the software allows it.
+- **Backups:** Split everything into dedicated subvolumes (music, gaming, etc.) for modular restores.
 
-What if a shared partition held one program with both a Linux and a Windows binary, reading the same config? One
-piece of software, two OSes. Or what if WSL let me resume my Arch session from Windows, instead of rebooting for a
-quick task? When I just need to focus, I stay on Linux.
-
-There are limits, of course. Most companies will not take on the extra work to support Linux, though better gaming
-support could change a lot. Still, I believe both can coexist. We need to try crazy things and push what software
-can do. Who knows, we might end up with more control over our devices.
+It also makes some weird ideas possible down the line, like a single app with both a Linux and Windows binary reading the
+same config, or resuming my Arch session inside WSL instead of rebooting for a quick task maybe? idk.
 
 ## What works, and what doesn't
 
