@@ -51,7 +51,7 @@ means that I have not seen it there.
 | Optional features of Windows, such as Telnet | yes | not yet | |
 | Windows Defender finds a virus | yes | not yet | It is slower than on NTFS, see below |
 | Windows Update | yes | yes | The update of December 2026, KB5143899. My laptop also got 50 driver updates |
-| WSL 2 and Docker Desktop | yes | not yet | Their files are whole after two restarts |
+| WSL 2 and Docker Desktop | yes | yes, they start | In a virtual machine, their files are whole after two restarts |
 | Work with too little memory | yes | not yet | Windows works through a long shortage, with its page file on btrfs |
 | Resize `C:` | yes | not yet | With [`wob-resize`](../apps/resize/README.md), not with Windows' own tools |
 | Find out why a start failed | yes | not yet | [`wob-logs`](../apps/logs/README.md) says it in one sentence, in Windows or from Linux |
@@ -76,7 +76,8 @@ means that I have not seen it there.
 - **The installer only uses free space.** It can't delete an old Windows or load a driver.
 - **Windows' own recovery screen:** the installer doesn't set it up.
 - **Programs that ask if Secure Boot is on:** some anti-cheat programs of games ask this. When my own loader starts a
-  Windows older than 26100.8521, they hear "unsupported". I have not tried an anti-cheat program yet.
+  Windows older than 26100.8521, they hear "unsupported". Riot's Vanguard runs on my laptop, where Microsoft's
+  boot loader starts Windows. It shows a green check for Secure Boot, the security chip and memory integrity.
 
 **Windows features**
 
@@ -143,7 +144,7 @@ those, and keeps no records.
 
 ## Not tested yet
 
-- Games.
+- Most games. I played one that uses Riot's Vanguard.
 - A yearly Windows version upgrade.
 - Installing a new app from the Microsoft Store. Its updates of the built-in apps work.
 - A power cut on a real disk.
