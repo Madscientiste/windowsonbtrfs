@@ -26,8 +26,9 @@ tools/check/push.py --text FILE # the text of a pull request
 - **The size:** over 700 changed lines, it prints a note. It is no failure, because
   [the rule has two exceptions](../../CONTRIBUTING.md#keep-it-small).
 
-It compares with the branch that your open pull request goes into, or else with `origin/dev`. For a branch on top of another
-one, name that one: `tools/check/push.py origin/OTHER-BRANCH`.
+It compares with the branch that your open pull request goes into, or else with `dev` of the real project. In a
+fork, `tools/dev.sh --fetch` gets that one. For a branch on top of another one, name that one:
+`tools/check/push.py origin/OTHER-BRANCH`.
 
 **Your own private words** go in `~/.config/wob/private-words`, with one regular expression per line. They never belong in
 this repository. The output only gives the number of the line, never the word:

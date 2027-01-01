@@ -22,7 +22,7 @@ tools/wob vm list
 ```
 
 **A driver fix:** `wob prove TEST...` runs tests on the old driver and on yours, side by side. The old one is from the
-commit where your branch left `origin/dev`. A test is proven when it fails on the old driver and passes on yours, and
+commit where your branch left `dev`. A test is proven when it fails on the old driver and passes on yours, and
 on NTFS too with `--ntfs`. When it passes on both, it "proves nothing". A run that ends without a clear answer, such as
 on a full disk or at the time limit of the VM, is "unclear". One exception: QEMU never pauses a VM for an error of an
 NVMe disk. On a full disk, `failing-disk` can therefore still say `FAIL`, and that counts as a failure of the driver.
@@ -58,9 +58,12 @@ out. A test that fails gets no second try.
 where the log and the last picture are. A new line or a changed file of the run is a sign of life. A wait for a free
 place does not count. `WOB_SILENCE=1800` in front of a command gives it 1,800 seconds.
 
-**Only the tests of your changes:** `--changed` compares your files with `origin/dev`, those without a commit included.
+**Only the tests of your changes:** `--changed` compares your files with `dev`, those without a commit included.
 [tests/covers.toml](../../tests/covers.toml) says which tests use each file. A file that is not there runs all the quick,
 features and damage tests. With `--layer features`, only the features tests of your changes run.
+
+**In a fork:** `origin` is then your own copy, and its `dev` can be old. `tools/dev.sh --fetch` gets `dev` of the real
+project, and changes none of your remotes. `--changed`, `prove` and `tools/check/push.py` then compare with that one.
 
 **Several tests in one Windows:** `--together` starts Windows once for all the tests that allow it. A test that did not
 pass there runs again alone, so no other test can be to blame.

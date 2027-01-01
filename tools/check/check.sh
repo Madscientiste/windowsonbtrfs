@@ -36,7 +36,7 @@ else
         GIT_INDEX_FILE="$OUT/index-all" git add -A
         tree="$(GIT_INDEX_FILE="$OUT/index-all" git write-tree)"
     fi
-    base="$(git merge-base "${COMMIT:-HEAD}" origin/dev 2>/dev/null)" || base="${COMMIT:-HEAD}"
+    base="$(git merge-base "${COMMIT:-HEAD}" "$(tools/dev.sh)" 2>/dev/null)" || base="${COMMIT:-HEAD}"
     git ls-tree -r -z --name-only "$tree" >"$OUT/files"
 fi
 # A person's own settings of Git must not change how this looks.
