@@ -1411,6 +1411,7 @@ static EFI_STATUS find_children(inode* ino) {
 
         if (Status == EFI_NOT_FOUND) { // no children
             ino->children_found = true;
+            ino->dir_position = &ino->children;
             free_traverse_ptr(&tp);
             return EFI_SUCCESS;
         } else if (EFI_ERROR(Status)) {
