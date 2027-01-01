@@ -141,6 +141,7 @@ fn put(release: &Release, folder: &Path, running: &Path) -> Result<()> {
         }
         return Err(error);
     }
+    driver::add_name()?;
     check::tell_windows(release.version);
     driver::save_registry()
 }

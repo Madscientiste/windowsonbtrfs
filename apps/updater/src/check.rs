@@ -176,7 +176,7 @@ pub fn state() -> Result<Updates> {
 
 pub fn check(now: bool) -> Result<Updates> {
     // A power cut can leave half a list. The next answer of GitHub makes it whole again.
-    let state = state().or_else(|_| {
+    let mut state = state().or_else(|_| {
         clear(&notes()?)?;
         state()
     })?;
@@ -187,6 +187,12 @@ pub fn check(now: bool) -> Result<Updates> {
         clear(&downloads()?)?;
         if state.hypervisor != "restart" {
             hypervisor::clean()?;
+            // The updater from before this version installed the driver that runs, and gave it no name.
+            let running = driver::running().ok().and_then(|file| driver::version(&file));
+            if running.is_some() && running == state.version {
+                driver::add_name()?;
+                state.restart = driver::waits();
+            }
         }
     }
     let (true, Some(version)) = (state.ready, state.version) else {
