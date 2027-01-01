@@ -25,7 +25,7 @@ use std::{
 
 use clap::Parser;
 
-use cli::{Cli, Command};
+use cli::{Cli, Command, PrAction};
 use event::Event;
 use project::Project;
 
@@ -48,6 +48,9 @@ fn main() -> ExitCode {
         Command::Test(args) => commands::test::run(&project, &*ui, args),
         Command::Prove(args) => commands::prove::run(&project, &*ui, args),
         Command::Try(args) => commands::try_script::run(&project, &*ui, args),
+        Command::Pr {
+            action: PrAction::Setup,
+        } => commands::pr::setup(&project, &*ui),
         Command::Vm { action } => commands::vm::run(&project, &*ui, action),
     });
 

@@ -40,6 +40,8 @@ pub struct Script {
     pub quiet: Option<Duration>,
     /// It starts no VM, so only the test itself can make it fail.
     pub quick: bool,
+    /// It ends with 1 for a problem that it found. Any other error then means that it could not look.
+    pub only_looks: bool,
 }
 
 impl Script {
@@ -54,6 +56,7 @@ impl Script {
             show_output: false,
             quiet: None,
             quick: false,
+            only_looks: false,
         }
     }
 
@@ -155,7 +158,11 @@ impl Script {
                 Err(_) => break,
             }
         }
-        let ok = child.wait()?.success() && no_result.is_none();
+        let status = child.wait()?;
+        if self.only_looks && !matches!(status.code(), Some(0 | 1)) {
+            no_result = Some("it could not run".into());
+        }
+        let ok = status.success() && no_result.is_none();
         if let Some(known) = &self.only_job {
             let results = fs::read(run_dir.join("out/results.txt")).map(text);
             let check = |line: &str| line.starts_with("PASS") || line.starts_with("FAIL");
