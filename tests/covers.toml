@@ -192,7 +192,7 @@ files = [
 "system/driver/src/windows/search.c" = ["boot", "data-drive", "linux-disks", "sysmain", "unplug"]
 "system/driver/src/windows/usn.c" = ["kernel-marks", "store-install"]
 "system/driver/src/windows/volume.c" = [
-    "boot", "data-drive", "linux-disk-asleep", "linux-disks", "resize", "sysmain", "unplug",
+    "boot", "data-drive", "late-request", "linux-disk-asleep", "linux-disks", "resize", "sysmain", "unplug",
 ]
 "tests/covers.toml" = ["unit"]
 "tests/benchmark/" = ["benchmark-compare"]

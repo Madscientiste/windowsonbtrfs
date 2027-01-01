@@ -5476,6 +5476,21 @@ exit:
     return Status;
 }
 
+#ifdef ASK_AT_SHUTDOWN
+// For tests: a part of Windows can still ask the volume something, without a handle to it.
+static void ask_volume(PDEVICE_OBJECT devobj) {
+    GET_LENGTH_INFORMATION size;
+    NTSTATUS Status = dev_ioctl(devobj, IOCTL_DISK_GET_LENGTH_INFO, NULL, 0, &size, sizeof(size), true, NULL);
+
+    // The size is the sum of its disks.
+    for (const char* c = NT_SUCCESS(Status) && size.Length.QuadPart ? "\r\nLATE answered\r\n" : "\r\nLATE lost\r\n"; *c; c++) {
+        while (!(__inbyte(0x3fd) & 0x20)) {
+        }
+        __outbyte(0x3f8, *c);
+    }
+}
+#endif
+
 void do_shutdown(PIRP Irp) {
     LIST_ENTRY* le;
     bus_device_extension* bde;
@@ -5537,8 +5552,13 @@ void do_shutdown(PIRP Irp) {
                 IoReleaseVpbSpinLock(irql);
             }
 
-            if (InterlockedDecrement(&vde->open_count) == 0)
+            // Plug and Play deletes a device that it knows itself. Until the end, Windows can still ask it something.
+            if (InterlockedDecrement(&vde->open_count) == 0 && !vde->pdode->volume_is_pdo)
                 free_vol(vde);
+
+#ifdef ASK_AT_SHUTDOWN
+            ask_volume(devobj);
+#endif
         }
 
         if (devobj)
