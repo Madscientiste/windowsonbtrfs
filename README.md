@@ -39,25 +39,24 @@ But btrfs can also send a snapshot to my NAS or another disk, for an easy restor
 it only sends what changed.
 
 I also want both systems to work better together. I still use Ableton, Traktor, and FL Studio, and not having them
-on Linux is a pain. So I dual boot, and I end up with the same files twice, once per system. When both systems use the
-same file system, one copy is enough:
+on Linux is a pain. Running Windows on btrfs is a first step toward making that split easier. Linux can already
+read that disk, and Windows now shows Linux's btrfs disks too. They are read-only by default. I'm working on [a drive that
+both systems can read and write](docs/features/shared-drive.md), and it already works in virtual machines.
 
-- **Games:** install a game once, and keep the same saves on both sides.
-- **Music:** sharing a whole music setup is complicated. But the heaviest part can be shared, such as my sample packs, and
-  maybe my Traktor and rekordbox playlists too.
-- **Settings:** some programs could read the same configuration on both systems. Not all of them can be set up that way.
+Ideally, I'd like to have less duplicated data between the systems when dual booting, or with more than two. With the same
+file system on both, that is possible:
 
-It also suits me because I'm crazy about organisation. I like one subvolume per kind of thing: music, gaming, work. A
-subvolume is like a folder that has its own snapshots. So each kind can have its own backups, and I can take one back
-without touching the rest.
+- **Games** can be shared, and their saves too.
+- **Music software** is complicated, but at least the heaviest parts can be shared, such as sample packs, or Traktor and
+  rekordbox playlists.
+- **Configurations** can be shared to some extent. Not all software can be set up that way.
 
-This is where I'm going, and a part of it is there. Linux can already read the Windows disk, and Windows shows Linux's
-btrfs disks, read-only by default. [A drive that both systems can read and write](docs/features/shared-drive.md) already
-works in virtual machines. I haven't tried sharing games or music programs on it yet.
+Backups also get easier and more modular. If you are crazy about organisation, as I am, you can have a subvolume for each
+category of things: music, gaming, and so on.
 
 ### Bigger ideas
 
-A shared file system also opens the door to wilder ideas, even if none of them exist yet.
+A shared file system opens the door to some wild ideas, even if none of them exist yet.
 
 What if a shared partition held one program with both a Linux and a Windows binary, reading the same config? One
 piece of software, two OSes. Or what if WSL let me resume my Arch session from Windows, instead of rebooting for a
