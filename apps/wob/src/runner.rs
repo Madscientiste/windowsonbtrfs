@@ -92,7 +92,7 @@ impl Script {
             .current_dir(&project.root)
             .env("LAB", &project.lab)
             .env("RUN_DIR", &run_dir)
-            // Quibble can hang when Windows sees the Hyper-V features.
+            // So Windows can write its dump at a blue screen.
             .env("HYPERV", env::var("HYPERV").unwrap_or_else(|_| "0".into()))
             .env("VNC", screen.number.to_string())
             .envs(self.env.iter().map(|(name, value)| (name, value)))
