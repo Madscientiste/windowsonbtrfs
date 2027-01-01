@@ -2928,6 +2928,27 @@ NTSTATUS drop_fcb_caches(device_extension* Vcb) {
     return Status;
 }
 
+// Whether a program runs from the volume or has a file mapped. Both use the file without an open handle, and keep the
+// volume. The caller holds tree_lock for itself.
+static bool has_mapped_files(device_extension* Vcb) {
+    for (LIST_ENTRY* le = Vcb->all_fcbs.Flink; le != &Vcb->all_fcbs; le = le->Flink) {
+        struct _fcb* fcb = CONTAINING_RECORD(le, struct _fcb, list_entry_all);
+        bool mapped;
+
+        if (fcb->type == BTRFS_FT_DIR)
+            continue;
+
+        ExAcquireResourceExclusiveLite(fcb->Header.Resource, true);
+        mapped = !MmFlushImageSection(&fcb->nonpaged->segment_object, MmFlushForDelete);
+        ExReleaseResourceLite(fcb->Header.Resource);
+
+        if (mapped)
+            return true;
+    }
+
+    return false;
+}
+
 static NTSTATUS lock_volume(device_extension* Vcb, PIRP Irp) {
     PIO_STACK_LOCATION IrpSp = IoGetCurrentIrpStackLocation(Irp);
     NTSTATUS Status, Status2;
@@ -2973,6 +2994,12 @@ static NTSTATUS lock_volume(device_extension* Vcb, PIRP Irp) {
     }
 
     ExAcquireResourceExclusiveLite(&Vcb->tree_lock, true);
+
+    if (has_mapped_files(Vcb)) {
+        ExReleaseResourceLite(&Vcb->tree_lock);
+        Status = STATUS_ACCESS_DENIED;
+        goto end;
+    }
 
     Status = drop_fcb_caches(Vcb);
 
