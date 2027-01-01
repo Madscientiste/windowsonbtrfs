@@ -183,13 +183,13 @@ files = [
 "system/driver/src/start/sleepnote.c" = ["changed-while-asleep", "crash-dump", "hibernate"]
 "system/driver/src/windows/devctrl.c" = ["driver-requests", "linux-disk-asleep", "resize"]
 "system/driver/src/windows/fsctl.c" = [
-    "crash-dump", "data-drive", "defender", "driver-requests", "features", "kept-in-memory", "kernel-marks",
-    "link-list", "linux-disk-asleep", "new-nodes", "random-writes", "resize", "resize-cut", "same-hash-names",
+    "crash-dump", "data-drive", "defender", "driver-requests", "failing-disk", "features", "kept-in-memory",
+    "kernel-marks", "link-list", "linux-disk-asleep", "new-nodes", "random-writes", "resize", "resize-cut", "same-hash-names",
     "shared-drive", "snapshot", "snapshot-after-cut", "snapshot-asleep", "transactions",
 ]
 "system/driver/src/windows/name-policy.c" = ["boot", "features", "ntfs-checks", "store-install"]
 "system/driver/src/windows/pnp.c" = ["boot", "kept-in-memory", "linux-disks", "sysmain", "transactions", "unplug"]
-"system/driver/src/windows/search.c" = ["boot", "data-drive", "linux-disks", "sysmain", "unplug"]
+"system/driver/src/windows/search.c" = ["boot", "damaged-copies", "data-drive", "linux-disks", "sysmain", "unplug"]
 "system/driver/src/windows/usn.c" = ["kernel-marks", "store-install"]
 "system/driver/src/windows/volume.c" = [
     "boot", "data-drive", "late-request", "linux-disk-asleep", "linux-disks", "resize", "sysmain", "unplug",

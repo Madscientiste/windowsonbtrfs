@@ -250,8 +250,7 @@ static void save_volumes(void) {
             continue;
         }
 
-        flush_fcb_caches(Vcb);
-        Status = do_flush(Vcb);
+        Status = flush_volume(Vcb);
         ExReleaseResourceLite(&Vcb->tree_lock);
 
         if (!NT_SUCCESS(Status))

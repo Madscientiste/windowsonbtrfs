@@ -2,6 +2,7 @@
 # Damaged copies test: btrfs keeps two copies of its index, and spare superblocks (the block that the rest is found
 # from). This damages the first copy of every index block, and then the first superblock.
 # The boot loader and the driver must use the other copies: Windows starts, and every file is right.
+# Before that, the second superblock is a newer one of another btrfs, which nobody may use.
 # Usage: tests/damaged-copies/test.sh VM   (a VM on btrfs)
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -15,7 +16,7 @@ RUN_DIR="$RUN/vm" "$ROOT/tools/lab/vm.sh" run "$VM" "$HERE/job" >"$RUN/vm.log" 2
 grep -aq '^MADE' "$RUN/vm/serial.log" || die "Windows did not make the files"
 
 round=1
-for what in index superblock; do
+for what in leftover index superblock; do
     round=$((round + 1))
     WRITE=1 "$ROOT/tools/lab/check-disk.sh" "$RUN/vm/disk.qcow2" python3 -I "$HERE/damage.py" {} "$what"
     echo "$round" | mcopy -o -i "$RUN/vm/job.img@@1M" - ::/job/check.txt
@@ -37,4 +38,4 @@ for what in index superblock; do
     "$ROOT/tools/lab/check-disk.sh" "$RUN/vm/disk.qcow2" >"$RUN/check-$what.txt" 2>&1 ||
         die "FAIL: $what damaged: btrfs check, see $RUN/check-$what.txt"
 done
-echo "PASS: Windows used the other copies"
+echo "PASS: Windows used the other copies, and not the one of another btrfs"

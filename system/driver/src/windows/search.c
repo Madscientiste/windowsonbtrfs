@@ -373,7 +373,7 @@ static bool test_vol(PDEVICE_OBJECT DeviceObject, PFILE_OBJECT FileObject,
                     Status = sync_read_phys(DeviceObject, FileObject, superblock_addrs[i], toread, (PUCHAR)sb2, true);
 
                     if (NT_SUCCESS(Status) && sb2->magic == BTRFS_MAGIC) {
-                        if (check_superblock_checksum(sb2) && sb2->generation > sb->generation)
+                        if (check_superblock_checksum(sb2) && is_newer_copy(sb2, sb))
                             RtlCopyMemory(sb, sb2, toread);
                     }
 

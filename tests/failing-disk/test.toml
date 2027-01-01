@@ -1,2 +1,2 @@
-summary = "A disk that refuses writes for a while costs nothing, and Windows says it when the disk stays away"
+summary = "A disk that refuses writes for a while costs nothing, and Windows never says that lost changes are saved"
 layer = "damage"
