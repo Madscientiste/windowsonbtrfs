@@ -2158,6 +2158,9 @@ NTSTATUS stream_set_end_of_file_information(device_extension* Vcb, uint16_t end,
 
         TRACE("truncating stream to %x bytes\n", end);
 
+        if (end == 0)
+            purge_pages(fcb, 0, fcb->adsdata.Length);
+
         fcb->adsdata.Length = end;
     } else if (end > fcb->adsdata.Length) {
         TRACE("extending stream to %x bytes\n", end);

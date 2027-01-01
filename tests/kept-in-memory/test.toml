@@ -1,0 +1,2 @@
+summary = "A closed file stays in memory, and never shows old content"
+layer = "features"

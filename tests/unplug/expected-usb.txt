@@ -1,6 +1,8 @@
 at start, drives: 0, not 1
 at start, partitions: 2, with a drive letter: 0
 at start, devices: OK
+unplugged with a file mapped, drives: 0
+back, closed while away, drives: 0, not 1
 unplugged with a file open, drives: 0
 back, file still open, drives: 0, not 1
 after the close, drives: 0, not 1

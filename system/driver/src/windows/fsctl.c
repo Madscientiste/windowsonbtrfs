@@ -2351,24 +2351,38 @@ static NTSTATUS zero_data(device_extension* Vcb, fcb* fcb, uint64_t start, uint6
     return STATUS_SUCCESS;
 }
 
+// Drops a part of the file from the cache, also what was not written yet. False if someone still has it mapped.
+// The caller holds the file's lock.
+bool purge_pages(fcb* fcb, uint64_t start, uint64_t length) {
+    bool all = true;
+    LARGE_INTEGER offset;
+
+    // In parts, because the size is a ULONG here. 0 means the whole file, but waits for ever if it is still mapped.
+    for (uint64_t done = 0; done < length; done += 0x40000000) {
+        offset.QuadPart = start + done;
+
+        if (!CcPurgeCacheSection(&fcb->nonpaged->segment_object, &offset, (ULONG)min(length - done, 0x40000000), false))
+            all = false;
+    }
+
+    return all;
+}
+
 // Writes a part of the file out of the cache, and drops it there. False if someone still has it mapped.
 // The caller holds tree_lock and the file's lock.
 static bool drop_pages(fcb* fcb, uint64_t start, uint64_t length) {
     IO_STATUS_BLOCK iosb;
     LARGE_INTEGER offset;
 
-    // In parts, because the size is a ULONG here and 0 means the whole file.
     for (uint64_t done = 0; done < length; done += 0x40000000) {
-        ULONG part = (ULONG)min(length - done, 0x40000000);
-
         offset.QuadPart = start + done;
-        CcFlushCache(&fcb->nonpaged->segment_object, &offset, part, &iosb);
+        CcFlushCache(&fcb->nonpaged->segment_object, &offset, (ULONG)min(length - done, 0x40000000), &iosb);
 
-        if (!NT_SUCCESS(iosb.Status) || !CcPurgeCacheSection(&fcb->nonpaged->segment_object, &offset, part, false))
+        if (!NT_SUCCESS(iosb.Status))
             return false;
     }
 
-    return true;
+    return purge_pages(fcb, start, length);
 }
 
 // Windows Defender maps a file to scan it, after this request. While it does, a change that the mapped pages would not
@@ -2863,6 +2877,21 @@ void flush_fcb_caches(device_extension* Vcb) {
     }
 }
 
+// Whoever locks or lets go of a volume may change the disk past us, so the cache keeps nothing of it. This can close
+// the last file, which tears down a volume that is going: the caller holds one of open_files until it is done.
+void drop_fcb_caches(device_extension* Vcb) {
+    for (LIST_ENTRY* le = Vcb->all_fcbs.Flink; le != &Vcb->all_fcbs; le = le->Flink) {
+        struct _fcb* fcb = CONTAINING_RECORD(le, struct _fcb, list_entry_all);
+
+        if (fcb->type == BTRFS_FT_DIR || fcb->deleted || !fcb->nonpaged->segment_object.DataSectionObject)
+            continue;
+
+        ExAcquireResourceExclusiveLite(fcb->Header.Resource, true);
+        drop_pages(fcb, 0, fcb->Header.FileSize.QuadPart);
+        ExReleaseResourceLite(fcb->Header.Resource);
+    }
+}
+
 static NTSTATUS lock_volume(device_extension* Vcb, PIRP Irp) {
     PIO_STACK_LOCATION IrpSp = IoGetCurrentIrpStackLocation(Irp);
     NTSTATUS Status;
@@ -2909,7 +2938,7 @@ static NTSTATUS lock_volume(device_extension* Vcb, PIRP Irp) {
 
     ExAcquireResourceExclusiveLite(&Vcb->tree_lock, true);
 
-    flush_fcb_caches(Vcb);
+    drop_fcb_caches(Vcb);
 
     if (Vcb->need_write && !Vcb->readonly)
         Status = do_write(Vcb, Irp);
@@ -3004,6 +3033,8 @@ NTSTATUS drop_volume(device_extension* Vcb, PVPB newvpb, PIRP Irp) {
     ObReferenceObject(devobj);
     ObReferenceObject(voldev);
 
+    InterlockedIncrement(&Vcb->open_files);
+
     ExAcquireResourceExclusiveLite(&Vcb->tree_lock, true);
 
     Vcb->removing = true;
@@ -3014,7 +3045,7 @@ NTSTATUS drop_volume(device_extension* Vcb, PVPB newvpb, PIRP Irp) {
 
     ExAcquireResourceExclusiveLite(&Vcb->tree_lock, true);
 
-    flush_fcb_caches(Vcb);
+    drop_fcb_caches(Vcb);
 
     if (Vcb->need_write && !Vcb->readonly)
         Status = do_write(Vcb, Irp);
@@ -3025,10 +3056,11 @@ NTSTATUS drop_volume(device_extension* Vcb, PVPB newvpb, PIRP Irp) {
         ERR("do_write returned %08lx\n", Status);
         ExReleaseResourceLite(&Vcb->tree_lock);
         ExFreePool(newvpb);
+        InterlockedDecrement(&Vcb->open_files);
         goto end;
     }
 
-    flush_fcb_caches(Vcb);
+    drop_fcb_caches(Vcb);
 
     // The volume device belongs to the next mount. This one may stay much longer, for its open files.
     if (Vcb->vde) {
@@ -3057,7 +3089,7 @@ NTSTATUS drop_volume(device_extension* Vcb, PVPB newvpb, PIRP Irp) {
     if (free_newvpb)
         ExFreePool(newvpb);
 
-    if (Vcb->open_files == 0)
+    if (InterlockedDecrement(&Vcb->open_files) == 0)
         uninit(Vcb);
 
 end:
@@ -3258,7 +3290,6 @@ static void update_volumes(device_extension* Vcb) {
 
 NTSTATUS dismount_volume(device_extension* Vcb, bool shutdown, PIRP Irp) {
     NTSTATUS Status;
-    bool open_files;
 
     TRACE("FSCTL_DISMOUNT_VOLUME\n");
 
@@ -3277,10 +3308,11 @@ NTSTATUS dismount_volume(device_extension* Vcb, bool shutdown, PIRP Irp) {
         }
     }
 
+    InterlockedIncrement(&Vcb->open_files);
     ExAcquireResourceExclusiveLite(&Vcb->tree_lock, true);
 
     if (!Vcb->locked) {
-        flush_fcb_caches(Vcb);
+        drop_fcb_caches(Vcb);
 
         if (Vcb->need_write && !Vcb->readonly) {
             Status = do_write(Vcb, Irp);
@@ -3294,8 +3326,6 @@ NTSTATUS dismount_volume(device_extension* Vcb, bool shutdown, PIRP Irp) {
 
     Vcb->removing = true;
 
-    open_files = Vcb->open_files > 0;
-
     if (Vcb->vde) {
         update_volumes(Vcb);
         Vcb->vde->mounted_device = NULL;
@@ -3303,10 +3333,14 @@ NTSTATUS dismount_volume(device_extension* Vcb, bool shutdown, PIRP Irp) {
 
     ExReleaseResourceLite(&Vcb->tree_lock);
 
-    if (!open_files)
+    txf_wait_ends(Vcb);
+
+    // Windows closes some files seconds after their pages are gone. Until then nobody could open the volume again.
+    if (!shutdown)
+        CcWaitForCurrentLazyWriterActivity();
+
+    if (InterlockedDecrement(&Vcb->open_files) == 0)
         uninit(Vcb);
-    else
-        txf_wait_ends(Vcb);
 
     return STATUS_SUCCESS;
 }

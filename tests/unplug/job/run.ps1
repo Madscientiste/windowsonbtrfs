@@ -48,7 +48,23 @@ $parts = @(Get-Partition | Where-Object { $_.Guid -like '{8e3d3a1c-*' })
 $lines.Add("at start, partitions: $($parts.Count), with a drive letter: $(@($parts | Where-Object { $_.DriveLetter -and $_.DriveLetter -ne [char]0 }).Count)")
 $lines.Add("at start, devices: $((@(Get-PnpDevice -PresentOnly | Where-Object { $_.HardwareID -contains 'BtrfsDataVolume' }).Status | Sort-Object) -join ' ')")
 
-# First round: a file stays open while the disk is away, and while it comes back.
+# First round: a program maps a file, and closes it while the disk is away. Windows keeps the data in memory.
+# It comes first, because then this is the last open file: on a drive that came back, Windows keeps others open.
+if ($d) {
+    $file = [IO.File]::Open("$d\home\shared\public.txt", 'Open', 'Read', 'Read')
+    $map = [IO.MemoryMappedFiles.MemoryMappedFile]::CreateFromFile($file, [NullString]::Value, 0, 'Read', $null, 'None', $true)
+    $view = $map.CreateViewAccessor(0, 0, 'Read')
+    [void]$view.ReadByte(0)
+}
+Step 'unplug-mapped'
+$lines.Add("unplugged with a file mapped, $(Wait-Drive 0)")
+# The map goes last: a file that is closed with its map gone leaves the memory at once.
+if ($d) { $file.Close(); $view.Dispose(); $map.Dispose() }
+Step 'plug-mapped'
+Look 'back, closed while away'
+
+# Second round: a file stays open while the disk is away, and while it comes back.
+$d = @(Find-Drive)[0].DriveLetter
 $file = if ($d) { [IO.File]::Open("$d\home\shared\public.txt", 'Open', 'Read', 'Read') }
 Step 'unplug-open'
 $lines.Add("unplugged with a file open, $(Wait-Drive 0)")
@@ -62,7 +78,7 @@ $port.Write("`nCLOSED`n")
 Start-Sleep 5
 Look 'after the close'
 
-# Second round: nothing is open.
+# Third round: nothing is open.
 Step 'unplug-closed'
 $lines.Add("unplugged, $(Wait-Drive 0)")
 Step 'plug-closed'

@@ -179,10 +179,13 @@ A run before a release still gives each test its own Windows.
   wakes up. The session must go on, because Windows only reads that disk, and the changes must show. A file that was
   open during sleep must give an error, not old data. The test also writes to the bare disk as an administrator, and
   takes away a general `Readonly` rule, which older versions of the driver followed. Windows must still not change one byte.
-- **`unplug/test.sh VM [HOW]`:** the disk of `linux-disks` goes away and comes back twice while Windows runs:
-  first with a file open on it, then with nothing open. Windows must not crash and must show the drive again.
+- **`unplug/test.sh VM [HOW]`:** the disk of `linux-disks` goes away and comes back 3 times while Windows runs:
+  with a file that is closed while the disk is away, with a file that stays open, and with nothing open. Windows must not
+  crash, and must show the drive again.
   By default Windows takes the disk offline. With `usb` or `nvme`, QEMU pulls it out, and the result records that
   Windows shows no drive for a two-partition btrfs on a hot-plug disk.
+  A driver from `DEFINE=CHECK_TEARDOWN system/driver/build.sh` crashes when it frees a volume that it still works on.
+  It also lets go of the unplugged volume when the disk comes back, as a shutdown does.
 - **`reserved-space/test.sh VM`:** a program can reserve space for a file before it writes. The test makes 90
   such files, deletes them, and cuts the power while some are still open. The disk check must find no lost
   space, right after the cut and after the next start.
@@ -359,6 +362,8 @@ A run before a release still gives each test its own Windows.
   After the restart, the files must be whole, and the same shrink must work.
 - **`random-writes/test.sh VM [SECONDS]`:** four programs change files at random, and compare
   each file with a copy in memory. Then again after a reboot.
+- **`kept-in-memory`:** reads a closed file of 200 MB again, which must come from memory and not from the disk. Then it
+  replaces, empties, deletes or clones closed files. None of them may show content that it no longer has.
 - **`free-space-once`:** makes and deletes thousands of small files, and saves the disk after each round. The files must
   keep their content, and the disk check must find no error. With a driver from
   `DEFINE=COUNT_SPACE_SAVES system/driver/build.sh`, no list of free space may be written twice in one save.
