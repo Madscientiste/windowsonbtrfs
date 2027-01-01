@@ -76,9 +76,8 @@ means that I have not seen it there.
 - **The installer only uses free space.** It can't delete an old Windows or load a driver.
 - **Windows' own recovery screen:** the installer doesn't set it up.
 - **Programs that ask if Secure Boot is on:** some anti-cheat programs of games ask this. When my own loader starts a
-  Windows older than 26100.8521, they hear "unsupported". Riot's Vanguard runs on my
-  laptop, where Microsoft's boot loader starts Windows. It shows a green check for Secure Boot, the security chip and
-  memory integrity.
+  Windows older than 26100.8521, they hear "unsupported". Riot's Vanguard runs on my laptop, where Microsoft's
+  boot loader starts Windows. It shows a green check for Secure Boot, the security chip and memory integrity.
 
 **Windows features**
 
@@ -145,7 +144,7 @@ those, and keeps no records.
 
 ## Not tested yet
 
-- Games.
+- Most games. I played one that uses Riot's Vanguard.
 - A yearly Windows version upgrade.
 - Installing a new app from the Microsoft Store. Its updates of the built-in apps work.
 - A power cut on a real disk.
