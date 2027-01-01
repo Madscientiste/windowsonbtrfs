@@ -23,13 +23,16 @@ use crate::{
 
 /// What a test showed, with a second try after a run without a result.
 #[derive(Clone, Copy, PartialEq)]
-enum Shown {
+pub enum Shown {
     Passed,
     /// Not a pass: the test or the driver is not stable.
     SecondTry,
     Failed,
     NoResult,
 }
+
+/// Whether all passed, and what each test showed. One that is not there did not run.
+type Ran = (bool, Vec<(String, Shown)>);
 
 impl Shown {
     fn of(answer: &Answer) -> Self {
@@ -55,29 +58,30 @@ pub fn run(project: &Project, ui: &dyn Ui, args: &TestArgs) -> Result<bool> {
         if args.dry_run || picked.tests.is_empty() {
             return Ok(tell_picked(ui, &picked, args.dry_run));
         }
-        return run_picked(project, ui, &picked.tests, args);
+        return Ok(run_picked(project, ui, &picked.tests, args)?.0);
     }
     let named = choose(&all, args)?;
     if named.is_empty() {
-        return run_layers(project, ui, &all, args);
+        return Ok(run_layers(project, ui, &all, args)?.0);
     }
     let (vm, _lock) = choose_vm(project, ui, args)?;
-    run_all(project, ui, &named, &vm, args, "")
+    Ok(run_all(project, ui, &named, &vm, args, "")?.0)
 }
 
 /// Runs the tests that `changed` picked, on the user's own driver.
-fn run_picked(project: &Project, ui: &dyn Ui, tests: &[Test], args: &TestArgs) -> Result<bool> {
+pub fn run_picked(project: &Project, ui: &dyn Ui, tests: &[Test], args: &TestArgs) -> Result<Ran> {
     let mut args = args.clone();
     args.layer = tests.iter().map(|test| test.about.layer).collect();
     args.mine |= tests.iter().any(Test::uses_vm);
     run_layers(project, ui, tests, &args)
 }
 
-fn run_layers(project: &Project, ui: &dyn Ui, all: &[Test], args: &TestArgs) -> Result<bool> {
+fn run_layers(project: &Project, ui: &dyn Ui, all: &[Test], args: &TestArgs) -> Result<Ran> {
     let (vm, _lock) = choose_vm(project, ui, args)?;
     let mut layers = args.layer.clone();
     layers.sort();
     layers.dedup();
+    let mut ran = Vec::new();
     let mut ok = true;
     let several = layers.len() > 1;
     for layer in layers {
@@ -90,13 +94,15 @@ fn run_layers(project: &Project, ui: &dyn Ui, all: &[Test], args: &TestArgs) -> 
             continue;
         }
         let tests = of_layer(ui, all, layer);
-        ok &= run_all(project, ui, &tests, &vm, args, &format!("{name}: "))?;
+        let (passed, shown) = run_all(project, ui, &tests, &vm, args, &format!("{name}: "))?;
+        ok &= passed;
+        ran.extend(shown);
     }
     if several {
         let message = ["not all layers passed", "all layers passed"][usize::from(ok)];
         ui.emit(&Event::Summary { ok, message });
     }
-    Ok(ok)
+    Ok((ok, ran))
 }
 
 fn run_all(
@@ -106,7 +112,7 @@ fn run_all(
     vm: &str,
     args: &TestArgs,
     title: &str,
-) -> Result<bool> {
+) -> Result<Ran> {
     let (mut sharing, alone): (Vec<&Test>, Vec<&Test>) = tests
         .iter()
         .partition(|test| args.together && test.can_share());
@@ -122,7 +128,10 @@ fn run_all(
         let run = |group: &&[&Test]| run_group(project, ui, group, vm, args);
         groups.iter().map(run).collect::<Result<Vec<_>>>()?
     };
-    Ok(tell(ui, &groups.concat(), &shown.concat(), title))
+    let (tests, shown) = (groups.concat(), shown.concat());
+    let ok = tell(ui, &tests, &shown, title);
+    let names = tests.iter().map(|test| test.name.clone());
+    Ok((ok, names.zip(shown).collect()))
 }
 
 fn choose<'a>(all: &'a [Test], args: &TestArgs) -> Result<Vec<&'a Test>> {
@@ -379,7 +388,7 @@ pub fn start(project: &Project, ui: &dyn Ui, test: &Test, run: Alone) -> Result<
     script.run_in(project, ui)
 }
 
-fn rerun_command(tests: &[&Test], args: &TestArgs) -> String {
+pub fn rerun_command(tests: &[&Test], args: &TestArgs) -> String {
     let mut sub = vec!["test"];
     sub.extend(tests.iter().map(|test| test.name.as_str()));
     if tests.len() > 1 {

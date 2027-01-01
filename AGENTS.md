@@ -33,6 +33,7 @@ Each command below replaces a script of your own, and waits for room when it sta
 | read or change files on the boot partition or the job's disk | `tools/lab/files.sh`, see [the lab](tools/lab/README.md) |
 | run the job of a VM again | `NEW_JOB=1 tools/lab/vm.sh again RUNDIR` |
 | start VMs from a script | `tools/lab/place.py ./script.sh`, or `--vms 2` for 2 at once. The script must not call `tools/wob`, which takes a place by itself |
+| get a branch ready for a pull request: newest `dev`, checks, tests and the "Tested" text | `tools/wob pr setup` |
 | check code, texts and authors before a push | `tools/check/push.py` |
 | check the text of a pull request or an issue | `tools/check/push.py --text body.md` |
 | run `cargo` | `tools/cargo.sh test -p wob` |

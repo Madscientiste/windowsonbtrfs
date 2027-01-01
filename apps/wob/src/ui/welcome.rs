@@ -42,6 +42,10 @@ const GROUPS: &[(&str, &[(&str, &str)])] = &[
         ],
     ),
     (
+        "Send",
+        &[("wob pr setup", "Get your branch ready for a pull request")],
+    ),
+    (
         "Look",
         &[
             ("wob status", "VMs running now, lab space, and last 10 runs"),

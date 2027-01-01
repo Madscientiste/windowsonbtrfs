@@ -2,6 +2,7 @@
 
 pub mod build;
 pub mod changed;
+pub mod pr;
 pub mod prove;
 pub mod setup;
 pub mod status;

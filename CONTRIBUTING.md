@@ -29,31 +29,31 @@ The [usage guide](docs/guide.md#install) shows how to install Windows on btrfs i
 1. Make a branch from `dev`. Keep it to one subject. `main` only holds [what is released](#releases).
 2. Write simple code. Follow [the rule for comments](#comments).
 3. Add a test that fails without your fix. The [test page](tests/README.md) shows how a test is made.
-4. `tools/wob` is the one command to build and test. It needs [Rust](https://rustup.rs) 1.95 or newer, or Docker. Run the
-   tests that need no virtual machine, then the ones for the part you changed. The
-   [test page](tests/README.md#how-much-testing-is-enough) says which ones to run before a merge.
+4. While you work, run the test of the part you changed. `tools/wob` needs [Rust](https://rustup.rs) 1.95 or newer, or
+   Docker:
 
    ```sh
-   tools/wob build bootloader      # once: two of the quick tests need it
-   tools/wob test --layer quick
    tools/wob test NAME --mine      # on the driver and boot loader of your files
    ```
 
    `--mine` builds both, and makes a virtual machine (VM) that has them. Without it, a test uses an older build.
 
-5. Check your commits before each push. This needs Docker:
+5. Write commit messages like `fix(driver): keep the messages about one disk in order`.
+6. Get your branch ready. This needs Docker. It also works from a fork, and on a computer that can't run a VM:
 
    ```sh
-   tools/check/push.py
+   tools/wob pr setup
    ```
 
-   It checks the code, and looks for private text and for an AI as an author. Git can run it by itself, but
-   [read this first](tools/check/README.md#the-hooks) if you have hooks of your own. The
-   [page of the checks](tools/check/README.md) says what to do when one fails.
+   It merges the newest `dev`, checks your commits, and runs the tests that your changes need. Then it prints the "Tested"
+   part of the pull request. It never pushes. [Its page](apps/wob/README.md) has an example. When a check fails, see
+   [the page of the checks](tools/check/README.md). The [test page](tests/README.md#how-much-testing-is-enough) says how
+   much testing is enough.
 
-6. Write commit messages like `fix(driver): keep the messages about one disk in order`.
-7. Open a pull request to `dev`, and fill in its template. GitHub proposes `main`, so change that. Say
+7. Push, open a pull request to `dev`, and fill in its template. GitHub proposes `main`, so change that. Say
    what you did not test. If there is an issue, name it on the first line.
+8. After a later commit, run `tools/check/push.py` before each push. Git can do that by itself, but
+   [read this first](tools/check/README.md#the-hooks) if you have hooks of your own.
 
 ## Comments
 

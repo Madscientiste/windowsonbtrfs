@@ -8,7 +8,10 @@ use std::{path::Path, process::Command};
 
 use sysinfo::{Disks, System};
 
-use crate::{event::Check, project::Project};
+use crate::{
+    event::{Check, Status},
+    project::Project,
+};
 
 const GB: u64 = 1 << 30;
 /// One Windows ISO, an NTFS VM, a btrfs VM and room for a test.
@@ -25,6 +28,19 @@ pub fn checks(project: &Project) -> impl Iterator<Item = Check> {
     system::checks()
         .into_iter()
         .chain(shared.into_iter().map(|check| check()))
+}
+
+/// What is wrong with this computer. In the tests of wob, WOB_MISSING says it, such as "Docker,Virtualization".
+pub fn problems(project: &Project) -> Vec<Check> {
+    let Ok(missing) = std::env::var("WOB_MISSING") else {
+        let failed = |check: &Check| check.status == Status::Failed;
+        return checks(project).filter(failed).collect();
+    };
+    ["Docker", "Lab tools", "Virtualization"]
+        .into_iter()
+        .filter(|name| missing.contains(name))
+        .map(|name| Check::failed(name, "it is missing", "install it"))
+        .collect()
 }
 
 fn docker() -> Check {

@@ -17,6 +17,7 @@ tools/wob test --changed --dry-run # which tests your changes need, and why
 tools/wob test --changed --together # run them on your own driver
 tools/wob test same-name new-nodes --together # in one Windows
 tools/wob try -c 'Get-Volume'   # run a line of PowerShell in a throwaway Windows
+tools/wob pr setup              # get your branch ready for a pull request
 tools/wob status                # VMs running now, lab space, and last 10 runs
 tools/wob vm list
 ```
@@ -64,6 +65,32 @@ features and damage tests. With `--layer features`, only the features tests of y
 
 **In a fork:** `origin` is then your own copy, and its `dev` can be old. `tools/dev.sh --fetch` gets `dev` of the real
 project, and changes none of your remotes. `--changed`, `prove` and `tools/check/push.py` then compare with that one.
+`wob pr setup` does this by itself.
+
+**A branch for a pull request:** `wob pr setup` does these steps, and never pushes:
+
+1. It stops when a file has no commit yet, or when you are on `dev`.
+2. It merges the newest `dev` into your branch. On a conflict, it names the files, and your branch stays as it was.
+3. It runs `tools/check/push.py`.
+4. It runs the tests of your changes, as `--changed` does.
+5. It prints the "Tested" and "Not tested" parts for the pull request, and writes them to `target/pr.md`:
+
+```text
+## Tested
+
+At the commit 1a2b3c4, with the newest `dev` in it:
+
+- `tools/check/push.py`: passed.
+- `tools/wob test --layer quick`: 18 of 18 passed.
+- `tools/wob test same-name --mine`: passed.
+
+**Not tested:**
+
+- `hive-log`, `loader-memory`, `loader-signatures`: it needs DISK.qcow2.
+```
+
+- **Without KVM or the VM `win11-btrfs`:** the quick tests run. The others are under "Not tested", and that is no failure.
+- **On Windows:** use it inside WSL 2.
 
 **Several tests in one Windows:** `--together` starts Windows once for all the tests that allow it. A test that did not
 pass there runs again alone, so no other test can be to blame.

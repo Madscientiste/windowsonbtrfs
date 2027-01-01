@@ -38,11 +38,22 @@ pub enum Command {
     Prove(ProveArgs),
     /// Run a PowerShell script in a throwaway Windows, and show what it prints
     Try(TryArgs),
+    /// Get your branch ready for a pull request
+    Pr {
+        #[command(subcommand)]
+        action: PrAction,
+    },
     /// Work with the test VMs
     Vm {
         #[command(subcommand)]
         action: VmAction,
     },
+}
+
+#[derive(Subcommand)]
+pub enum PrAction {
+    /// Merge the newest dev into it, check it, run the tests of its changes, and write what was tested. It never pushes
+    Setup,
 }
 
 #[derive(Clone, Copy, ValueEnum)]
