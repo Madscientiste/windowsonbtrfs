@@ -3,7 +3,7 @@
 
 Usage: tools/check/push.py [BASE]           the commits of this branch, before a push
        tools/check/push.py --text FILE...   the text of a pull request or an issue. - reads it from standard input
-  BASE: the branch that yours goes into. Without it: the base of your open pull request, or else origin/dev
+  BASE: the branch that yours goes into. Without it: the base of your open pull request, or else dev of the real project
 
 It looks for bad code (check.sh), an AI as an author, private text, characters outside plain ASCII, and a change of over
 700 lines. It never shows the private text itself, because its output can become public too.
@@ -50,6 +50,14 @@ def git(*args, ok=(0,)):
     if done.returncode not in ok:
         raise CannotCheck(f"git {args[0]} failed: {done.stderr.decode(errors='replace').strip()}")
     return done.stdout
+
+
+def dev_branch():
+    """The name of dev of the real project in this clone."""
+    done = subprocess.run([ROOT / "tools/dev.sh"], capture_output=True, text=True)
+    if done.returncode:
+        raise CannotCheck(f"tools/dev.sh failed: {done.stderr.strip()}")
+    return done.stdout.strip()
 
 
 def lines_of(*args):
@@ -140,7 +148,8 @@ def is_ascii(base, file):
 
 def new_commits(base, head):
     """Without those of dev: they are public, and a branch on top of another one can have newer ones than its base."""
-    dev = ["^origin/dev"] if ask("rev-parse", "--verify", "--quiet", "origin/dev").returncode == 0 else []
+    dev = dev_branch()
+    dev = [f"^{dev}"] if ask("rev-parse", "--verify", "--quiet", dev).returncode == 0 else []
     return lines_of("rev-list", "--reverse", f"{base}..{head}", *dev)
 
 
@@ -194,18 +203,18 @@ def check_code(head):
 
 
 def base_of(branch):
-    """The branch that a pull request goes into, or origin/dev."""
+    """The branch that a pull request goes into, or dev."""
     try:
         command = ["gh", "pr", "view", *([branch] if branch else []), "--json", "baseRefName,state", "-q", 'select(.state == "OPEN").baseRefName']
         name = subprocess.run(command, cwd=ROOT, capture_output=True, text=True, timeout=10).stdout.strip()
     except (OSError, subprocess.TimeoutExpired):
         name = ""
-    return f"origin/{name or 'dev'}"
+    return dev_branch() if name in ("", "dev") else f"origin/{name}"
 
 
 def check_push(head, base, branch):
     if ask("rev-parse", "--verify", "--quiet", f"{base}^{{commit}}").returncode:
-        raise CannotCheck(f"there is no branch {base}. Get it with: git fetch origin")
+        raise CannotCheck(f"there is no branch {base}. Get it with: git fetch origin, or for dev: tools/dev.sh --fetch")
     private = Private(base)
     with ThreadPoolExecutor() as pool:
         code = pool.submit(check_code, head)
@@ -236,7 +245,7 @@ def tell(problems, private, good):
 
 
 def check_files(files):
-    private, problems = Private("origin/dev"), []
+    private, problems = Private(dev_branch()), []
     for file in files:
         try:
             text = sys.stdin.read() if file == "-" else Path(file).read_text(errors="replace")

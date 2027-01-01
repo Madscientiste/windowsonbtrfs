@@ -1,5 +1,4 @@
 use std::{
-    collections::BTreeSet,
     fs::File,
     path::PathBuf,
     sync::atomic::{AtomicBool, Ordering},
@@ -11,15 +10,13 @@ use clap::ValueEnum;
 use crate::{
     builds,
     cli::{self, TestArgs},
-    covers::Covers,
+    commands::changed::{changed, tell_picked},
     event::Event,
     lanes::{self, Lane},
     project::{DEFAULT_VM, Layer, Project, Test},
     runner::Script,
     shared::Shared,
-    silence,
-    source::Source,
-    stop,
+    silence, stop,
     timeline::Answer,
     ui::Ui,
 };
@@ -45,7 +42,7 @@ impl Shown {
 }
 
 pub fn run(project: &Project, ui: &dyn Ui, args: &TestArgs) -> Result<bool> {
-    let mut all = project.tests()?;
+    let all = project.tests()?;
     if args.names.is_empty() && args.layer.is_empty() && !args.changed {
         list(ui, &all);
         return Ok(true);
@@ -53,22 +50,32 @@ pub fn run(project: &Project, ui: &dyn Ui, args: &TestArgs) -> Result<bool> {
     if args.jobs > Some(1) && args.layer.contains(&Layer::Speed) {
         bail!("a benchmark runs alone, so leave out --jobs");
     }
-    let mut layers = args.layer.clone();
-    let mut args = args.clone();
     if args.changed {
-        let needs_none = changed(project, ui, &mut all, &args)?;
-        if args.dry_run || all.is_empty() {
-            list(ui, &all);
-            return Ok(args.dry_run || needs_none);
+        let picked = changed(project, ui, all, args)?;
+        if args.dry_run || picked.tests.is_empty() {
+            return Ok(tell_picked(ui, &picked, args.dry_run));
         }
-        layers = all.iter().map(|test| test.about.layer).collect();
-        args.mine |= all.iter().any(Test::uses_vm);
+        return run_picked(project, ui, &picked.tests, args);
     }
-    let named = choose(&all, &args)?;
-    let (vm, _lock) = choose_vm(project, ui, &args)?;
-    if !named.is_empty() {
-        return run_all(project, ui, &named, &vm, &args, "");
+    let named = choose(&all, args)?;
+    if named.is_empty() {
+        return run_layers(project, ui, &all, args);
     }
+    let (vm, _lock) = choose_vm(project, ui, args)?;
+    run_all(project, ui, &named, &vm, args, "")
+}
+
+/// Runs the tests that `changed` picked, on the user's own driver.
+fn run_picked(project: &Project, ui: &dyn Ui, tests: &[Test], args: &TestArgs) -> Result<bool> {
+    let mut args = args.clone();
+    args.layer = tests.iter().map(|test| test.about.layer).collect();
+    args.mine |= tests.iter().any(Test::uses_vm);
+    run_layers(project, ui, tests, &args)
+}
+
+fn run_layers(project: &Project, ui: &dyn Ui, all: &[Test], args: &TestArgs) -> Result<bool> {
+    let (vm, _lock) = choose_vm(project, ui, args)?;
+    let mut layers = args.layer.clone();
     layers.sort();
     layers.dedup();
     let mut ok = true;
@@ -82,72 +89,14 @@ pub fn run(project: &Project, ui: &dyn Ui, args: &TestArgs) -> Result<bool> {
             });
             continue;
         }
-        let tests = of_layer(ui, &all, layer);
-        ok &= run_all(project, ui, &tests, &vm, &args, &format!("{name}: "))?;
+        let tests = of_layer(ui, all, layer);
+        ok &= run_all(project, ui, &tests, &vm, args, &format!("{name}: "))?;
     }
     if several {
         let message = ["not all layers passed", "all layers passed"][usize::from(ok)];
         ui.emit(&Event::Summary { ok, message });
     }
     Ok(ok)
-}
-
-/// The tests that the changes can break. It says for each file which ones and why, and which tests it leaves out.
-/// Returns whether the changes need no test.
-fn changed(project: &Project, ui: &dyn Ui, all: &mut Vec<Test>, args: &TestArgs) -> Result<bool> {
-    let covers = Covers::read(project)?;
-    let old = Source::before(&project.root)?;
-    let files = Source::now(&project.root)?.changed_since(&project.root, &old)?;
-    ui.emit(&Event::Group {
-        name: "changed",
-        summary: &format!("files since {}, and the tests they need", old.name),
-    });
-    let mut picked = BTreeSet::new();
-    for file in &files {
-        let pick = covers.pick(file, all)?;
-        ui.emit(&Event::Item {
-            kind: "file",
-            name: file,
-            summary: &pick.why,
-        });
-        picked.extend(pick.tests);
-    }
-    let mut tests = Vec::new();
-    let mut skipped = 0;
-    for test in all.drain(..).filter(|test| picked.contains(&test.name)) {
-        let needs = test.about.needs.as_ref();
-        let needs = needs.map(|needs| format!("it needs {needs}"));
-        let reason = if let Some(needs) = &needs {
-            needs
-        } else if test.about.layer == Layer::Speed {
-            "a benchmark runs alone. Run it by its name"
-        } else if !args.layer.is_empty() && !args.layer.contains(&test.about.layer) {
-            "its layer is not in --layer"
-        } else {
-            tests.push(test);
-            continue;
-        };
-        skipped += 1;
-        ui.emit(&Event::Skipped {
-            task: &test.name,
-            reason,
-        });
-    }
-    let needs_none = !files.is_empty() && picked.is_empty();
-    if tests.is_empty() {
-        let message = match skipped {
-            0 if needs_none => "these changes need no test".into(),
-            0 => "nothing changed, so no test ran".into(),
-            1 => "nothing ran, 1 test skipped".into(),
-            _ => format!("nothing ran, {skipped} tests skipped"),
-        };
-        ui.emit(&Event::Summary {
-            ok: args.dry_run || needs_none,
-            message: &message,
-        });
-    }
-    *all = tests;
-    Ok(needs_none)
 }
 
 fn run_all(
@@ -222,7 +171,7 @@ fn choose_vm(project: &Project, ui: &dyn Ui, args: &TestArgs) -> Result<(String,
     Ok((args.vm.clone(), builds::keep(project, &args.vm)?))
 }
 
-fn list(ui: &dyn Ui, tests: &[Test]) {
+pub fn list(ui: &dyn Ui, tests: &[Test]) {
     for layer in Layer::value_variants() {
         let of_it = |test: &&Test| test.about.layer == *layer;
         let mut tests = tests.iter().filter(of_it).peekable();

@@ -8,6 +8,8 @@ use std::{
     time::SystemTime,
 };
 
+#[path = "stand_in/branch.rs"]
+mod branch;
 #[path = "stand_in/disk.rs"]
 mod disk;
 #[path = "stand_in/no_result.rs"]
@@ -20,6 +22,7 @@ mod results;
 mod side_by_side;
 
 const SCRIPTS: &[(&str, &str)] = &[
+    ("tools/dev.sh", include_str!("../../../tools/dev.sh")),
     (
         "tools/lab/env.sh",
         r#"make_room() { echo "$1" >>"$LAB/removed"; rm -rf "$LAB/vms/$1"; }"#,
@@ -377,18 +380,6 @@ fn trouble_in_any_log_of_a_run_is_no_proof() {
             "{text}"
         );
     }
-}
-
-#[test]
-fn the_old_driver_comes_from_this_branch() {
-    let repository = Repository::new();
-    repository.git(&["switch", "-qc", "other"]);
-    repository.git(COMMIT);
-    repository.git(&["switch", "-q", "-"]);
-    repository.write("system/driver/driver.c", "good\n");
-    let (code, text) = repository.wob(&["prove", "fix", "--before", "other"]);
-    assert_eq!(code, Some(2), "{text}");
-    assert!(text.contains("is not in your branch"), "{text}");
 }
 
 #[test]

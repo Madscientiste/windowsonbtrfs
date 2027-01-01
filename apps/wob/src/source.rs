@@ -17,8 +17,8 @@ pub struct Source {
 impl Source {
     /// The last commit of `dev` that this branch has. Newer commits of `dev` are not part of the comparison.
     pub fn before(root: &Path) -> Result<Self> {
-        let commit = git(root, &["merge-base", "HEAD", "origin/dev"])
-            .context("can't find where this branch left origin/dev")?;
+        let commit = git(root, &["merge-base", "HEAD", &dev(root, false)?])
+            .context("can't find where this branch left dev. Get dev with: tools/dev.sh --fetch")?;
         Self::commit(root, &commit)
     }
 
@@ -85,6 +85,13 @@ impl Source {
     }
 }
 
+/// The name of `dev` of the real project in this clone. `fetch` gets its newest commits first.
+pub fn dev(root: &Path, fetch: bool) -> Result<String> {
+    let mut command = Command::new(root.join("tools/dev.sh"));
+    command.current_dir(root).args(fetch.then_some("--fetch"));
+    text(command)
+}
+
 /// A short name for `text`: 8 characters that change when the text does.
 pub fn short_hash(text: &str) -> Result<String> {
     let mut git = Command::new("git")
@@ -100,7 +107,7 @@ pub fn short_hash(text: &str) -> Result<String> {
     Ok(hash.get(..8).context("git gave no hash")?.to_owned())
 }
 
-fn git(root: &Path, args: &[&str]) -> Result<String> {
+pub fn git(root: &Path, args: &[&str]) -> Result<String> {
     let mut command = Command::new("git");
     command.current_dir(root).args(args);
     text(command)

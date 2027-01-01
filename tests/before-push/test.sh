@@ -25,6 +25,7 @@ git init -q -b dev "$TMP/work"
 cd "$TMP/work"
 mkdir -p tools/check .githooks
 cp "$HERE/../../tools/check/push.py" tools/check/
+cp "$HERE/../../tools/dev.sh" tools/
 cp -P "$HERE"/../../.githooks/* .githooks/
 cat >tools/check/check.sh <<'SH'
 #!/bin/sh
@@ -136,6 +137,17 @@ git switch -q -c upper lower && add upper.md upper && git merge -q --no-edit dev
 push 0 origin/lower # the line came from dev, and is public too
 says '^PASS: 2 commits'
 git switch -q dev && git update-ref refs/remotes/origin/dev "$start"
+
+echo "== a fork: origin has an old dev, and the one of the real project is newer"
+again
+add public.md bluewhale && git update-ref refs/wob/dev HEAD && add mine.md mine
+push 0
+says '^PASS: 1 commits, 1 changed lines against refs/wob/dev'
+# A remote of the real project goes before it, whatever its name is.
+git remote add theirs git@github.com:madscientiste/WindowsOnBtrfs.git && git update-ref refs/remotes/theirs/dev "$start"
+push 1
+says '^public.md:1: line 3 of your list'
+git remote remove theirs && git update-ref -d refs/wob/dev
 
 echo "== an AI as an author, and other characters"
 again

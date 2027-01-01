@@ -66,7 +66,7 @@ pub struct TestArgs {
     /// Run all the tests of a layer, or of more, such as quick,features. The quickest layer goes first
     #[arg(long, value_delimiter = ',', conflicts_with_all = ["names", "extra"])]
     pub layer: Vec<Layer>,
-    /// Run the tests that your changes since origin/dev can break, on your own driver as --mine does. With
+    /// Run the tests that your changes since dev can break, on your own driver as --mine does. With
     /// --layer, only those of that layer
     #[arg(long, conflicts_with_all = ["names", "extra"])]
     pub changed: bool,
@@ -105,7 +105,7 @@ pub struct ProveArgs {
     /// Run them on Windows on NTFS too, where they must pass
     #[arg(long)]
     pub ntfs: bool,
-    /// Commit with the old driver [default: where your branch left origin/dev]
+    /// Commit with the old driver [default: where your branch left dev]
     #[arg(long, value_name = "COMMIT")]
     pub before: Option<String>,
     /// Run each test this many times on each side, for a bug that comes at random. One run is

@@ -107,8 +107,10 @@ impl Test {
         self.dir.join("test.ps1").is_file()
     }
 
+    /// Whether it needs a VM of the lab. Some others start a small Linux of their own.
     pub fn uses_vm(&self) -> bool {
-        self.own_script().is_none() || self.about.args.iter().any(|arg| arg.contains("{vm}"))
+        let takes_it = self.about.args.iter().any(|arg| arg.contains("{vm}"));
+        self.about.layer != Layer::Quick && (self.own_script().is_none() || takes_it)
     }
 
     pub fn check_extra(&self, extra: &[String]) -> Result<()> {

@@ -221,7 +221,10 @@ files = [
     "snapshot-manager",
 ]
 "tests/transactions/" = ["transactions-cut"]
+# Only tools/check/test.sh tries it for real, by hand. Here a stand-in takes its place.
+"tools/check/check.sh" = ["before-push"]
 "tools/check/push.py" = ["before-push"]
+"tools/dev.sh" = ["before-push", "unit"]
 "tools/driver-update/" = ["driver-update"]
 "tools/driver-update/back-from-linux.sh" = ["driver-update-linux"]
 "tools/lab/files.sh" = ["lab-files"]
