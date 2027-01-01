@@ -11,7 +11,7 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 ROUNDS="${1:?usage: test.sh ROUNDS VM VM...}"
 shift
 RUN="${RUN_DIR:-$LAB/runs/$(date +%Y%m%d-%H%M%S)-benchmark}"
-export HYPERV="${HYPERV:-0}" # Quibble can hang with them, and every VM must match
+export HYPERV="${HYPERV:-0}" # every VM must match
 
 ZIP="$LAB/cache/diskspd/diskspd-2.3.zip"
 fetch https://github.com/microsoft/diskspd/releases/download/v2.3/DiskSpd.ZIP \

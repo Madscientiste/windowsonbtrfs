@@ -63,8 +63,9 @@ Every VM shows its screen over VNC on `127.0.0.1:5901`. Open it with Remmina or
 `gvncviewer 127.0.0.1:1`. `tools/lab/vm.sh shot DIR out.png` saves a screenshot without a
 viewer.
 
-Windows sees the Hyper-V features, as on a Hyper-V host. An older Quibble could hang with them.
-`HYPERV=0 tools/lab/vm.sh ...` turns them off.
+Windows sees the Hyper-V features, as on a Hyper-V host. `HYPERV=0 tools/lab/vm.sh ...` turns them off, and
+`tools/wob test` does that by itself. The timers of Hyper-V always stay on, one for each processor. Without them, all
+processors share one timer chip, and Windows can freeze.
 
 ## Asking a real Linux
 

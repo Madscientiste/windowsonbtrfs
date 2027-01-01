@@ -16,8 +16,8 @@
 #
 # Watch any running VM with a VNC viewer on 127.0.0.1:5900+VNC (default VNC=1, port 5901).
 # When Windows crashes, the VM stops and DIR/crash.log has the error's code. CRASH=pause freezes it instead.
-# MEM sets the VM memory (default 6G). HYPERV=0 hides the Hyper-V features from Windows:
-# an older Quibble could hang with them. NESTED=1 lets Windows start its own hypervisor. DISK_BUS=nvme makes the system disk an NVMe one, as in a laptop.
+# MEM sets the VM memory (default 6G). HYPERV=0 leaves Windows only the timers of Hyper-V. It then
+# writes a dump at a blue screen, and the VM doesn't stop there. NESTED=1 lets Windows start its own hypervisor. DISK_BUS=nvme makes the system disk an NVMe one, as in a laptop.
 # DISK2=FILE.qcow2 adds a second NVMe disk. The firmware's own boot list then decides what starts, or
 # BOOT_DISK2=1 starts the second disk's default loader. "run" writes to FILE itself, not to a copy.
 # RECORD=1 keeps every write and flush of the system disk in DIR/writes.raw, for tools/lab/lose-writes.sh.
@@ -87,8 +87,11 @@ base_args() {
     if [ -n "${NESTED:-}" ]; then
         # Without level=30 and -waitpkg, Windows' hypervisor hangs at start on a 13th generation Intel processor.
         cpu+=,hv_passthrough,level=30,-waitpkg
-    elif [ "${HYPERV:-1}" != 0 ]; then
-        cpu+=,hv_relaxed,hv_vapic,hv_spinlocks=0x1fff,hv_time,hv_crash
+    else
+        # hv_stimer gives each processor its own timer, and needs the other three. Without it, all share one chip,
+        # and Windows can lose its clock.
+        cpu+=,hv_time,hv_vpindex,hv_synic,hv_stimer
+        [ "${HYPERV:-1}" = 0 ] || cpu+=,hv_relaxed,hv_vapic,hv_spinlocks=0x1fff,hv_crash
     fi
     local sysdrive=(-drive "if=none,id=sys,discard=unmap,$sysdisk")
     # qmp.py puts its refusals between these two layers while Windows runs.
