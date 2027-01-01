@@ -13,6 +13,15 @@ function Share($to, $uuid) {
     if ($said.event -eq 'error') { throw $said.message }
     $said.drives | Where-Object uuid -eq $uuid | ForEach-Object { "$($_.label) $($_.letter) linux=$($_.linux) on=$($_.on)" }
 }
+# Busy TO WHAT: a program still uses the drive, so only the setting changes. The drive must stay open for everybody.
+function Busy($to, $what) {
+    try { Share $to $uuids[0] | Out-Null; Say "FAIL: $what, and ""$to"" said that it worked" }
+    catch { Say "BUSY $what, $to`: $_" }
+    $now = (& "$job\wob-update.exe" settings | ConvertFrom-Json).drives | Where-Object uuid -eq $uuids[0]
+    $saved = (Get-ItemProperty "HKLM:\SYSTEM\CurrentControlSet\Services\btrfs\$($uuids[0])").Readonly
+    try { Get-ChildItem "$d\" -ErrorAction Stop | Out-Null; Say "STILL OPEN $what, on=$($now.on), Readonly=$saved" }
+    catch { Say "FAIL: $what, and then nobody could open the drive: $_" }
+}
 $password = ConvertTo-SecureString 'Lab-only-1' -AsPlainText -Force
 function Drive($label) {
     for ($i = 0; $i -lt 60; $i++) {
@@ -48,6 +57,27 @@ if (-not (Test-Path $phase)) {
     Say "OFF $(Share off $uuids[0])"
     try { 'x' | Set-Content "$(Drive shared)\off.txt"; Say 'FAIL: a write went through after "off"' }
     catch { Say "OFF write refused: $_" }
+    $d = Drive shared
+    $open = [IO.File]::OpenRead("$d\music\song.txt")
+    Busy on 'an open file'
+    $open.Close()
+    Say "ENABLE $(Share on $uuids[0])"
+    # Windows closes the file of a program once it runs. A file that is only mapped is closed too.
+    Copy-Item C:\Windows\System32\cmd.exe "$d\lab.exe"
+    $program = Start-Process "$d\lab.exe" '/k' -PassThru -WindowStyle Hidden -WorkingDirectory C:\
+    Start-Sleep 2
+    Busy off 'a running program'
+    Stop-Process $program -Force
+    $program.WaitForExit()
+    Say "ENABLE $(Share on $uuids[0])"
+    Remove-Item "$d\lab.exe"
+    $open = [IO.File]::OpenRead("$d\music\song.txt")
+    $map = [IO.MemoryMappedFiles.MemoryMappedFile]::CreateFromFile($open, [NullString]::Value, 0, 'Read', $null, 'None', $true)
+    $view = $map.CreateViewAccessor(0, 0, 'Read')
+    $map.Dispose()
+    $open.Close()
+    Busy off 'a mapped file'
+    $view.Dispose()
     Say "ENABLE $(Share on $uuids[0])"
     # Shared once, and then the Linux half went away. A drive that is gone can be turned off too.
     foreach ($uuid in $uuids[1], '01234567-89ab-cdef-0123-456789abcdef') {
