@@ -11,6 +11,7 @@ pub struct Theme {
 pub enum Badge {
     Pass,
     Fail,
+    NoResult,
     Skip,
     Warn,
     Ok,
@@ -80,6 +81,7 @@ impl Theme {
         let (word, fg, bg) = match badge {
             Badge::Pass => ("PASS", Color::Black, Color::Green),
             Badge::Fail => ("FAIL", Color::White, Color::Red),
+            Badge::NoResult => ("NO RESULT", Color::Black, Color::Yellow),
             Badge::Skip => ("SKIP", Color::Black, Color::Yellow),
             Badge::Warn => ("WARN", Color::Black, Color::Yellow),
             Badge::Ok => (" OK ", Color::Black, Color::Green),

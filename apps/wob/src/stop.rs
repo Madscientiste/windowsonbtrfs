@@ -12,9 +12,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use sysinfo::{
-    Pid, ProcessRefreshKind, ProcessStatus, ProcessesToUpdate, Signal, System, UpdateKind,
-};
+use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, Signal, System, UpdateKind};
 
 /// The scripts that run now.
 static SCRIPTS: Mutex<Vec<u32>> = Mutex::new(Vec::new());
@@ -57,8 +55,11 @@ pub fn unwatch(script: u32) {
 
 /// Ends a script that hangs, and everything that has its folder `run`. At first it only waits for `patience` seconds.
 pub fn end(script: u32, run: &Path, patience: u64) {
-    let (term, kill) = (Some(Signal::Term), Some(Signal::Kill));
-    for (signal, seconds) in [(None, patience), (term, 20), (kill, 5)] {
+    for (signal, seconds) in [
+        (None, patience),
+        (Some(Signal::Term), 20),
+        (Some(Signal::Kill), 5),
+    ] {
         let start = Instant::now();
         // One signal: a second one would stop a script that cleans up.
         stop_tree(script, Some(run), signal);
@@ -105,7 +106,7 @@ fn stop_tree(script: u32, run: Option<&Path>, signal: Option<Signal>) -> bool {
     tree.retain(|pid| seen.insert(*pid));
     let mut ran = false;
     for process in tree.iter().filter_map(|pid| system.process(*pid)) {
-        if process.status() == ProcessStatus::Zombie || process.thread_kind().is_some() {
+        if process.status() == sysinfo::ProcessStatus::Zombie || process.thread_kind().is_some() {
             continue;
         }
         ran = true;

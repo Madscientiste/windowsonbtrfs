@@ -232,7 +232,7 @@ impl Ui for Rich {
             Event::Finished {
                 task,
                 ok,
-                no_result: _,
+                no_result,
                 seconds,
                 log,
                 rerun,
@@ -262,7 +262,8 @@ impl Ui for Rich {
                             .failed
                             .push((base_task.to_owned(), rerun.map(str::to_owned)));
                     }
-                    failure_block(theme, task, *seconds, live.as_ref(), log, *rerun)
+                    let badge = [Badge::Fail, Badge::NoResult][usize::from(*no_result)];
+                    failure_block(theme, badge, task, *seconds, live.as_ref(), log, *rerun)
                 };
                 self.emit_lines(&lines);
                 self.refresh_bars(&state.active);
@@ -324,6 +325,7 @@ impl Ui for Rich {
                     self.multi.remove(&live.bar);
                     let block = failure_block(
                         theme,
+                        Badge::Fail,
                         &live.task,
                         live.started.elapsed().as_secs(),
                         Some(&live),
@@ -397,20 +399,18 @@ fn format_item(theme: &Theme, kind: &str, name: &str, summary: &str) -> Vec<Stri
 
 fn failure_block(
     theme: &Theme,
+    badge: Badge,
     task: &str,
     secs: u64,
     live: Option<&LiveTask>,
     log: &str,
     rerun: Option<&str>,
 ) -> Vec<String> {
-    let left = format!("{}  {}", theme.badge(Badge::Fail), theme.bold(task));
+    let left = format!("{}  {}", theme.badge(badge), theme.bold(task));
     let rail = theme.rail(Some(Color::Red));
     let (prefix, w) = (format!("  {rail}  "), theme.line_width().saturating_sub(3));
-    let head = format!(
-        "  {}",
-        theme.leader_line(&left, &theme.dim(&duration(secs)))
-    );
-    let mut lines = vec![head, format!("  {rail}")];
+    let head = theme.leader_line(&left, &theme.dim(&duration(secs)));
+    let mut lines = vec![format!("  {head}"), format!("  {rail}")];
     let tail = live.map_or(&[][..], |l| l.tail.as_slice());
     let fallback = tail
         .iter()

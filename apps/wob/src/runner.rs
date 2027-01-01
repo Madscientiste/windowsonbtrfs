@@ -38,6 +38,8 @@ pub struct Script {
     pub show_output: bool,
     /// For a test: how long it may be quiet. Only a test can end without a result.
     pub quiet: Option<Duration>,
+    /// It starts no VM, so only the test itself can make it fail.
+    pub quick: bool,
 }
 
 impl Script {
@@ -51,6 +53,7 @@ impl Script {
             rerun: None,
             show_output: false,
             quiet: None,
+            quick: false,
         }
     }
 
@@ -166,7 +169,7 @@ impl Script {
                 shown.push(line);
             }
         }
-        if !ok && no_result.is_none() && self.quiet.is_some() {
+        if !ok && no_result.is_none() && self.quiet.is_some() && !self.quick {
             let mut files = Vec::new();
             let _ = read_files(&folder, &mut files);
             no_result = trouble(&lines, &files);

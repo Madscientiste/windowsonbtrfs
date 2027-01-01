@@ -56,10 +56,10 @@ pub fn run(project: &Project, ui: &dyn Ui, args: &TestArgs) -> Result<bool> {
     let mut layers = args.layer.clone();
     let mut args = args.clone();
     if args.changed {
-        all = changed(project, ui, all, &args)?;
+        let needs_none = changed(project, ui, &mut all, &args)?;
         if args.dry_run || all.is_empty() {
             list(ui, &all);
-            return Ok(args.dry_run);
+            return Ok(args.dry_run || needs_none);
         }
         layers = all.iter().map(|test| test.about.layer).collect();
         args.mine |= all.iter().any(Test::uses_vm);
@@ -72,8 +72,8 @@ pub fn run(project: &Project, ui: &dyn Ui, args: &TestArgs) -> Result<bool> {
     layers.sort();
     layers.dedup();
     let mut ok = true;
-    let mut passed = 0;
-    for layer in &layers {
+    let several = layers.len() > 1;
+    for layer in layers {
         let name = format!("{layer:?}").to_lowercase();
         if !ok && !args.keep_going {
             ui.emit(&Event::Skipped {
@@ -82,22 +82,19 @@ pub fn run(project: &Project, ui: &dyn Ui, args: &TestArgs) -> Result<bool> {
             });
             continue;
         }
-        let tests = of_layer(ui, &all, *layer);
-        let good = run_all(project, ui, &tests, &vm, &args, &format!("{name}: "))?;
-        passed += usize::from(good);
-        ok &= good;
+        let tests = of_layer(ui, &all, layer);
+        ok &= run_all(project, ui, &tests, &vm, &args, &format!("{name}: "))?;
     }
-    if layers.len() > 1 {
-        ui.emit(&Event::Summary {
-            ok,
-            message: &format!("{passed} of {} layers passed", layers.len()),
-        });
+    if several {
+        let message = ["not all layers passed", "all layers passed"][usize::from(ok)];
+        ui.emit(&Event::Summary { ok, message });
     }
     Ok(ok)
 }
 
 /// The tests that the changes can break. It says for each file which ones and why, and which tests it leaves out.
-fn changed(project: &Project, ui: &dyn Ui, all: Vec<Test>, args: &TestArgs) -> Result<Vec<Test>> {
+/// Returns whether the changes need no test.
+fn changed(project: &Project, ui: &dyn Ui, all: &mut Vec<Test>, args: &TestArgs) -> Result<bool> {
     let covers = Covers::read(project)?;
     let old = Source::before(&project.root)?;
     let files = Source::now(&project.root)?.changed_since(&project.root, &old)?;
@@ -107,7 +104,7 @@ fn changed(project: &Project, ui: &dyn Ui, all: Vec<Test>, args: &TestArgs) -> R
     });
     let mut picked = BTreeSet::new();
     for file in &files {
-        let pick = covers.pick(file, &all)?;
+        let pick = covers.pick(file, all)?;
         ui.emit(&Event::Item {
             kind: "file",
             name: file,
@@ -117,7 +114,7 @@ fn changed(project: &Project, ui: &dyn Ui, all: Vec<Test>, args: &TestArgs) -> R
     }
     let mut tests = Vec::new();
     let mut skipped = 0;
-    for test in all.into_iter().filter(|test| picked.contains(&test.name)) {
+    for test in all.drain(..).filter(|test| picked.contains(&test.name)) {
         let needs = test.about.needs.as_ref();
         let needs = needs.map(|needs| format!("it needs {needs}"));
         let reason = if let Some(needs) = &needs {
@@ -136,18 +133,21 @@ fn changed(project: &Project, ui: &dyn Ui, all: Vec<Test>, args: &TestArgs) -> R
             reason,
         });
     }
+    let needs_none = !files.is_empty() && picked.is_empty();
     if tests.is_empty() {
         let message = match skipped {
-            0 => "nothing to test in these changes".into(),
+            0 if needs_none => "these changes need no test".into(),
+            0 => "nothing changed, so no test ran".into(),
             1 => "nothing ran, 1 test skipped".into(),
             _ => format!("nothing ran, {skipped} tests skipped"),
         };
         ui.emit(&Event::Summary {
-            ok: args.dry_run,
+            ok: args.dry_run || needs_none,
             message: &message,
         });
     }
-    Ok(tests)
+    *all = tests;
+    Ok(needs_none)
 }
 
 fn run_all(
@@ -425,6 +425,7 @@ pub fn start(project: &Project, ui: &dyn Ui, test: &Test, run: Alone) -> Result<
     script.task = run.task;
     script.rerun = run.rerun;
     script.show_output = test.about.layer == Layer::Speed;
+    script.quick = test.about.layer == Layer::Quick;
     script.quiet = Some(silence::limit(test.about.seconds.unwrap_or(0))?);
     script.run_in(project, ui)
 }

@@ -97,8 +97,8 @@ ones go at the next run.
   path (plus any `known:` lines, or full output for benchmarks). Failing tasks print their output
   as one atomic block, with `log:` and `again:`. On a terminal (`TERM=dumb`), control codes are
   stripped. The run ends with one summary line.
-- **Exit codes:** `0` means it worked. `1` means that a check or test failed, had no result, or that no test ran. `2`
-  means that the command could not run.
+- **Exit codes:** `0` means it worked, or that the changes need no test. `1` means that a check or test failed or had no
+  result, or that no test ran. `2` means that the command could not run.
 
 ## How it is built
 

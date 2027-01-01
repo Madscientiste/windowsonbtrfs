@@ -37,8 +37,8 @@ pub struct Silence<'a> {
 
 impl Silence<'_> {
     pub fn is_over(&self) -> bool {
-        let last = self.files().into_iter().map(|(at, _)| at).max();
-        let quiet = last.and_then(|last| last.elapsed().ok());
+        let files = self.newest(&[""]);
+        let quiet = files.first().and_then(|(last, _)| last.elapsed().ok());
         self.limit.is_some_and(|limit| quiet > Some(limit))
     }
 
@@ -68,30 +68,21 @@ impl Silence<'_> {
 
     /// The last line of the newest text that has one.
     fn last_step(&self, ends: &[&str], after: SystemTime) -> Option<String> {
-        let texts = self.newest(ends);
-        texts
-            .iter()
-            .filter(|(at, _)| *at > after)
-            .find_map(|(_, path)| {
-                let text = String::from_utf8_lossy(&fs::read(path).ok()?).replace('\0', "");
-                let mut lines = text.lines().map(|line| sanitize(line).trim().to_owned());
-                lines.rfind(|line| !line.is_empty())
-            })
+        let mut texts = self.newest(ends).into_iter().filter(|(at, _)| *at > after);
+        texts.find_map(|(_, path)| {
+            let text = String::from_utf8_lossy(&fs::read(path).ok()?).replace('\0', "");
+            let mut lines = text.lines().map(|line| sanitize(line).trim().to_owned());
+            lines.rfind(|line| !line.is_empty())
+        })
     }
 
+    /// The files of the run that end in one of these, the newest first.
     fn newest(&self, ends: &[&str]) -> Vec<(SystemTime, PathBuf)> {
-        let mut files = self.files();
-        let is = |path: &Path| ends.iter().any(|end| path.to_string_lossy().ends_with(end));
-        files.retain(|(_, path)| is(path));
-        files.sort();
-        files.reverse();
-        files
-    }
-
-    fn files(&self) -> Vec<(SystemTime, PathBuf)> {
         let mut files = Vec::new();
         add(&mut files, self.log.to_owned());
         add(&mut files, self.run.to_owned());
+        files.retain(|(_, path)| ends.iter().any(|end| path.to_string_lossy().ends_with(end)));
+        files.sort_by(|a, b| b.cmp(a));
         files
     }
 }

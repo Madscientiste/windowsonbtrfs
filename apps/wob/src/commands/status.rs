@@ -53,6 +53,7 @@ pub struct Entry {
 pub enum RunState {
     Pass,
     Fail,
+    NoResult,
     Running,
     Unknown,
 }
@@ -238,7 +239,7 @@ fn parse_log_name(stem: &str) -> (Option<u64>, Option<u16>, String) {
     (Some(epoch), screen, task)
 }
 
-/// Reads the runner's final `wob: passed (Ns)` or `wob: failed (Ns)` line without guessing from test output.
+/// Reads the runner's final line, such as `wob: passed (Ns)`, without guessing from test output.
 fn read_result_marker(path: &Path) -> Option<(RunState, u64)> {
     let mut file = File::open(path).ok()?;
     let start = file.metadata().ok()?.len().saturating_sub(512);
@@ -250,6 +251,7 @@ fn read_result_marker(path: &Path) -> Option<(RunState, u64)> {
     let rest = last.strip_prefix("wob: ")?;
     let (state, secs) = match rest.strip_prefix("passed (") {
         Some(s) => (RunState::Pass, s),
+        None if rest.starts_with("no") => (RunState::NoResult, rest.strip_prefix("no result (")?),
         None => (RunState::Fail, rest.strip_prefix("failed (")?),
     };
     Some((state, secs.strip_suffix("s)")?.parse().ok()?))

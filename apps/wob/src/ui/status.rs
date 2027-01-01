@@ -41,6 +41,7 @@ pub fn render_plain(status: &StatusReport) -> Vec<String> {
         let word = match run.state {
             RunState::Pass => "PASS",
             RunState::Fail => "FAIL",
+            RunState::NoResult => "NO RESULT",
             RunState::Running => "LIVE",
             RunState::Unknown => "UNKNOWN",
         };
@@ -183,7 +184,9 @@ fn render_runs(theme: &Theme, status: &StatusReport, lines: &mut Vec<String>) {
         lines.push(format!("    {}", theme.dim("no runs logged yet")));
         return;
     }
-    let badge_w: usize = if status.runs.iter().any(|r| r.state == RunState::Unknown) {
+    let badge_w: usize = if status.runs.iter().any(|r| r.state == RunState::NoResult) {
+        11
+    } else if status.runs.iter().any(|r| r.state == RunState::Unknown) {
         9
     } else {
         6
@@ -192,6 +195,7 @@ fn render_runs(theme: &Theme, status: &StatusReport, lines: &mut Vec<String>) {
         let badge = match run.state {
             RunState::Pass => Badge::Pass,
             RunState::Fail => Badge::Fail,
+            RunState::NoResult => Badge::NoResult,
             RunState::Running => Badge::Live,
             RunState::Unknown => Badge::Unknown,
         };
