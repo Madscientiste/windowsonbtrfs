@@ -17,11 +17,11 @@ try {
     foreach ($i in 1..60) { if (!(Test-Path "$job\ready.txt")) { Start-Sleep 1 } }
     Check 'the settings ask nothing' ((Found (Tool settings)) -eq '' -and (Asked) -eq 0)
     $first = Tool check
-    Check 'it finds the newer ones, the newest first' ((Found $first) -eq '0.3.0 0.2.0')
+    Check 'it finds the newer ones, the newest first, and its own for the older driver' ((Found $first) -eq '0.3.0 0.2.0 0.1.0')
     Check 'it says what changed' ($first.new[0].changes[0] -eq 'The window shows updates.' -and $first.new[0].size -eq 5000)
     $asked = Asked
-    Check 'it asked for the list, and for two files of each' ($asked -eq 5)
-    Check 'the same day, it remembers' ((Found (Tool check)) -eq '0.3.0 0.2.0' -and (Asked) -eq $asked)
+    Check 'it asked for the list, and for two files of each' ($asked -eq 7)
+    Check 'the same day, it remembers' ((Found (Tool check)) -eq '0.3.0 0.2.0 0.1.0' -and (Asked) -eq $asked)
     Get-Content "$job\requests.txt" | ForEach-Object { Say "  $_" }
     $plain = '^GET \S+ Connection=Keep-Alive Host=127\.0\.0\.1:8080 User-Agent=WoB Manager$'
     Check 'each request is plain' (!(Get-Content "$job\requests.txt" | Where-Object { $_ -notmatch $plain }))
@@ -29,7 +29,7 @@ try {
     '0.3.0', '0.4.0' | Set-Content "$job\list.txt"
     $wrong = Tool check --now
     Check 'a wrong signature is refused, and named' ($wrong.event -eq 'error' -and $wrong.message -match '0\.4\.0')
-    Check 'what it found before stays' ((Found (Tool settings)) -eq '0.3.0 0.2.0')
+    Check 'what it found before stays' ((Found (Tool settings)) -eq '0.3.0 0.2.0 0.1.0')
     # Who can write there could still not make a release.
     Copy-Item "$job\releases\v0.4.0\update.json" "$folder\updates\0.4.0.json"
     Copy-Item "$job\releases\v0.4.0\update.json.minisig" "$folder\updates\0.4.0.minisig"
@@ -53,7 +53,7 @@ try {
     Tool settings --check off | Out-Null
     $asked = Asked
     Set-Date (Get-Date).AddDays(2) | Out-Null
-    Check 'turned off, it never asks' ((Found (Tool check)) -eq '0.3.0 0.2.0' -and (Asked) -eq $asked)
+    Check 'turned off, it never asks' ((Found (Tool check)) -eq '0.3.0 0.2.0 0.1.0' -and (Asked) -eq $asked)
     Check 'turned on, it asks again on another day' ((Tool settings --check on).on -and (Found (Tool check)) -eq '0.3.0' -and (Asked) -eq $asked + 3)
     Stop-Process $server
     Check 'without a server, it says so' ((Tool check --now).event -eq 'error')
