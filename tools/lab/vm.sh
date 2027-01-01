@@ -88,7 +88,8 @@ base_args() {
         # Without level=30 and -waitpkg, Windows' hypervisor hangs at start on a 13th generation Intel processor.
         cpu+=,hv_passthrough,level=30,-waitpkg
     elif [ "${HYPERV:-1}" != 0 ]; then
-        cpu+=,hv_relaxed,hv_vapic,hv_spinlocks=0x1fff,hv_time,hv_crash
+        # hv_stimer gives each processor its own timer. Without it, all share one chip, and Windows can lose its clock.
+        cpu+=,hv_relaxed,hv_vapic,hv_spinlocks=0x1fff,hv_time,hv_crash,hv_vpindex,hv_synic,hv_stimer
     fi
     local sysdrive=(-drive "if=none,id=sys,discard=unmap,$sysdisk")
     # qmp.py puts its refusals between these two layers while Windows runs.
