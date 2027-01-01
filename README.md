@@ -11,7 +11,10 @@ Windows can't start from btrfs by itself, so the project comes with its own inst
 
 > [!WARNING]
 > **This is experimental, and it may lose files.** Since 29 December 2026, I use it every day on my laptop, a Lenovo
-> Yoga Pro 7, beside Arch Linux and another Windows. I test it heavily, but with data you can never be safe enough.
+> Yoga Pro 7, beside Arch Linux and another Windows.
+>
+> **So far, I haven't lost any data in my daily use.** If that happens, I will report it here. I test it heavily, but with
+> data you can never be safe enough.
 > Before you install it on the computer you use every day, make a solid backup of your important files on another disk.
 
 ## Screenshots
@@ -53,14 +56,12 @@ same config, or resuming my Arch session inside WSL instead of rebooting for a q
 
 **So far, all the apps I use every day work on my laptop,** such as Chrome, Discord, Voicemeeter and Notepad. Others
 may work just as well, but there are many I haven't tried yet. If one doesn't work for you,
-[tell me](CONTRIBUTING.md#report-a-bug-or-suggest-an-idea). One kind doesn't start on my laptop yet: Windows Terminal, and
-apps packaged like it.
+[tell me](CONTRIBUTING.md#report-a-bug-or-suggest-an-idea).
 
 | State | What |
 | --- | --- |
-| **Works on my laptop** | My everyday apps, Windows Update, installing from a USB stick beside Linux and another Windows, starting from btrfs, Secure Boot with my own keys (in virtual machines, Windows now also sees that it is on), WSL 2 and Docker Desktop, Vanguard (the anti-cheat program of Riot's games), reading my Linux disks |
-| **Works in virtual machines** | Snapshots in the boot menu, hibernation, crash dumps, resizing `C:`, one drive that Windows and Linux both write |
-| **Doesn't work yet** | Installing over an old Windows, Windows' own recovery screen, Windows Terminal on my laptop. I skip BitLocker and OneDrive for now |
+| **Works** | My everyday apps, Windows Update, updating the driver and boot loader with one click, installing from a USB stick beside Linux and another Windows, starting from btrfs, snapshots, sleep, hibernation, crash dumps, a larger `C:`, one drive that Windows and Linux both write, Secure Boot with my own keys, WSL 2 and Docker Desktop, Vanguard (the anti-cheat program of Riot's games), reading my Linux disks. The [roadmap](docs/roadmap.md#what-works) says what runs on my laptop, and what I only tried in virtual machines |
+| **Doesn't work yet** | Installing over an old Windows, Windows' own recovery screen. I skip BitLocker and OneDrive for now |
 | **Known bugs** | A few rare cases can lose new files, crash Windows, or make `C:` read-only until a restart. [Here they are](docs/roadmap.md#what-doesnt-work-yet) |
 | **Not tested yet** | Most games, a yearly Windows upgrade, a power cut on a real disk, my music programs on the laptop, and many other apps. The [roadmap](docs/roadmap.md#every-day) names the ones I tried |
 
@@ -88,10 +89,19 @@ In daily use, I notice no slowdown. In a benchmark, deleting files is faster on 
   there, so the extra work of btrfs shows more.
 - **Only a rough guide:** on my laptop, the Windows on NTFS is older and has more programs.
 - **Safe write:** the program waits until the disk really has the data.
-- **Next:** faster small writes are planned, after [my own btrfs core](docs/roadmap.md#what-i-plan).
+- **Next:** I'm building [my own btrfs core](docs/roadmap.md#what-i-plan) and a new driver around it, to make reading and writing faster.
 
 [All the numbers](tests/benchmark/README.md), the disks and how to measure your own computer are on their own page. The
 [roadmap](docs/roadmap.md) has the full list of what works, what I plan, and what I skip and why.
+
+## WoB Manager
+
+One window in Windows does the daily work. The installer puts it in the Start menu.
+
+- **Snapshots:** take one before a risky change, see all of them, and go back. Windows
+  also takes one each day, and the newest seven stay.
+- **Updates:** get a new driver and boot loader with one click. It takes a snapshot first.
+- **Settings:** share a drive with Linux, and turn on virtual machines with Secure Boot on.
 
 ## How it works
 
@@ -108,14 +118,20 @@ all succeed or all be undone. The driver adds these groups.
 The installer runs from a USB stick, on the same small Windows that Microsoft's installer uses. It makes a btrfs
 partition in the free space of your disk and unpacks Windows there, so the new Windows never touches NTFS.
 
-The boot loader and the driver are written in C and C++, and the installer in Rust. I test them on a real Windows 11
-in virtual machines. Some tests cut the power while Windows writes, then check that no saved file was lost. The
+The boot loader and the driver are written in C and C++, the installer in Rust, and WoB Manager in Blood. I
+test them on a real Windows 11 in virtual machines. Some tests cut the power while Windows writes, then check that no saved file was lost. The
 [docs](docs/README.md) explain each part in detail.
 
 ## How to use
 
-These steps install Windows in a virtual machine on a Linux computer. The project holds no copy of Windows: the second
-command downloads it from Microsoft, and you need your own licence for it.
+**You have Windows on btrfs already?** Download `WoB-Manager-Setup.exe` from the
+[newest release](https://github.com/Madscientiste/windowsonbtrfs/releases), open it, and install updates from there.
+
+**You want to install it on a real computer?** There is no ready USB stick to download yet. You build it once on a Linux
+computer: [the installer's page](apps/installer/README.md) says how.
+
+**You want to try it first?** These steps install Windows in a virtual machine on a Linux computer. The project holds
+no copy of Windows: the second command downloads it from Microsoft, and you need your own licence for it.
 
 > [!WARNING]
 > I don't recommend converting an existing Windows from NTFS to btrfs. It mostly works, but it may cause unknown
@@ -138,12 +154,8 @@ tests/install/test.sh win11-btrfs    # install Windows from that stick
 The last command ends with "PASS: Windows is installed". You now have a virtual machine named `win11-btrfs`. This stick
 works without the screens in the picture above, which are [a separate program](apps/installer/screens/README.md).
 
-The [usage guide](docs/guide.md#open-your-windows) shows how to open it and copy my snapshot tool into
-it. Then take a snapshot before each risky change, from a terminal opened as administrator.
-
-```bat
-C:\wob-snapshot.exe "Before the update"
-```
+The [usage guide](docs/guide.md#open-your-windows) shows how to open it. Then take a snapshot in WoB Manager before each
+risky change.
 
 If Windows breaks, restart it, choose **Snapshots** in the boot menu, and pick the one you made. Your own files go
 back to that moment too, so keep a backup of the new ones. The menu also has a "backup start" line, for when the normal
