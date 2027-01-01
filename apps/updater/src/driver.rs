@@ -13,9 +13,9 @@ use windows_sys::{
     Win32::{
         Security::Cryptography::*,
         System::Registry::{
-            HKEY_LOCAL_MACHINE, KEY_ALL_ACCESS, REG_EXPAND_SZ, REG_OPTION_VOLATILE, REG_SZ, RRF_NOEXPAND,
-            RRF_RT_REG_EXPAND_SZ, RegCloseKey, RegCreateKeyExW, RegDeleteKeyValueW, RegDeleteKeyW,
-            RegFlushKey, RegGetValueW, RegOpenKeyW, RegSetKeyValueW,
+            HKEY_LOCAL_MACHINE, KEY_ALL_ACCESS, REG_EXPAND_SZ, REG_OPTION_VOLATILE, REG_SZ,
+            RRF_NOEXPAND, RRF_RT_REG_EXPAND_SZ, RegCloseKey, RegCreateKeyExW, RegDeleteKeyValueW,
+            RegDeleteKeyW, RegFlushKey, RegGetValueW, RegOpenKeyW, RegSetKeyValueW,
         },
     },
 };

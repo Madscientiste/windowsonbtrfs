@@ -188,7 +188,9 @@ pub fn check(now: bool) -> Result<Updates> {
         if state.hypervisor != "restart" {
             hypervisor::clean()?;
             // The updater from before this version installed the driver that runs, and gave it no name.
-            let running = driver::running().ok().and_then(|file| driver::version(&file));
+            let running = driver::running()
+                .ok()
+                .and_then(|file| driver::version(&file));
             if running.is_some() && running == state.version {
                 driver::add_name()?;
                 state.restart = driver::waits();

@@ -34,8 +34,8 @@ use windows_sys::{
     core::GUID,
 };
 use wob_disk::windows::{
-    BOOT_TYPE, Layout, MAX_PARTITIONS, bytes, check, correct_table, enable_privilege, open_disk, place_of,
-    read_at, request, text, type_number, update, wide,
+    BOOT_TYPE, Layout, MAX_PARTITIONS, bytes, check, correct_table, enable_privilege, open_disk,
+    place_of, read_at, request, text, type_number, update, wide,
 };
 
 use crate::{
