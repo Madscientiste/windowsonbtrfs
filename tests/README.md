@@ -367,6 +367,9 @@ A run before a release still gives each test its own Windows.
 - **`free-space-once`:** makes and deletes thousands of small files, and saves the disk after each round. The files must
   keep their content, and the disk check must find no error. With a driver from
   `DEFINE=COUNT_SPACE_SAVES system/driver/build.sh`, no list of free space may be written twice in one save.
+- **`late-request/test.sh VM`:** shuts Windows down, and wants no crash. A driver from
+  `DEFINE=ASK_AT_SHUTDOWN system/driver/build.sh` also asks each btrfs disk its size right after the
+  shutdown let go of it, as a part of Windows can. It must still answer.
 - **`growing-file`:** two threads make the same file longer at the same moment, over and
   over, while a third one saves it. The file must keep the longer size, and each block must reach the disk. The bad
   moments are so short that only a driver from `DEFINE=SLOW_SIZE=20 system/driver/build.sh` shows them: that one
