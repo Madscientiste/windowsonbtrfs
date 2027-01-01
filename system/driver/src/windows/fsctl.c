@@ -2877,18 +2877,17 @@ void flush_fcb_caches(device_extension* Vcb) {
     }
 }
 
-// Whoever locks or lets go of a volume may change the disk past us, so the cache keeps nothing of it.
+// Whoever locks or lets go of a volume may change the disk past us, so the cache keeps nothing of it. This can close
+// the last file, which tears down a volume that is going: the caller holds one of open_files until it is done.
 void drop_fcb_caches(device_extension* Vcb) {
     for (LIST_ENTRY* le = Vcb->all_fcbs.Flink; le != &Vcb->all_fcbs; le = le->Flink) {
         struct _fcb* fcb = CONTAINING_RECORD(le, struct _fcb, list_entry_all);
-        IO_STATUS_BLOCK iosb;
 
         if (fcb->type == BTRFS_FT_DIR || fcb->deleted || !fcb->nonpaged->segment_object.DataSectionObject)
             continue;
 
         ExAcquireResourceExclusiveLite(fcb->Header.Resource, true);
-        CcFlushCache(&fcb->nonpaged->segment_object, NULL, 0, &iosb);
-        purge_pages(fcb, 0, fcb->Header.FileSize.QuadPart);
+        drop_pages(fcb, 0, fcb->Header.FileSize.QuadPart);
         ExReleaseResourceLite(fcb->Header.Resource);
     }
 }
@@ -3034,7 +3033,7 @@ NTSTATUS drop_volume(device_extension* Vcb, PVPB newvpb, PIRP Irp) {
     ObReferenceObject(devobj);
     ObReferenceObject(voldev);
 
-    InterlockedIncrement(&Vcb->open_files); // dropping the caches closes files, and the last close tears it down
+    InterlockedIncrement(&Vcb->open_files);
 
     ExAcquireResourceExclusiveLite(&Vcb->tree_lock, true);
 
@@ -3291,7 +3290,6 @@ static void update_volumes(device_extension* Vcb) {
 
 NTSTATUS dismount_volume(device_extension* Vcb, bool shutdown, PIRP Irp) {
     NTSTATUS Status;
-    bool open_files;
 
     TRACE("FSCTL_DISMOUNT_VOLUME\n");
 
@@ -3310,6 +3308,7 @@ NTSTATUS dismount_volume(device_extension* Vcb, bool shutdown, PIRP Irp) {
         }
     }
 
+    InterlockedIncrement(&Vcb->open_files);
     ExAcquireResourceExclusiveLite(&Vcb->tree_lock, true);
 
     if (!Vcb->locked) {
@@ -3327,8 +3326,6 @@ NTSTATUS dismount_volume(device_extension* Vcb, bool shutdown, PIRP Irp) {
 
     Vcb->removing = true;
 
-    open_files = Vcb->open_files > 0;
-
     if (Vcb->vde) {
         update_volumes(Vcb);
         Vcb->vde->mounted_device = NULL;
@@ -3336,10 +3333,10 @@ NTSTATUS dismount_volume(device_extension* Vcb, bool shutdown, PIRP Irp) {
 
     ExReleaseResourceLite(&Vcb->tree_lock);
 
-    if (!open_files)
+    txf_wait_ends(Vcb);
+
+    if (InterlockedDecrement(&Vcb->open_files) == 0)
         uninit(Vcb);
-    else
-        txf_wait_ends(Vcb);
 
     return STATUS_SUCCESS;
 }

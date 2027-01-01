@@ -2529,7 +2529,8 @@ static NTSTATUS __stdcall drv_cleanup(_In_ PDEVICE_OBJECT DeviceObject, _In_ PIR
 
             // Dropping the cached pages of a deleted file can also block, so it is done here, not in
             // delete_fileref_fcb. Pages written out before that are ignored, see fcb->deleted in write_file2.
-            CcUninitializeCacheMap(FileObject, fcb->deleted ? &zero : NULL, NULL);
+            // A volume that is going saves nothing more, and nobody can open its files again.
+            CcUninitializeCacheMap(FileObject, fcb->deleted || fcb->Vcb->removing ? &zero : NULL, NULL);
         }
 
         FileObject->Flags |= FO_CLEANUP_COMPLETE;
