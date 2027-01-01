@@ -39,7 +39,7 @@ another disk, and after the first full copy it only transfers what changed.
 I also still need Windows for Ableton, Traktor, and FL Studio. Putting Windows on btrfs makes that split less annoying.
 Linux already reads the Windows drive, and Windows sees Linux's btrfs drives.
 
-Using the same filesystem on both OSes cuts down on duplicate data:
+[Using the same filesystem on both OSes](docs/features/shared-drive.md) cuts down on duplicate data:
 
 - **Games:** Share the installs and the saves.
 - **Music:** Keep heavy sample packs and Traktor/rekordbox playlists in one place.
