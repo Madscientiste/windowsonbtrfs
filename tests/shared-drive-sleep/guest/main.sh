@@ -125,6 +125,10 @@ case "$case" in
 *)
     [ "$case" != busy-same ] || options=,noacl
     echo "UUID=$uuid $at btrfs nofail${options:-} 0 0" >>/etc/fstab
+    if [ "$case" = half-closed ]; then
+        mkdir /h
+        echo '/data/downloads /h none bind,nofail 0 0' >>/etc/fstab
+    fi
     systemctl daemon-reload
     mount "$at"
     ;;
@@ -132,6 +136,11 @@ esac
 mkdir "$at/linux" "$at/other"
 chmod 777 "$at/linux" "$at/other"
 dd if=/dev/urandom of="$at/linux/big" bs=1M count=50
+if [ "$case" = half-closed ]; then
+    mkdir /data/downloads
+    echo downloads >/data/downloads/name
+    mount /h
+fi
 sync
 sums "$at" linux/big >/tmp/linux.sums
 may_trim="$(trims)"
@@ -240,6 +249,12 @@ if [ "$case" = busy-notes ]; then
     chmod 755 /usr/local/bin/stat
 fi
 
+if [ "$case" = half-closed ]; then
+    # A program opens the drive right before "umount /data", once. The folder /h is already closed then.
+    printf '#!/bin/sh\n[ "$*" != "-- /data" ] || ! mkdir /tmp/half 2>/dev/null || exit 32\nexec /usr/bin/umount "$@"\n' >/usr/local/bin/umount
+    chmod 755 /usr/local/bin/umount
+fi
+
 say HIBERNATING
 systemctl hibernate
 sleep 1
@@ -334,12 +349,16 @@ absent)
     either DRIVE open closed findmnt -M /data
     ;;
 busy-missing) ;;
-busy-same | busy-unprotected | busy-covered | busy-killed | busy-image | busy-balance) either DRIVE writable read-only is_rw ;;
+half-closed | busy-same | busy-unprotected | busy-covered | busy-killed | busy-image | busy-balance) either DRIVE writable read-only is_rw ;;
 *)
     either DRIVE writable "$(findmnt -rn -M "$at" -o OPTIONS)" within 40 fresh
     [ "$case" = busy-log ] || either OTHER-FILES right wrong same other/sums
     ;;
 esac
+if [ "$case" = half-closed ]; then
+    [ -d /tmp/half ] && say HALF closed once
+    either FOLDER right wrong grep -qx downloads /h/name
+fi
 # Before the script writes again, because a drive that stayed frozen would stop it here.
 journalctl -b -o short-monotonic -u 'shared-drive-*' -u systemd-hibernate --no-pager | sed 's/^/JOURNAL /' >/dev/ttyS0
 dmesg | grep -i btrfs | tail -20 | sed "s/^/DMESG /" >/dev/ttyS0
