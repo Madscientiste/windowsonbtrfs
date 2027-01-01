@@ -1,2 +1,3 @@
 summary = "Install a real monthly Windows update (5 GB download)"
 layer = "story"
+seconds = 1800

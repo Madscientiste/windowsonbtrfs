@@ -46,18 +46,24 @@ const TROUBLE: &[&str] = &[
     "/build.sh once",
 ];
 
+/// The first line that says why a run has no result.
+pub fn trouble(output: &[String], files: &[String]) -> Option<String> {
+    let lines = output.iter().map(String::as_str);
+    let mut all = lines.chain(files.iter().flat_map(|file| file.lines()));
+    all.find(|line| TROUBLE.iter().any(|word| line.contains(word)))
+        .map(clean)
+}
+
 impl Outcome {
     /// `vm_log` is what `tools/lab/vm.sh` printed. `files` has all the text that the run left, that one too.
     pub fn read(ok: bool, output: &[String], vm_log: &str, files: &[String]) -> Self {
         if ok {
             return Self::Passed;
         }
-        let has = |line: &&str, words: &[&str]| words.iter().any(|word| line.contains(word));
-        let printed = || output.iter().map(String::as_str);
-        let mut all = printed().chain(files.iter().flat_map(|file| file.lines()));
-        if let Some(line) = all.find(|line| has(line, TROUBLE)) {
-            return Self::Unclear(clean(line));
+        if let Some(why) = trouble(output, files) {
+            return Self::Unclear(why);
         }
+        let printed = || output.iter().map(String::as_str);
         let mut told = printed().chain(vm_log.lines());
         if let Some(line) = told.find(|line| is_failure_line(line)) {
             return Self::Failed(clean(line));

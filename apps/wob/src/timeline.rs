@@ -47,7 +47,7 @@ pub struct Timeline {
     lost: bool,
     /// Windows counts from 1 again after a crash.
     pub restarted: bool,
-    /// What to say when Windows was silent for too long.
+    /// Why the run has no result, such as a silence.
     pub silent: Option<String>,
 }
 

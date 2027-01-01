@@ -50,8 +50,13 @@ if ((Get-Content C:\lab\a.txt) -eq 'hello') { Pass 'the file is there' } else { 
 
 A try that is worth keeping becomes a test in `tests/`.
 
-**When a test fails:** it runs a second time, to show whether it always fails. A test that only passes at the second try
-is told as such, and it still counts as a failure. `--once` leaves the second try out.
+**No result:** a run that is stuck, that hits the time limit of its VM or that checks nothing has neither passed nor failed.
+Such a test runs a second time. A pass there is told as such, and the exit code stays 1. `--once` leaves the second try
+out. A test that fails gets no second try.
+
+**A run that is stuck:** after 10 minutes without a sign of life, `wob` stops it and its VM. It says the last step, and
+where the log and the last picture are. A new line or a changed file of the run is a sign of life. A wait for a free
+place does not count. `WOB_SILENCE=1800` in front of a command gives it 1,800 seconds.
 
 **Only the tests of your changes:** `--changed` compares your files with `origin/dev`, those without a commit included.
 [tests/covers.toml](../../tests/covers.toml) says which tests use each file. A file that is not there runs all the quick,
@@ -83,7 +88,7 @@ ones go at the next run.
 
 - **JSON (`--json`):** prints one JSON object per line, with stable `event` names from `event.rs`.
   `started` includes `log` and optional `rerun`. `output` includes `task` and `log` so parallel
-  runs stay separate. `finished` includes `ok`, `seconds`, `log`, and `rerun` (a quoted `tools/wob`
+  runs stay separate. `finished` includes `ok`, `no_result`, `seconds`, `log`, and `rerun` (a quoted `tools/wob`
   command). `verdict` includes `before`, `now`, `ntfs`, and `rerun`. `hint` carries the suggested
   next command (`text`). `status` carries `lanes_used`, `lanes_limit`, `running`, `waiting`,
   `disk`, `vms`, `builds`, and `runs`.
@@ -92,8 +97,8 @@ ones go at the next run.
   path (plus any `known:` lines, or full output for benchmarks). Failing tasks print their output
   as one atomic block, with `log:` and `again:`. On a terminal (`TERM=dumb`), control codes are
   stripped. The run ends with one summary line.
-- **Exit codes:** `0` means it worked, `1` means a check or test failed, and `2` means the command
-  could not run.
+- **Exit codes:** `0` means it worked. `1` means that a check or test failed, had no result, or that no test ran. `2`
+  means that the command could not run.
 
 ## How it is built
 
@@ -103,6 +108,7 @@ ones go at the next run.
 - **`source.rs`, `builds.rs`:** the files of a build, and the VM made from it.
 - **`lanes.rs`:** the 4 places for VMs, shared by every `wob` on the computer.
 - **`runner.rs`:** starts a script of the lab, and keeps its output in `.lab/logs/`.
+- **`silence.rs`:** stops a run that is stuck.
 - **`shared.rs`, `timeline.rs`:** tests that share a Windows, and everything they said, with one clock.
 - **`host/`:** what a computer needs, with one file per operating system.
 - **`project.rs`:** finds the repository, its tests and its VMs.

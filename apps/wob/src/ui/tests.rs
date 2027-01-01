@@ -64,6 +64,7 @@ fn json_keeps_event_names_and_adds_task_log_and_rerun() {
     let f = serde_json::to_value(Event::Finished {
         task: "t",
         ok: false,
+        no_result: false,
         seconds: 12,
         log: "a.log",
         rerun: Some("r"),
@@ -237,6 +238,7 @@ fn live_and_failure_screens_fit_60_and_120_columns() {
             ui.emit(&Event::Finished {
                 task,
                 ok,
+                no_result: false,
                 seconds,
                 log,
                 rerun,
@@ -315,6 +317,7 @@ fn retry_summary_keeps_layer_message_and_deduplicates_failed_list() {
         ui.emit(&Event::Finished {
             task,
             ok,
+            no_result: false,
             seconds: 5,
             log: ".lab/logs/t.log",
             rerun: Some("tools/wob test broken"),

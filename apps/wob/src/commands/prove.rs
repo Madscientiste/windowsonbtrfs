@@ -302,7 +302,7 @@ fn run_test(
 }
 
 /// The text of every `.txt` and `.log` file in `dir`, and in the folders below it.
-fn read_files(dir: &Path, files: &mut Vec<String>) -> Result<()> {
+pub fn read_files(dir: &Path, files: &mut Vec<String>) -> Result<()> {
     for entry in fs::read_dir(dir)? {
         let path = entry?.path();
         let end = path.extension().unwrap_or_default();

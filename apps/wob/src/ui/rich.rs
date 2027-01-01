@@ -232,6 +232,7 @@ impl Ui for Rich {
             Event::Finished {
                 task,
                 ok,
+                no_result: _,
                 seconds,
                 log,
                 rerun,
@@ -321,11 +322,10 @@ impl Ui for Rich {
                 for live in state.active.drain(..) {
                     live.bar.finish_and_clear();
                     self.multi.remove(&live.bar);
-                    let secs = live.started.elapsed().as_secs();
                     let block = failure_block(
                         theme,
                         &live.task,
-                        secs,
+                        live.started.elapsed().as_secs(),
                         Some(&live),
                         &live.log,
                         live.rerun.as_deref(),

@@ -39,6 +39,16 @@ impl Port {
     }
 }
 
+/// Keeps what the screen of the VM shows. Returns whether that worked.
+pub fn picture(project: &Project, vm: &Path, file: &Path) -> bool {
+    let shot = Command::new(project.root.join("tools/lab/qmp.py"))
+        .arg(vm.join("qmp.sock"))
+        .arg("screenshot")
+        .arg(file)
+        .output();
+    shot.is_ok_and(|shot| shot.status.success()) && file.is_file()
+}
+
 /// Stops the VM at once, as when the power goes. Returns what the lab's script said.
 pub fn cut_power(project: &Project, vm: &Path) -> Result<String> {
     let quit = Command::new(project.root.join("tools/lab/qmp.py"))

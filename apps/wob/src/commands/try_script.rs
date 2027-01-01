@@ -17,6 +17,8 @@ use crate::{
     project::Project,
     runner::Script,
     shared::copy,
+    silence,
+    timeline::Answer,
     ui::Ui,
 };
 
@@ -75,17 +77,19 @@ pub fn run(project: &Project, ui: &dyn Ui, args: &TryArgs) -> Result<bool> {
         .push(("DISK_DIR", disk.path().to_string_lossy().into_owned()));
     // The words on the serial port say if the script ended.
     vm.env.push(("ASLEEP", "1".into()));
+    vm.quiet = Some(silence::limit(0)?);
     let _lane = Lane::wait(project, ui, 1)?;
     let mut start = 1;
     let finished = loop {
         match one_start(project, ui, &vm, &run)? {
+            (Answer::Unclear(_), _) => break false,
             (_, Some(Asked::OneMoreStart)) if start < MOST_STARTS => start += 1,
             (_, Some(Asked::OneMoreStart)) => {
                 bail!("the script asked for more than {MOST_STARTS} starts")
             }
-            (ok, Some(Asked::End)) => break ok,
-            (false, None) => break false,
-            (true, None) => bail!("Windows stopped before the script ended"),
+            (answer, Some(Asked::End)) => break answer == Answer::Passed,
+            (Answer::Passed, None) => bail!("Windows stopped before the script ended"),
+            (_, None) => break false,
         }
         vm.task = format!("try start {start}");
         vm.args = vec!["again".into(), run.to_string_lossy().into_owned()];
@@ -109,19 +113,19 @@ enum Asked {
     End,
 }
 
-/// Returns whether the VM stopped without trouble too.
+/// Returns how the run of the VM ended too.
 fn one_start(
     project: &Project,
     ui: &dyn Ui,
     vm: &Script,
     run: &Path,
-) -> Result<(bool, Option<Asked>)> {
+) -> Result<(Answer, Option<Asked>)> {
     // The words of the start before are in it.
     let _ = fs::remove_file(run.join("serial.log"));
     let mut port = Port::of(run);
     let mut asked = None;
     thread::scope(|scope| {
-        let vm = scope.spawn(|| vm.run(project, ui));
+        let vm = scope.spawn(|| vm.run_in(project, ui));
         loop {
             let done = vm.is_finished();
             for line in port.lines()? {
@@ -136,8 +140,8 @@ fn one_start(
                 }
             }
             if done {
-                let ok = vm.join().expect("the thread of the VM does not panic")?;
-                return Ok((ok, asked));
+                let vm = vm.join().expect("the thread of the VM does not panic")?;
+                return Ok((vm.0, asked));
             }
             sleep(Duration::from_millis(50));
         }

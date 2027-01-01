@@ -104,10 +104,13 @@ A program that ends with an error code throws nothing, and `$false` is no error 
 
 What has to be made on Linux first comes from `prepare.sh FOLDER`, in the same place.
 
-The lines go over the serial port with a number, so a lost line is no pass. A test without one `Pass` has failed, and so
-has one that stops before its end. `timeline.jsonl` in the folder of the run keeps every line with its time.
+The lines go over the serial port with a number, so a lost line is no pass. A test without one `Pass` has no
+result, and one that stops before its end has failed. `timeline.jsonl` in the folder of the run keeps every line with its time.
 
 A test that starts Windows more than once, or that checks the disk from Linux, keeps its `test.sh`.
+
+**A test that is quiet for long:** `wob` stops a run after 10 minutes without a sign of life. `seconds = 600` in its
+`test.toml` adds 10 minutes. To prove a fix for a freeze, let the test itself `Fail` after some seconds.
 
 ## Several tests in one Windows
 

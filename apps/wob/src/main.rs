@@ -10,6 +10,7 @@ mod port;
 mod project;
 mod runner;
 mod shared;
+mod silence;
 mod source;
 mod stop;
 mod timeline;

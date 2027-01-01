@@ -5,16 +5,22 @@ use std::{
     net::TcpListener,
     path::{Path, PathBuf},
     process::Command,
-    time::{Instant, SystemTime, UNIX_EPOCH},
+    sync::mpsc::{self, RecvTimeoutError},
+    thread,
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
 use anyhow::{Context, Result, bail};
 
 use crate::{
+    commands::prove::read_files,
     event::Event,
     project::{Known, Project},
+    silence::Silence,
     stop,
+    timeline::Answer,
     ui::Ui,
+    verdict::{is_failure_line, trouble},
 };
 
 /// One of the lab's scripts, ready to start.
@@ -30,6 +36,8 @@ pub struct Script {
     pub rerun: Option<String>,
     /// Show the script's output on pass too (used for benchmarks). Known failures always show.
     pub show_output: bool,
+    /// For a test: how long it may be quiet. Only a test can end without a result.
+    pub quiet: Option<Duration>,
 }
 
 impl Script {
@@ -42,17 +50,18 @@ impl Script {
             only_job: None,
             rerun: None,
             show_output: false,
+            quiet: None,
         }
     }
 
     /// Runs the script, sends its output as events, and keeps it in a log.
     /// Returns whether the script succeeded.
     pub fn run(&self, project: &Project, ui: &dyn Ui) -> Result<bool> {
-        Ok(self.run_in(project, ui)?.0)
+        Ok(self.run_in(project, ui)?.0 == Answer::Passed)
     }
 
-    /// Returns the folder of the run too.
-    pub fn run_in(&self, project: &Project, ui: &dyn Ui) -> Result<(bool, PathBuf)> {
+    /// Returns what it showed, and the folder of the run.
+    pub fn run_in(&self, project: &Project, ui: &dyn Ui) -> Result<(Answer, PathBuf)> {
         if cfg!(windows) {
             bail!("the lab does not run directly on Windows yet: use a Linux terminal in WSL 2");
         }
@@ -64,7 +73,7 @@ impl Script {
         let logs = project.lab.join("logs");
         fs::create_dir_all(&logs)?;
         let log_path = logs.join(format!("{name}.log"));
-        let mut log = File::create(&log_path)?;
+        let log = File::create(&log_path)?;
 
         let run_dir = project.lab.join("runs").join(&name);
 
@@ -97,49 +106,93 @@ impl Script {
             log: &log_text,
             rerun: self.rerun.as_deref(),
         });
-        let mut shown = Vec::new();
-        for line in BufReader::new(reader).split(b'\n') {
-            // Windows writes some of its files with two bytes per character.
-            let line = String::from_utf8_lossy(&line?).replace(['\0', '\r'], "");
-            writeln!(log, "{line}")?;
-            if self.show_output && !line.trim().is_empty() {
-                shown.push(line.clone());
-            }
+        let tell = |line: &str| {
             ui.emit(&Event::Output {
                 task,
                 log: &log_text,
-                line: &line,
+                line,
             });
+            writeln!(&log, "{line}")
+        };
+        let (sender, output) = mpsc::channel();
+        thread::spawn(move || {
+            let mut lines = BufReader::new(reader).split(b'\n');
+            lines.try_for_each(|line| sender.send(line))
+        });
+        // The caller can give the script another folder.
+        let folder = self.env.iter().find(|(name, _)| *name == "RUN_DIR");
+        let folder = folder.map_or(run_dir.clone(), |(_, folder)| folder.into());
+        let silence = Silence {
+            project,
+            log: &log_path,
+            run: &folder,
+            limit: self.quiet,
+        };
+        let (mut lines, mut shown) = (Vec::new(), Vec::new());
+        let mut failed = false;
+        let mut no_result = None;
+        loop {
+            match output.recv_timeout(Duration::from_millis(500)) {
+                Ok(line) => {
+                    // Windows writes some of its files with two bytes per character.
+                    let line = String::from_utf8_lossy(&line?).replace(['\0', '\r'], "");
+                    tell(&line)?;
+                    if self.show_output && !line.trim().is_empty() {
+                        shown.push(line.clone());
+                    }
+                    lines.push(line);
+                }
+                Err(RecvTimeoutError::Timeout) if no_result.is_none() => {
+                    if silence.is_over() {
+                        // What the script says after the stop is no failure of the test.
+                        failed = lines.iter().any(|line| is_failure_line(line));
+                        no_result = Some(silence.stop(child.id()));
+                    }
+                }
+                Err(_) => break,
+            }
         }
-        let mut ok = child.wait()?.success();
+        let ok = child.wait()?.success() && no_result.is_none();
         if let Some(known) = &self.only_job {
-            let results = fs::read(run_dir.join("out/results.txt")).unwrap_or_default();
-            for line in judge(&text(results), known, ok) {
-                ok &= !line.starts_with("FAIL");
-                writeln!(log, "{line}")?;
-                ui.emit(&Event::Output {
-                    task,
-                    log: &log_text,
-                    line: &line,
-                });
+            let results = fs::read(run_dir.join("out/results.txt")).map(text);
+            let check = |line: &str| line.starts_with("PASS") || line.starts_with("FAIL");
+            // A job without this file throws an error when a check fails.
+            if ok && results.as_ref().is_ok_and(|text| !text.lines().any(check)) {
+                no_result = Some("it checked nothing".into());
+            }
+            for line in judge(&results.unwrap_or_default(), known, ok) {
+                failed |= line.starts_with("FAIL");
+                tell(&line)?;
                 shown.push(line);
             }
         }
+        if !ok && no_result.is_none() && self.quiet.is_some() {
+            let mut files = Vec::new();
+            let _ = read_files(&folder, &mut files);
+            no_result = trouble(&lines, &files);
+        } else if failed && let Some(why) = no_result.take() {
+            tell(&format!("stopped: {why}"))?;
+        }
+        let (word, answer) = match no_result {
+            Some(why) => {
+                tell(&format!("no result: {why}"))?;
+                ("no result", Answer::Unclear(why))
+            }
+            None if ok && !failed => ("passed", Answer::Passed),
+            None => ("failed", Answer::Failed("FAIL its script".into())),
+        };
         stop::unwatch(child.id());
         let seconds = start.elapsed().as_secs();
-        writeln!(
-            log,
-            "wob: {} ({seconds}s)",
-            if ok { "passed" } else { "failed" }
-        )?;
-        log.flush()?;
+        writeln!(&log, "wob: {word} ({seconds}s)")?;
         // They are large, and the logs say what happened. KEEP=1 leaves them for a closer look.
         if env::var_os("KEEP").is_none() {
             remove_disks(&run_dir).with_context(|| format!("clean {}", run_dir.display()))?;
         }
+        let ok = answer == Answer::Passed;
         ui.emit(&Event::Finished {
             task,
             ok,
+            no_result: matches!(answer, Answer::Unclear(_)),
             seconds,
             log: &log_text,
             rerun: self.rerun.as_deref(),
@@ -149,7 +202,7 @@ impl Script {
                 text: &shown.join("\n"),
             });
         }
-        Ok((ok, run_dir))
+        Ok((answer, run_dir))
     }
 }
 

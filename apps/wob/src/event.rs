@@ -21,6 +21,8 @@ pub enum Event<'a> {
     Finished {
         task: &'a str,
         ok: bool,
+        /// Neither passed nor failed.
+        no_result: bool,
         seconds: u64,
         log: &'a str,
         #[serde(skip_serializing_if = "Option::is_none")]

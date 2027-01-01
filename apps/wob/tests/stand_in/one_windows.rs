@@ -22,7 +22,7 @@ while read -r name _; do
         case "$line" in
             "") ;;
             STOP) echo "error: Windows crashed"; exit 1 ;;
-            FREEZE) timeout 20 sh -c 'until [ -e "$1" ]; do sleep 0.1; done' - "$RUN_DIR/quit"; exit 1 ;;
+            FREEZE) touch "$RUN_DIR/qmp.sock"; timeout 20 sh -c 'until [ -e "$1" ]; do sleep 0.1; done' - "$RUN_DIR/quit"; exit 1 ;;
             LOSE) n=$((n + 1)) ;;
             AGAIN) n=0 ;;
             *) n=$((n + 1)); echo "WOB $n $name $line" >>"$RUN_DIR/serial.log" ;;
@@ -225,7 +225,7 @@ fn a_silent_windows_is_stopped() {
     let silent = [("WOB_SILENCE", "1")];
     let (code, text) = repository.start(&["test", "a", "--once"], &silent);
     assert_eq!(code, Some(1), "{text}");
-    let why = "unclear: Windows said nothing for 1 s.";
+    let why = "no sign of life for 1 s.";
     assert!(text.contains(why), "{text}");
     // It is no proof of a bug either, and neither is what Windows left behind.
     repository.write("system/driver/driver.c", "good\n");

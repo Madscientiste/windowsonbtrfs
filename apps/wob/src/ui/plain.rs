@@ -93,6 +93,7 @@ impl Ui for Plain {
             Event::Finished {
                 task,
                 ok,
+                no_result,
                 seconds,
                 log,
                 rerun,
@@ -109,7 +110,8 @@ impl Ui for Plain {
                 if *ok {
                     let _ = writeln!(block, "{task}: passed in {time} (log: {log})");
                 } else {
-                    let _ = writeln!(block, "{task}: FAILED in {time}");
+                    let word = if *no_result { "NO RESULT" } else { "FAILED" };
+                    let _ = writeln!(block, "{task}: {word} in {time}");
                     Self::details(&mut block, &lines, log, *rerun);
                 }
                 Self::write_stdout(&block);
