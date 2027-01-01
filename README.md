@@ -72,28 +72,31 @@ apps packaged like it.
 
 ### Speed
 
-Windows 11 on NTFS and on btrfs, on the same disk of my laptop, with version 0.3.0:
+Deleting files is faster on btrfs, and most other things are slower. 100 % is the speed of NTFS, and a longer bar is better.
 
-| Test | NTFS | btrfs | On btrfs |
-| --- | --- | --- | --- |
-| Delete small files | 10,088 per s | 33,589 per s | **3.3 times faster** |
-| Create small files | 2,620 per s | 1,821 per s | 1.4 times slower |
-| Write a big file | 1,611 MB/s | 814 MB/s | 2 times slower |
-| Small safe writes, one at a time | 454 per s | 214 per s | 2.1 times slower |
-| Read small files | 18,154 per s | 6,380 per s | 2.8 times slower |
-| Read a big file | 5,144 MB/s | 1,338 MB/s | 3.8 times slower |
+**On my laptop.** This is what you would notice:
 
-- **Only a rough guide:** the Windows on NTFS is older, and it ran memory integrity, a protection that slows some things
-  down.
-- **A fast disk shows a bigger gap:** in a virtual machine on a server, btrfs did 957 small safe writes per second, and NTFS
-  9,752.
+<img src="docs/images/speed-laptop.svg" width="700" alt="Speed of btrfs on my laptop, in percent of NTFS: delete small files 291, create small files 61, write a big file 55, safe small writes 48, read small files 28, read a big file 25">
+
+**In a virtual machine on a server.** I run this before each release, to compare versions:
+
+<img src="docs/images/speed-virtual.svg" width="700" alt="Speed of btrfs in a virtual machine, in percent of NTFS: delete small files 124, create small files 26, write a big file 43, safe small writes 8, read small files 6, power on to desktop 90">
+
+| | My laptop | Virtual machine |
+| --- | --- | --- |
+| Windows runs | straight on the computer | in QEMU, on a server with Linux |
+| Processor | Intel Core Ultra 7 155H, 16 cores | 4 processors of an Intel Core i5-13500 |
+| Memory | 32 GB | 6 GB |
+| Disk | Crucial P3 Plus 1 TB, NVMe | Samsung PM9A1 512 GB, NVMe |
+
+- **Don't compare the two charts.** In the virtual machine, writes stay in the memory of the server. They cost almost nothing
+  there, so the extra work of btrfs shows more.
+- **Only a rough guide:** on my laptop, the Windows on NTFS is older and has more programs.
 - **Safe write:** the program waits until the disk really has the data.
-- **Better than before:** the driver used to save its whole index, the map of all files, after each safe write. Now it
-  only saves what changed. These numbers already count this.
 - **Next:** faster small writes are planned, after [my own btrfs core](docs/roadmap.md#what-i-plan).
 
-[All the numbers](tests/benchmark/README.md) are on their own page. The [roadmap](docs/roadmap.md) has the full list of
-what works, what I plan, and what I skip and why.
+[All the numbers](tests/benchmark/README.md), the disks and how to measure your own computer are on their own page. The
+[roadmap](docs/roadmap.md) has the full list of what works, what I plan, and what I skip and why.
 
 ## How it works
 

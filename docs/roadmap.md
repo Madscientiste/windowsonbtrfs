@@ -101,8 +101,8 @@ means that I have not seen it there.
 - **Files that were open during hibernation:** if Linux changed one, open it again. A program that maps such a file
   into its memory after waking up can still see old parts of it.
 
-**Speed:** on my laptop, small safe writes are 2 times slower than on NTFS, big files 2 to 4 times, and small files 1.4 to 3
-times. In a virtual machine on a server, small safe writes are ten times slower. Deleting files, copying a folder and listing one were faster. [The numbers](../tests/benchmark/README.md).
+**Speed:** on my laptop, small safe writes are 2 times slower than on NTFS, big files 2 to 4 times, and small files 1.6 to 4
+times. Deleting files is faster. In a virtual machine on a server, small safe writes are 12 times slower. [The numbers](../tests/benchmark/README.md).
 
 ## What I plan
 

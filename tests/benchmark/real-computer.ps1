@@ -8,9 +8,14 @@ if($system -eq 'Btrfs'){
  $app=Get-ItemProperty HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\WindowsOnBtrfsManager -ErrorAction SilentlyContinue
  $system="btrfs $(if($app){$app.DisplayVersion}else{'without a version'})"
 }
+# A drive with btrfs has no letter in Windows' list of partitions, so C: is found as the disk that Windows started from.
+$letter=$PSScriptRoot.Substring(0,1)
+$disk=Get-Partition -DriveLetter $letter -ErrorAction SilentlyContinue|Get-Disk
+if(!$disk -and "${letter}:" -eq $env:SystemDrive){ $disk=Get-Disk|Where-Object IsBoot }
 # Nothing here may say whose computer it is: people put this file in public places.
 $report=[ordered]@{
  system=$system
+ disk=if($disk){"$(@($disk)[0].FriendlyName) ($(@($disk)[0].BusType))"}else{$null}
  date=(Get-Date).ToString('yyyy-MM-dd HH:mm',[Globalization.CultureInfo]::InvariantCulture)
  plugged_in=[Windows.Forms.SystemInformation]::PowerStatus.PowerLineStatus -ne 'Offline'
  memory_integrity=(Get-CimInstance -Namespace root\Microsoft\Windows\DeviceGuard Win32_DeviceGuard).SecurityServicesRunning -contains 2

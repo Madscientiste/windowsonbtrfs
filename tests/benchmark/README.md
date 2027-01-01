@@ -1,7 +1,14 @@
 # Speed
 
-How fast Windows is on btrfs, against the same Windows on NTFS. [The test page](../README.md) says how to run the two
-scripts in this folder.
+How fast Windows is on btrfs, against Windows on NTFS. The numbers come from two kinds of computers, and each has its own part:
+
+- **[A real laptop](#on-a-real-laptop):** Windows runs straight on the computer and its disk. This is what you would notice.
+- **[A virtual machine](#in-a-virtual-machine)** on a server: every version runs there before its release. It compares
+  versions, and says little about a real disk.
+
+Never compare a number of one part with a number of the other. They come from another computer, another disk and another script.
+
+To draw the two charts again, change the numbers in [`results.toml`](results.toml) and run `tests/benchmark/chart.py`.
 
 ## Measure your computer
 
@@ -24,37 +31,23 @@ powershell -ExecutionPolicy Bypass -File compare.ps1 "speed 2026-12-31 21.14.05.
   written. `read 512 MB from the disk` goes past that memory. Files from before 2027 have only the first one.
 - **It marks** each number that is more than 10 percent slower with `SLOWER`. Two runs without any change can differ too,
   so run the new one once more before you believe it.
-- **It warns** when only one of the two was plugged in, or had memory integrity on. Both change the speed a lot.
-- **The file holds** the version of Windows on btrfs or "NTFS", the date, those two states, the build of Windows and the
-  numbers. It has no name of the computer or its user, and nothing about the disk.
-
-## In a virtual machine
-
-The same Windows 11 on NTFS and on btrfs, on the [server](#the-test-computers). Each number is the median of three
-rounds of `test.sh`. The server was also doing other work, so they are only a rough guide.
-
-| Test | NTFS | btrfs |
-| --- | --- | --- |
-| Power on to desktop | 32.9 s | 38.0 s |
-| Write a big file | 1978 MB/s | 763 MB/s |
-| Random 4 KB writes, one at a time | 10,099 per s | 4,008 per s |
-| Random 4 KB writes, 32 at a time | 14,628 per s | 4,427 per s |
-| Safe 4 KB writes, one at a time | 9,752 per s | 957 per s |
-| Safe 4 KB writes, 32 at a time | 12,593 per s | 2,958 per s |
-| Create 10,000 small files | 3.2 s | 25.7 s |
-| Read 10,000 small files | 0.43 s | 5.5 s |
-| Delete 10,000 small files | 0.8 s | 0.6 s |
-| Copy the `Fonts` folder | 1.66 s | 0.23 s |
-| List `System32` | 0.6 s | 0.3 s |
-
-- **Safe small writes are the weak point.** A program that asks "is it on the disk?" after each small write waits
-  about ten times longer.
-- **Small files vary a lot.** On an older installation, the same driver created the 10,000 files in 10.6 seconds.
+- **It warns** when the two ran on different disks, or when only one was plugged in or had memory integrity on. Each of these
+  changes the speed a lot.
+- **The file holds** the version of Windows on btrfs or "NTFS", the model of the disk, the date and the build of Windows. It
+  also holds those two states and the numbers. It has no name of the computer or its user, and no serial number.
 
 ## On a real laptop
 
+The disk is a Crucial P3 Plus 1 TB (NVMe), for both systems. 100 % is the speed of NTFS, and a longer bar is better:
+
+<img src="../../docs/images/speed-laptop.svg" width="700" alt="Speed of btrfs on a real laptop, in percent of NTFS: delete small files 291, create small files 61, write a big file 55, safe small writes 48, read small files 28, read a big file 25">
+
+The chart shows version 0.4.0. Both systems had memory integrity on, a protection of Windows that slows some things down.
+
+### Version 0.3.0 against NTFS
+
 Two runs of [`real-computer.ps1`](real-computer.ps1) on each system, on 31 December 2026, with driver 0.3.0. Both systems
-are Windows 11 on the same NVMe SSD of 1 TB. The laptop was plugged in, and Windows Defender was on.
+are Windows 11 on the same disk. The laptop was plugged in, and Windows Defender was on.
 
 | Test | NTFS | btrfs |
 | --- | --- | --- |
@@ -73,8 +66,9 @@ are Windows 11 on the same NVMe SSD of 1 TB. The laptop was plugged in, and Wind
 - **The power cable matters.** On battery, btrfs created 1,166 and 1,509 files per second, and PowerShell took about
   300 ms.
 
-The same btrfs system with memory integrity on, later that day. This is version 0.4.0, and its driver has the same code
-as 0.3.0. Two runs again, plugged in:
+### Version 0.4.0, with memory integrity on
+
+The same btrfs system, later that day. Its driver has the same code as 0.3.0. Two runs again, plugged in:
 
 | Test | Memory integrity off | Memory integrity on |
 | --- | --- | --- |
@@ -89,8 +83,10 @@ as 0.3.0. Two runs again, plugged in:
 
 **With memory integrity, small files are 10 to 25 percent slower.** Big files and safe writes are about the same.
 
-The same laptop with an older driver, on 29 December. Windows was about an hour old, memory integrity was on, and Chrome
-and Discord were open:
+### An older driver
+
+The same laptop, on 29 December. Windows was about an hour old, memory integrity was on, and Chrome and
+Discord were open:
 
 | Test | Older driver | Driver 0.3.0 |
 | --- | --- | --- |
@@ -103,15 +99,45 @@ and Discord were open:
 The new numbers are the average of the two runs above. A part of the difference can come from memory integrity and the
 open programs, not from the driver.
 
+## In a virtual machine
+
+The server has a Samsung PM9A1 512 GB (NVMe). 100 % is the speed of NTFS, and a longer bar is better:
+
+<img src="../../docs/images/speed-virtual.svg" width="700" alt="Speed of btrfs in a virtual machine, in percent of NTFS: delete small files 124, create small files 26, write a big file 43, safe small writes 8, read small files 6, power on to desktop 90">
+
+What Windows writes stays in the memory of the server, and never reaches that disk. So a write here costs almost nothing, and
+the extra work of btrfs shows much more than on a real disk.
+
+The average of two rounds of `test.sh`, on 1 January 2027, with nothing else running but the other services of the server:
+
+| Test | NTFS | btrfs, 0.4.0 | btrfs, 0.5.0 |
+| --- | --- | --- | --- |
+| Power on to desktop | 40.4 s | 47.9 s | 45.0 s |
+| Write a big file | 1,801 MB/s | 743 MB/s | 774 MB/s |
+| Random 4 KB writes, one at a time | 9,293 per s | 2,384 per s | 2,501 per s |
+| Random 4 KB writes, 32 at a time | 12,436 per s | 2,206 per s | 2,349 per s |
+| Safe 4 KB writes, one at a time | 8,932 per s | 698 per s | 713 per s |
+| Safe 4 KB writes, 32 at a time | 12,359 per s | 1,795 per s | 2,684 per s |
+| Create 10,000 small files | 3.1 s | 12.9 s | 11.7 s |
+| Read 10,000 small files | 0.44 s | 9.2 s | 7.1 s |
+| Delete 10,000 small files | 0.85 s | 0.88 s | 0.68 s |
+| Copy the `Fonts` folder | 1.73 s | 0.28 s | 0.30 s |
+| List `System32` | 0.45 s | 0.46 s | 0.32 s |
+
+- **Safe small writes are the weak point.** A program that asks "is it on the disk?" after each small write waits
+  about 12 times longer.
+- **The two rounds can differ a lot.** Random writes, 32 at a time, went from 404 to 4,293 per second with the same driver.
+- **Reads of big files and random reads are left out.** On btrfs they came from memory, so they say nothing about the disk.
+
 ## The test computers
 
-Each virtual machine has 4 processors and 3 to 8 GB of memory.
-
-| | Server | Laptop |
+| | Laptop | Virtual machine |
 | --- | --- | --- |
-| Used for | the results in virtual machines | the first experiments, and the real installation |
-| Processor | Intel Core i5-13500, 14 cores | Intel Core Ultra 7 155H, 16 cores |
-| Memory | 64 GB | 32 GB |
-| Disk | NVMe, 512 GB | NVMe, 2 TB, and another of 1 TB for the real installation |
-| System | Ubuntu 22.04, Linux 5.15 | Arch Linux |
-| Virtual machines | QEMU 6.2 | QEMU |
+| Windows runs | straight on the computer | in QEMU 6.2 with KVM, on a server with Ubuntu 22.04 and Linux 5.15 |
+| Model | Lenovo Yoga Pro 7 | |
+| Processor | Intel Core Ultra 7 155H, 16 cores | 4 processors, of the server's Intel Core i5-13500 with 14 cores |
+| Memory | 32 GB | 6 GB, of the server's 64 GB. Other tests use 3 to 8 GB |
+| Disk | Crucial P3 Plus 1 TB, NVMe | a file on the server's Samsung PM9A1 512 GB, NVMe. Windows sees a SATA disk. What it writes stays in memory |
+| Windows | Windows 11, build 26300 | Windows 11, build 26300 |
+
+The first experiments ran on the same laptop, in virtual machines on another NVMe disk of 2 TB, under Arch Linux.

@@ -1,0 +1,26 @@
+# The newest numbers of each computer, as [NTFS, btrfs]. chart.py draws docs/images/speed-*.svg from them.
+# In a name with "(s)", less is better.
+
+[laptop]
+title = "On a real laptop"
+subtitle = "Version 0.4.0, Crucial P3 Plus 1 TB (NVMe), Intel Core Ultra 7 155H"
+
+[laptop.results]
+"Delete small files (per s)" = [10088, 29365]
+"Create small files (per s)" = [2620, 1601]
+"Write a big file (MB/s)" = [1611, 886]
+"Safe small writes (per s)" = [454, 219]
+"Read small files (per s)" = [18154, 4993]
+"Read a big file (MB/s)" = [5144, 1304]
+
+[virtual]
+title = "In a virtual machine"
+subtitle = "Version 0.5.0, Samsung PM9A1 512 GB (NVMe), Intel Core i5-13500"
+
+[virtual.results]
+"Delete small files (s)" = [0.845, 0.68]
+"Create small files (s)" = [3.065, 11.65]
+"Write a big file (MB/s)" = [1801, 774]
+"Safe small writes (per s)" = [8932, 713]
+"Read small files (s)" = [0.44, 7.1]
+"Power on to desktop (s)" = [40.4, 45.0]

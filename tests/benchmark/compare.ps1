@@ -5,10 +5,10 @@ $ErrorActionPreference = 'Stop'
 $a, $b = $Old, $New | ForEach-Object { Get-Content -Raw -LiteralPath $_ -Encoding UTF8 | ConvertFrom-Json }
 $line = '{0,-34} {1,-26} {2,-26} {3}'
 $line -f '', 'OLD', 'NEW', ''
-foreach ($what in 'system', 'date', 'windows', 'plugged_in', 'memory_integrity') { ($line -f $what, $a.$what, $b.$what, '').TrimEnd() }
+foreach ($what in 'system', 'disk', 'date', 'windows', 'plugged_in', 'memory_integrity') { ($line -f $what, $a.$what, $b.$what, '').TrimEnd() }
 ''
-foreach ($what in 'plugged_in', 'memory_integrity') {
-    if ($a.$what -ne $b.$what) { "WARNING: $what is not the same in both. That alone can change the speed a lot, so don't trust this comparison." }
+foreach ($what in 'disk', 'plugged_in', 'memory_integrity') {
+    if ($null -ne $a.$what -and $null -ne $b.$what -and $a.$what -ne $b.$what) { "WARNING: $what is not the same in both. That alone can change the speed a lot, so don't trust this comparison." }
 }
 foreach ($name in @($a.results.PSObject.Properties.Name) + @($b.results.PSObject.Properties.Name) | Select-Object -Unique) {
     $before, $now = $a.results.$name, $b.results.$name
