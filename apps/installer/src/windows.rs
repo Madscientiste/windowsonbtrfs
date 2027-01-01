@@ -34,7 +34,7 @@ use windows_sys::{
     core::GUID,
 };
 use wob_disk::windows::{
-    Layout, MAX_PARTITIONS, bytes, check, correct_table, enable_privilege, open_disk, place_of,
+    BOOT_TYPE, Layout, MAX_PARTITIONS, bytes, check, correct_table, enable_privilege, open_disk, place_of,
     read_at, request, text, type_number, update, wide,
 };
 
@@ -44,7 +44,6 @@ use crate::{
     plan::{Disk, New, Partition, Plan, Role, VENTOY, ventoy_files},
 };
 
-const BOOT_TYPE: GUID = GUID::from_u128(0xc12a7328_f81f_11d2_ba4b_00a0c93ec93b);
 const RESERVED_TYPE: GUID = GUID::from_u128(0xe3c9e316_0b5c_4db8_817d_f92df00215ae);
 const DATA_TYPE: GUID = GUID::from_u128(0xebd0a0a2_b9e5_4433_87c0_68b6b72699c7);
 

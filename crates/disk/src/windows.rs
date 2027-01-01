@@ -29,6 +29,11 @@ use windows_sys::{
 
 use crate::{backup, gpt};
 
+/// `ObjectName` of our driver's service. Windows decides from it which filters a disk gets, and packaged apps such as
+/// Windows Terminal need one of them. system/driver/store-apps.md says why it is this one.
+pub const DRIVER_OBJECT: &str = r"\FileSystem\CsvFs";
+/// The type of a boot partition.
+pub const BOOT_TYPE: GUID = GUID::from_u128(0xc12a7328_f81f_11d2_ba4b_00a0c93ec93b);
 pub const MAX_PARTITIONS: usize = 128;
 /// From ntddk.h: a disk, not a CD.
 const FILE_DEVICE_DISK: u32 = 7;

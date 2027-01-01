@@ -2,6 +2,8 @@
 # Turns Windows' hypervisor on with Secure Boot on, by "wob-update hypervisor on". Windows starts eight times: to get the
 # new boot loader, to turn it on, with it, with memory integrity, from the snapshot from before, to turn it off, without
 # it, and with it once more.
+# A partition before the boot partition was deleted, so the numbers have a gap. Microsoft's loader then tells Windows a wrong
+# boot partition.
 # Passes when Microsoft's loader starts Windows only while it is on, and our own loader starts everything else.
 # Usage: tests/hypervisor/test.sh VM      (a VM with Secure Boot from tools/lab/secure-boot.sh)
 # The new loader is the build of BUILD=NAME, and has to be another one than the VM's.
@@ -24,6 +26,7 @@ end() {
 trap end EXIT
 
 pc_with_key "$VM" "$VM-with-key" "$RUN"
+PART=disk WRITE=1 "$ROOT/tools/lab/check-disk.sh" "$PC/disk.qcow2" sfdisk --quiet --delete {} 2
 TESTS=1 "$ROOT/apps/updater/build.sh" "$RUN/job/loader-test.exe"
 "$ROOT/apps/updater/build.sh" "$RUN/job/wob-update.exe"
 "$ROOT/apps/recovery/build.sh" "$RUN/job/wob-snapshot.exe"
