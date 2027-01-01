@@ -1,6 +1,11 @@
 at start, drives: 1
 at start, partitions: 2, with a drive letter: 0
 at start, devices: OK OK
+unplugged with a file mapped, drives: 0
+back, closed while away, drives: 1
+back, closed while away, hostname: linux-lab
+back, closed while away, new file: refused
+back, closed while away, devices: OK OK
 unplugged with a file open, drives: 0
 back, file still open, drives: 1
 back, file still open, hostname: linux-lab
@@ -10,11 +15,6 @@ after the close, drives: 1
 after the close, hostname: linux-lab
 after the close, new file: refused
 after the close, devices: OK OK
-unplugged with a file read, drives: 0
-back, closed while away, drives: 1
-back, closed while away, hostname: linux-lab
-back, closed while away, new file: refused
-back, closed while away, devices: OK OK
 unplugged, drives: 0
 back again, drives: 1
 back again, hostname: linux-lab

@@ -1900,6 +1900,11 @@ void uninit(_In_ device_extension* Vcb) {
     LARGE_INTEGER time;
     bool disk_owns_vpb;
 
+#ifdef CHECK_TEARDOWN // for tests/unplug: someone up the stack still works on the volume
+    if (ExIsResourceAcquiredExclusiveLite(&Vcb->tree_lock))
+        KeBugCheckEx(0xE2, 1, 0, 0, 0); // the code of a crash that a person asked for
+#endif
+
     if (InterlockedExchange(&Vcb->uninit_started, 1))
         return;
 
@@ -5158,6 +5163,16 @@ exit:
         ExReleaseResourceLite(&global_loading_lock);
 
         FsRtlNotifyVolumeEvent(Vcb->root_file, FSRTL_VOLUME_MOUNT);
+
+#ifdef CHECK_TEARDOWN // for tests/unplug: dismount the volumes that are going, as a shutdown does
+        for (LIST_ENTRY *le = VcbList.Flink, *next; le != &VcbList; le = next) {
+            device_extension* going = CONTAINING_RECORD(le, device_extension, list_entry);
+
+            next = le->Flink;
+            if (going->removing)
+                dismount_volume(going, true, NULL);
+        }
+#endif
     }
 
     TRACE("mount_vol done (status: %lx)\n", Status);

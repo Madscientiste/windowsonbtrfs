@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Unplug test: the Linux disk of tests/linux-disks leaves and comes back while Windows runs: with a file on it that
-# stays open, with one that is closed while the disk is away, and with nothing open. Windows must not crash, also not
+# is closed while the disk is away, with one that stays open, and with nothing open. Windows must not crash, also not
 # when it shuts down, must show the drive again each time, and must leave the disk as it was.
 # Usage: tests/unplug/test.sh VM [HOW]
 #   offline (the default): Windows takes the disk offline and back online, so its partitions leave and come back.
@@ -70,7 +70,7 @@ for _ in $(seq 60); do
 done
 if [ -n "$device" ]; then
     plug
-    for round in open read closed; do
+    for round in mapped open closed; do
         step "unplug-$round"
         unplug
         step "plug-$round"
