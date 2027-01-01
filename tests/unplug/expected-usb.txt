@@ -4,5 +4,7 @@ at start, devices: OK
 unplugged with a file open, drives: 0
 back, file still open, drives: 0, not 1
 after the close, drives: 0, not 1
+unplugged with a file read, drives: 0
+back, closed while away, drives: 0, not 1
 unplugged, drives: 0
 back again, drives: 0, not 1

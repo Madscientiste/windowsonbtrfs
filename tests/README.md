@@ -179,7 +179,7 @@ A run before a release still gives each test its own Windows.
   wakes up. The session must go on, because Windows only reads that disk, and the changes must show. A file that was
   open during sleep must give an error, not old data. The test also writes to the bare disk as an administrator, and
   takes away a general `Readonly` rule, which older versions of the driver followed. Windows must still not change one byte.
-- **`unplug/test.sh VM [HOW]`:** the disk of `linux-disks` goes away and comes back twice while Windows runs:
+- **`unplug/test.sh VM [HOW]`:** the disk of `linux-disks` goes away and comes back 3 times while Windows runs:
   first with a file open on it, then with nothing open. Windows must not crash and must show the drive again.
   By default Windows takes the disk offline. With `usb` or `nvme`, QEMU pulls it out, and the result records that
   Windows shows no drive for a two-partition btrfs on a hot-plug disk.

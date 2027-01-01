@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Unplug test: the Linux disk of tests/linux-disks leaves and comes back while Windows runs, first while a file on it
-# is open, then while nothing is open. Windows must not crash, must show the drive again each time, and must leave
-# the disk as it was.
+# Unplug test: the Linux disk of tests/linux-disks leaves and comes back while Windows runs: with a file on it that
+# stays open, with one that is closed while the disk is away, and with nothing open. Windows must not crash, also not
+# when it shuts down, must show the drive again each time, and must leave the disk as it was.
 # Usage: tests/unplug/test.sh VM [HOW]
 #   offline (the default): Windows takes the disk offline and back online, so its partitions leave and come back.
 #   usb, nvme: QEMU pulls a USB disk, or a disk in a hot-plug slot. Windows counts both as hot-plug disks.
@@ -57,7 +57,7 @@ step() {
     die "FAIL: Windows never reached step $1"
 }
 
-echo "[2/3] Running Windows, and taking the disk away twice"
+echo "[2/3] Running Windows, and taking the disk away three times"
 mkdir -p "$RUN/job"
 cp "$HERE/job/run.ps1" "$RUN/job/"
 echo "$BUS" >"$RUN/job/how.txt"
@@ -70,7 +70,7 @@ for _ in $(seq 60); do
 done
 if [ -n "$device" ]; then
     plug
-    for round in open closed; do
+    for round in open read closed; do
         step "unplug-$round"
         unplug
         step "plug-$round"
@@ -83,4 +83,4 @@ echo "[3/3] Checking"
 [ "$before" = "$(sha256sum <"$disk")" ] || die "FAIL: Windows changed the Linux disk"
 tr -d '\r' <"$RUN/vm/out/results.txt" >"$RUN/found.txt"
 diff "$HERE/expected-$BUS.txt" "$RUN/found.txt" || die "FAIL: < is what was expected, > is what Windows saw"
-echo "PASS: the Linux disk left and came back twice, and stayed as it was"
+echo "PASS: the Linux disk left and came back three times, and stayed as it was"

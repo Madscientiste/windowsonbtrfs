@@ -62,7 +62,17 @@ $port.Write("`nCLOSED`n")
 Start-Sleep 5
 Look 'after the close'
 
-# Second round: nothing is open.
+# Second round: a file was read, and is closed while the disk is away. Windows keeps what it read in memory.
+$d = @(Find-Drive)[0].DriveLetter
+$file = if ($d) { [IO.File]::Open("$d\home\shared\public.txt", 'Open', 'Read', 'Read') }
+if ($file) { [void]$file.Read($buffer, 0, 3) }
+Step 'unplug-read'
+$lines.Add("unplugged with a file read, $(Wait-Drive 0)")
+if ($file) { $file.Close() }
+Step 'plug-read'
+Look 'back, closed while away'
+
+# Third round: nothing is open.
 Step 'unplug-closed'
 $lines.Add("unplugged, $(Wait-Drive 0)")
 Step 'plug-closed'
