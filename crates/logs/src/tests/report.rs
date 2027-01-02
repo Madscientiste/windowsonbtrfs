@@ -9,7 +9,7 @@ use crate::{
 const DONE: &str = "handed over to Windows";
 const RUNS: &str = "The last start went well, and Windows runs now.";
 
-fn made(loader: Vec<LoaderStart>, events: Vec<Event>, running: bool) -> Report {
+pub(super) fn made(loader: Vec<LoaderStart>, events: Vec<Event>, running: bool) -> Report {
     let starts = put_together(loader, events, running);
     report(
         &starts,
@@ -20,7 +20,7 @@ fn made(loader: Vec<LoaderStart>, events: Vec<Event>, running: bool) -> Report {
     )
 }
 
-fn good_start() -> Vec<Event> {
+pub(super) fn good_start() -> Vec<Event> {
     [begin("13:03:30"), vec![shutdown("13:10:00")]].concat()
 }
 
@@ -90,7 +90,7 @@ fn a_power_loss_gets_no_made_up_cause() {
 }
 
 /// Two starts that the loader saw too.
-fn both() -> Vec<LoaderStart> {
+pub(super) fn both() -> Vec<LoaderStart> {
     vec![loader(1, "14:03:21", DONE), loader(2, "14:20:02", DONE)]
 }
 
@@ -109,17 +109,6 @@ fn a_good_start_with_and_without_problems() {
     );
     assert!(report.sure && report.outcome == Outcome::Good);
     assert_eq!(report.trouble, Trouble::Serious);
-    // Many healthy computers have this one.
-    let small = event(
-        "13:21:00",
-        "Service Control Manager",
-        7023,
-        &[("param1", "Downloaded Maps Manager"), ("param2", "%%50")],
-    );
-    let events = [good_start(), begin("13:20:10"), vec![small]].concat();
-    let report = made(both(), events, true);
-    assert!(report.answer.ends_with("But Windows reported 1 problem."));
-    assert_eq!(report.trouble, Trouble::Small);
     // The good start before had it too.
     let first = [begin("13:03:30"), vec![bad.clone(), shutdown("13:10:00")]].concat();
     let report = made(both(), [first, begin("13:20:10"), vec![bad]].concat(), true);
