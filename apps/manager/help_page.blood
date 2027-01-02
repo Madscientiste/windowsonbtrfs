@@ -54,7 +54,7 @@ fn HelpPage.hear(mut h: HelpPage, line: [u8]) fails { std.json.Bad } {
 
 fn HelpPage.ended(mut h: HelpPage, failed: bool) {
     h.busy = false
-    if h.saving != "" { h.saved = if failed { "We couldn't save it. Free some space on C:, then try again" } else { "It is on your desktop: ${h.saving}" } }
+    if h.saving != "" { h.saved = if failed { "We couldn't save it. Restart the PC, then try again" } else { "It is on your desktop: ${h.saving}" } }
     h.saving = ""
 }
 
