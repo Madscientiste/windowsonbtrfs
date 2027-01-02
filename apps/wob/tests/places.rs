@@ -164,6 +164,26 @@ fn wob_inside_a_script_with_a_place_stops_at_once() {
 }
 
 #[test]
+fn a_vm_that_outlives_its_place_stops_nobody() {
+    let dir = repository();
+    let locks = dir.path().join(".lab/locks");
+    fs::create_dir(&locks).unwrap();
+    for (program, args) in [
+        (env!("CARGO_BIN_EXE_wob"), ["test", "starts", "--once"]),
+        (PLACE, [PLACE, "--", "true"]),
+    ] {
+        // With `--jobs 2`, a VM can use the place that the other test gives back.
+        let _vms = [1, 2, 3, 4].map(|number| {
+            let file = fs::File::create(locks.join(format!("lane-{number}-vm"))).unwrap();
+            file.lock().unwrap();
+            file
+        });
+        let mut script = start(dir.path(), program, &args);
+        assert!(script.wait().unwrap().success(), "{program}");
+    }
+}
+
+#[test]
 fn a_script_inside_wob_uses_the_place_of_wob() {
     let dir = repository();
     // It has all 4 places, so another one would never come.
