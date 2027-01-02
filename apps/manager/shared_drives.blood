@@ -1,4 +1,4 @@
-/// The cards on the Settings page for the btrfs drives that Windows and Linux could both write. wob-update.exe finds them,
+/// The cards on the page Drives for the btrfs drives that Windows and Linux could both write. wob-update.exe finds them,
 /// and lets Windows write only when Linux protects the drive. docs/features/shared-drive.md is the guide.
 namespace manager
 

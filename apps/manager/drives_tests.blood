@@ -1,0 +1,79 @@
+/// Tests of the page Drives, without Windows.
+namespace manager
+
+priv fn on_page(key: str) -> ui.Id { ui.key("root").child("window").child("body").child("page").child("drives").child("center").child("column").child(key) }
+priv fn hears(mut a: App, line: str) { a.hear_or_say(std.bytes.of_str(line).view_of()) }
+
+/// What wob-resize.exe says about a C: of 498 GB.
+priv fn show(partition: u64, free: u64, parts: u64) -> str {
+    "{\"event\":\"show\",\"drive\":\"C:\",\"disk\":0,\"partition\":{\"number\":3,\"start\":1,\"size\":$partition},\"file_system\":498000000000,\"used\":1,\"devices\":$parts,\"free_after\":$free,\"smallest\":1}"
+}
+
+test "C: grows after a question, and Cancel has the focus" {
+    let a = demo("share")
+    let sh = ui.FakeShell {}
+    let w = ui.Scene.open<Msg>(1024, 1040.0, 900.0)
+    let _ = w.step_with(a, mut sh, ui.OutlineText {}, draw)
+    w.input_with(mut a, .Activate(on_page("grow").child("end").child("grow")), draw, click)
+    assert a.drives.ask && a.idle()
+    let _ = w.step_with(a, mut sh, ui.OutlineText {}, draw)
+    assert w.focused() == button_of("cancel")
+    w.input_with(mut a, .Activate(button_of("do")), draw, click)
+    let .Some(work) = a.work else { assert false; return }
+    assert work.program == "wob-resize.exe" && work.options == "grow C:" && !a.drives.ask
+    // The updater has steps too, and their words must not show here.
+    hears(mut a, "{\"event\":\"step\",\"name\":\"The partition becomes 558000000000 bytes\"}")
+    assert a.progress == ""
+    hears(mut a, "{\"event\":\"done\",\"file_system\":558000000000,\"partition\":558000000000}")
+    assert a.told == "C: is bigger now"
+}
+
+test "the button to grow is only there when C: can grow" {
+    for (partition, free, parts, can, title, about) in [
+        (498000000000u64, 60000000000u64, 1u64, true, "Make C: bigger", "60 GB are free right behind it")
+        (498000000000u64, 1048576u64, 1u64, false, "Make C: bigger", "There is no free space right behind it")
+        (498000000000u64, 60000000000u64, 2u64, false, "Make C: bigger", "C: is on 2 partitions. We can only do this when it is on one")
+        // The power went off halfway.
+        (558000000000u64, 0u64, 1u64, true, "Finish making C: bigger", "It stopped halfway, and nothing is lost")
+        // A disk that came from NTFS can have 4 KB left.
+        (498000004096u64, 0u64, 1u64, false, "Make C: bigger", "There is no free space right behind it")
+    ] {
+        let a = demo("share")
+        hears(mut a, show(partition, free, parts))
+        let words = a.drives.in_words()
+        assert words.0 == title && words.1 == about
+        let sh = ui.FakeShell {}
+        let w = ui.Scene.open<Msg>(1024, 1040.0, 900.0)
+        let _ = w.step_with(a, mut sh, ui.OutlineText {}, draw)
+        let end = on_page("grow").child("end")
+        assert w.rect_of(end.child("grow")) is .Some(_) == can && w.rect_of(end.child("guide")) is .Some(_) == !can
+    }
+}
+
+test "the partition is read after the snapshots, and a failure stays on this page" {
+    let a = demo("home")
+    a.work = .Some(first_read())
+    assert a.ended(false)
+    let .Some(work) = a.work else { assert false; return }
+    assert work.program == RESIZER && work.options == "show C:"
+    hears(mut a, "{\"event\":\"error\",\"message\":\"disk 0 has an old partition table (MBR). wob-resize only works with GPT\"}")
+    assert !a.ended(true) && a.note is .None && a.snapshots.loaded && a.idle()
+    assert a.drives.why.contains("MBR") && !a.drives.can_grow()
+    // An update can bring the window before the program.
+    a.work = .Some(read_partition())
+    a.not_started()
+    assert a.note is .None && a.snapshots.loaded && a.drives.why.contains("is missing: wob-resize.exe")
+}
+
+test "an almost full C: shows its bar in red, also in a narrow window" {
+    let a = demo("problems")
+    a.page = .Drives
+    let sh = ui.FakeShell {}
+    for width in [1040.0f32, 500.0f32] {
+        let w = ui.Scene.open<Msg>(1024, width, 900.0)
+        let _ = w.step_with(a, mut sh, ui.OutlineText {}, draw)
+        let bar = on_page("space").child("end").child("bar")
+        let (.Some(all), .Some(part)) = (w.rect_of(bar), w.rect_of(bar.child("used"))) else { assert false; return }
+        assert part.w < all.w && part.w > all.w * 0.98 && all.x + all.w <= width
+    }
+}

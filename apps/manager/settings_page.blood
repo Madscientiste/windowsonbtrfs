@@ -10,7 +10,6 @@ fn draw_settings(a: App, mut v: ui.View<Msg>) {
         choice(mut v, look, "choice", "App theme", a.theme.name(), true, .Theme)
     }
     let free = a.idle() && !a.updates.busy
-    a.updates.shared.draw(look, free, mut v)
     a.updates.hypervisor.draw(look, free, mut v)
     section(mut v, look, "about", "About")
     let version = if a.version == "" { "This is a test version" } else { "Version ${a.version}" }

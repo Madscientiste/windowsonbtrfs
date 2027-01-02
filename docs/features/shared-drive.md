@@ -16,7 +16,7 @@ Windows shows every btrfs of Linux read-only. One drive can be shared for writin
 
    It shows your btrfs drives, and asks which one you share. It needs systemd and Linux 7.1 or later.
    [Its page](shared-drive-sleep.md) says which drives it takes, and what you see when Linux hibernates.
-2. **In Windows:** open WoB Manager, then **Settings**. Below "Linux drives", click **Let Windows write** beside the drive.
+2. **In Windows:** open WoB Manager, then **Drives**. Below "Linux drives", click **Let Windows write** beside the drive.
 
 **Example:** the card "shared (D:)" says "Windows can only read it. Linux is ready to share it". After "Let Windows write", it says
 "Windows and Linux can both write here".

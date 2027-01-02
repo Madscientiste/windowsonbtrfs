@@ -217,21 +217,26 @@ it can open that user's files. [This page](permissions.md) has all the rules.
 
 ## Resize C:
 
-Windows' own tools can't resize a btrfs `C:`. `wob-resize` does it instead, and comes with WoB Manager. Open a
-terminal as administrator, and look at the sizes first. This changes nothing:
+Windows' own tools can't resize a btrfs `C:`, so Windows on btrfs brings its own.
+
+**To make it bigger,** there must be free space right behind the partition of `C:`.
+
+1. Open WoB Manager, then **Drives**.
+2. Click **Make it bigger**. The question says the new size. It takes all the free space there.
+
+If the power goes off, nothing is lost. The same page then has a button **Finish**.
+
+**The button is not there?** Press Windows+X, and open **Disk Management**. The black part named "Unallocated" must touch
+the right side of `C:`. Only delete a partition there when you need nothing on it.
+
+**To make it smaller,** you need a terminal as administrator. Look at the sizes first. This changes nothing:
 
 ```bat
 cd "C:\Program Files\Windows on btrfs"
 wob-resize show C:
 ```
 
-**To grow,** there must be free space right behind the partition of `C:`. This takes all of it:
-
-```bat
-wob-resize grow C:
-```
-
-**To shrink,** Windows must stop using some files first:
+Windows must stop using some files before a shrink:
 
 1. Turn off the page file, hibernation and memory dumps. [The page of `wob-resize`](../apps/resize/README.md)
    says where each one is.
