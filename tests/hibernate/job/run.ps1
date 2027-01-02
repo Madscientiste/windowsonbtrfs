@@ -48,14 +48,7 @@ if (Test-Path $marker) {
 New-Item -ItemType Directory -Force C:\lab | Out-Null
 # Fast Startup would turn a normal shutdown into a hibernation too.
 reg add 'HKLM\SYSTEM\CurrentControlSet\Control\Session Manager\Power' /v HiberbootEnabled /t REG_DWORD /d 0 /f | Out-Null
-powercfg /h on
-if ($LASTEXITCODE) { Say 'NO-HIBERFILE'; throw 'powercfg /h on failed' }
-powercfg /h /type full
-# Windows saves a changed setting a little later, on NTFS too. A power cut before that turns hibernation off again.
-# Flush does nothing before a write through the same key.
-$power = [Microsoft.Win32.Registry]::LocalMachine.OpenSubKey('SYSTEM\CurrentControlSet\Control\Power', $true)
-$power.SetValue('HibernateEnabled', 1, 'DWord')
-$power.Flush()
+try { & "$PSScriptRoot\turn-on.ps1" } catch { Say 'NO-HIBERFILE'; throw }
 $secret = [guid]::NewGuid().ToString()
 Say "HASH $(Hash ([Text.Encoding]::ASCII.GetBytes($secret))) pid $PID"
 Hibernate
