@@ -42,7 +42,7 @@ diary of the boot loader is on the boot partition, which Linux often mounts by i
 | `--json` | Prints one line of JSON, for programs. |
 | `--windows PATH` | The folder where the Windows drive is mounted. |
 | `--boot-log FILE` | The diary of the boot loader, when it is not found by itself. |
-| `--save FILE` | Also writes the report to a new file. |
+| `--save FILE` | Also writes the report to a new file, always in words. |
 
 The exit code is 0 when there is a report, also about a crash. It is 2 when no log could be read.
 

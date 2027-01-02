@@ -1,0 +1,159 @@
+/// The page for when something is wrong: how the last start went, and what to do when Windows doesn't start.
+/// wob-logs.exe finds the first part: apps/logs.
+namespace manager
+
+const LOGS: str = "wob-logs.exe"
+
+@derive(Copy, Eq)
+enum Outcome { Good, Crashed, Stopped, Unknown }
+
+struct HelpPage {
+    /// wob-logs.exe has answered.
+    known: bool = false
+    busy: bool = false
+    /// An older updater left wob-logs.exe out. The next look for updates brings it.
+    missing: bool = false
+    outcome: Outcome = .Unknown
+    /// The logs leave no doubt.
+    sure: bool = false
+    answer: str = ""
+    /// What the logs can't tell.
+    note: str = ""
+    /// When the start of the answer began, as "2026-12-31 08.41", or nothing.
+    began: str = ""
+    /// The report that is being saved.
+    saving: str = ""
+    /// How the last click on "Save a report" ended.
+    saved: str = ""
+    job: Job = Job {}
+}
+
+@derive(Copy, Eq)
+enum HelpMsg { Listen, Save, Problem }
+
+fn HelpPage.hear(mut h: HelpPage, line: [u8]) fails { std.json.Bad } {
+    let said = std.json.Cursor.new(line)
+    h.known = false
+    h.outcome = match said.str_or("outcome", "")? { "good" => .Good, "crashed" => .Crashed, "stopped" => .Stopped, _ => .Unknown }
+    h.sure = said.bool_or("sure", false)?
+    h.answer = said.str_or("answer", "")?
+    // The rest of this note is about a terminal.
+    let note = said.str_or("note", "")?
+    h.note = note[0..std.text.find(note, " Try again as administrator") catch { _ => note.len() }].clone()
+    let about = said.u64_or("about", 0)?
+    let starts = said.field("starts")?
+    h.began = ""
+    while starts.next_elem()? is .Some(s) {
+        if s.u64_or("ago", 0)? != about { continue }
+        let began = s.str_or("began", "")?
+        if began.len() >= 16 { h.began = began[0..16].clone() }
+        break
+    }
+    h.known = h.answer != ""
+}
+
+fn HelpPage.ended(mut h: HelpPage, failed: bool) {
+    h.busy = false
+    if h.saving != "" { h.saved = if failed { "We couldn't save it. Free some space on C:, then try again" } else { "It is on your desktop: ${h.saving}" } }
+    h.saving = ""
+}
+
+/// The line on Home. Green needs an answer without a doubt.
+fn HelpPage.fact(h: HelpPage, now: Clock) -> Option<Fact> {
+    if h.busy && !h.known { return .None }
+    let (mood, title, about): (Mood, str, str) = if !h.known { (.Failed, "We couldn't read how the last start went", "") } else {
+        match h.outcome {
+            .Good if h.sure => return .Some(Fact { key: "start", icon: "waveform.path.ecg", mood: .Good, title: "The last start went well", about: day_and_hour(h.began, now) })
+            .Crashed => (.Waits, "Windows crashed", "See what we know about it, and save a report")
+            .Stopped => (.Plain, "A start before this one did not end well", "It can be a power loss, or a crash")
+            _ => (.Plain, "We can't tell how the last start went", "The logs leave a doubt")
+        }
+    }
+    .Some(Fact { key: "start", icon: "waveform.path.ecg", mood, title, about, actions: [("See more", .Open(.Help))] })
+}
+
+fn HelpPage.draw(h: HelpPage, a: App, mut v: ui.View<Msg>) {
+    let look = a.look
+    section(mut v, look, "last", "The last start")
+    let (title, about) = if h.known { (h.answer.clone(), h.note.clone()) } else if h.busy { ("Reading the logs of Windows...", "") } else if h.missing { ("We couldn't read how it went", "A part of WoB Manager is missing: $LOGS. To get it, check for updates") } else { ("We couldn't read how it went", "Close WoB Manager, and open it again") }
+    card(mut v, look, "start", "waveform.path.ecg", title, about) { mut v =>
+        if h.missing { button(mut v, look, "updates", "Open Updates", .Standard, true, false, .Open(.Updates)) }
+    }
+    section(mut v, look, "steps", "If Windows doesn't start")
+    let st = card_style(mut v, look)
+    v.col("try", ui.Box { gap: 12.0, style: st }) { mut v =>
+        let steps = [
+            ("Use the backup start", "Restart, and choose \"Windows on btrfs (backup start)\" in the boot menu.")
+            ("Go back", "Still broken? Choose \"Snapshots\" in the boot menu, and take one from before the problem.")
+            ("No boot menu?", "Open the boot list of your computer, and choose \"Windows on btrfs\".")
+        ]
+        for i in 0..steps.len() {
+            v.row("step$i", ui.Box { gap: 8.0 }) { mut v =>
+                v.col("number", ui.Box { w: .Fixed(16.0) }) { mut v => say(mut v, "text", "${i + 1}.", .Body, look.text) }
+                v.col("words", ui.Box {}) { mut v =>
+                    say(mut v, "title", steps[i].0, .Strong, look.text)
+                    say(mut v, "text", steps[i].1, .Body, look.text)
+                }
+            }
+        }
+        say(mut v, "photo", "Take a picture of these steps with your phone. You need them when this window can't open.", .Caption, look.soft)
+    }
+    section(mut v, look, "more", "More help")
+    if !h.missing {
+        card(mut v, look, "save", "doc.text", "Save a report", if h.saved != "" { h.saved } else { "A text file about the last start, on your desktop. Nothing is sent" }) { mut v =>
+            button(mut v, look, "save", "Save", .Standard, h.known && !h.busy, false, .Help(.Save))
+        }
+    }
+    card(mut v, look, "problem", "message", "Report a problem", "Anybody can read it on GitHub. Read your report before you add it") { mut v =>
+        button(mut v, look, "open", "Open GitHub", .Standard, true, false, .Help(.Problem))
+    }
+    card(mut v, look, "guide", "book.closed", "The guide", "More about a Windows that doesn't start") { mut v =>
+        button(mut v, look, "open", "Open the guide", .Link, true, false, .Guide("guide.md#when-windows-doesnt-start"))
+    }
+}
+
+/// wob-logs.exe also runs beside the others: it reads for a few seconds.
+fn App.read_logs(mut a: App, options: str, mut cmds: ui.Cmds<Msg>) needs { Win } {
+    if a.demo || a.help.busy { return }
+    a.help.busy = a.help.job.start(LOGS, options)
+    a.help.missing = !a.help.busy
+    if a.help.busy { cmds.after(std.time.millis(200), .Help(.Listen)) } else { a.help.saving = "" }
+}
+
+fn App.help_me(mut a: App, msg: HelpMsg, mut cmds: ui.Cmds<Msg>) needs { Win, std.sys.Env } {
+    match msg {
+        .Problem => open_page("https://github.com/Madscientiste/windowsonbtrfs/issues/new/choose")
+        .Save => {
+            if a.help.busy { return }
+            a.help.saving = report_name(a.now)
+            a.read_logs("--save \"${desktop()}\\${a.help.saving}\"", mut cmds)
+        }
+        .Listen => {
+            let ended = a.help.job.read()
+            let lines = std.mem.replace(mut a.help.job.lines, [])
+            for line in lines { a.help.hear(line) catch { _ => a.help.known = false } }
+            if !ended {
+                cmds.after(std.time.millis(200), .Help(.Listen))
+                return
+            }
+            let report = a.help.saving.clone()
+            let failed = a.help.job.close() != 0
+            a.help.ended(failed)
+            if report != "" {
+                a.told = a.help.saved.clone()
+                // The user reads it before anybody else does.
+                if !failed { open_page("\"${desktop()}\\$report\"") }
+            }
+        }
+    }
+}
+
+/// The desktop of everybody. WoB Manager can run as another user than the one who sees the window.
+priv fn desktop() -> str needs { std.sys.Env } { "${std.os.env("PUBLIC") catch { _ => "C:\\Users\\Public" }}\\Desktop" }
+
+/// A new name each second, because wob-logs.exe never writes over a file.
+fn report_name(now: Clock) -> str {
+    "WoB report ${now.year}-${two(now.month)}-${two(now.day)} ${two(now.hour)}.${two(now.minute)}.${two(now.second)}.txt"
+}
+
+priv fn two(n: u16) -> str { if n < 10u16 { "0$n" } else { "$n" } }

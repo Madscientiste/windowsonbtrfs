@@ -27,6 +27,7 @@ fn App.demo(look: Look, scene: str) -> App {
         snapshots: SnapshotsPage { loaded: true, runs_normal: !copy, free: 184300000000u64, size: 498000000000u64, daily: true, weekly: 4, all: move all }
         drives: DrivesPage { known: true, file_system: 498000000000u64, partition: 498000000000u64, free_after: 60000000000u64 }
         updates: UpdatesPage { loaded: true, ready: true, apps_known: true, version: "0.1.0", driver: "btrfs.sys" }
+        help: HelpPage { known: true, outcome: .Good, sure: true, answer: "The last start went well, and Windows runs now.", began: "2026-12-31 08:41" }
     }
     match scene {
         "snapshots" => a.page = .Snapshots
@@ -57,6 +58,14 @@ fn App.demo(look: Look, scene: str) -> App {
             a.snapshots.free = 3200000000u64
             a.snapshots.paused = true
             a.updates.shared.all = [SharedDrive { uuid: "4", label: "old", letter: "G", linux: false, on: true }]
+        }
+        "help" => a.page = .Help
+        "stopped" => {
+            a.page = .Help
+            a.help.outcome = .Stopped
+            a.help.sure = false
+            a.help.answer = "Windows stopped without a shutdown some time after 18:12 on 30 December. The last start went well, and Windows runs now."
+            a.help.note = "It can be a blue screen, a freeze, a power loss, or somebody who turned it off. The logs do not say which."
         }
         "readonly" => a.read_only = true
         "apps" => a.updates.damaged_apps = 46

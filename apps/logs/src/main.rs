@@ -35,7 +35,7 @@ struct Args {
     /// The log of our boot loader, when it is not found by itself
     #[arg(long, value_name = "FILE")]
     boot_log: Option<PathBuf>,
-    /// Also write the report to a new file
+    /// Also write the report to a new file, in words
     #[arg(long, value_name = "FILE")]
     save: Option<PathBuf>,
 }
@@ -74,10 +74,12 @@ fn run(args: &Args) -> Result<()> {
         &TimeZone::system(),
         &logs.private,
     );
-    let show = |screen: Screen| match (args.json, args.list) {
-        (true, _) => Ok(serde_json::to_string(&report)? + "\n"),
-        (false, true) => Ok(screen.list(&report)),
-        (false, false) => anyhow::Ok(screen.one(&report)),
+    let words = |screen: Screen| {
+        if args.list {
+            screen.list(&report)
+        } else {
+            screen.one(&report)
+        }
     };
     let plain = Screen {
         width: 96,
@@ -88,11 +90,15 @@ fn run(args: &Args) -> Result<()> {
         width: terminal.size().1.into(),
         color: console::colors_enabled(),
     };
-    let text = show(if terminal.is_term() { screen } else { plain })?;
+    let text = if args.json {
+        serde_json::to_string(&report)? + "\n"
+    } else {
+        words(if terminal.is_term() { screen } else { plain })
+    };
     if let Some(path) = &args.save {
         let mut file = File::create_new(path)
             .with_context(|| format!("can't make the new file {}", path.display()))?;
-        file.write_all(show(plain)?.as_bytes())?;
+        file.write_all(words(plain).as_bytes())?;
     }
     match io::stdout().write_all(text.as_bytes()) {
         // The reader of a pipe, such as "head", may stop early.
