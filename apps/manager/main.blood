@@ -147,6 +147,9 @@ pub fn main() -> u8 {
         if !window.is_open() { return 2u8 }
         defer window.close()
         let _ = window.set_min_size(500.0, 420.0)
+        // All of the window grows with the text, up to 160%: the library can't do more. The size is set again, because
+        // only that keeps the window on the screen.
+        if window.set_ui_scale(text_size().to_u64() * 10) { window.set_logical_size(1100, 720) }
         let scene = ui.Scene.new<Msg>(1100.0, 720.0)
         // The loop has no "start" event, so these are timers that have run out.
         scene.later.push(ui.engine.Later<Msg> { due_ns: 0, msg: .Follow })

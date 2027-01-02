@@ -106,6 +106,14 @@ priv const SETTINGS: str = "Software\\WindowsOnBtrfs"
 priv const THEME: str = "Theme"
 priv const CURRENT_USER: u64 = 0x80000001
 
+/// Windows' setting "Text size", in percent. Without it, the text has its usual size.
+fn text_size() -> u32 needs { Win } {
+    let value: u32 = 100
+    let size: u32 = 4
+    let _ = Win.read_setting(CURRENT_USER, wide("Software\\Microsoft\\Accessibility"), wide("TextScaleFactor"), 0x10u32, 0, mut value, mut size)
+    value
+}
+
 fn Theme.read() -> Theme needs { Win } {
     let value: u32 = 0
     let size: u32 = 4
