@@ -1,3 +1,5 @@
+use std::io::Write;
+
 use serde::Serialize;
 
 use crate::rules::State;
@@ -49,49 +51,56 @@ impl Reporter {
         });
     }
 
+    /// Nobody may be reading any more, and that must not stop a resize halfway.
     pub fn say(&self, event: &Event) {
-        if self.json {
-            println!(
-                "{}",
-                serde_json::to_string(event).expect("events are plain data")
-            );
-            return;
-        }
-        match event {
-            Event::Show {
-                state,
-                free_after,
-                smallest,
-            } => {
-                println!(
-                    "{} is btrfs on disk {}, partition {}",
-                    state.drive, state.disk, state.partition.number
-                );
-                println!("  file system:    {}", size(state.file_system));
-                println!("  partition:      {}", size(state.partition.size));
-                println!("  free behind it: {}", size(*free_after));
-                println!("  data:           {}", size(state.used));
-                println!("  smallest size:  {}", size(*smallest));
-                println!(
-                    "    (a shrink below it can't work; above it, it can still fail, and then nothing changes)"
-                );
-            }
-            Event::Step { name } => println!("{name}"),
-            Event::Progress {
-                chunks_left,
-                chunks,
-            } => {
-                println!("  moving data: {chunks_left} of {chunks} pieces left");
-            }
-            Event::Done {
-                file_system,
-                partition,
-            } => println!(
-                "done: the file system is {}, its partition {}",
-                size(*file_system),
-                size(*partition)
-            ),
-            Event::Error { message } => eprintln!("error: {message}"),
-        }
+        let text = if self.json {
+            serde_json::to_string(event).expect("events are plain data")
+        } else {
+            in_words(event)
+        };
+        let _ = match event {
+            Event::Error { .. } if !self.json => writeln!(std::io::stderr(), "{text}"),
+            _ => writeln!(std::io::stdout(), "{text}"),
+        };
+    }
+}
+
+fn in_words(event: &Event) -> String {
+    match event {
+        Event::Show {
+            state,
+            free_after,
+            smallest,
+        } => format!(
+            "{} is btrfs on disk {}, partition {}
+  file system:    {}
+  partition:      {}
+  free behind it: {}
+  data:           {}
+  smallest size:  {}
+    (a shrink below it can't work; above it, it can still fail, and then nothing changes)",
+            state.drive,
+            state.disk,
+            state.partition.number,
+            size(state.file_system),
+            size(state.partition.size),
+            size(*free_after),
+            size(state.used),
+            size(*smallest)
+        ),
+        Event::Step { name } => name.to_string(),
+        Event::Progress {
+            chunks_left,
+            chunks,
+        } => format!("  moving data: {chunks_left} of {chunks} pieces left"),
+        Event::Done {
+            file_system,
+            partition,
+        } => format!(
+            "done: the file system is {}, its partition {}",
+            size(*file_system),
+            size(*partition)
+        ),
+        Event::Error { message } => format!("error: {message}"),
     }
 }
