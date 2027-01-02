@@ -121,14 +121,15 @@ try {
         Check "the window answers during a deletion, after $slowest s at most" ($slowest -lt 1)
         Check 'delete works' ((Labels) -notcontains 'From the window')
 
+        # The window takes no click while it reads the list, and this button is off until then.
+        Wait-For 'Take a snapshot' 120 | Out-Null
         $switch = (Find 'Daily snapshots' | Where-Object { $_.Current.ControlType.ProgrammaticName -like '*CheckBox' })
         $switch.GetCurrentPattern([Windows.Automation.TogglePattern]::Pattern).Toggle()
-        Start-Sleep 5
+        foreach ($i in 1..60) { if ((Tool settings).daily) { break }; Start-Sleep 1 }
         Click 'Show the daily snapshots'
         Click 'Keep the last, 7 days'
         Press '{DOWN}{ENTER}'
-        Start-Sleep 3
-        $settings = Tool settings
+        foreach ($i in 1..60) { $settings = Tool settings; if ($settings.keep -eq 14) { break }; Start-Sleep 1 }
         Check 'the settings are saved' ($settings.daily -and $settings.keep -eq 14)
         Tool settings --daily off | Out-Null
         Shot 'settings'
