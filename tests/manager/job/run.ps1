@@ -92,16 +92,16 @@ try {
         Check 'opened again, Home still knows that the check failed' (!(Find '*is up to date'))
 
         Click 'Snapshots'
-        Click 'More for From the window*'
+        Click 'Actions for From the window*'
         Check 'the menu opens on Delete' ((Focus) -eq 'Delete')
         Press '{ESC}'
-        Check 'Escape closes the menu and goes back to its button' ((Focus) -like 'More for From the window*')
+        Check 'Escape closes the menu and goes back to its button' ((Focus) -like 'Actions for From the window*')
         Press '{ENTER}{ENTER}'
         Check 'the question names the snapshot' ((Find 'From the window, Today*').Count -eq 1)
         Check 'Cancel has the focus' ((Focus) -eq 'Cancel')
         Press '{ENTER}'
         Check 'Enter on Cancel deletes nothing' ((Find 'Cancel').Count -eq 0 -and (Labels) -contains 'From the window')
-        Click 'More for From the window*'
+        Click 'Actions for From the window*'
         Click 'Delete'
         Press '+{TAB}'
         Check 'Shift and Tab goes to Delete' ((Focus) -eq 'Delete')
@@ -150,8 +150,7 @@ try {
         Check 'the daily run does nothing in a snapshot' ((Tool daily).event -eq 'skipped')
         Check 'the copy is in the folder that the guide names' (Test-Path 'C:\$Root\Snapshots\* Copy of *')
         Open-Window 'You are trying a snapshot'
-        # Gray until the check for updates ends, which takes longer without internet.
-        Check 'Home offers the way back' (@(Wait-For 'Restart and return' 90).Count -eq 1)
+        Check 'Home offers the way back' (@(Wait-For 'Restart and return').Count -eq 1)
         Shot 'copy'
         Click 'Keep this Windows'
         Check 'Cancel has the focus here too' ((Focus) -eq 'Cancel')
