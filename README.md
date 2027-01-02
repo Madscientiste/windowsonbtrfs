@@ -102,7 +102,8 @@ One window in Windows does the daily work. The installer puts it in the Start me
 - **Snapshots:** take one before a risky change, see all of them, and go back. Windows
   also takes one each day, and the newest seven stay.
 - **Updates:** get a new driver and boot loader with one click. It takes a snapshot first.
-- **Settings:** share a drive with Linux, and turn on virtual machines with Secure Boot on.
+- **Drives:** see how full `C:` is, make it bigger, and share a drive with Linux.
+- **Settings:** turn on virtual machines with Secure Boot on.
 
 ## How it works
 

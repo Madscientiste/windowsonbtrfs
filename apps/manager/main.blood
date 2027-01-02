@@ -25,6 +25,7 @@ fn App.demo(look: Look, scene: str) -> App {
     let a = App {
         look, demo: true, now: Clock { year: 2026, month: 12, day: 31 }, version: "0.1.0"
         snapshots: SnapshotsPage { loaded: true, runs_normal: !copy, free: 184300000000u64, size: 498000000000u64, daily: true, weekly: 4, all: move all }
+        drives: DrivesPage { known: true, file_system: 498000000000u64, partition: 498000000000u64, free_after: 60000000000u64 }
         updates: UpdatesPage { loaded: true, ready: true, apps_known: true, version: "0.1.0", driver: "btrfs.sys" }
     }
     match scene {
@@ -33,7 +34,7 @@ fn App.demo(look: Look, scene: str) -> App {
         "open" => { a.page = .Snapshots; a.snapshots.open = true }
         "settings" => { a.page = .Settings; a.updates.hypervisor.state = "off" }
         "share" => {
-            a.page = .Settings
+            a.page = .Drives
             a.updates.shared.all = [
                 SharedDrive { uuid: "1", label: "shared", letter: "D", linux: true, on: false },
                 SharedDrive { uuid: "2", label: "music", letter: "E", linux: true, on: true },
@@ -49,6 +50,8 @@ fn App.demo(look: Look, scene: str) -> App {
                 Release { version: "0.2.0", changes: ["Copying small files is faster."], size: 9000000 },
             ]
         }
+        "grow" => { a.page = .Drives; a.drives.ask = true }
+        "half" => { a.page = .Drives; a.drives.partition = 558000000000u64; a.drives.free_after = 0 }
         "offline" => { a.page = .Updates; a.updates.error = plain("GitHub did not give /repos") }
         "problems" => {
             a.snapshots.free = 3200000000u64

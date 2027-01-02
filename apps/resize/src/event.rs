@@ -1,3 +1,5 @@
+use std::io::{self, Write};
+
 use serde::Serialize;
 
 use crate::rules::State;
@@ -49,13 +51,16 @@ impl Reporter {
         });
     }
 
+    /// Nobody may be reading any more, and that must not stop a resize halfway.
     pub fn say(&self, event: &Event) {
+        let _ = self.write(event);
+    }
+
+    fn write(&self, event: &Event) -> io::Result<()> {
+        let mut out = io::stdout();
         if self.json {
-            println!(
-                "{}",
-                serde_json::to_string(event).expect("events are plain data")
-            );
-            return;
+            let line = serde_json::to_string(event).expect("events are plain data");
+            return writeln!(out, "{line}");
         }
         match event {
             Event::Show {
@@ -63,35 +68,38 @@ impl Reporter {
                 free_after,
                 smallest,
             } => {
-                println!(
+                writeln!(
+                    out,
                     "{} is btrfs on disk {}, partition {}",
                     state.drive, state.disk, state.partition.number
-                );
-                println!("  file system:    {}", size(state.file_system));
-                println!("  partition:      {}", size(state.partition.size));
-                println!("  free behind it: {}", size(*free_after));
-                println!("  data:           {}", size(state.used));
-                println!("  smallest size:  {}", size(*smallest));
-                println!(
+                )?;
+                writeln!(out, "  file system:    {}", size(state.file_system))?;
+                writeln!(out, "  partition:      {}", size(state.partition.size))?;
+                writeln!(out, "  free behind it: {}", size(*free_after))?;
+                writeln!(out, "  data:           {}", size(state.used))?;
+                writeln!(out, "  smallest size:  {}", size(*smallest))?;
+                writeln!(
+                    out,
                     "    (a shrink below it can't work; above it, it can still fail, and then nothing changes)"
-                );
+                )
             }
-            Event::Step { name } => println!("{name}"),
+            Event::Step { name } => writeln!(out, "{name}"),
             Event::Progress {
                 chunks_left,
                 chunks,
             } => {
-                println!("  moving data: {chunks_left} of {chunks} pieces left");
+                writeln!(out, "  moving data: {chunks_left} of {chunks} pieces left")
             }
             Event::Done {
                 file_system,
                 partition,
-            } => println!(
+            } => writeln!(
+                out,
                 "done: the file system is {}, its partition {}",
                 size(*file_system),
                 size(*partition)
             ),
-            Event::Error { message } => eprintln!("error: {message}"),
+            Event::Error { message } => writeln!(io::stderr(), "error: {message}"),
         }
     }
 }

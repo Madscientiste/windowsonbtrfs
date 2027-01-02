@@ -290,7 +290,8 @@ A run before a release still gives each test its own Windows.
   It must also take the hibernation file out of an old snapshot, and give its space back.
 - **`manager/test.sh VM`:** installs, repairs and removes WoB Manager with its setup file. Then it does the same as
   `snapshot-manager` in the window, by its controls and by keyboard.
-  The window must answer within a second during a deletion.
+  The window must answer within a second during a deletion. At the end, `C:` takes the 3 GB behind it, also when the
+  window closes halfway.
 - **`go-back/test.sh VM`:** starts a snapshot with `wob-snapshot start`, without a hand on the boot menu. Windows must be
   normal again after it, also when the snapshot can't start. A damaged choice, a deleted snapshot, a cancelled restart
   and a hibernated Windows must all lead to the normal Windows. A normal user can't make a choice. About 10 minutes.
@@ -372,6 +373,9 @@ A run before a release still gives each test its own Windows.
   the cut comes while the driver moves data. With `partition`, it comes right as the partition
   changes. The disk check must be clean, and the partition must not be smaller than the file system.
   After the restart, the files must be whole, and the same shrink must work.
+- **`grow-cut/test.sh VM [CUTS]`:** records all disk writes while `C:` grows, and cuts that recording at 10 moments. One
+  is right after the partition is larger. The disk check must be clean each time. Windows starts once for each pair of sizes
+  that a cut left: before, halfway and after. There it must finish the grow.
 - **`random-writes/test.sh VM [SECONDS]`:** four programs change files at random, and compare
   each file with a copy in memory. Then again after a reboot.
 - **`kept-in-memory`:** reads a closed file of 200 MB again, which must come from memory and not from the disk. Then it

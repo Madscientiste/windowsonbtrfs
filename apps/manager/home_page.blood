@@ -26,7 +26,7 @@ fn App.facts(a: App) -> Vec<Fact> {
     }
     if s.almost_full() {
         let daily = if s.paused { "Automatic snapshots wait until 10 GB are free" } else { "Make some room before it is full" }
-        all.push(Fact { key: "free", icon: "display", mood: .Problem, title: "C: is almost full", about: "${size(s.free)} free. $daily", actions: [("See the snapshots", .Open(.Snapshots)), ("Open Storage settings", .CleanUp)] })
+        all.push(Fact { key: "free", icon: "display", mood: .Problem, title: "C: is almost full", about: "${size(s.free)} free. $daily", actions: [("Make some room", .Open(.Drives))] })
     } else { all.push(Fact { key: "free", icon: "display", mood: .Good, title: "${size(s.free)} free on C:", about: "Automatic snapshots pause below 10 GB" }) }
     if u.damaged_apps > 0 {
         let title = if u.damaged_apps == 1 { "1 Store app is damaged" } else { "${u.damaged_apps} Store apps are damaged" }

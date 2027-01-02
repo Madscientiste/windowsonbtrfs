@@ -1,5 +1,5 @@
 # shellcheck shell=bash
-# Shared by tests/resize and tests/resize-cut. Needs RUN and VM.
+# Shared by tests/resize, tests/resize-cut and tests/grow-cut. Needs RUN and VM.
 
 # start_run GIB: C: shrinks to GIB. Builds wob-resize, and puts the job in $RUN/job. The disks go when the test ends.
 start_run() {
@@ -7,7 +7,7 @@ start_run() {
     mkdir -p "$RUN/job"
     cp "$HERE/../resize/job/"* "$ROOT/target/x86_64-pc-windows-gnu/release/wob-resize.exe" "$RUN/job/"
     echo "$1" >"$RUN/job/size-gib.txt"
-    [ -n "${KEEP:-}" ] || trap 'rm -f "$RUN"/vm/*.qcow2 "$RUN"/vm/*.img' EXIT
+    [ -n "${KEEP:-}" ] || trap 'rm -f "$RUN"/vm/*.qcow2 "$RUN"/vm/*.img "$RUN"/vm/writes.raw' EXIT
 }
 
 # partitions DISK.qcow2: one line per partition: start, size, type and id.
@@ -20,6 +20,13 @@ partitions() {
     rm -f "$head"
 }
 
+# sizes DISK.qcow2: the bytes of the file system, and of its partition.
+sizes() {
+    local fs
+    fs="$("$ROOT/tools/lab/check-disk.sh" "$1" btrfs inspect-internal dump-super {} | awk '$1 == "dev_item.total_bytes" { print $2 }')"
+    echo "$fs $("$ROOT/tools/lab/check-disk.sh" "$1" stat -c %s {})"
+}
+
 # check_disk DISK.qcow2: btrfs check, and the file system must fit in its partition.
 check_disk() {
     if "$ROOT/tools/lab/check-disk.sh" "$1" >"$RUN/check.txt" 2>&1; then
@@ -29,8 +36,7 @@ check_disk() {
         return 1
     fi
     local fs part
-    fs="$("$ROOT/tools/lab/check-disk.sh" "$1" btrfs inspect-internal dump-super {} | awk '$1 == "dev_item.total_bytes" { print $2 }')"
-    part="$("$ROOT/tools/lab/check-disk.sh" "$1" stat -c %s {})"
+    read -r fs part <<<"$(sizes "$1")"
     echo "file system: $fs bytes, partition: $part bytes"
     [ -n "$fs" ] && [ "$fs" -le "$part" ] || { echo "FAIL: the file system is larger than its partition"; return 1; }
 }

@@ -63,21 +63,21 @@ test "without internet, the page says what to do and keeps the rest" {
     assert w.rect_of(updates.child("error").child("action")) is .Some(_) && w.rect_of(updates.child("state").child("end").child("look")) is .None
 }
 
-test "a full disk shows two ways out, also in a narrow window" {
+test "a full disk leads to the page Drives, also in a narrow window" {
     let a = demo("problems")
     let sh = ui.FakeShell {}
     for width in [1040.0f32, 500.0f32] {
         let w = ui.Scene.open<Msg>(1024, width, 700.0)
         let _ = w.step_with(a, mut sh, ui.OutlineText {}, draw)
-        let (.Some(one), .Some(two), .Some(words)) = (w.rect_of(action("free", 0)), w.rect_of(action("free", 1)), w.rect_of(page("home").child("free").child("words"))) else { assert false; return }
-        assert two.x + two.w <= width && words.w > 140.0 && (one.y == two.y) == (width > 800.0)
+        let (.Some(one), .Some(words)) = (w.rect_of(action("free", 0)), w.rect_of(page("home").child("free").child("words"))) else { assert false; return }
+        assert one.x + one.w <= width && words.w > 140.0
     }
     let w = ui.Scene.open<Msg>(1024, 1040.0, 700.0)
     let _ = w.step_with(a, mut sh, ui.OutlineText {}, draw)
     w.input_with(mut a, .Activate(action("free", 0)), draw, click)
-    assert a.page == .Snapshots
-    let _ = w.step_with(a, mut sh, ui.OutlineText {}, draw)
-    assert w.rect_of(page("snapshots").child("full").child("action")) is .Some(_)
+    assert a.page == .Drives
+    a.page = .Snapshots
+    assert opened(a, 1040.0).rect_of(page("snapshots").child("full").child("action")) is .Some(_)
 }
 
 test "in a snapshot, one button stays and one returns" {
@@ -107,7 +107,7 @@ test "each button on Home does what it says" {
     a.updates.damaged_apps = 2
     a.updates.hypervisor.state = "restart"
     for (key, i, label, msg) in [
-        ("d4", 0u64, "Make it read-only", Msg.SharedDrives(.Off("4"))), ("free", 0u64, "See the snapshots", Msg.Open(.Snapshots)), ("free", 1u64, "Open Storage settings", Msg.CleanUp)
+        ("d4", 0u64, "Make it read-only", Msg.SharedDrives(.Off("4"))), ("free", 0u64, "Make some room", Msg.Open(.Drives))
         ("apps", 0u64, "Repair the apps", Msg.Updates(.RepairApps)), ("virtual", 0u64, "Restart now", Msg.Updates(.Restart))
     ] {
         let f = fact(a, key)

@@ -1,15 +1,15 @@
 /// Tests without Windows: the pages are laid out in memory, and nothing starts a program.
 namespace manager
 
-priv fn click(mut a: App, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
+fn click(mut a: App, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
     let _ = a.act(move msg, mut cmds)
     cmds
 }
 
-priv fn demo(scene: str) -> App { App.demo(Look.new(false, 0x005fb8), scene) }
+fn demo(scene: str) -> App { App.demo(Look.new(false, 0x005fb8), scene) }
 priv fn window() -> ui.Id { ui.key("root").child("window") }
 priv fn page(name: str) -> ui.Id { window().child("body").child("page").child(name).child("center").child("column") }
-priv fn drive_end(id: str) -> ui.Id { page("settings").child("d$id").child("end") }
+priv fn drive_end(id: str) -> ui.Id { page("drives").child("d$id").child("end") }
 priv fn open_dots(card: ui.Id) -> ui.Id { card.child("end").child("buttons").child("more").child("hit") }
 
 test "reads what wob-snapshot.exe says" {
@@ -437,7 +437,7 @@ test "a PC that can't have Docker gets the reason and no button" {
 }
 
 test "Windows writes to a drive of Linux only after Linux is ready and a question" {
-    let a = demo("settings")
+    let a = demo("share")
     a.hear(std.bytes.of_str("{\"event\":\"updates\",\"new\":[],\"drives\":[{\"uuid\":\"u1\",\"label\":\"shared\",\"letter\":\"D\",\"linux\":true,\"on\":false},{\"uuid\":\"u2\",\"label\":\"\",\"letter\":\"E\",\"linux\":false,\"on\":false},{\"uuid\":\"u3\",\"label\":\"old\",\"letter\":\"F\",\"linux\":false,\"on\":true}]}").view_of())?
     assert a.updates.shared.all[0].name() == "shared (D:)" && a.updates.shared.all[1].name() == "Drive E:"
     let sh = ui.FakeShell {}

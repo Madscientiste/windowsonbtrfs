@@ -7,7 +7,7 @@ const NAME: str = "WoB Manager"
 const UPDATER: str = "wob-update.exe"
 
 @derive(Copy, Eq)
-enum Page { Home, Snapshots, Updates, Settings }
+enum Page { Home, Snapshots, Drives, Updates, Settings }
 
 /// What a menu is about.
 @derive(Copy, Eq)
@@ -17,7 +17,7 @@ enum MenuOf { None, Snapshot(u64), Count(Step), Theme }
 enum Msg {
     Open(Page), CloseNote, Start, Listen, Follow, Guide(str), CleanUp, Theme(Theme)
     OpenMenu(MenuOf, ui.Id), MoveInMenu(bool), CloseMenu
-    Snapshots(SnapshotsMsg), Updates(UpdatesMsg), Hypervisor(HypervisorMsg), SharedDrives(SharedDrivesMsg)
+    Snapshots(SnapshotsMsg), Drives(DrivesMsg), Updates(UpdatesMsg), Hypervisor(HypervisorMsg), SharedDrives(SharedDrivesMsg)
 }
 
 struct App {
@@ -46,11 +46,14 @@ struct App {
     /// The build of the boot loader that started this Windows, when it says so.
     loader: str = ""
     snapshots: SnapshotsPage = SnapshotsPage {}
+    drives: DrivesPage = DrivesPage {}
     updates: UpdatesPage = UpdatesPage {}
 }
 
 /// A program that a page wants to run, and how to tell the user.
 struct Work { program: str = "wob-snapshot.exe", options: str, doing: str, failed: str, quiet: bool = false }
+
+fn Work.reads_partition(w: Work) -> bool { w.quiet && w.program == RESIZER }
 
 struct Note { title: str, text: str }
 
@@ -101,6 +104,14 @@ priv fn App.listen_for_updates(mut a: App, mut cmds: ui.Cmds<Msg>) needs { Win }
     let failed = a.updates.job.close() != 0
     let next = a.updates.ended(failed)
     a.look_for_updates(next, mut cmds)
+    if a.look_for_resizer() { a.start(mut cmds) }
+}
+
+/// The look for updates can have brought the program that was missing.
+fn App.look_for_resizer(mut a: App) -> bool {
+    if !a.drives.missing || a.updates.busy || !a.idle() { return false }
+    a.work = .Some(read_partition())
+    true
 }
 
 /// The colours, the day and a C: that only reads can change while the window is open.
@@ -148,6 +159,7 @@ fn App.act(mut a: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) -> bool {
             if from_menu && a.snapshots.dialog == .None { cmds.focus(a.opener) }
             move work
         }
+        .Drives(m) => a.drives.act(m, a.idle(), mut cmds)
         .Updates(m) => a.updates.act(move m, a.idle(), mut cmds)
         .Hypervisor(m) => a.updates.hypervisor.act(m, a.idle(), mut cmds)
         .SharedDrives(m) => a.updates.shared.act(move m, a.idle(), mut cmds)
@@ -195,6 +207,7 @@ fn App.start(mut a: App, mut cmds: ui.Cmds<Msg>) needs { Win } {
 
 fn App.not_started(mut a: App) {
     let .Some(work) = std.mem.replace(mut a.work, .None) else { return }
+    if work.reads_partition() { a.drives.not_there(); return }
     a.snapshots.loaded = false
     a.note = .Some(Note { title: work.failed.clone(), text: "A part of WoB Manager is missing: ${work.program}. Install WoB Manager again." })
 }
@@ -210,16 +223,22 @@ fn App.listen(mut a: App, mut cmds: ui.Cmds<Msg>) needs { Win } {
     if a.ended(a.job.close() != 0) { a.start(mut cmds) }
 }
 
-/// Gives back true when the snapshots have to be read again.
+/// Gives back true when something has to be read again: the snapshots first, then the partition of C:.
 fn App.ended(mut a: App, failed: bool) -> bool {
     let .Some(work) = std.mem.replace(mut a.work, .None) else { return false }
+    if work.reads_partition() {
+        if failed { a.drives.not_read(a.job.error) }
+        return false
+    }
     if failed {
-        let why = if a.job.error == "" { "Something stopped, and we don't know why. Try again." } else { a.job.error.clone() }
+        // The words of wob-resize.exe are for developers.
+        let why = if work.program == RESIZER { "Restart the PC, then look at this page again." } else if a.job.error == "" { "Something stopped, and we don't know why. Try again." } else { a.job.error.clone() }
         a.note = .Some(Note { title: work.failed.clone(), text: why })
     }
     if work.quiet {
-        if failed { a.snapshots.loaded = false }
-        return false
+        if failed { a.snapshots.loaded = false; return false }
+        a.work = .Some(read_partition())
+        return true
     }
     a.work = .Some(first_read())
     true
@@ -238,7 +257,7 @@ fn App.hear(mut a: App, line: [u8]) fails { std.json.Bad } {
     let event = said.str_or("event", "")?
     if event == "error" { a.job.error = plain(said.str_or("message", "")?) }
     if event == "list" { a.version = said.str_or("version", "")?; a.loader = said.str_or("loader", "")? }
-    let heard: [Heard; 2] = [a.snapshots.hear(event, line)?, a.updates.hear(event, line)?]
+    let heard: [Heard; 3] = [a.snapshots.hear(event, line)?, a.drives.hear(event, line)?, a.updates.hear(event, line)?]
     for h in heard {
         match h {
             .Nothing => {}
@@ -265,6 +284,7 @@ fn draw(a: App, mut v: ui.View<Msg>) {
             }
         }
         a.snapshots.draw_dialog(a, mut v)
+        a.drives.draw_dialog(look, mut v)
         a.updates.draw_dialog(look, mut v)
         a.updates.hypervisor.draw_dialog(look, mut v)
         a.updates.shared.draw_dialog(look, mut v)
@@ -277,19 +297,20 @@ priv fn draw_page(a: App, mut v: ui.View<Msg>) {
     let side = ui.Insets { left: 20.0, top: 4.0, right: 20.0, bottom: 12.0, specified: true }
     v.row("head", ui.Box { justify: .Center, pad: side }) { mut v =>
         v.col("column", ui.Box { max_w: PAGE, gap: 12.0 }) { mut v =>
-            say(mut v, "title", match a.page { .Home => "Home", .Snapshots => "Snapshots", .Updates => "Updates for Windows on btrfs", .Settings => "Settings" }, .Title, look.text)
+            say(mut v, "title", match a.page { .Home => "Home", .Snapshots => "Snapshots", .Drives => "Drives", .Updates => "Updates for Windows on btrfs", .Settings => "Settings" }, .Title, look.text)
             v.describe_heading()
             a.status(mut v)
         }
     }
     // Another key for each page, so that each one starts at its top.
-    let key = match a.page { .Home => "home", .Snapshots => "snapshots", .Updates => "updates", .Settings => "settings" }
+    let key = match a.page { .Home => "home", .Snapshots => "snapshots", .Drives => "drives", .Updates => "updates", .Settings => "settings" }
     v.scroll(key, ui.Box { h: .Fill }) { mut v =>
         v.row("center", ui.Box { justify: .Center, pad: ui.Insets { left: 20.0, top: 0.0, right: 20.0, bottom: 32.0, specified: true } }) { mut v =>
             v.col("column", ui.Box { max_w: PAGE, gap: 2.0 }) { mut v =>
                 match a.page {
                     .Home => draw_home(a, mut v)
                     .Snapshots => a.snapshots.draw(a, mut v)
+                    .Drives => a.drives.draw(a, mut v)
                     .Updates => a.updates.draw(a, mut v)
                     .Settings => draw_settings(a, mut v)
                 }
@@ -316,6 +337,7 @@ priv fn navigation(a: App, mut v: ui.View<Msg>) {
     v.col("nav", ui.Box { w: .Fixed(if wide { 200.0 } else { 48.0 }), h: .Fill, gap: 4.0, pad: ui.Insets.all(4.0) }) { mut v =>
         entry(a, .Home, "Home", "house", wide, mut v)
         entry(a, .Snapshots, "Snapshots", "camera", wide, mut v)
+        entry(a, .Drives, "Drives", "folder", wide, mut v)
         entry(a, .Updates, "Updates", "arrow.down.circle", wide, mut v)
         v.spacer("rest", .Fill, .Fill)
         entry(a, .Settings, "Settings", "gearshape", wide, mut v)

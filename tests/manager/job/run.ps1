@@ -166,5 +166,25 @@ try {
     }
     $list = Tool list
     Check 'the kept Windows starts' ($list.runs_normal -and $list.snapshots[0].kind -eq 'copy')
+    # Somebody closes the window halfway: wob-resize waits there, and then it has nobody to tell.
+    $env:WOB_RESIZE_PAUSE = '60'
+    Open-Window
+    Click 'Drives'
+    Click 'Make it bigger'
+    Check 'the question says both sizes' ((Find 'It grows from * GB to * GB').Count -eq 1)
+    Shot 'grow'
+    Press '+{TAB}{ENTER}'
+    foreach ($i in 1..60) { if (!(Get-Process wob-resize -ErrorAction SilentlyContinue)) { Start-Sleep -Milliseconds 500 } }
+    Stop-Process $program
+    # The setup waits for this one too.
+    Wait-Process wob-update -Timeout 30 -ErrorAction SilentlyContinue
+    Check 'it still works when the window closes' ([bool](Get-Process wob-resize -ErrorAction SilentlyContinue))
+    Check 'the setup changes nothing while it works' ((Setup "$job\WoB-Manager-Setup.exe") -eq 1)
+    Wait-Process wob-resize -Timeout 120 -ErrorAction SilentlyContinue
+    $c = & "$folder\wob-resize.exe" --json show C: | ConvertFrom-Json
+    Check "C: has all the space behind it: $($c.file_system) of $($c.partition.size), $($c.free_after) left" ($c.file_system -eq $c.partition.size -and $c.free_after -lt 1MB)
+    Open-Window
+    Click 'Drives'
+    Check 'the page no longer offers it' ((Wait-For 'Less than 1 GB is free right behind it') -and !(Find 'Make it bigger'))
     Say 'third done'
 } catch { Say "FAIL: $_ $($_.InvocationInfo.PositionMessage)" }

@@ -1,0 +1,157 @@
+/// The page with the space on C: and the drives of Linux. wob-resize.exe reads the partition of C:, and makes it bigger.
+namespace manager
+
+const RESIZER: str = "wob-resize.exe"
+
+/// Less than this behind C: is not worth a question.
+priv const WORTH_IT: u64 = 1000000000
+priv const MIB: u64 = 1048576
+
+struct DrivesPage {
+    /// wob-resize.exe has read the partition.
+    known: bool = false
+    /// Why it couldn't, for the user.
+    why: str = ""
+    /// An older updater left wob-resize.exe out. The next look for updates brings it.
+    missing: bool = false
+    file_system: u64 = 0
+    partition: u64 = 0
+    free_after: u64 = 0
+    /// On how many partitions C: is.
+    parts: u64 = 1
+    ask: bool = false
+}
+
+@derive(Copy, Eq)
+enum DrivesMsg { Ask, Cancel, Grow }
+
+/// It changes nothing. It runs after each list of the snapshots.
+fn read_partition() -> Work { Work { program: RESIZER, options: "show C:", doing: "", failed: "", quiet: true } }
+
+fn DrivesPage.act(mut d: DrivesPage, msg: DrivesMsg, idle: bool, mut cmds: ui.Cmds<Msg>) -> Option<Work> {
+    match msg {
+        .Ask if idle => { d.ask = true; cmds.focus(button_of("cancel")) }
+        .Cancel => d.ask = false
+        // The size from the question, also when the free space is larger by now.
+        .Grow if idle => {
+            d.ask = false
+            return .Some(Work { program: RESIZER, options: "grow C: --size ${d.partition + d.free_after}", doing: "Making C: bigger...", failed: "We couldn't make C: bigger" })
+        }
+        _ => {}
+    }
+    .None
+}
+
+fn DrivesPage.hear(mut d: DrivesPage, event: str, line: [u8]) -> Heard fails { std.json.Bad } {
+    let said = std.json.Cursor.new(line)
+    match event {
+        "show" => {
+            d.known = false
+            d.file_system = said.u64_or("file_system", 0)?
+            d.free_after = said.u64_or("free_after", 0)?
+            d.parts = said.u64_or("devices", 1)?
+            d.partition = said.field("partition")?.u64_or("size", 0)?
+            d.known = true
+            d.why = ""
+            d.missing = false
+            .Nothing
+        }
+        "done" => .Done(if said.u64_or("file_system", 0)? > d.file_system { "C: is bigger now" } else { "Nothing changed: C: has this size already" })
+        _ => .Nothing
+    }
+}
+
+/// wob-resize.exe ended without the sizes. Its own words are for developers.
+fn DrivesPage.not_read(mut d: DrivesPage, error: str) {
+    d.known = false
+    d.missing = false
+    d.why = if error.contains("(MBR)") { "This disk has an old kind of partition table, MBR. We can only do this with a new one, GPT" } else { "We couldn't read the partitions of this disk. Restart the PC, then look here again" }
+}
+
+fn DrivesPage.not_there(mut d: DrivesPage) {
+    d.known = false
+    d.missing = true
+    d.why = "A part of WoB Manager is missing: $RESIZER. To get it, check for updates"
+}
+
+/// The partition has room that C: doesn't use. A grow that stopped halfway leaves that, and so does a shrink. A grow that
+/// still runs looks the same, so the page doesn't say why.
+fn DrivesPage.has_unused(d: DrivesPage) -> bool { d.known && d.parts == 1 && d.partition >= d.file_system + MIB }
+
+fn DrivesPage.can_grow(d: DrivesPage) -> bool { d.known && d.parts == 1 && (d.has_unused() || d.free_after >= WORTH_IT) }
+
+fn DrivesPage.button_words(d: DrivesPage) -> str { if d.has_unused() { "Use this space" } else { "Make it bigger" } }
+
+/// What there is to know before a click.
+fn DrivesPage.in_words(d: DrivesPage, read_only: bool) -> str {
+    if !d.known { return if d.why == "" { "Reading the partition..." } else { d.why.clone() } }
+    if d.parts > 1 { return "C: is on ${d.parts} partitions. We can only do this when it is on one" }
+    if !d.can_grow() { return "Less than 1 GB is free right behind it" }
+    if read_only { return "Windows can't save anything on C: now. Restart the PC first" }
+    if !d.has_unused() { return "${size(d.free_after)} are free right behind it" }
+    let unused = d.partition - d.file_system
+    if unused < WORTH_IT { "A small part of its partition is not used yet" } else { "${size(unused)} of its partition are not used yet" }
+}
+
+fn DrivesPage.draw(d: DrivesPage, a: App, mut v: ui.View<Msg>) {
+    let look = a.look
+    let s = a.snapshots
+    if s.loaded {
+        section(mut v, look, "c", "C:")
+        card(mut v, look, "space", "display", "${size(s.free)} free of ${size(s.size)}", if s.almost_full() && s.paused { "Automatic snapshots wait until 10 GB are free" } else { "" }) { mut v => used(s, look, mut v) }
+        let old = s.count()
+        if old > 0 {
+            card(mut v, look, "old", "camera", "Delete old snapshots", "They keep files that you deleted. You have ${many(old, "snapshot")}") { mut v =>
+                button(mut v, look, "see", "See the snapshots", .Standard, true, false, .Open(.Snapshots))
+            }
+        }
+        card(mut v, look, "clean", "trash", "Clean up Windows", "Windows has its own page for this") { mut v =>
+            button(mut v, look, "open", "Open Storage settings", .Standard, true, false, .CleanUp)
+        }
+        // While you try a snapshot, this waits.
+        if s.runs_normal {
+            card(mut v, look, "grow", "plus", "Make C: bigger", d.in_words(a.read_only)) { mut v =>
+                if d.can_grow() {
+                    let free = a.idle() && !a.updates.busy && !a.read_only
+                    button(mut v, look, "grow", d.button_words(), .Standard, free, false, .Drives(.Ask))
+                    // A screen reader says this after the word on the button.
+                    v.describe(if free { 0 } else { ui.DISABLED }, "C:")
+                } else if d.missing { button(mut v, look, "updates", "Open Updates", .Standard, true, false, .Open(.Updates)) }
+                else if d.known || d.why != "" { button(mut v, look, "guide", "Open the guide", .Link, true, false, .Guide("guide.md#resize-c")) }
+            }
+        }
+    } else if a.idle() {
+        v.spacer("gap", .Fill, .Fixed(8.0))
+        say(mut v, "unread", "We couldn't read the space on C:. Close WoB Manager, and open it again.", .Body, look.text)
+    } else { return }
+    // Only after the part above, so that nothing moves under the mouse.
+    a.updates.shared.draw(look, a.idle() && !a.updates.busy, mut v)
+}
+
+/// The Windows that runs, and a copy that was started, are no snapshots.
+fn SnapshotsPage.count(s: SnapshotsPage) -> u64 {
+    let n: u64 = 0
+    for i in 0..s.all.len() { if s.all[i].can_go_back() { n += 1 } }
+    n
+}
+
+fn SnapshotsPage.bar_colour(s: SnapshotsPage, look: Look) -> ui.Color { if s.almost_full() { look.bad } else { look.accent } }
+
+/// How full C: is, as a bar. The text beside it says the same.
+priv fn used(s: SnapshotsPage, look: Look, mut v: ui.View<Msg>) {
+    if s.size == 0 { return }
+    let all: f32 = 160.0
+    let part = all * ((s.size - s.free) / MIB).to_f32() / (s.size / MIB).to_f32()
+    let back = v.style(ui.Style { bg: .Some(look.edge), radius: 2.0 })
+    v.row("bar", ui.Box { w: .Fixed(all), h: .Fixed(4.0), style: back }) { mut v =>
+        v.decorative()
+        let st = v.style(ui.Style { bg: .Some(s.bar_colour(look)), radius: 2.0 })
+        v.rect("used", ui.Box { w: .Fixed(part), h: .Fixed(4.0), style: st })
+    }
+}
+
+fn DrivesPage.draw_dialog(d: DrivesPage, look: Look, mut v: ui.View<Msg>) {
+    if !d.ask { return }
+    let text = "You can keep using the PC. If the power goes off, nothing is lost. Then look at this page again."
+    ask(mut v, look, .Drives(.Cancel), "Make C: bigger?", "It grows from ${size(d.file_system)} to ${size(d.partition + d.free_after)}", [text, "This app can't make it smaller again."], d.button_words(), .Drives(.Grow))
+}

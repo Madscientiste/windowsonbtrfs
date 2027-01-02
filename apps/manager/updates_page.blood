@@ -26,7 +26,7 @@ struct UpdatesPage {
     options: str = ""
     error: str = ""
     job: Job = Job {}
-    /// Their cards are on the Settings page, and the same program knows about them.
+    /// Their cards are on the pages Settings and Drives, and the same program knows about them.
     hypervisor: Hypervisor = Hypervisor {}
     shared: SharedDrives = SharedDrives {}
 }
@@ -94,7 +94,8 @@ fn UpdatesPage.hear(mut p: UpdatesPage, event: str, line: [u8]) -> Heard fails {
         "step" => .Doing(match said.str_or("name", "")? {
             "download" => "Downloading the update..."
             "snapshot" => "Taking the snapshot \"Before the update\"..."
-            _ => "Installing the update..."
+            "install" => "Installing the update..."
+            _ => return .Nothing
         })
         "store_apps" => {
             let before = p.damaged_apps

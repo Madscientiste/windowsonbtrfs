@@ -1,0 +1,147 @@
+/// Tests of the page Drives, without Windows.
+namespace manager
+
+priv fn on_page(key: str) -> ui.Id { ui.key("root").child("window").child("body").child("page").child("drives").child("center").child("column").child(key) }
+priv fn hears(mut a: App, line: str) { a.hear_or_say(std.bytes.of_str(line).view_of()) }
+
+/// The window after its first picture.
+fn opened(a: App, width: f32) -> ui.Scene<Msg> {
+    let sh = ui.FakeShell {}
+    let w = ui.Scene.open<Msg>(1024, width, 900.0)
+    let _ = w.step_with(a, mut sh, ui.OutlineText {}, draw)
+    move w
+}
+
+/// What wob-resize.exe says about a C: of 498 GB.
+priv fn show(partition: u64, free: u64, parts: u64) -> str {
+    "{\"event\":\"show\",\"drive\":\"C:\",\"disk\":0,\"partition\":{\"number\":3,\"start\":1,\"size\":$partition},\"file_system\":498000000000,\"used\":1,\"devices\":$parts,\"free_after\":$free,\"smallest\":1}"
+}
+
+test "C: grows after a question, and Cancel has the focus" {
+    let a = demo("share")
+    let w = opened(a, 1040.0)
+    w.input_with(mut a, .Activate(on_page("grow").child("end").child("grow")), draw, click)
+    assert a.drives.ask && a.idle()
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(a, mut sh, ui.OutlineText {}, draw)
+    assert w.focused() == button_of("cancel")
+    w.input_with(mut a, .Activate(button_of("do")), draw, click)
+    let .Some(work) = a.work else { assert false; return }
+    assert work.program == "wob-resize.exe" && work.options == "grow C: --size 558000000000" && !a.drives.ask
+    // The updater has steps too, and their words must not show here.
+    hears(mut a, "{\"event\":\"step\",\"name\":\"The partition becomes 558000000000 bytes\"}")
+    assert a.progress == ""
+    hears(mut a, "{\"event\":\"done\",\"file_system\":558000000000,\"partition\":558000000000}")
+    assert a.told == "C: is bigger now"
+    // Somebody was faster, in a terminal.
+    hears(mut a, show(558000000000u64, 0u64, 1u64).replace("498000000000", "558000000000"))
+    hears(mut a, "{\"event\":\"done\",\"file_system\":558000000000,\"partition\":558000000000}")
+    assert a.told == "Nothing changed: C: has this size already"
+}
+
+test "the button to grow is only there when C: can grow" {
+    for (partition, free, parts, can, about, word) in [
+        (498000000000u64, 60000000000u64, 1u64, true, "60 GB are free right behind it", "Make it bigger")
+        (498000000000u64, 900000000u64, 1u64, false, "Less than 1 GB is free right behind it", "")
+        (498000000000u64, 60000000000u64, 2u64, false, "C: is on 2 partitions. We can only do this when it is on one", "")
+        // The power went off halfway, or somebody made the file system smaller.
+        (558000000000u64, 0u64, 1u64, true, "60 GB of its partition are not used yet", "Use this space")
+        (498005000000u64, 0u64, 1u64, true, "A small part of its partition is not used yet", "Use this space")
+        // A disk that came from NTFS can have 4 KB left.
+        (498000004096u64, 0u64, 1u64, false, "Less than 1 GB is free right behind it", "")
+    ] {
+        let a = demo("share")
+        hears(mut a, show(partition, free, parts))
+        assert a.drives.in_words(false) == about && a.drives.can_grow() == can && (!can || a.drives.button_words() == word)
+        assert shows(a, "grow", "grow") == can && shows(a, "grow", "guide") == !can
+        a.updates.busy = true
+        assert !can || !starts(a)
+        a.updates.busy = false
+        a.read_only = true
+        assert a.drives.in_words(true).starts_with("Windows can't save") == can && !starts(a)
+    }
+}
+
+/// A button at the end of a card, in a window of the usual size.
+priv fn shows(a: App, key: str, end: str) -> bool {
+    opened(a, 1040.0).rect_of(on_page(key).child("end").child(end)) is .Some(_)
+}
+
+/// A click on the button opens the question.
+priv fn starts(a: App) -> bool {
+    let b = a.clone()
+    let w = opened(b, 1040.0)
+    w.input_with(mut b, .Activate(on_page("grow").child("end").child("grow")), draw, click)
+    b.drives.ask
+}
+
+/// A card or a text of the page.
+priv fn has(a: App, key: str) -> bool {
+    opened(a, 1040.0).rect_of(on_page(key)) is .Some(_)
+}
+
+test "each card of C: is only there when it is true" {
+    // The Windows that runs, a copy that was started and a half deleted one don't count.
+    let a = demo("others")
+    a.page = .Drives
+    assert a.snapshots.all.len() == 16 && a.snapshots.count() == 13 && has(a, "old") && shows(a, "grow", "grow")
+    a.drives = DrivesPage {}
+    assert a.drives.in_words(false) == "Reading the partition..." && has(a, "grow") && !shows(a, "grow", "grow") && !shows(a, "grow", "guide")
+    a.snapshots.runs_normal = false
+    assert !has(a, "grow") && has(a, "space")
+    a = demo("share")
+    a.snapshots.all = []
+    assert !has(a, "old") && has(a, "clean") && has(a, "d1")
+    // The drives of Linux wait for the part above them.
+    a.snapshots.loaded = false
+    assert has(a, "unread") && has(a, "d1")
+    a.work = .Some(first_read())
+    assert !has(a, "unread") && !has(a, "d1")
+}
+
+test "a grow that fails says what to do, without words for developers" {
+    let a = demo("share")
+    a.work = .Some(Work { program: RESIZER, options: "grow C:", doing: "", failed: "We couldn't make C: bigger" })
+    a.job.error = "the driver refused to make C: 558000000000 bytes (status 0xc0000001)"
+    assert a.ended(true)
+    let .Some(n) = a.note else { assert false; return }
+    assert n.title == "We couldn't make C: bigger" && n.text == "Restart the PC, then look at this page again."
+}
+
+test "the partition is read after the snapshots, and a failure stays on this page" {
+    let a = demo("home")
+    a.work = .Some(first_read())
+    assert a.ended(false)
+    let .Some(work) = a.work else { assert false; return }
+    assert work.program == RESIZER && work.options == "show C:"
+    hears(mut a, "{\"event\":\"error\",\"message\":\"disk 0 has an old partition table (MBR). wob-resize only works with GPT\"}")
+    assert !a.ended(true) && a.note is .None && a.snapshots.loaded && a.idle()
+    assert a.drives.why.contains("MBR") && !a.drives.can_grow()
+    // An update can bring the window before the program.
+    a.work = .Some(read_partition())
+    a.not_started()
+    assert a.note is .None && a.snapshots.loaded && a.drives.why.contains("is missing: wob-resize.exe")
+    a.page = .Drives
+    let w = opened(a, 1040.0)
+    w.input_with(mut a, .Activate(on_page("grow").child("end").child("updates")), draw, click)
+    assert a.page == .Updates && a.look_for_resizer()
+    hears(mut a, show(498000000000u64, 60000000000u64, 1u64))
+    assert !a.ended(false) && a.drives.can_grow() && !a.look_for_resizer()
+    // The program is there now, and it can't read this disk.
+    a.drives.not_there()
+    a.drives.not_read("an old partition table (MBR)")
+    a.page = .Drives
+    assert shows(a, "grow", "guide") && !shows(a, "grow", "updates")
+}
+
+test "an almost full C: shows its bar in red, also in a narrow window" {
+    let a = demo("problems")
+    a.page = .Drives
+    assert a.snapshots.bar_colour(a.look) == a.look.bad && demo("home").snapshots.bar_colour(a.look) == a.look.accent
+    for width in [1040.0f32, 500.0f32] {
+        let w = opened(a, width)
+        let bar = on_page("space").child("end").child("bar")
+        let (.Some(all), .Some(part)) = (w.rect_of(bar), w.rect_of(bar.child("used"))) else { assert false; return }
+        assert part.w < all.w && part.w > all.w * 0.98 && all.x + all.w <= width
+    }
+}
