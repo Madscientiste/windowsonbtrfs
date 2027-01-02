@@ -460,3 +460,13 @@ test "Windows writes to a drive of Linux only after Linux is ready and a questio
     let .Some(off) = a.work else { assert false; return }
     assert off.options == "share off u3"
 }
+
+test "the window grows with the text, and its smallest size stays on the screen" {
+    // The text size in percent, the screen without the taskbar, and how much larger the window is.
+    let cases: Vec<(u32, f32, f32, u64)> = [
+        (100, 1920.0, 1032.0, 1000), (150, 1920.0, 1032.0, 1500), (225, 1920.0, 1032.0, 1600)
+        // A laptop with a small screen, a screen on its side, and one that is too small anyway.
+        (160, 1092.0, 566.0, 1316), (160, 720.0, 1232.0, 1411), (160, 640.0, 400.0, 1000)
+    ]
+    for (text, w, h, scale) in cases { assert window_scale(text, w, h) == scale }
+}

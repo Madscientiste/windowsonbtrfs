@@ -114,6 +114,18 @@ fn text_size() -> u32 needs { Win } {
     value
 }
 
+/// The smallest window, where every dialog still fits.
+const LEAST_W: f32 = 500.0
+const LEAST_H: f32 = 420.0
+
+/// How much larger the window is, in thousandths. On a small screen it is less than the text size asks for, or the smallest
+/// window would be larger than the screen.
+fn window_scale(text: u32, screen_w: f32, screen_h: f32) -> u64 {
+    // 10 is for the frame of the window.
+    let fits = (screen_w / (LEAST_W + 10.0)).min(screen_h / (LEAST_H + 10.0)).clamp(1.0, 1.6)
+    ((text.to_f32() / 100.0).min(fits) * 1000.0).to_u64()
+}
+
 fn Theme.read() -> Theme needs { Win } {
     let value: u32 = 0
     let size: u32 = 4
