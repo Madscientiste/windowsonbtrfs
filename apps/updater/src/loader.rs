@@ -17,13 +17,13 @@ use windows_sys::{
     },
     core::{PCWSTR, w},
 };
-use wob_disk::windows::{self, LOADER_FOLDER, check, enable_privilege, wide};
+pub use wob_disk::windows::boot_partition;
+use wob_disk::windows::{LOADER_FOLDER, check, enable_privilege, wide};
 
 use crate::{
     check::save,
     firmware::{certificates, is_on},
     release::{Release, sum},
-    trust::text,
 };
 
 /// The checksums of the release that the loader came from. Its signature changes the files themselves.
@@ -145,14 +145,6 @@ pub fn replace(files: &[(PathBuf, Vec<u8>)]) -> Result<()> {
         fs::rename(beside(file), file).with_context(|| format!("replace {}", file.display()))?;
     }
     save_partition()
-}
-
-/// It has no letter.
-pub fn boot_partition() -> Result<String> {
-    windows::boot_partition(&text(
-        r"SYSTEM\CurrentControlSet\Control",
-        "FirmwareBootDevice",
-    )?)
 }
 
 fn boot_folder() -> Result<PathBuf> {

@@ -8,7 +8,7 @@ use windows_sys::{
     Win32::{
         Foundation::{CERT_E_CHAINING, CERT_E_EXPIRED, CERT_E_UNTRUSTEDROOT},
         Security::WinTrust::*,
-        System::Registry::{HKEY_LOCAL_MACHINE, RRF_RT_REG_DWORD, RRF_RT_REG_SZ, RegGetValueW},
+        System::Registry::{HKEY_LOCAL_MACHINE, RRF_RT_REG_DWORD, RegGetValueW},
     },
 };
 use wob_disk::windows::wide;
@@ -61,28 +61,6 @@ pub fn number(key: &str, name: &str) -> Option<u32> {
         )
     };
     (error == 0).then_some(value)
-}
-
-/// A text in the registry of the computer.
-pub fn text(key: &str, name: &str) -> Result<String> {
-    let mut text = [0u16; 260];
-    let mut size = size_of_val(&text) as u32;
-    let error = unsafe {
-        RegGetValueW(
-            HKEY_LOCAL_MACHINE,
-            wide(key).as_ptr(),
-            wide(name).as_ptr(),
-            RRF_RT_REG_SZ,
-            null_mut(),
-            text.as_mut_ptr().cast(),
-            &mut size,
-        )
-    };
-    ensure!(
-        error == 0,
-        "Windows does not say its {name} (error {error})"
-    );
-    Ok(wob_disk::windows::text(&text))
 }
 
 /// What the Windows that runs does, not what its settings say. None when it does not say.

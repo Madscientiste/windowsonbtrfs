@@ -41,8 +41,6 @@ the driver's object. The text value `ObjectName` in the driver's service key set
 - **On a Windows that is already installed:** the update to a new driver adds the value. When an older updater installed the
   driver, WoB Manager adds it at its next start, and asks for a restart. A driver from before the value gets none, because
   that one stops Defender's scans.
-- **To switch it off:** set `ObjectName` to another name, such as `\Driver\btrfs`, and restart. Those apps then don't start.
-  A missing value comes back.
 
 Windows Defender also looks at the driver's name. When Windows knows it, Defender maps a file to scan it, and first
 sends `FSCTL_SET_PURGE_FAILURE_MODE`. The driver must then refuse a change that the mapped pages would not show.

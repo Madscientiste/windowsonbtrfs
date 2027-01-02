@@ -11,11 +11,13 @@ use anyhow::{Context, Result, ensure};
 use windows_sys::{
     Wdk::System::SystemInformation::NtQuerySystemInformation,
     Win32::{
+        Foundation::ERROR_FILE_NOT_FOUND,
         Security::Cryptography::*,
         System::Registry::{
             HKEY_LOCAL_MACHINE, KEY_ALL_ACCESS, REG_EXPAND_SZ, REG_OPTION_VOLATILE, REG_SZ,
-            RRF_NOEXPAND, RRF_RT_REG_EXPAND_SZ, RegCloseKey, RegCreateKeyExW, RegDeleteKeyValueW,
-            RegDeleteKeyW, RegFlushKey, RegGetValueW, RegOpenKeyW, RegSetKeyValueW,
+            RRF_NOEXPAND, RRF_RT_ANY, RRF_RT_REG_EXPAND_SZ, RegCloseKey, RegCreateKeyExW,
+            RegDeleteKeyValueW, RegDeleteKeyW, RegFlushKey, RegGetValueW, RegOpenKeyW,
+            RegSetKeyValueW,
         },
     },
 };
@@ -23,7 +25,7 @@ use wob_disk::windows::{DRIVER_OBJECT, check, wide};
 
 use crate::{
     release::{Version, accepted, sum},
-    trust::{secure_boot, signature_is_whole, test_mode, text},
+    trust::{secure_boot, signature_is_whole, test_mode},
 };
 
 pub const FOLDER: &str = r"C:\Windows\System32\drivers";
@@ -192,9 +194,20 @@ pub fn start_next(path: &str) -> Result<()> {
 }
 
 /// Packaged apps need this name. An older driver must not get it: Defender then scans nothing. Windows reads it when it
-/// starts the driver, so it waits for a restart. A name that somebody chose stays.
+/// starts the driver, so it waits for a restart. Any other value that is there stays.
 pub fn add_name() -> Result<()> {
-    if text(SERVICE, "ObjectName").is_ok() {
+    let missing = unsafe {
+        RegGetValueW(
+            HKEY_LOCAL_MACHINE,
+            wide(SERVICE).as_ptr(),
+            wide("ObjectName").as_ptr(),
+            RRF_RT_ANY | RRF_NOEXPAND,
+            null_mut(),
+            null_mut(),
+            null_mut(),
+        )
+    };
+    if missing != ERROR_FILE_NOT_FOUND {
         return Ok(());
     }
     note_until_restart(WAITS)?;

@@ -81,7 +81,7 @@ both of the last steps. So after a power cut, Windows starts with the old driver
 is new, the version is offered again.
 
 **The boot partition** is the one with our boot loader, on the disk that Windows was started from. When more than one has it,
-or none, nothing is installed.
+it is the one that Windows names as its own. When Windows names none of them, or none has it, nothing is installed.
 
 **The imported key** must be one that the firmware trusts, and has to fit its certificate. Windows keeps it for administrators
 only, and doesn't give it out again. Any program that runs as administrator can sign with it.
