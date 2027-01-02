@@ -156,3 +156,10 @@ test "going back is three steps, with each boot loader" {
         assert w.rect_of(in_dialog("waits")) is .Some(_) == (scene == "restart")
     }
 }
+
+test "before a copy goes, the question says that its files go too" {
+    let s = Snapshot { id: 1, kind: .Copy, taken: "", label: "", running: false, locked: "" }
+    assert s.delete_question().0 == "Delete this copy of Windows?" && s.delete_question().1.contains("Files you made there")
+    s.kind = .Daily
+    assert s.delete_question().0 == "Delete this snapshot?"
+}

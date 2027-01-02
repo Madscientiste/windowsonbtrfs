@@ -92,16 +92,16 @@ try {
         Check 'opened again, Home still knows that the check failed' (!(Find '*is up to date'))
 
         Click 'Snapshots'
-        Click 'More for From the window*'
+        Click 'Actions for From the window*'
         Check 'the menu opens on Delete' ((Focus) -eq 'Delete')
         Press '{ESC}'
-        Check 'Escape closes the menu and goes back to its button' ((Focus) -like 'More for From the window*')
+        Check 'Escape closes the menu and goes back to its button' ((Focus) -like 'Actions for From the window*')
         Press '{ENTER}{ENTER}'
         Check 'the question names the snapshot' ((Find 'From the window, Today*').Count -eq 1)
         Check 'Cancel has the focus' ((Focus) -eq 'Cancel')
         Press '{ENTER}'
         Check 'Enter on Cancel deletes nothing' ((Find 'Cancel').Count -eq 0 -and (Labels) -contains 'From the window')
-        Click 'More for From the window*'
+        Click 'Actions for From the window*'
         Click 'Delete'
         Press '+{TAB}'
         Check 'Shift and Tab goes to Delete' ((Focus) -eq 'Delete')

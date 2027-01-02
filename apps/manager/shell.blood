@@ -87,7 +87,7 @@ priv fn App.look_for_updates(mut a: App, options: str, mut cmds: ui.Cmds<Msg>) n
     if options == "" { return }
     a.updates.options = options.clone()
     a.updates.busy = !a.demo && a.updates.job.start(UPDATER, options)
-    if a.updates.busy { cmds.after(std.time.millis(200), .Updates(.Listen)) } else if !a.demo { a.updates.error = "$UPDATER has to be in the same folder as this app." }
+    if a.updates.busy { cmds.after(std.time.millis(200), .Updates(.Listen)) } else if !a.demo { a.updates.error = "A part of WoB Manager is missing: $UPDATER. Install WoB Manager again." }
 }
 
 priv fn App.listen_for_updates(mut a: App, mut cmds: ui.Cmds<Msg>) needs { Win } {
@@ -193,7 +193,7 @@ fn App.start(mut a: App, mut cmds: ui.Cmds<Msg>) needs { Win } {
 fn App.not_started(mut a: App) {
     let .Some(work) = std.mem.replace(mut a.work, .None) else { return }
     a.snapshots.loaded = false
-    a.note = .Some(Note { title: work.failed.clone(), text: "${work.program} has to be in the same folder as this app." })
+    a.note = .Some(Note { title: work.failed.clone(), text: "A part of WoB Manager is missing: ${work.program}. Install WoB Manager again." })
 }
 
 fn App.listen(mut a: App, mut cmds: ui.Cmds<Msg>) needs { Win } {
@@ -211,7 +211,7 @@ fn App.listen(mut a: App, mut cmds: ui.Cmds<Msg>) needs { Win } {
 fn App.ended(mut a: App, failed: bool) -> bool {
     let .Some(work) = std.mem.replace(mut a.work, .None) else { return false }
     if failed {
-        let why = if a.job.error == "" { "The program stopped without a reason. Try again." } else { a.job.error.clone() }
+        let why = if a.job.error == "" { "Something stopped, and we don't know why. Try again." } else { a.job.error.clone() }
         a.note = .Some(Note { title: work.failed.clone(), text: why })
     }
     if work.quiet {
@@ -225,7 +225,7 @@ fn App.ended(mut a: App, failed: bool) -> bool {
 fn App.hear_or_say(mut a: App, line: [u8]) {
     a.hear(line) catch { _ => {
         a.snapshots.loaded = false
-        a.note = .Some(Note { title: "We couldn't read the answer", text: "WoB Manager and its programs have to be of the same version. Install them again." })
+        a.note = .Some(Note { title: "We couldn't read the answer", text: "The parts of WoB Manager don't fit together. Install WoB Manager again." })
     } }
 }
 
