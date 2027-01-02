@@ -1,0 +1,110 @@
+/// Tests of what Home says. Their helpers are in window_tests.blood.
+namespace manager
+
+priv fn action(key: str, i: u64) -> ui.Id { page("home").child(key).child("end").child("do").child("do$i") }
+
+fn fact(a: App, key: str) -> Fact {
+    for f in a.facts() { if f.key == key { return f.clone() } }
+    Fact { key: "", icon: "", mood: .Plain, title: "", about: "" }
+}
+
+test "Home counts what needs the user, and no check is green for it" {
+    let a = demo("home")
+    for key in ["free", "back", "update"] { assert fact(a, key).mood == .Good }
+    assert a.state().3 == "You can go back, and nothing waits for you."
+    a.updates.damaged_apps = 47
+    assert a.state().2 == "1 thing needs you" && a.state().3 == "You can go back."
+
+    a = demo("problems")
+    assert a.state().2 == "2 things need you" && fact(a, "free").mood == .Problem && fact(a, "d4").title == "Files on old (G:) can get lost"
+    a.updates.shared.all[0].linux = true
+    assert a.state().2 == "1 thing needs you" && fact(a, "d4").title == ""
+    a.snapshots.free = 10000000000u64
+    assert a.state().2 == "Everything is fine"
+    a.read_only = true
+    assert a.state().2 == "1 thing needs you" && fact(a, "readonly").mood == .Problem
+    a.read_only = false
+    a.updates.restart = true
+    a.updates.hypervisor.state = "restart"
+    assert a.state().2 == "2 things need you" && fact(a, "update").mood == .Waits && fact(a, "virtual").mood == .Waits
+}
+
+test "Home never says that all is fine before it looked, or when that failed" {
+    let a = demo("home")
+    a.updates = UpdatesPage { busy: true }
+    assert a.state().2 == "Checking this PC..." && fact(a, "update").mood == .Plain && fact(a, "apps").title == ""
+    a.updates.hear_answer(std.bytes.of_str("{\"event\":\"error\",\"message\":\"GitHub did not give /repos/x: connect: OS Error 12007\"}").view_of())
+    a.updates.options = "check"
+    assert a.updates.ended(true) == "settings"
+    assert a.state().2 == "We couldn't check everything" && fact(a, "update").mood == .Failed && fact(a, "apps").mood == .Failed
+    a.updates.hear_answer(std.bytes.of_str("{\"event\":\"store_apps\",\"damaged\":0}").view_of())
+    a.updates.error = ""
+    a.updates.version = "0.1.0"
+    a.updates.ready = true
+    assert a.state().2 == "Everything is fine"
+}
+
+test "without internet, the page says what to do and keeps the rest" {
+    let raw = "GitHub did not give /repos/x: connect: OS Error 12007 (FormatMessageW() returned error 317)"
+    assert plain(raw) == "Check your internet connection, then try again." && plain("another update is busy") == "another update is busy"
+    assert plain("GitHub did not give /repos/x: it answered with number 403").contains("later")
+    let a = demo("offline")
+    a.updates.checked = 7
+    a.updates.options = "settings"
+    assert a.updates.ended(false) == "" && a.updates.failed_at == 7
+    // The window opens again on the same day: wob-update.exe doesn't look, and says nothing of the failure.
+    a.updates.error = ""
+    assert fact(a, "update").mood == .Failed
+    a.updates.checked = 8
+    assert fact(a, "update").mood == .Good
+    a.updates.checked = 7
+    let sh = ui.FakeShell {}
+    let w = ui.Scene.open<Msg>(1024, 1040.0, 700.0)
+    let _ = w.step_with(a, mut sh, ui.OutlineText {}, draw)
+    let updates = page("updates")
+    assert w.rect_of(updates.child("error").child("action")) is .Some(_) && w.rect_of(updates.child("state").child("end").child("look")) is .None
+}
+
+test "a full disk shows two ways out, also in a narrow window" {
+    let a = demo("problems")
+    let sh = ui.FakeShell {}
+    for width in [1040.0f32, 500.0f32] {
+        let w = ui.Scene.open<Msg>(1024, width, 700.0)
+        let _ = w.step_with(a, mut sh, ui.OutlineText {}, draw)
+        let (.Some(one), .Some(two), .Some(words)) = (w.rect_of(action("free", 0)), w.rect_of(action("free", 1)), w.rect_of(page("home").child("free").child("words"))) else { assert false; return }
+        assert two.x + two.w <= width && words.w > 150.0 && (one.y == two.y) == (width > 800.0)
+    }
+    let w = ui.Scene.open<Msg>(1024, 1040.0, 700.0)
+    let _ = w.step_with(a, mut sh, ui.OutlineText {}, draw)
+    w.input_with(mut a, .Activate(action("free", 0)), draw, click)
+    assert a.page == .Snapshots
+    let _ = w.step_with(a, mut sh, ui.OutlineText {}, draw)
+    assert w.rect_of(page("snapshots").child("full").child("action")) is .Some(_)
+}
+
+test "in a snapshot, one button stays and one returns" {
+    let a = demo("copy")
+    assert a.state().2 == "You are in a snapshot" && a.state().3.starts_with("Copy of Before the graphics driver, ")
+    let sh = ui.FakeShell {}
+    let w = ui.Scene.open<Msg>(1024, 1040.0, 700.0)
+    let _ = w.step_with(a, mut sh, ui.OutlineText {}, draw)
+    w.input_with(mut a, .Activate(page("home").child("stay").child("end").child("keep")), draw, click)
+    assert a.snapshots.dialog == .Keep && a.idle()
+    a.snapshots.dialog = .None
+    let again = ui.Scene.open<Msg>(1024, 1040.0, 700.0)
+    let _ = again.step_with(a, mut sh, ui.OutlineText {}, draw)
+    again.input_with(mut a, .Activate(page("home").child("return").child("end").child("restart")), draw, click)
+    let .Some(work) = a.work else { assert false; return }
+    assert work.program == UPDATER && work.options == "restart"
+}
+
+test "going back is three steps, with each boot loader" {
+    for scene in ["back", "restart"] {
+        let a = demo(scene)
+        let sh = ui.FakeShell {}
+        let w = ui.Scene.open<Msg>(1024, 1040.0, 700.0)
+        let _ = w.step_with(a, mut sh, ui.OutlineText {}, draw)
+        for i in 0..3u64 { assert w.rect_of(in_dialog("step$i")) is .Some(_) }
+        assert w.rect_of(in_dialog("waits")) is .Some(_) == (scene == "restart")
+    }
+}

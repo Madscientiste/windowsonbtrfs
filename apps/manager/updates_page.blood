@@ -16,9 +16,16 @@ struct UpdatesPage {
     all: Vec<Release> = []
     /// How many Store apps Windows marked as damaged. Home offers the repair.
     damaged_apps: u64 = 0
+    apps_known: bool = false
+    /// When wob-update.exe last looked, and the time of the last look that failed. Both in seconds since 1970. It only looks
+    /// once a day, so without the second one, a failed look would be a good one when the window opens again.
+    checked: u64 = 0
+    failed_at: u64 = 0
     /// The version in the question, or empty.
     ask: str = ""
     busy: bool = false
+    /// What the program that looks was started with.
+    options: str = ""
     error: str = ""
     job: Job = Job {}
     /// Their cards are on the Settings page, and the same program knows about them.
@@ -70,6 +77,7 @@ fn UpdatesPage.hear(mut p: UpdatesPage, event: str, line: [u8]) -> Heard fails {
             p.version = said.str_or("version", "")?
             p.driver = said.str_or("driver", "")?
             p.restart = said.bool_or("restart", false)?
+            p.checked = said.u64_or("checked", 0)?
             p.needs_key = said.bool_or("needs_key", false)?
             p.hypervisor.read(line)?
             p.shared.read(line)?
@@ -91,6 +99,7 @@ fn UpdatesPage.hear(mut p: UpdatesPage, event: str, line: [u8]) -> Heard fails {
         })
         "store_apps" => {
             let before = p.damaged_apps
+            p.apps_known = true
             p.damaged_apps = said.u64_or("damaged", 0)?
             if before > 0 && p.damaged_apps == 0 { .Done("The Store apps are repaired") } else { .Nothing }
         }
@@ -102,6 +111,16 @@ fn UpdatesPage.hear(mut p: UpdatesPage, event: str, line: [u8]) -> Heard fails {
     }
 }
 
+/// The program that looks has ended. Gives back what it has to run next, or an empty text. A failed look says nothing else,
+/// so "settings" then tells what this PC knows without the internet.
+fn UpdatesPage.ended(mut p: UpdatesPage, failed: bool) -> str {
+    p.busy = false
+    if failed && p.error == "" { p.error = "The program stopped without a reason. Try again." }
+    if failed && p.options.starts_with("check") { return "settings" }
+    if !failed && p.options == "settings" { p.failed_at = p.checked }
+    ""
+}
+
 /// For the program that only looks. What is wrong with that shows on this page alone.
 fn UpdatesPage.hear_answer(mut p: UpdatesPage, line: [u8]) {
     p.hear_or_fail(line) catch { _ => p.error = "WoB Manager and its programs have to be of the same version. Install them again." }
@@ -110,23 +129,51 @@ fn UpdatesPage.hear_answer(mut p: UpdatesPage, line: [u8]) {
 priv fn UpdatesPage.hear_or_fail(mut p: UpdatesPage, line: [u8]) fails { std.json.Bad } {
     let said = std.json.Cursor.new(line)
     let event = said.str_or("event", "")?
-    if event == "error" { p.error = said.str_or("message", "")? }
+    if event == "error" { p.error = plain(said.str_or("message", "")?) }
     let _ = p.hear(event, line)?
 }
 
 /// A new version can be installed now.
 fn UpdatesPage.waiting(p: UpdatesPage) -> bool { p.all.len() > 0 && !p.restart }
 
+/// wob-update.exe names the address that gave no answer, and the error of Windows. This says what the user can do.
+fn plain(error: str) -> str {
+    if !error.starts_with("GitHub did not give ") { return error.clone() }
+    if error.contains("it answered with number") { "GitHub has a problem, or got too many questions. Try again later." } else { "Check your internet connection, then try again." }
+}
+
+/// Why we don't know if there is an update, or an empty text.
+fn UpdatesPage.trouble(p: UpdatesPage) -> str {
+    if p.error != "" { p.error.clone() } else if p.checked > 0 && p.checked == p.failed_at { "Check your internet connection, then try again." } else { "" }
+}
+
+/// What Home says about updates.
+fn UpdatesPage.fact(p: UpdatesPage) -> Fact {
+    let (mood, title, about, action): (Mood, str, str, Option<(str, Msg)>) = if p.restart {
+        (.Waits, "Restart the PC to finish the update", "Until then, everything works as before", .Some(("Restart now", .Updates(.Restart))))
+    } else if p.busy { (.Plain, "Looking for updates...", "", .None)
+    } else if p.waiting() { (.Waits, "An update is ready", "Version ${p.all[0].version}", .Some(("See the update", .Open(.Updates))))
+    } else if p.trouble() != "" { (.Failed, "We couldn't look for updates", p.trouble(), .Some(("Try again", .Updates(.Look))))
+    } else if !p.ready || p.version == "" { (.Plain, "No updates for this build", "Only a release gets updates", .None)
+    } else if !p.on { (.Plain, "Looking for updates is off", "You have ${p.version}", .None)
+    } else { (.Good, "No update waits", "You have ${p.version}", .None) }
+    let actions: Vec<(str, Msg)> = []
+    if action is .Some(one) { actions.push((one.0.clone(), one.1.clone())) }
+    Fact { key: "update", icon: "arrow.down.circle", mood, title, about, actions: move actions }
+}
+
 fn UpdatesPage.draw(p: UpdatesPage, a: App, mut v: ui.View<Msg>) {
     let look = a.look
-    if p.error != "" { bar(mut v, look, "error", .Error, "We couldn't look for updates", p.error, .None) }
+    let trouble = p.trouble()
+    if trouble != "" && !p.busy { bar(mut v, look, "error", .Error, "We couldn't look for updates", trouble, .Some(("Try again", .Updates(.Look)))) }
     if !p.loaded { return }
+    if trouble != "" { v.spacer("gap", .Fill, .Fixed(12.0)) }
     let free = a.idle() && !p.busy
     let (title, text) = p.state()
     card(mut v, look, "state", "arrow.triangle.2.circlepath", title, text) { mut v =>
         if p.busy { ui.kit.spinner(mut v, "ring", 20.0, look.accent) }
         if p.restart { button(mut v, look, "restart", "Restart now", .Accent, free, false, .Updates(.Restart)) }
-        if p.ready && p.version != "" { button(mut v, look, "look", "Check again", .Standard, free, false, .Updates(.Look)) }
+        if p.ready && p.version != "" && trouble == "" { button(mut v, look, "look", "Check again", .Standard, free, false, .Updates(.Look)) }
         if p.waiting() && p.needs_key { button(mut v, look, "key", "Import key", .Accent, free, false, .Updates(.ImportKey)) }
         if p.waiting() && !p.needs_key { button(mut v, look, "install", "Install", .Accent, free, false, .Updates(.Ask(p.all[0].version.clone()))) }
     }
@@ -161,7 +208,7 @@ priv fn UpdatesPage.state(p: UpdatesPage) -> (str, str) {
     if p.waiting() && p.needs_key { return ("Version ${p.all[0].version} needs the key of this PC", "Secure Boot is on. We look for the key on your Linux disk, and you do this only once") }
     if p.waiting() && p.all[0].version == p.version { return ("Version ${p.version} is not in use completely", "Install it to finish$driver") }
     if p.waiting() { return ("Version ${p.all[0].version} is available", "You have ${p.version}$driver") }
-    ("Nothing new was found", "You have ${p.version}$driver")
+    (if p.trouble() == "" { "Nothing new was found" } else { "We don't know if there is a new version" }, "You have ${p.version}$driver")
 }
 
 fn UpdatesPage.draw_dialog(p: UpdatesPage, look: Look, mut v: ui.View<Msg>) {

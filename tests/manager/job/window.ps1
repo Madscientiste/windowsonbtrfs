@@ -34,7 +34,7 @@ function Shot($name) {
     [Drawing.Graphics]::FromImage($b).CopyFromScreen(0, 0, 0, 0, $b.Size)
     $b.Save("$Out\$name.png")
 }
-function Open-Window {
+function Open-Window($shows = '* free on C:') {
     $script:program = Start-Process "$folder\wob-manager.exe" -PassThru
     foreach ($i in 1..60) {
         Start-Sleep -Milliseconds 500
@@ -43,5 +43,5 @@ function Open-Window {
     }
     # Keys go to the window in front.
     (New-Object -ComObject WScript.Shell).AppActivate($program.Id) | Out-Null
-    Wait-For '* free on C:' | Out-Null
+    Wait-For $shows | Out-Null
 }

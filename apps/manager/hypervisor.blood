@@ -57,17 +57,14 @@ fn Hypervisor.draw(h: Hypervisor, look: Look, free: bool, mut v: ui.View<Msg>) {
     }
 }
 
+/// The title says what goes off, then why, and the button that does it.
+fn Hypervisor.question(h: Hypervisor) -> (str, str, str) {
+    if h.smart_app_control { return ("Turn off Smart App Control?", "Virtual machines and memory integrity can't start with this protection of Windows. Leave it off after this.", "Turn off") }
+    ("Turn on virtual machines?", "Smart App Control, a protection of Windows, is off and has to stay off.", "Turn on")
+}
+
 fn Hypervisor.draw_dialog(h: Hypervisor, look: Look, mut v: ui.View<Msg>) {
     if !h.ask { return }
-    let smart = if h.smart_app_control { "This turns off Smart App Control, a protection of Windows. It stays off until you turn it on again." } else { "Smart App Control, a protection of Windows, is off and has to stay off." }
-    dialog(mut v, look, .Hypervisor(.Cancel), { mut v =>
-        say(mut v, "title", "Turn this on?", .Subtitle, look.text)
-        v.describe_heading()
-        say(mut v, "text", "We take a snapshot first. Then restart the PC once, before you install anything.", .Body, look.text)
-        v.describe_live_polite()
-        say(mut v, "smart", "$smart If you turn it on later, Windows can stop starting normally.", .Body, look.text)
-    }, { mut v =>
-        button(mut v, look, "do", "Turn on", .Accent, true, true, .Hypervisor(.Turn(true)))
-        button(mut v, look, "cancel", "Cancel", .Standard, true, true, .Hypervisor(.Cancel))
-    })
+    let (title, why, yes) = h.question()
+    ask(mut v, look, .Hypervisor(.Cancel), title, "", ["$why If you turn it on later, Windows can stop starting normally.", "We take a snapshot first. Then restart the PC once, before you install anything."], yes, .Hypervisor(.Turn(true)))
 }

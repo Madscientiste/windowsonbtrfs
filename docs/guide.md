@@ -136,11 +136,12 @@ The newest 7 daily ones stay. The ones you take yourself always stay.
 Windows starts as it was at that moment. The snapshot itself never changes: you run a copy of it. The copy
 is in the menu too, with "Copy of" in its name.
 
-**To keep it:** the next start still uses the old Windows. To make the one you are in the normal one, open WoB Manager
-and choose "Keep this Windows".
+**To return:** restart once more, or choose "Restart now" in WoB Manager.
+
+**To stay:** open WoB Manager there, and choose "Stay here". From then on, the PC starts this one.
 
 **To undo that:** the Windows you replaced stays in the menu. The first one is called "Previous Windows".
-Start it, and keep it in the same way. No test covers this step yet.
+Start it, and choose "Stay here" there. No test covers this step yet.
 
 Good to know:
 
@@ -304,7 +305,7 @@ so use it to repair, not every day.
 ### 2. Go back to a snapshot
 
 If the backup start fails too, Windows itself is probably broken. [Start a snapshot](#go-back-to-a-snapshot). If
-it works, choose "Keep this Windows" in WoB Manager there.
+it works, choose "Stay here" in WoB Manager there.
 
 ### 3. No boot menu at all
 

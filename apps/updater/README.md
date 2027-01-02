@@ -87,7 +87,7 @@ it is the one that Windows names as its own. When Windows names none of them, or
 only, and doesn't give it out again. Any program that runs as administrator can sign with it.
 
 **When Windows does not start with the new driver:** choose Snapshots in the boot menu, then "Before the update". In WoB
-Manager, "Keep this Windows" makes it the normal one. A snapshot is no backup, so have one of your files.
+Manager, "Stay here" makes it the normal one. A snapshot is no backup, so have one of your files.
 
 ## The hypervisor with Secure Boot on
 

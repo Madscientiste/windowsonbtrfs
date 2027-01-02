@@ -66,7 +66,7 @@ try {
         # The window must take this one from System32, or it does not start.
         'not a DLL' | Set-Content "$folder\dxgi.dll"
         Open-Window
-        Check 'Home says that there is no way back yet' ((Find "You can't go back yet").Count -eq 1)
+        Check 'Home asks for the first snapshot' ((Find "You can't go back yet").Count -eq 1)
 
         Click 'Take a snapshot'
         Check 'the name has the focus' ((Focus) -eq 'Name')
@@ -81,6 +81,10 @@ try {
         Check 'Escape closes the dialog' ((Find 'Cancel').Count -eq 0 -and (Labels).Count -eq 2)
 
         Check 'Home says that there is a way back' ((Find 'You can go back').Count -eq 1)
+        # This VM has no internet.
+        Click 'Updates'
+        Wait-For 'Try again' 90 | Out-Null
+        Check 'without internet, Updates says what to do' ((Find 'Check your internet connection*') -and !(Find '*Error*'))
 
         Click 'Snapshots'
         Click 'More for From the window*'
@@ -135,15 +139,16 @@ try {
         'x' | Set-Content "$job\second.txt"
         Check 'a copy runs, and is not the normal Windows' (!(Tool list).runs_normal)
         Check 'the daily run does nothing in a snapshot' ((Tool daily).event -eq 'skipped')
-        Open-Window
+        Open-Window 'You are in a snapshot'
+        Check 'Home offers the way back' ((Find 'Restart now').Count -eq 1)
         Shot 'copy'
-        Click 'Keep this Windows'
+        Click 'Stay here'
         Check 'Cancel has the focus here too' ((Focus) -eq 'Cancel')
         Press '+{TAB}{ENTER}'
         Wait-For 'The PC starts this Windows from now on' | Out-Null
         Check 'keep works' (Tool list).runs_normal
         Start-Sleep 2
-        Check 'the window no longer offers it' ((Find 'Keep this Windows').Count -eq 0)
+        Check 'the window no longer offers it' ((Find 'Stay here').Count -eq 0)
         Stop-Process $program
         Say 'second done'
         return
