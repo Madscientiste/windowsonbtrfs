@@ -27,6 +27,10 @@ and shows the JSON lines that they print.
 | :---: |
 | <img src="../../docs/images/manager-snapshots.png" width="400" alt="Snapshots: how many daily, weekly and monthly ones stay, and each one below"> |
 
+| The drives that you share with Linux |
+| :---: |
+| <img src="../../docs/images/manager-settings.png" width="400" alt="Settings: a button beside each Linux drive lets Windows write, or makes it read-only"> |
+
 The data in these pictures is made up.
 
 ## The design

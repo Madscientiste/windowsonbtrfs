@@ -114,13 +114,13 @@ fn UpdatesPage.hear(mut p: UpdatesPage, event: str, line: [u8]) -> Heard fails {
 /// so "settings" then tells what this PC knows without the internet.
 fn UpdatesPage.ended(mut p: UpdatesPage, failed: bool) -> str {
     p.busy = false
-    if failed && p.error == "" { p.error = "The program stopped without a reason. Try again." }
+    if failed && p.error == "" { p.error = "Something stopped, and we don't know why. Try again." }
     if failed && p.options.starts_with("check") { "settings" } else { "" }
 }
 
 /// For the program that only looks. What is wrong with that shows on this page alone.
 fn UpdatesPage.hear_answer(mut p: UpdatesPage, line: [u8]) {
-    p.hear_or_fail(line) catch { _ => p.error = "WoB Manager and its programs have to be of the same version. Install them again." }
+    p.hear_or_fail(line) catch { _ => p.error = "The parts of WoB Manager don't fit together. Install WoB Manager again." }
 }
 
 priv fn UpdatesPage.hear_or_fail(mut p: UpdatesPage, line: [u8]) fails { std.json.Bad } {
@@ -136,7 +136,7 @@ fn UpdatesPage.waiting(p: UpdatesPage) -> bool { p.all.len() > 0 && !p.restart }
 /// wob-update.exe names the address that gave no answer, and the error of Windows. This says what the user can do.
 fn plain(error: str) -> str {
     if !error.starts_with("GitHub did not give ") { return error.clone() }
-    if error.contains("it answered with number") { "GitHub has a problem, or got too many questions. Try again later." } else { "Check your internet connection, then try again." }
+    if error.contains("it answered with number") { "The server with the updates has a problem. Try again later." } else { "Check your internet connection, then try again." }
 }
 
 /// Why we don't know if there is an update, or an empty text.

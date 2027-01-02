@@ -139,7 +139,7 @@ fn SnapshotsPage.draw(p: SnapshotsPage, a: App, mut v: ui.View<Msg>) {
     for i in 0..p.all.len() {
         let s = p.all[i]
         if s.kind != .HalfDeleted { continue }
-        if half == 0 { section(mut v, look, "half", "Not finished") }
+        if half == 0 { section(mut v, look, "half", "Not fully deleted") }
         half += 1
         card(mut v, look, "s${s.id}", "exclamationmark.triangle", s.title(), "Only half deleted, so you can't use it any more") { mut v =>
             button(mut v, look, "finish", "Finish deleting", .Standard, a.idle(), false, .Snapshots(.Delete(s.id)))
@@ -276,7 +276,7 @@ priv fn snapshot_buttons(s: Snapshot, a: App, mut v: ui.View<Msg>) {
 priv fn more(s: Snapshot, a: App, mut v: ui.View<Msg>) {
     if s.locked != "" { return }
     let id = v.scope_id().child("more").child("hit")
-    icon_button(mut v, a.look, "more", "More for ${s.title()}, ${day_and_hour(s.taken, a.now)}", "ellipsis", 0, .OpenMenu(.Snapshot(s.id), id))
+    icon_button(mut v, a.look, "more", "Actions for ${s.title()}, ${day_and_hour(s.taken, a.now)}", "ellipsis", 0, .OpenMenu(.Snapshot(s.id), id))
 }
 
 fn SnapshotsPage.draw_dialog(p: SnapshotsPage, a: App, mut v: ui.View<Msg>) {
@@ -288,8 +288,8 @@ fn SnapshotsPage.draw_dialog(p: SnapshotsPage, a: App, mut v: ui.View<Msg>) {
         .Delete { id } => {
             let .Some(i) = p.find(id) else { return }
             let s = p.all[i]
-            let more = if s.kind == .Copy { "Its files that are newer than the snapshot go away too." } else { "This takes a while. You can keep using the PC." }
-            ask(mut v, look, .Snapshots(.Cancel), "Delete this snapshot?", s.in_words(a.now), ["You can't try it after this.", more], "Delete", .Snapshots(.Delete(id)))
+            let (title, lost) = s.delete_question()
+            ask(mut v, look, .Snapshots(.Cancel), title, s.in_words(a.now), [lost, "This takes a while. You can keep using the PC."], "Delete", .Snapshots(.Delete(id)))
         }
         .GoBack { id } => {
             let .Some(i) = p.find(id) else { return }
@@ -359,6 +359,11 @@ priv fn SnapshotsPage.draw_take(p: SnapshotsPage, look: Look, mut v: ui.View<Msg
 
 /// A whole one that we made. Windows starts a copy of it.
 fn Snapshot.can_go_back(s: Snapshot) -> bool { s.ours && (s.kind == .Daily || s.kind == .ByHand) }
+
+/// The title, and what goes away.
+fn Snapshot.delete_question(s: Snapshot) -> (str, str) {
+    if s.kind == .Copy { ("Delete this copy of Windows?", "Files you made there are deleted too.") } else { ("Delete this snapshot?", "You can't try it after this.") }
+}
 
 fn Snapshot.title(s: Snapshot) -> str {
     // The driver names a copy after its snapshot: "Copy of 2026-12-29 18.05 Before the update".

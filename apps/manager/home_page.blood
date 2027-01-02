@@ -110,7 +110,8 @@ priv fn draw_in_snapshot(a: App, mut v: ui.View<Msg>) {
         button(mut v, look, "keep", "Keep this Windows", .Standard, a.idle(), false, .Snapshots(.AskKeep))
     }
     card(mut v, look, "return", "arrow.counterclockwise", "No, return to my normal Windows", "It is as you left it") { mut v =>
-        button(mut v, look, "restart", "Restart and return", .Standard, a.idle() && !a.updates.busy, false, .Updates(.Restart))
+        // Also while the app checks for updates: without internet that takes long, and this Windows may be broken.
+        button(mut v, look, "restart", "Restart and return", .Standard, a.idle(), false, .Updates(.Restart))
     }
     v.spacer("gap", .Fill, .Fixed(8.0))
     say(mut v, "unsure", "Not sure yet? The next start brings your normal Windows back by itself. Files you make here stay in this copy, so save them on another drive too.", .Body, look.soft_on_back)

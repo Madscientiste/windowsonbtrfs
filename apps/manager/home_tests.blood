@@ -89,6 +89,7 @@ test "in a snapshot, one button stays and one returns" {
     w.input_with(mut a, .Activate(page("home").child("stay").child("end").child("keep")), draw, click)
     assert a.snapshots.dialog == .Keep && a.idle()
     a.snapshots.dialog = .None
+    a.updates.busy = true
     let again = ui.Scene.open<Msg>(1024, 1040.0, 700.0)
     let _ = again.step_with(a, mut sh, ui.OutlineText {}, draw)
     again.input_with(mut a, .Activate(page("home").child("return").child("end").child("restart")), draw, click)
@@ -155,4 +156,11 @@ test "going back is three steps, with each boot loader" {
         for i in 0..3u64 { assert w.rect_of(in_dialog("step$i")) is .Some(_) }
         assert w.rect_of(in_dialog("waits")) is .Some(_) == (scene == "restart")
     }
+}
+
+test "before a copy goes, the question says that its files go too" {
+    let s = Snapshot { id: 1, kind: .Copy, taken: "", label: "", running: false, locked: "" }
+    assert s.delete_question().0 == "Delete this copy of Windows?" && s.delete_question().1.contains("Files you made there")
+    s.kind = .Daily
+    assert s.delete_question().0 == "Delete this snapshot?"
 }
