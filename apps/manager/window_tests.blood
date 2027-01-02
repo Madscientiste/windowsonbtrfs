@@ -324,6 +324,27 @@ test "after an update, one button restarts the PC" {
     assert work.program == UPDATER && work.options == "restart"
 }
 
+test "damaged Store apps get a repair on Home, and only then" {
+    let a = demo("home")
+    let w = ui.Scene.open<Msg>(1024, 1040.0, 700.0)
+    let sh = ui.FakeShell {}
+    let repair = page("home").child("apps").child("end").child("repair")
+    let _ = w.step_with(a, mut sh, ui.OutlineText {}, draw)
+    assert w.rect_of(repair) is .None
+    a.updates.hear_answer(std.bytes.of_str("{\"event\":\"store_apps\",\"damaged\":46}").view_of())
+    w.invalidate()
+    let _ = w.step_with(a, mut sh, ui.OutlineText {}, draw)
+    w.input_with(mut a, .Activate(repair), draw, click)
+    let .Some(work) = a.work else { assert false; return }
+    assert work.program == UPDATER && work.options == "repair-store-apps"
+    a.hear_or_say(std.bytes.of_str("{\"event\":\"store_apps\",\"damaged\":0}").view_of())
+    let _ = a.ended(false)
+    assert a.told == "The Store apps are repaired"
+    w.invalidate()
+    let _ = w.step_with(a, mut sh, ui.OutlineText {}, draw)
+    assert w.rect_of(repair) is .None
+}
+
 test "looking for updates never stops the other pages" {
     let a = demo("home")
     assert a.updates.look(.Look) == "check --now" && a.updates.look(.Look) == ""

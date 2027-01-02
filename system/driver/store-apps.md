@@ -53,16 +53,17 @@ Without an answer, Defender skips the scan and says nothing.
 Those packages were flagged at install, and the new driver doesn't change that by itself. Alone, the Store repairs
 only part of them: in a test, it stopped with 15 still flagged, because those used flagged frameworks.
 
-After the driver update and a restart, run this once as an administrator, with internet:
+WoB Manager counts them when it starts. When there are some, its first page shows a card with the button "Repair". No
+restart is needed. This does the same, as an administrator:
 
-```powershell
-powershell -ExecutionPolicy Bypass -File tools\repair-store-apps.ps1
+```bat
+"C:\Program Files\Windows on btrfs\wob-update.exe" repair-store-apps
 ```
 
 It checks each flagged package against the hashes in its `AppxBlockMap.xml`, and clears the flag when all files match.
-Then it asks the Store for updates and waits for them. In a test with 46 flagged packages and one file changed on
-purpose, it took 40 minutes. It cleared 45, and kept the flag of the changed one. The Store installed 44 updates, which
-also replaced that one, and no package stayed flagged. Notepad, Calculator and the Store started.
+A package with a changed file keeps its flag, and WoB Manager names it. Then it asks the Store for updates, which Windows
+installs in the background. In a test with 46 flagged packages and one file changed on purpose, it cleared 45. The Store
+then installed 44 updates in 40 minutes, which also replaced that one, and no package stayed flagged.
 Windows Terminal also needs the driver's name, above.
 
 Without internet, the flags are cleared, but an app may still refuse to start.

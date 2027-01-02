@@ -15,6 +15,10 @@ pub enum Event {
     Installed {
         version: Version,
     },
+    /// How many Store apps Windows marked as damaged.
+    StoreApps {
+        damaged: usize,
+    },
     Error {
         message: String,
     },

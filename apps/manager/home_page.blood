@@ -19,10 +19,16 @@ fn draw_home(a: App, mut v: ui.View<Msg>) {
     if !a.snapshots.loaded { return }
     if a.snapshots.paused { v.spacer("gap", .Fill, .Fixed(16.0)); a.snapshots.draw_paused(look, mut v) }
 
+    let damaged = a.updates.damaged_apps
+    if a.updates.waiting() || damaged > 0 { v.spacer("room", .Fill, .Fixed(16.0)) }
     if a.updates.waiting() {
-        v.spacer("room", .Fill, .Fixed(16.0))
         card(mut v, look, "update", "arrow.down.circle", "An update is ready", "Version ${a.updates.all[0].version}") { mut v =>
             button(mut v, look, "see", "See the update", .Standard, true, false, .Open(.Updates))
+        }
+    }
+    if damaged > 0 {
+        card(mut v, look, "apps", "app.dashed", if damaged == 1 { "1 Store app is damaged" } else { "$damaged Store apps are damaged" }, "An older version of our driver caused this, and they may not start. The repair keeps your data") { mut v =>
+            button(mut v, look, "repair", "Repair", .Accent, a.idle(), false, .Updates(.RepairApps))
         }
     }
 

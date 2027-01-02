@@ -1,10 +1,8 @@
 # Repairs the Store packages that a driver before December 30, 2026 flagged "Modified, NeedsRemediation".
-# Run it once as an administrator, after the driver update and a restart:
-#   powershell -ExecutionPolicy Bypass -File repair-store-apps.ps1
+# "wob-update repair-store-apps" runs it, as an administrator.
 # Windows could not check these packages then, but their files did not change. This checks each file against the
 # hashes that the package lists in AppxBlockMap.xml, and clears the flag only when all of them match.
-# A package with a changed file keeps its flag. Then the Store updates every app it can, which also replaces those.
-#Requires -RunAsAdministrator
+# A package with a changed file keeps its flag. Then it asks the Store to update every app, which also replaces those.
 $ErrorActionPreference = 'Stop'
 [Windows.Management.Deployment.PackageManager, Windows.Management.Deployment, ContentType = WindowsRuntime] | Out-Null
 $manager = New-Object Windows.Management.Deployment.PackageManager
@@ -51,28 +49,11 @@ foreach ($package in $flagged) {
         $kept++
     }
 }
-$left = @(Get-AppxPackage -AllUsers | Where-Object { "$($_.Status)" -ne 'Ok' })
-Write-Host "$($flagged.Count - $kept) of $($flagged.Count) repaired. Not Ok now: $($left.Count)"
+Write-Host "$($flagged.Count - $kept) of $($flagged.Count) repaired"
 
-# With the frameworks Ok again, Store updates install. Each update is checked again, and gets the marks the
-# driver now keeps. This needs the internet; it stops when nothing changed for 10 minutes, or after 45.
-$before = @{}
-Get-AppxPackage -AllUsers | ForEach-Object { $before[$_.PackageFullName] = $true }
-Write-Host 'Asking the Store for updates...'
-$scan = Get-CimInstance -Namespace root\cimv2\mdm\dmmap -ClassName MDM_EnterpriseModernAppManagement_AppManagement01 |
-    Invoke-CimMethod -MethodName UpdateScanMethod
-if ($scan.ReturnValue -ne 0) { throw "The Store refused to look for updates (code $($scan.ReturnValue)). Run this again later." }
-$last = ''; $quiet = 0
-for ($minute = 1; $minute -le 45 -and $quiet -lt 10; $minute++) {
-    Start-Sleep 60
-    $now = (Get-AppxPackage -AllUsers | ForEach-Object PackageFullName | Sort-Object) -join ','
-    if ($now -eq $last) { $quiet++ } else { $quiet = 0 }
-    $last = $now
-}
-$new = @(Get-AppxPackage -AllUsers | Where-Object { -not $before[$_.PackageFullName] })
-$left = @(Get-AppxPackage -AllUsers | Where-Object { "$($_.Status)" -ne 'Ok' })
-Write-Host "Store updates installed: $($new.Count). Not Ok now: $($left.Count)"
-$left | ForEach-Object { Write-Host "  $($_.Name): $($_.Status). Reinstall it from the Store." }
-if (-not $new) {
-    Write-Host 'WARNING: the Store installed nothing, so some apps may still refuse to start. Check the internet, then run this again.'
-}
+# With the frameworks Ok again, Store updates install. Each update is checked again, and gets the marks that the driver
+# now keeps. Windows does this in the background, and later by itself when there is no internet.
+try {
+    Get-CimInstance -Namespace root\cimv2\mdm\dmmap -ClassName MDM_EnterpriseModernAppManagement_AppManagement01 |
+        Invoke-CimMethod -MethodName UpdateScanMethod | Out-Null
+} catch { Write-Host "The Store did not look for updates: $($_.Exception.Message)" }
