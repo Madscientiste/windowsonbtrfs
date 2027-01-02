@@ -131,12 +131,12 @@ if [ "$1" = install ]; then
     note="Linux closes the drive $uuid before it hibernates. WoB Manager looks for this file before Windows may write."
     { echo "$note" >"$top/$MARK" && sync -f "$top/$MARK"; } || die "can't write to the drive"
     echo "Done. Linux now closes this drive before it hibernates."
-    echo "Next, in Windows: open WoB Manager, then Settings, and turn the drive on."
+    echo "Next, in Windows: open WoB Manager, then Drives, and let Windows write to the drive."
 else
     hook="$(compgen -G "$HOOKS*")" || die "no drive is set up"
     uuid="${hook#"$HOOKS"}"
     DEVICE="/dev/disk/by-uuid/$uuid"
-    read -rp "First turn this drive off in Windows, in the Settings of WoB Manager. Is that done? [y/N] " answer
+    read -rp "First make this drive read-only in Windows: open WoB Manager, then Drives. Is that done? [y/N] " answer
     [[ "$answer" = [yY]* ]] || die "nothing was changed"
     [ -b "$DEVICE" ] || die "the drive $uuid is not there. If it is gone for good, delete $PROGRAM, $UNIT and $hook"
     open_top

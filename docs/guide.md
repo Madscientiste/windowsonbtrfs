@@ -219,15 +219,17 @@ it can open that user's files. [This page](permissions.md) has all the rules.
 
 Windows' own tools can't resize a btrfs `C:`, so Windows on btrfs brings its own.
 
-**To make it bigger,** there must be free space right behind the partition of `C:`.
+**To make it bigger,** at least 1 GB must be free right behind the partition of `C:`.
 
 1. Open WoB Manager, then **Drives**.
 2. Click **Make it bigger**. The question says the new size. It takes all the free space there.
 
-If the power goes off, nothing is lost. The same page then has a button **Finish**.
+If the power goes off, nothing is lost. If it stopped halfway, the page says that a part of the partition is not used yet.
+Click **Use this space** there.
 
 **The button is not there?** Press Windows+X, and open **Disk Management**. The black part named "Unallocated" must touch
-the right side of `C:`. Only delete a partition there when you need nothing on it.
+the right side of `C:`. Something else can be there, often Windows' recovery partition or a Linux. Only delete a partition
+when you know what it is, and need nothing on it.
 
 **To make it smaller,** you need a terminal as administrator. Look at the sizes first. This changes nothing:
 

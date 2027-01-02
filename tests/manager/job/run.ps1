@@ -185,6 +185,6 @@ try {
     Check "C: has all the space behind it: $($c.file_system) of $($c.partition.size), $($c.free_after) left" ($c.file_system -eq $c.partition.size -and $c.free_after -lt 1MB)
     Open-Window
     Click 'Drives'
-    Check 'the page no longer offers it' ((Wait-For 'There is no free space right behind it') -and !(Find 'Make it bigger'))
+    Check 'the page no longer offers it' ((Wait-For 'Less than 1 GB is free right behind it') -and !(Find 'Make it bigger'))
     Say 'third done'
 } catch { Say "FAIL: $_ $($_.InvocationInfo.PositionMessage)" }

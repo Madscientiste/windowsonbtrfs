@@ -53,6 +53,8 @@ struct App {
 /// A program that a page wants to run, and how to tell the user.
 struct Work { program: str = "wob-snapshot.exe", options: str, doing: str, failed: str, quiet: bool = false }
 
+fn Work.reads_partition(w: Work) -> bool { w.quiet && w.program == RESIZER }
+
 struct Note { title: str, text: str }
 
 /// What a page makes of a line of a program.
@@ -205,7 +207,7 @@ fn App.start(mut a: App, mut cmds: ui.Cmds<Msg>) needs { Win } {
 
 fn App.not_started(mut a: App) {
     let .Some(work) = std.mem.replace(mut a.work, .None) else { return }
-    if work.quiet && work.program == RESIZER {
+    if work.reads_partition() {
         a.drives.not_there()
         return
     }
@@ -227,12 +229,13 @@ fn App.listen(mut a: App, mut cmds: ui.Cmds<Msg>) needs { Win } {
 /// Gives back true when something has to be read again: the snapshots first, then the partition of C:.
 fn App.ended(mut a: App, failed: bool) -> bool {
     let .Some(work) = std.mem.replace(mut a.work, .None) else { return false }
-    if work.quiet && work.program == RESIZER {
+    if work.reads_partition() {
         if failed { a.drives.not_read(a.job.error) }
         return false
     }
     if failed {
-        let why = if a.job.error == "" { "Something stopped, and we don't know why. Try again." } else { a.job.error.clone() }
+        // The words of wob-resize.exe are for developers.
+        let why = if work.program == RESIZER { "Restart the PC, then look at this page again." } else if a.job.error == "" { "Something stopped, and we don't know why. Try again." } else { a.job.error.clone() }
         a.note = .Some(Note { title: work.failed.clone(), text: why })
     }
     if work.quiet {
