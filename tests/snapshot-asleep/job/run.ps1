@@ -10,8 +10,7 @@ $start | Set-Content "$job\start.txt"
 switch ($start) {
     1 {
         reg add 'HKLM\SYSTEM\CurrentControlSet\Control\Session Manager\Power' /v HiberbootEnabled /t REG_DWORD /d 0 /f | Out-Null
-        powercfg /h on
-        powercfg /h /type full
+        & "$job\turn-on.ps1"
         'snapshot' | Set-Content C:\lab\who.txt
         Say "took $(& "$job\snapshot.exe" 'Asleep')"
         'normal' | Set-Content C:\lab\who.txt

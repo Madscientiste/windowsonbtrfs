@@ -24,7 +24,7 @@ export MEM="${MEM:-4G}" RUN_TIMEOUT="${RUN_TIMEOUT:-15m}"
 BTRFS="$LAB/tools/btrfs-progs-lab/btrfs" # from tools/lab/btrfs-progs/build.sh
 [ -x "$BTRFS" ] || BTRFS=btrfs
 mkdir -p "$RUN/job"
-cp "$HERE/job/run.ps1" "$RUN/job/"
+cp "$HERE/job/"*.ps1 "$RUN/job/"
 
 # stopped NAME: what Linux finds once the VM is off. Sets "header".
 stopped() {

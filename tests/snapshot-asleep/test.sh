@@ -9,7 +9,7 @@ VM="${1:?usage: test.sh VM}"
 RUN="${RUN_DIR:-$LAB/runs/$(date +%Y%m%d-%H%M%S)-$VM-snapshot-asleep}"
 export MEM="${MEM:-4G}" RUN_TIMEOUT="${RUN_TIMEOUT:-15m}" ASLEEP=1
 mkdir -p "$RUN/job"
-cp "$HERE/job/run.ps1" "$RUN/job/"
+cp "$HERE/job/run.ps1" "$HERE/../hibernate/job/turn-on.ps1" "$RUN/job/"
 "$ROOT/apps/recovery/build.sh" "$RUN/job/snapshot.exe"
 
 # start NAME KEY...: starts the VM, presses the keys in the menu, waits until it is off, and checks the disk.
