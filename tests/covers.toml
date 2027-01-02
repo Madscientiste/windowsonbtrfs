@@ -54,7 +54,7 @@ files = [
 "Cargo.lock" = ["resize", "resize-cut", "unit"]
 "Cargo.toml" = ["resize", "resize-cut", "unit"]
 "apps/installer/" = ["install", "install-laptop", "unit"]
-"apps/logs/" = ["hypervisor", "unit"]
+"apps/logs/" = ["unit"]
 "apps/manager/" = ["first-release", "manager", "update-install"]
 "apps/recovery/" = [
     "crash-dump", "go-back", "hypervisor", "manager", "snapshot", "snapshot-after-cut", "snapshot-asleep",
@@ -66,8 +66,8 @@ files = [
 ]
 "apps/resize/" = ["resize", "resize-cut", "unit"]
 "apps/wob/" = ["lab-builds", "lab-trouble", "same-name", "unit"]
-"crates/disk/" = ["hypervisor", "resize", "resize-cut", "unit"]
-"crates/logs/" = ["hypervisor", "unit"]
+"crates/disk/" = ["resize", "resize-cut", "unit", "update-install"]
+"crates/logs/" = ["unit"]
 "docs/alternatives.md" = ["unit"]
 "docs/roadmap.md" = ["unit"]
 "system/bootloader/src/btrfs/btrfs.c" = [

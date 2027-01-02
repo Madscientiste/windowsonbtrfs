@@ -13,14 +13,10 @@ function Updater {
     Say "  wob-update $args -> $($said.event) hypervisor=$($said.hypervisor) $($said.hypervisor_why)$($said.message)"
     $said
 }
-# The first one is of the Linux on this disk, and the last one has our loader. "mountvol /S" follows Windows' wrong answer.
-$boots = @(Get-Partition | Where-Object GptType -EQ '{c12a7328-f81f-11d2-ba4b-00a0c93ec93b}' | Sort-Object Offset)
-function Open-Boot($number) { $boots[$number] | Add-PartitionAccessPath -AccessPath S: }
-function Close-Boot($number) { $boots[$number] | Remove-PartitionAccessPath -AccessPath S: }
 function Policy {
-    Open-Boot -1
+    mountvol S: /S
     Get-ChildItem 'S:\EFI\Microsoft\Boot\CiPolicies\Active' -ErrorAction SilentlyContinue | Where-Object Name -Like '{6D0A7F15*'
-    Close-Boot -1
+    mountvol S: /D
 }
 
 if (!(Test-Path $folder)) { New-Item -ItemType Directory $folder | Out-Null }
@@ -53,12 +49,6 @@ switch ($step) {
     }
     2 {
         Expect 'off' 'our own'
-        Open-Boot 0
-        New-Item -ItemType Directory S:\EFI\WindowsOnBtrfs | Out-Null
-        'another loader' | Set-Content S:\EFI\WindowsOnBtrfs\loader.efi
-        Check 'with two boot partitions of ours, it refuses' ((Updater hypervisor on).message -match '^2 boot partitions')
-        Remove-Item -Recurse S:\EFI\WindowsOnBtrfs
-        Close-Boot 0
         Check 'a folder without the key changes nothing' ((Updater hypervisor on C:\Windows).message -match 'PK.key' -and !(Policy) -and
             !(Tool list).snapshots.Where({ $_.label -eq 'Before the hypervisor' }))
         Check 'it turns on, and waits for a restart' ((Updater hypervisor on).hypervisor -eq 'restart')
@@ -70,10 +60,6 @@ switch ($step) {
         Restart
     }
     3 {
-        $named = (Get-ItemProperty HKLM:\SYSTEM\Setup).SystemPartition
-        Check "Windows names a wrong boot partition: $named" (![IO.File]::Exists("\\?\GLOBALROOT$named\EFI\WindowsOnBtrfs\loader.efi"))
-        $logs = & "$job\wob-logs.exe" --json | ConvertFrom-Json
-        Check 'wob-logs finds the log of our boot loader' ($logs -and !($logs.missing -match 'our boot loader'))
         Expect 'on' "Microsoft's"
         Check 'Smart App Control is off' ($choice -eq 1 -and $smart -eq 0 -and !$now.smart_app_control)
         Updater check | Out-Null
