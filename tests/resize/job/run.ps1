@@ -124,6 +124,12 @@ if ($phase -eq 0) {
         Same (Resize grow C: --size ($before.partition.size + $before.free_after + 1GB)) 1
         Same (Sizes (Show)) (Sizes $before)
     }
+    Check 'a second change at the same time is refused' {
+        $busy = [IO.File]::Open('C:\Windows\wob-resize.lock', 'OpenOrCreate', 'Write', 'None')
+        try { Same (Resize grow C:) 1 } finally { $busy.Close() }
+        if (!(Select-String -Quiet "$Out\resize.txt" -Pattern 'another wob-resize is still busy')) { throw 'it did not say why' }
+        Same (Sizes (Show)) (Sizes $before)
+    }
 
     New-Item -ItemType Directory -Force $dir | Out-Null
     WriteLarge $dir

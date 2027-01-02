@@ -19,13 +19,16 @@ pub fn show(drive: &str, reporter: &Reporter) -> Result<()> {
 }
 
 pub fn grow(drive: &str, size: Option<u64>, copy_to: Option<&Path>, reporter: &Reporter) -> Result<()> {
+    let _lock = windows::only_one()?;
     let volume = Volume::open(drive)?;
     let (state, _) = windows::state(&volume)?;
     let steps = state.grow(size)?;
+    windows::correct(&state)?;
     run(&volume, &steps, copy_to, reporter)
 }
 
 pub fn shrink(drive: &str, size: u64, copy_to: Option<&Path>, reporter: &Reporter) -> Result<()> {
+    let _lock = windows::only_one()?;
     let volume = Volume::open(drive)?;
     let (state, _) = windows::state(&volume)?;
     let steps = state.shrink(size)?;

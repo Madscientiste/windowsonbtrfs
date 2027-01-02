@@ -24,6 +24,26 @@ use crate::{
     rules::{Place, State},
 };
 
+/// Two changes at the same time would each use the sizes from before the other one. Windows closes the file when the
+/// program ends, also when it crashes.
+pub fn only_one() -> Result<File> {
+    // Only an administrator can write in this folder.
+    let path = r"C:\Windows\wob-resize.lock";
+    let file = OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .share_mode(0)
+        .open(path);
+    match file {
+        // 32: another program has it open
+        Err(error) if error.raw_os_error() == Some(32) => {
+            bail!("another wob-resize is still busy. Try again when it is done")
+        }
+        other => other.with_context(|| format!("open {path}")),
+    }
+}
+
 /// A btrfs volume, such as `C:`, and the driver that runs it.
 pub struct Volume {
     pub drive: String,
@@ -214,6 +234,16 @@ pub fn save_table(state: &State, folder: Option<&Path>) -> Result<PathBuf> {
     wob_disk::windows::save_table(state.disk, &Path::new(&data).join("WindowsOnBtrfs"))
 }
 
+/// A power cut can leave the table as Windows wrote it, before we corrected it.
+pub fn correct(state: &State) -> Result<()> {
+    save_corrected(&mut open_disk(state.disk, true).context("open the disk")?)
+}
+
+fn save_corrected(file: &mut File) -> Result<()> {
+    correct_table(file)?;
+    file.sync_all().context("save the partition table")
+}
+
 /// Gives the partition a new size. Its start stays. Returns the partitions as they are after.
 pub fn set_partition_size(state: &State, size: u64) -> Result<Vec<Place>> {
     let mut file = open_disk(state.disk, true).context("open the disk")?;
@@ -227,6 +257,6 @@ pub fn set_partition_size(state: &State, size: u64) -> Result<Vec<Place>> {
         None,
         "change the size of the partition",
     )?;
-    correct_table(&mut file)?;
+    save_corrected(&mut file)?;
     Ok(places(&*Layout::read(&file)?))
 }
