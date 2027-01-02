@@ -83,6 +83,10 @@ is new, the version is offered again.
 **The boot partition** is the one with our boot loader, on the disk that Windows was started from. When more than one has it,
 it is the one that Windows names as its own. When Windows names none of them, or none has it, nothing is installed.
 
+**The fallback:** the firmware starts `EFI\Boot\bootx64.efi` when it lost its boot list. The installer puts our boot loader there
+too. When WoB Manager opens after an update and its restart, `check` copies the boot loader that just worked to that place. It only
+replaces an older one of ours, never one of Microsoft or Linux. With too little room, nothing changes.
+
 **The imported key** must be one that the firmware trusts, and has to fit its certificate. Windows keeps it for administrators
 only, and doesn't give it out again. Any program that runs as administrator can sign with it.
 

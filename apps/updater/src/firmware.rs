@@ -43,6 +43,21 @@ pub fn loader_can(mark: &[u8], what: u32) -> bool {
         && u32::from_le_bytes([mark[4], mark[5], mark[6], mark[7]]) & what != 0
 }
 
+/// Whether `fallback` is an older loader of ours, and `loader` is the one that started this Windows.
+pub fn is_old_copy(fallback: &[u8], loader: &[u8], mark: &[u8]) -> bool {
+    // The name of a variable that each loader of ours writes.
+    let ours: Vec<u8> = "WindowsOnBtrfsVolume"
+        .encode_utf16()
+        .flat_map(u16::to_le_bytes)
+        .collect();
+    let has = |file: &[u8], text: &[u8]| file.windows(text.len()).any(|part| part == text);
+    let build = mark
+        .get(8..64)
+        .and_then(|text| text.split(|b| *b == 0).next())
+        .filter(|build| !build.is_empty());
+    fallback != loader && has(fallback, &ours) && build.is_some_and(|build| has(loader, build))
+}
+
 /// The head that Windows wants before a policy: an octet string, with its size in two bytes.
 pub fn in_octets(policy: &[u8]) -> Option<Vec<u8>> {
     let size = u16::try_from(policy.len()).ok().filter(|n| *n >= 256)?;
@@ -61,6 +76,34 @@ mod tests {
         for unclear in [&[][..], &[2], &[0, 0]] {
             assert_eq!(is_on(Some(unclear)), None);
         }
+    }
+
+    #[test]
+    fn only_our_own_older_copy_is_replaced() {
+        let file = |build: &str| {
+            let name = "WindowsOnBtrfsVolume"
+                .encode_utf16()
+                .flat_map(u16::to_le_bytes);
+            [b"MZ", build.as_bytes()]
+                .concat()
+                .into_iter()
+                .chain(name)
+                .collect::<Vec<u8>>()
+        };
+        let mark = |build: &str| {
+            let mut mark = [0; 64];
+            mark[0] = 1;
+            mark[8..8 + build.len()].copy_from_slice(build.as_bytes());
+            mark
+        };
+        let (old, new) = (file("1234567 2026-12-31"), file("89abcde 2027-01-02"));
+        let started = mark("89abcde 2027-01-02");
+        assert!(is_old_copy(&old, &new, &started));
+        assert!(!is_old_copy(&new, &new, &started));
+        assert!(!is_old_copy(b"MZ of Microsoft or Linux", &new, &started));
+        // The new loader has not started Windows yet, or the loader that did says nothing about itself.
+        assert!(!is_old_copy(&old, &new, &mark("1234567 2026-12-31")));
+        assert!(!is_old_copy(&old, &new, &mark("")) && !is_old_copy(&old, &new, &[]));
     }
 
     fn part(kind: [u8; 16], head: usize, entries: &[&[u8]]) -> Vec<u8> {
