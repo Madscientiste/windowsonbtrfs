@@ -122,7 +122,7 @@ pub fn install(release: &Release, folder: &Path) -> Result<()> {
 }
 
 /// The firmware starts `bootx64.efi` when it lost its boot list. The installer put our loader there, and no update changes it.
-/// So it gets a copy of the one that started this Windows. That one works on this PC, and has its signature already.
+/// So it gets a copy of `loader.efi` after that one started this Windows. It works on this PC, and has its signature already.
 pub fn refresh_fallback() -> Result<()> {
     let partition = boot_partition()?;
     let from = PathBuf::from(partition.clone() + LOADER_FOLDER);

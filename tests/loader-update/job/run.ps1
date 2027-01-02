@@ -51,9 +51,10 @@ Check 'Windows knows now that Secure Boot is on' ((Get-ItemProperty $state).UEFI
 Copy-Item 'S:\EFI\Microsoft\Boot\bootmgfw.efi' "$boot\$fallback"
 Updater
 Check "Microsoft's loader stays" ((Hash $fallback) -eq (Hash '..\Microsoft\Boot\bootmgfw.efi'))
-Copy-Item "$boot\loader-old.efi" "$boot\$fallback"
+# The same loader without its signature, so the test also works in a VM with a loader from before version 0.2.0.
+Copy-Item "$job\loader.efi" "$boot\$fallback"
 Updater
-Check 'our older fallback is the new loader now' ((Hash $fallback) -eq (Hash 'loader.efi'))
+Check 'another fallback of ours is the new loader now' ((Hash $fallback) -eq (Hash 'loader.efi'))
 Check 'and it has the new btrfs reader' ((Hash '..\Boot\drivers\btrfs.efi') -eq (Hash 'drivers\btrfs.efi'))
 Check 'no half copy is left over' (!(Get-ChildItem S:\EFI -Recurse -Filter *.new))
 Say 'second done'
