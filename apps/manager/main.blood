@@ -149,7 +149,10 @@ pub fn main() -> u8 {
         let _ = window.set_min_size(LEAST_W, LEAST_H)
         // All of the window grows with the text, up to 160%: the library can't do more. The size is set again, because
         // only that keeps the window on the screen.
-        if window.window_display() is .Some(screen) && window.set_ui_scale(window_scale(text_size(), screen.visible[2], screen.visible[3])) { window.set_logical_size(1100, 720) }
+        if window.window_display() is .Some(screen) {
+            let free = std.simd.f32x4.to_array(screen.visible)
+            if window.set_ui_scale(window_scale(text_size(), free[2], free[3])) { window.set_logical_size(1100, 720) }
+        }
         let scene = ui.Scene.new<Msg>(1100.0, 720.0)
         // The loop has no "start" event, so these are timers that have run out.
         scene.later.push(ui.engine.Later<Msg> { due_ns: 0, msg: .Follow })
