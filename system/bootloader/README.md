@@ -13,7 +13,7 @@ btrfs by itself.
 2. **The files:** my small `btrfs.efi` gives the firmware access to btrfs, and Microsoft's loader reads Windows
    through the firmware. For a snapshot, it shows the snapshot as if it were the whole disk.
 3. **The note:** Microsoft's loader only tells Windows on which partition it starts. So the boot loader leaves the disk's
-   ID and the snapshot's number in the firmware's memory. My driver reads that note.
+   ID and the snapshot's number in the firmware's memory. My driver reads that note. My own loader does the same.
 4. **The hand-over:** Microsoft's loader starts Windows. Windows then gets the hypervisor, processor fixes, a
    random kernel address and the TPM's record of the start.
 
