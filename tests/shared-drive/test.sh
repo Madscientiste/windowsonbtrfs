@@ -57,6 +57,11 @@ disk "$TMP/linuxsys.raw" linuxsys 300M "$TMP/sys"
     grep -q '^REFUSED no drive: no internal' "$RUN/windows-1.txt" || echo "FAIL: a wrong UUID was not refused"
     [ "$(grep -c '^LOST 1' "$RUN/windows-1.txt")" = 2 ] || echo "FAIL: a drive without its Linux half, or without a disk, was not turned off"
     grep -q '^OFF write refused: .*protect' "$RUN/windows-1.txt" || echo "FAIL: the drive stayed writable after \"off\""
+    for line in 'an open file, on=False, Readonly=0' 'a running program, on=True, Readonly=1' 'a mapped file, on=True, Readonly=1'; do
+        grep -q "^BUSY ${line%%,*}, .*restart Windows" "$RUN/windows-1.txt" || echo "FAIL: with ${line%%,*}, nobody was told to restart Windows"
+        grep -q "^STILL OPEN $line" "$RUN/windows-1.txt" || echo "FAIL: the drive did not stay as it was with $line"
+    done
+    [ "$(grep -c '^ENABLE shared . linux=True on=True' "$RUN/windows-1.txt")" = 4 ] || echo "FAIL: the drive was not writable each time"
     grep -q '^READY' "$RUN/windows-1.txt" || echo "FAIL: Windows did not hibernate"
     linux asleep
     "$ROOT/tools/lab/vm.sh" again "$RUN/vm" "$TMP/shared.raw" "$TMP/linuxsys.raw" >>"$RUN/vm.log" 2>&1 ||
