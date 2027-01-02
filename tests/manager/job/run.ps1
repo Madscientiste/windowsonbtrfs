@@ -92,6 +92,16 @@ try {
         Wait-For "We couldn't check for updates" | Out-Null
         Check 'opened again, Home still knows that the check failed' (!(Find '*is up to date'))
 
+        Click 'Help'
+        Wait-For 'Save' 60 | Out-Null
+        $logs = & "$folder\wob-logs.exe" --json | ConvertFrom-Json
+        Check "Help says how the last start went: $($logs.answer)" ((Find $logs.answer).Count -eq 1)
+        Click 'Save'
+        Wait-For 'It is on your desktop: WoB report *' 60 | Out-Null
+        Shot 'help'
+        $report = Get-ChildItem 'C:\Users\Public\Desktop\WoB report *.txt'
+        Check 'the report is on the desktop, in words' ($report.Count -eq 1 -and (Get-Content -Raw $report) -notmatch '^\{' -and (Get-Content -Raw $report) -match 'Windows runs now')
+
         Click 'Snapshots'
         Click 'Actions for From the window*'
         Check 'the menu opens on Delete' ((Focus) -eq 'Delete')

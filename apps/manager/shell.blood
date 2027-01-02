@@ -7,7 +7,7 @@ const NAME: str = "WoB Manager"
 const UPDATER: str = "wob-update.exe"
 
 @derive(Copy, Eq)
-enum Page { Home, Snapshots, Drives, Updates, Settings }
+enum Page { Home, Snapshots, Drives, Updates, Help, Settings }
 
 /// What a menu is about.
 @derive(Copy, Eq)
@@ -17,7 +17,7 @@ enum MenuOf { None, Snapshot(u64), Count(Step), Theme }
 enum Msg {
     Open(Page), CloseNote, Start, Listen, Follow, Guide(str), CleanUp, Theme(Theme)
     OpenMenu(MenuOf, ui.Id), MoveInMenu(bool), CloseMenu
-    Snapshots(SnapshotsMsg), Drives(DrivesMsg), Updates(UpdatesMsg), Hypervisor(HypervisorMsg), SharedDrives(SharedDrivesMsg)
+    Snapshots(SnapshotsMsg), Drives(DrivesMsg), Updates(UpdatesMsg), Hypervisor(HypervisorMsg), SharedDrives(SharedDrivesMsg), Help(HelpMsg)
 }
 
 struct App {
@@ -48,6 +48,7 @@ struct App {
     snapshots: SnapshotsPage = SnapshotsPage {}
     drives: DrivesPage = DrivesPage {}
     updates: UpdatesPage = UpdatesPage {}
+    help: HelpPage = HelpPage {}
 }
 
 /// A program that a page wants to run, and how to tell the user.
@@ -65,7 +66,7 @@ fn App.idle(a: App) -> bool { a.work is .None }
 /// What the window reads at the start, and again after each change.
 fn first_read() -> Work { Work { options: "list", doing: "Reading the snapshots...", failed: "We couldn't read the snapshots", quiet: true } }
 
-fn on(mut a: App, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> needs { Win } {
+fn on(mut a: App, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> needs { Win, std.sys.Env } {
     match msg {
         .Listen => a.listen(mut cmds)
         .Follow => {
@@ -76,7 +77,11 @@ fn on(mut a: App, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> needs 
         .Guide(page) => open_page("https://github.com/Madscientiste/windowsonbtrfs/blob/main/docs/$page")
         // The page "Storage" of Windows' settings.
         .CleanUp => open_page("ms-settings:storagesense")
-        .Start => a.look_for_updates("check", mut cmds)
+        .Start => {
+            a.look_for_updates("check", mut cmds)
+            a.read_logs("", mut cmds)
+        }
+        .Help(m) => a.help_me(m, mut cmds)
         .Updates(.Listen) => a.listen_for_updates(mut cmds)
         .Updates(m) => a.look_for_updates(a.updates.look(m), mut cmds)
         _ => {}
@@ -105,6 +110,7 @@ priv fn App.listen_for_updates(mut a: App, mut cmds: ui.Cmds<Msg>) needs { Win }
     let next = a.updates.ended(failed)
     a.look_for_updates(next, mut cmds)
     if a.look_for_resizer() { a.start(mut cmds) }
+    if a.help.missing { a.read_logs("", mut cmds) }
 }
 
 /// The look for updates can have brought the program that was missing.
@@ -131,6 +137,7 @@ fn App.act(mut a: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) -> bool {
         .Listen => .None
         .Follow => .None
         .Guide(_) => .None
+        .Help(_) => .None
         .CleanUp => .None
         .Theme(theme) => { a.theme = theme; a.close_menu(mut cmds); .None }
         .Start => .Some(first_read())
@@ -297,13 +304,13 @@ priv fn draw_page(a: App, mut v: ui.View<Msg>) {
     let side = ui.Insets { left: 20.0, top: 4.0, right: 20.0, bottom: 12.0, specified: true }
     v.row("head", ui.Box { justify: .Center, pad: side }) { mut v =>
         v.col("column", ui.Box { max_w: PAGE, gap: 12.0 }) { mut v =>
-            say(mut v, "title", match a.page { .Home => "Home", .Snapshots => "Snapshots", .Drives => "Drives", .Updates => "Updates for Windows on btrfs", .Settings => "Settings" }, .Title, look.text)
+            say(mut v, "title", match a.page { .Home => "Home", .Snapshots => "Snapshots", .Drives => "Drives", .Updates => "Updates for Windows on btrfs", .Help => "Help", .Settings => "Settings" }, .Title, look.text)
             v.describe_heading()
             a.status(mut v)
         }
     }
     // Another key for each page, so that each one starts at its top.
-    let key = match a.page { .Home => "home", .Snapshots => "snapshots", .Drives => "drives", .Updates => "updates", .Settings => "settings" }
+    let key = match a.page { .Home => "home", .Snapshots => "snapshots", .Drives => "drives", .Updates => "updates", .Help => "help", .Settings => "settings" }
     v.scroll(key, ui.Box { h: .Fill }) { mut v =>
         v.row("center", ui.Box { justify: .Center, pad: ui.Insets { left: 20.0, top: 0.0, right: 20.0, bottom: 32.0, specified: true } }) { mut v =>
             v.col("column", ui.Box { max_w: PAGE, gap: 2.0 }) { mut v =>
@@ -312,6 +319,7 @@ priv fn draw_page(a: App, mut v: ui.View<Msg>) {
                     .Snapshots => a.snapshots.draw(a, mut v)
                     .Drives => a.drives.draw(a, mut v)
                     .Updates => a.updates.draw(a, mut v)
+                    .Help => a.help.draw(a, mut v)
                     .Settings => draw_settings(a, mut v)
                 }
             }
@@ -340,6 +348,7 @@ priv fn navigation(a: App, mut v: ui.View<Msg>) {
         entry(a, .Drives, "Drives", "folder", wide, mut v)
         entry(a, .Updates, "Updates", "arrow.down.circle", wide, mut v)
         v.spacer("rest", .Fill, .Fill)
+        entry(a, .Help, "Help", "info.circle", wide, mut v)
         entry(a, .Settings, "Settings", "gearshape", wide, mut v)
     }
 }

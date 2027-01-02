@@ -37,8 +37,11 @@ fn App.facts(a: App) -> Vec<Fact> {
         .Some(i) => Fact { key: "back", icon: "clock.arrow.circlepath", mood: .Good, title: "You can undo changes to Windows", about: "Last snapshot: ${day_and_hour(s.all[i].taken, a.now)}" }
         .None => Fact { key: "back", icon: "clock.arrow.circlepath", mood: .Plain, title: "You can't undo changes to Windows yet", about: "There is no snapshot" }
     })
-    // In a snapshot, a restart goes back to the normal Windows. So nothing here asks for an update.
-    if s.runs_normal { all.push(u.fact()) }
+    // In a snapshot, a restart goes back to the normal Windows. So nothing here asks for an update, and the logs there are older.
+    if s.runs_normal {
+        if a.help.fact(a.now) is .Some(f) { all.push(move f) }
+        all.push(u.fact())
+    }
     all
 }
 
@@ -139,7 +142,7 @@ fn App.state(a: App) -> (str, ui.Color, str, str) {
         return (if wrong { "exclamationmark.triangle" } else { "info.circle" }, if wrong { look.warn } else { look.accent }, title, about)
     }
     if !back { return ("camera", look.accent, "Take your first snapshot", "It brings Windows back when an update, a driver or a change goes wrong.") }
-    if a.updates.busy { return ("", look.accent, "Looking for problems...", about) }
+    if a.updates.busy || (a.help.busy && !a.help.known) { return ("", look.accent, "Looking for problems...", about) }
     if failed { return ("info.circle", look.accent, "We couldn't check everything", about) }
-    ("checkmark", look.good, "No problems found", if plain { about } else { "You can undo changes to Windows, and nothing waits for you." })
+    ("checkmark", look.good, if plain { "Nothing needs your attention" } else { "No problems found" }, if plain { about } else { "You can undo changes to Windows, and nothing waits for you." })
 }

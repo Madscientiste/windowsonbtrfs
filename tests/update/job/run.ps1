@@ -50,7 +50,15 @@ try {
     Check "the repair leaves none, after $([int]$clock.Elapsed.TotalSeconds) seconds" ($repaired.event -eq 'store_apps' -and $repaired.damaged -eq 0 -and !(Damaged))
     Start-Process "shell:AppsFolder\$($calculator.PackageFamilyName)!App"
     foreach ($i in 1..120) { if (!(Get-Process CalculatorApp -ErrorAction SilentlyContinue)) { Start-Sleep 1 } }
-    Check 'the repaired Calculator starts, without a restart' (Get-Process CalculatorApp -ErrorAction SilentlyContinue)
+    $runs = [bool](Get-Process CalculatorApp -ErrorAction SilentlyContinue)
+    Check 'the repaired Calculator starts, without a restart' $runs
+    if (!$runs) {
+        Say "its state: $((Get-AppxPackage Microsoft.WindowsCalculator).Status). Why it did not start is in out\calculator.txt"
+        $logs = 'AppModel-Runtime/Admin', 'AppXDeploymentServer/Operational', 'AppReadiness/Admin' | ForEach-Object { "Microsoft-Windows-$_" }
+        # One at a time, so that a log that is empty hides no other one.
+        $logs | ForEach-Object { Get-WinEvent -LogName $_ -MaxEvents 60 -ErrorAction SilentlyContinue } | Sort-Object TimeCreated |
+            Format-List TimeCreated, ProviderName, Id, LevelDisplayName, Message | Out-File -Encoding utf8 -Width 300 "$Out\calculator.txt"
+    }
 
     '0.3.0' | Set-Content "$job\list.txt"
     Tool settings --check off | Out-Null

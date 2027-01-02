@@ -290,8 +290,8 @@ A run before a release still gives each test its own Windows.
   It must also take the hibernation file out of an old snapshot, and give its space back.
 - **`manager/test.sh VM`:** installs, repairs and removes WoB Manager with its setup file. Then it does the same as
   `snapshot-manager` in the window, by its controls and by keyboard.
-  The window must answer within a second during a deletion. At the end, `C:` takes the 3 GB behind it, also when the
-  window closes halfway.
+  The page Help must say how the last start went, and save a report. The window must answer within a second during a
+  deletion. At the end, `C:` takes the 3 GB behind it, also when the window closes halfway.
 - **`go-back/test.sh VM`:** starts a snapshot with `wob-snapshot start`, without a hand on the boot menu. Windows must be
   normal again after it, also when the snapshot can't start. A damaged choice, a deleted snapshot, a cancelled restart
   and a hibernated Windows must all lead to the normal Windows. A normal user can't make a choice. About 10 minutes.
@@ -300,6 +300,8 @@ A run before a release still gives each test its own Windows.
   the boot loader that people have now, because an update leaves the boot loader as it is.
 - **`update/test.sh VM`:** looks for new versions on a small server in the VM. Only one with a right signature counts.
   It also repairs Store apps that Windows marked as damaged. Calculator must then start without a restart.
+  Run it with `--mine`: the older driver in `win11-btrfs` can't keep [Windows' marks](../system/driver/store-apps.md) on
+  those apps, so Calculator doesn't start there.
   Programs that an older updater left out must come at the next check, and only with the right checksum.
 - **`update-install/test.sh VM`:** installs one, refuses wrong ones, and goes back from a driver that can't
   start. Then it deletes a partition before `C:`, and a new boot loader must still land on the right one.

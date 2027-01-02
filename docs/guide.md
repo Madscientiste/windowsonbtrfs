@@ -306,7 +306,7 @@ says which files go on a stick.
 
 ## When Windows doesn't start
 
-Try these in order.
+Try these in order. WoB Manager has the same steps on its page **Help**, so take a picture of them with your phone.
 
 ### 1. Use the backup start
 
@@ -349,6 +349,8 @@ There are five causes:
   25H2 is not one of them: `winver` shows 26200, but its kernel is build 26100.
 
 ### Find out why it crashed
+
+Open WoB Manager, then **Help**. It says in one sentence how the last start went. **Save** puts a report on your desktop.
 
 After a blue screen, Windows restarts and keeps a small crash dump: a file of a few MB with a part of the memory. You
 find it in `C:\Windows\Minidump`, with the date in its name. Microsoft's free program WinDbg opens it, and often names the

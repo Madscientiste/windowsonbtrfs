@@ -55,7 +55,7 @@ means that I have not seen it there.
 | WSL 2 and Docker Desktop | yes | yes, they start | In a virtual machine, their files are whole after two restarts |
 | Work with too little memory | yes | not yet | Windows works through a long shortage, with its page file on btrfs |
 | Resize `C:` | yes | yes, from Linux | In Windows, with [`wob-resize`](../apps/resize/README.md), which comes with WoB Manager, not with Windows' own tools. My laptop's `C:` grew to 511 GiB |
-| Find out why a start failed | yes | not yet | [`wob-logs`](../apps/logs/README.md) says it in one sentence, in Windows or from Linux. It comes with WoB Manager |
+| Find out why a start failed | yes | not yet | [`wob-logs`](../apps/logs/README.md) says it in one sentence, in Windows or from Linux. WoB Manager shows it on its page Help |
 
 ### Share with Linux
 
