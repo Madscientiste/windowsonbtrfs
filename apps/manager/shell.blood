@@ -15,7 +15,7 @@ enum MenuOf { None, Snapshot(u64), Keep, Theme }
 
 @derive(Eq)
 enum Msg {
-    Open(Page), CloseNote, Start, Listen, Follow, Guide(str), Theme(Theme)
+    Open(Page), CloseNote, Start, Listen, Follow, Guide(str), CleanUp, Theme(Theme)
     OpenMenu(MenuOf, ui.Id), MoveInMenu(bool), CloseMenu
     Snapshots(SnapshotsMsg), Updates(UpdatesMsg), Hypervisor(HypervisorMsg), SharedDrives(SharedDrivesMsg)
 }
@@ -23,6 +23,10 @@ enum Msg {
 struct App {
     look: Look
     demo: bool
+    /// The driver stopped writing to C:, for example because the disk gave errors.
+    read_only: bool = false
+    /// C:\, open since the start. 0: not yet.
+    c: u64 = 0
     page: Page = .Home
     work: Option<Work> = .None
     progress: str = ""
@@ -66,7 +70,9 @@ fn on(mut a: App, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> needs 
             cmds.after(std.time.millis(1000), .Follow)
         }
         .Theme(theme) => { theme.save(); a.theme = theme; a.follow() }
-        .Guide(page) => open_guide(page)
+        .Guide(page) => open_page("https://github.com/Madscientiste/windowsonbtrfs/blob/main/docs/$page")
+        // The page "Storage" of Windows' settings.
+        .CleanUp => open_page("ms-settings:storagesense")
         .Start => a.look_for_updates("check", mut cmds)
         .Updates(.Listen) => a.listen_for_updates(mut cmds)
         .Updates(m) => a.look_for_updates(a.updates.look(m), mut cmds)
@@ -79,6 +85,7 @@ fn on(mut a: App, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> needs 
 /// This program runs beside the others: it can wait for the internet, and the window must not.
 priv fn App.look_for_updates(mut a: App, options: str, mut cmds: ui.Cmds<Msg>) needs { Win } {
     if options == "" { return }
+    a.updates.options = options.clone()
     a.updates.busy = !a.demo && a.updates.job.start(UPDATER, options)
     if a.updates.busy { cmds.after(std.time.millis(200), .Updates(.Listen)) } else if !a.demo { a.updates.error = "$UPDATER has to be in the same folder as this app." }
 }
@@ -92,14 +99,17 @@ priv fn App.listen_for_updates(mut a: App, mut cmds: ui.Cmds<Msg>) needs { Win }
         return
     }
     let failed = a.updates.job.close() != 0
-    a.updates.busy = false
-    if failed && a.updates.error == "" { a.updates.error = "The program stopped without a reason. Try again." }
+    let next = a.updates.ended(failed)
+    a.look_for_updates(next, mut cmds)
 }
 
-/// The colours and the day can change while the window is open.
+/// The colours, the day and a C: that only reads can change while the window is open.
 fn App.follow(mut a: App) needs { Win } {
     a.look = Look.of_windows(a.theme)
-    if !a.demo { Win.clock(mut a.now) }
+    if a.demo { return }
+    Win.clock(mut a.now)
+    if a.c == 0 { a.c = open_c() }
+    a.read_only = is_read_only(a.c)
 }
 
 /// Does what does not need Windows. Gives back true when the program in `work` has to start.
@@ -110,6 +120,7 @@ fn App.act(mut a: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) -> bool {
         .Listen => .None
         .Follow => .None
         .Guide(_) => .None
+        .CleanUp => .None
         .Theme(theme) => { a.theme = theme; a.close_menu(mut cmds); .None }
         .Start => .Some(first_read())
         .OpenMenu(menu, opener) => {
@@ -222,7 +233,7 @@ fn App.hear_or_say(mut a: App, line: [u8]) {
 fn App.hear(mut a: App, line: [u8]) fails { std.json.Bad } {
     let said = std.json.Cursor.new(line)
     let event = said.str_or("event", "")?
-    if event == "error" { a.job.error = said.str_or("message", "")? }
+    if event == "error" { a.job.error = plain(said.str_or("message", "")?) }
     if event == "list" { a.version = said.str_or("version", "")?; a.loader = said.str_or("loader", "")? }
     let heard: [Heard; 2] = [a.snapshots.hear(event, line)?, a.updates.hear(event, line)?]
     for h in heard {
@@ -263,7 +274,7 @@ priv fn draw_page(a: App, mut v: ui.View<Msg>) {
     let side = ui.Insets { left: 20.0, top: 4.0, right: 20.0, bottom: 12.0, specified: true }
     v.row("head", ui.Box { justify: .Center, pad: side }) { mut v =>
         v.col("column", ui.Box { max_w: PAGE, gap: 12.0 }) { mut v =>
-            say(mut v, "title", match a.page { .Home => "Home", .Snapshots => "Snapshots", .Updates => "Updates", .Settings => "Settings" }, .Title, look.text)
+            say(mut v, "title", match a.page { .Home => "Home", .Snapshots => "Snapshots", .Updates => "Updates for Windows on btrfs", .Settings => "Settings" }, .Title, look.text)
             v.describe_heading()
             a.status(mut v)
         }

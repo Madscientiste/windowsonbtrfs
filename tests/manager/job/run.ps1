@@ -66,7 +66,7 @@ try {
         # The window must take this one from System32, or it does not start.
         'not a DLL' | Set-Content "$folder\dxgi.dll"
         Open-Window
-        Check 'Home says that there is no way back yet' ((Find "You can't go back yet").Count -eq 1)
+        Check 'Home asks for the first snapshot' ((Find "You can't undo changes to Windows yet").Count -eq 1)
 
         Click 'Take a snapshot'
         Check 'the name has the focus' ((Focus) -eq 'Name')
@@ -80,7 +80,16 @@ try {
         Press '{ESC}'
         Check 'Escape closes the dialog' ((Find 'Cancel').Count -eq 0 -and (Labels).Count -eq 2)
 
-        Check 'Home says that there is a way back' ((Find 'You can go back').Count -eq 1)
+        Check 'Home says that there is a way back' ((Find 'You can undo changes to Windows').Count -eq 1)
+        # This VM has no internet.
+        Click 'Updates'
+        Wait-For 'Try again' 90 | Out-Null
+        Check 'without internet, Updates says what to do' ((Find 'Check your internet connection*') -and !(Find '*Error*'))
+        # It asks once a day, so the window that opens now does not ask again.
+        Stop-Process $program
+        Open-Window
+        Wait-For "We couldn't check for updates" | Out-Null
+        Check 'opened again, Home still knows that the check failed' (!(Find '*is up to date'))
 
         Click 'Snapshots'
         Click 'More for From the window*'
@@ -100,7 +109,10 @@ try {
         Wait-For 'Deleting the snapshot... *files are gone*' 60 | Out-Null
         Shot 'deleting'
         $slowest = 0.0
+        $said = Get-Date
         while (!(Find 'Snapshot deleted') -and !$program.HasExited) {
+            # Ten minutes without a word ends the test, and a busy computer needs longer.
+            if ((Get-Date) -gt $said.AddMinutes(1)) { Say "still busy: $((Find 'Deleting the snapshot... *').Current.Name)"; $said = Get-Date }
             # Windows waits up to 5 seconds for the answer.
             $time = Measure-Command { $program.Refresh(); $program.Responding }
             $slowest = [Math]::Max($slowest, $time.TotalSeconds)
@@ -109,14 +121,15 @@ try {
         Check "the window answers during a deletion, after $slowest s at most" ($slowest -lt 1)
         Check 'delete works' ((Labels) -notcontains 'From the window')
 
+        # The window takes no click while it reads the list, and this button is off until then.
+        Wait-For 'Take a snapshot' 120 | Out-Null
         $switch = (Find 'Daily snapshots' | Where-Object { $_.Current.ControlType.ProgrammaticName -like '*CheckBox' })
         $switch.GetCurrentPattern([Windows.Automation.TogglePattern]::Pattern).Toggle()
-        Start-Sleep 5
+        foreach ($i in 1..60) { if ((Tool settings).daily) { break }; Start-Sleep 1 }
         Click 'Show the daily snapshots'
         Click 'Keep the last, 7 days'
         Press '{DOWN}{ENTER}'
-        Start-Sleep 3
-        $settings = Tool settings
+        foreach ($i in 1..60) { $settings = Tool settings; if ($settings.keep -eq 14) { break }; Start-Sleep 1 }
         Check 'the settings are saved' ($settings.daily -and $settings.keep -eq 14)
         Tool settings --daily off | Out-Null
         Shot 'settings'
@@ -135,7 +148,10 @@ try {
         'x' | Set-Content "$job\second.txt"
         Check 'a copy runs, and is not the normal Windows' (!(Tool list).runs_normal)
         Check 'the daily run does nothing in a snapshot' ((Tool daily).event -eq 'skipped')
-        Open-Window
+        Check 'the copy is in the folder that the guide names' (Test-Path 'C:\$Root\Snapshots\* Copy of *')
+        Open-Window 'You are trying a snapshot'
+        # Gray until the check for updates ends, which takes longer without internet.
+        Check 'Home offers the way back' (@(Wait-For 'Restart and return' 90).Count -eq 1)
         Shot 'copy'
         Click 'Keep this Windows'
         Check 'Cancel has the focus here too' ((Focus) -eq 'Cancel')

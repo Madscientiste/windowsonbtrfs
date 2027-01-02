@@ -20,6 +20,7 @@ try {
     Check 'it finds the newer ones, the newest first, and its own for the older driver' ((Found $first) -eq '0.3.0 0.2.0 0.1.0')
     Check 'it says what changed' ($first.new[0].changes[0] -eq 'The window shows updates.' -and $first.new[0].size -eq 5000)
     $asked = Asked
+    Check 'it knows that GitHub answered' ($first.checked -and $first.answered -eq $first.checked)
     Check 'it asked for the list, and for two files of each' ($asked -eq 7)
     Check 'the same day, it remembers' ((Found (Tool check)) -eq '0.3.0 0.2.0 0.1.0' -and (Asked) -eq $asked)
     Get-Content "$job\requests.txt" | ForEach-Object { Say "  $_" }
@@ -29,6 +30,8 @@ try {
     '0.3.0', '0.4.0' | Set-Content "$job\list.txt"
     $wrong = Tool check --now
     Check 'a wrong signature is refused, and named' ($wrong.event -eq 'error' -and $wrong.message -match '0\.4\.0')
+    $after = Tool settings
+    Check 'a refused release counts as no answer' ($after.answered -lt $after.checked)
     Check 'what it found before stays' ((Found (Tool settings)) -eq '0.3.0 0.2.0 0.1.0')
     # Who can write there could still not make a release.
     Copy-Item "$job\releases\v0.4.0\update.json" "$folder\updates\0.4.0.json"
@@ -57,7 +60,13 @@ try {
     Check 'turned on, it asks again on another day' ((Tool settings --check on).on -and (Found (Tool check)) -eq '0.3.0' -and (Asked) -eq $asked + 3)
     Stop-Process $server
     Check 'without a server, it says so' ((Tool check --now).event -eq 'error')
-    Check 'and what it found stays' ((Found (Tool settings)) -eq '0.3.0')
+    $after = Tool check
+    Check 'the next start of the window still knows it' ($after.answered -gt 0 -and $after.answered -lt $after.checked)
+    Check 'and what it found stays' ((Found $after) -eq '0.3.0')
+    # A new PC that never got an answer.
+    Remove-ItemProperty HKLM:\SOFTWARE\WindowsOnBtrfs LastGoodUpdateCheck
+    Tool check --now | Out-Null
+    Check 'a first look that fails is known too' ((Tool settings).answered -eq 0)
     # As after a power cut.
     'half' | Set-Content "$folder\updates\0.3.0.json"
     Check 'a damaged list does not stop the next check' ((Tool settings).event -eq 'error' -and (Tool check).event -eq 'updates')

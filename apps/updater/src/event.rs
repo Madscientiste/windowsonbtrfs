@@ -34,6 +34,9 @@ pub struct Updates {
     pub version: Option<Version>,
     /// When it last looked, in seconds since 1970.
     pub checked: Option<u64>,
+    /// When GitHub last gave a good answer. Older than `checked`: the last look failed. The versions before this one
+    /// did not write it.
+    pub answered: Option<u64>,
     pub new: Vec<Release>,
     /// The file of the driver that runs now. None when Windows does not say.
     pub driver: Option<String>,
