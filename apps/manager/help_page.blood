@@ -16,6 +16,8 @@ struct HelpPage {
     outcome: Outcome = .Unknown
     /// The logs leave no doubt.
     sure: bool = false
+    /// The start went well, but something failed in it.
+    trouble: bool = false
     answer: str = ""
     /// What the logs can't tell.
     note: str = ""
@@ -36,6 +38,7 @@ fn HelpPage.hear(mut h: HelpPage, line: [u8]) fails { std.json.Bad } {
     h.known = false
     h.outcome = match said.str_or("outcome", "")? { "good" => .Good, "crashed" => .Crashed, "stopped" => .Stopped, _ => .Unknown }
     h.sure = said.bool_or("sure", false)?
+    h.trouble = said.bool_or("trouble", false)?
     h.answer = said.str_or("answer", "")?
     // The rest of this note is about a terminal.
     let note = said.str_or("note", "")?
@@ -63,9 +66,10 @@ fn HelpPage.fact(h: HelpPage, now: Clock) -> Option<Fact> {
     if h.busy && !h.known { return .None }
     let (mood, title, about): (Mood, str, str) = if !h.known { (.Failed, "We couldn't read how the last start went", "") } else {
         match h.outcome {
+            .Good if h.trouble => (.Waits, "The last start went well, but something failed", "See what the logs say")
             .Good if h.sure => return .Some(Fact { key: "start", icon: "waveform.path.ecg", mood: .Good, title: "The last start went well", about: day_and_hour(h.began, now) })
             .Crashed => (.Waits, "Windows crashed", "See what we know about it, and save a report")
-            .Stopped => (.Plain, "A start before this one did not end well", "It can be a power loss, or a crash")
+            .Stopped => (.Waits, "A start before this one did not end well", "See what the logs say")
             _ => (.Plain, "We can't tell how the last start went", "The logs leave a doubt")
         }
     }
@@ -83,9 +87,9 @@ fn HelpPage.draw(h: HelpPage, a: App, mut v: ui.View<Msg>) {
     let st = card_style(mut v, look)
     v.col("try", ui.Box { gap: 12.0, style: st }) { mut v =>
         let steps = [
-            ("Use the backup start", "Restart, and choose \"Windows on btrfs (backup start)\" in the boot menu.")
-            ("Go back", "Still broken? Choose \"Snapshots\" in the boot menu, and take one from before the problem.")
-            ("No boot menu?", "Open the boot list of your computer, and choose \"Windows on btrfs\".")
+            ("Use the backup start", "Restart. The boot menu waits 3 seconds, so press an arrow key. Then choose \"Windows on btrfs (backup start)\".")
+            ("Go back", "Still broken? Choose \"Snapshots\" in the boot menu, then one from before the problem. If it works, open WoB Manager there and choose \"Keep this Windows\". Otherwise the next restart brings the broken one back.")
+            ("No boot menu?", "Open the boot list of your computer, often with F12, F11 or Esc when the PC starts. Choose \"Windows on btrfs\".")
         ]
         for i in 0..steps.len() {
             v.row("step$i", ui.Box { gap: 8.0 }) { mut v =>
@@ -100,7 +104,7 @@ fn HelpPage.draw(h: HelpPage, a: App, mut v: ui.View<Msg>) {
     }
     section(mut v, look, "more", "More help")
     if !h.missing {
-        card(mut v, look, "save", "doc.text", "Save a report", if h.saved != "" { h.saved } else { "A text file about the last start, on your desktop. Nothing is sent" }) { mut v =>
+        card(mut v, look, "save", "doc.text", "Save a report", if h.saved != "" { h.saved } else { "A text file on the desktop, which everybody who uses this PC can read. Nothing is sent" }) { mut v =>
             button(mut v, look, "save", "Save", .Standard, h.known && !h.busy, false, .Help(.Save))
         }
     }

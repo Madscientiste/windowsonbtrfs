@@ -5,26 +5,28 @@ priv fn on_help(key: str) -> ui.Id { ui.key("root").child("window").child("body"
 priv fn reads(mut h: HelpPage, line: str) { h.hear(std.bytes.of_str(line).view_of()) catch { _ => h.known = false } }
 
 /// What wob-logs.exe says: the answer is about the start `about`, and only that one began at 18:12.
-priv fn said(outcome: str, sure: bool, note: str, about: u64) -> str {
+priv fn said(outcome: str, sure: bool, trouble: bool, note: str, about: u64) -> str {
     let starts = ""
     for i in 0..3u64 { starts = "$starts${if i > 0 { "," } else { "" }}{\"ago\":$i,\"began\":\"2026-12-30 ${if i == about { "18:12:05" } else { "07:00:00" }}\",\"loader\":{\"steps\":[{\"seconds\":0.5,\"text\":\"x\"}]}}" }
-    "{\"answer\":\"How it went.\",\"note\":$note,\"sure\":$sure,\"outcome\":\"$outcome\",\"time_zone\":\"UTC\",\"about\":$about,\"missing\":[],\"starts\":[$starts]}"
+    "{\"answer\":\"How it went.\",\"note\":$note,\"sure\":$sure,\"trouble\":$trouble,\"outcome\":\"$outcome\",\"time_zone\":\"UTC\",\"about\":$about,\"missing\":[],\"starts\":[$starts]}"
 }
 
 test "Home is only green when the logs leave no doubt" {
-    for (outcome, sure, mood, title) in [
-        ("good", true, Mood.Good, "The last start went well")
-        ("good", false, Mood.Plain, "We can't tell how the last start went")
-        ("crashed", true, Mood.Waits, "Windows crashed")
-        ("stopped", false, Mood.Plain, "A start before this one did not end well")
-        ("unknown", false, Mood.Plain, "We can't tell how the last start went")
-        ("a new word", true, Mood.Plain, "We can't tell how the last start went")
+    for (outcome, sure, trouble, mood, title) in [
+        ("good", true, false, Mood.Good, "The last start went well")
+        ("good", true, true, Mood.Waits, "The last start went well, but something failed")
+        ("good", false, false, Mood.Plain, "We can't tell how the last start went")
+        ("crashed", true, false, Mood.Waits, "Windows crashed")
+        ("stopped", false, false, Mood.Waits, "A start before this one did not end well")
+        ("unknown", false, false, Mood.Plain, "We can't tell how the last start went")
+        ("a new word", true, false, Mood.Plain, "We can't tell how the last start went")
     ] {
         let a = demo("home")
-        reads(mut a.help, said(outcome, sure, "null", 1))
+        reads(mut a.help, said(outcome, sure, trouble, "null", 1))
         assert a.help.known && a.help.began == "2026-12-30 18:12"
         let .Some(f) = a.help.fact(a.now) else { assert false; return }
         assert f.mood == mood && f.title == title
+        assert (a.state().2 == "1 thing needs your attention") == (mood == .Waits)
         assert if mood == .Good { f.about == "Yesterday, 18:12" && f.actions.len() == 0 } else { f.actions[0].1 == .Open(.Help) }
     }
 }
@@ -44,7 +46,7 @@ test "an answer that we can't read is never green" {
 
 test "the page says what the logs say, without the words for a terminal" {
     let a = demo("help")
-    reads(mut a.help, said("good", false, "\"We could not read the log of our boot loader. Try again as administrator, or name that log with --boot-log FILE.\"", 0))
+    reads(mut a.help, said("good", false, false, "\"We could not read the log of our boot loader. Try again as administrator, or name that log with --boot-log FILE.\"", 0))
     assert a.help.answer == "How it went." && a.help.note == "We could not read the log of our boot loader."
 }
 
