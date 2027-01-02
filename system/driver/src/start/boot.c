@@ -29,7 +29,7 @@ extern PDEVICE_OBJECT busobj;
 
 uint8_t boot_uuid[BTRFS_UUID_SIZE]; // initialized to 0
 uint64_t boot_subvol = 0;
-bool boot_from_partition = false; // Microsoft's loader started Windows, see read_boot_note
+bool boot_from_partition = false; // the boot loader gave Windows its partition's name, see read_boot_note
 
 // Not in any headers? Windbg knows about it though.
 #define DOE_START_PENDING 0x10

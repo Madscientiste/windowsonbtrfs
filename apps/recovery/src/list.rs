@@ -146,7 +146,7 @@ fn runs_normal() -> bool {
     };
     match size {
         24 => note[16..] == [0; 8],
-        // A backup start leaves no note. Then the start options name the snapshot.
+        // The backup start of an older boot loader leaves no note. Then the start options name the snapshot.
         0 if unsafe { GetLastError() } == ERROR_ENVVAR_NOT_FOUND => {
             registry_text(r"SYSTEM\CurrentControlSet\Control", "SystemStartOptions")
                 .is_some_and(|options| !options.to_uppercase().contains("SUBVOL="))
