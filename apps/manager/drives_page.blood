@@ -12,6 +12,8 @@ struct DrivesPage {
     known: bool = false
     /// Why it couldn't, for the user.
     why: str = ""
+    /// An older updater left wob-resize.exe out. The next look for updates brings it.
+    missing: bool = false
     file_system: u64 = 0
     partition: u64 = 0
     free_after: u64 = 0
@@ -50,6 +52,7 @@ fn DrivesPage.hear(mut d: DrivesPage, event: str, line: [u8]) -> Heard fails { s
             d.partition = said.field("partition")?.u64_or("size", 0)?
             d.known = true
             d.why = ""
+            d.missing = false
             .Nothing
         }
         "done" => .Done("C: is bigger now")
@@ -61,6 +64,12 @@ fn DrivesPage.hear(mut d: DrivesPage, event: str, line: [u8]) -> Heard fails { s
 fn DrivesPage.not_read(mut d: DrivesPage, error: str) {
     d.known = false
     d.why = if error.contains("(MBR)") { "This disk has an old kind of partition table, MBR. We can only do this with a new one, GPT" } else { "We couldn't read the partitions of this disk. Restart the PC, then look here again" }
+}
+
+fn DrivesPage.not_there(mut d: DrivesPage) {
+    d.known = false
+    d.missing = true
+    d.why = "A part of WoB Manager is missing: $RESIZER. To get it, check for updates"
 }
 
 /// The power went off while C: grew: it has the space already, and doesn't use it yet.
@@ -96,6 +105,7 @@ fn DrivesPage.draw(d: DrivesPage, a: App, mut v: ui.View<Msg>) {
             let (title, about) = d.in_words()
             card(mut v, look, "grow", "plus", title, about) { mut v =>
                 if d.can_grow() { button(mut v, look, "grow", if d.half_done() { "Finish" } else { "Make it bigger" }, .Standard, a.idle() && !a.read_only, false, .Drives(.Ask)) }
+                else if d.missing { button(mut v, look, "updates", "Open Updates", .Standard, true, false, .Open(.Updates)) }
                 else { button(mut v, look, "guide", "Open the guide", .Link, true, false, .Guide("guide.md#resize-c")) }
             }
         }

@@ -18,7 +18,7 @@ of the boot loader is missing.
 
 ```bat
 cd "C:\Program Files\Windows on btrfs"
-wob-logs
+.\wob-logs
 ```
 
 Windows keeps its logs open. So its own tool `wevtutil` first copies them to a temporary folder. The program deletes these

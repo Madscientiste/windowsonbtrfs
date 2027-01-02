@@ -21,6 +21,27 @@ const SNAPSHOTS: &str = "wob-snapshot.exe";
 /// The copy of this program that stays.
 const SETUP: &str = "wob-setup.exe";
 
+/// The programs that can run for a while, and what the person reads then.
+const RUNS: [(&str, &str); 5] = [
+    (MANAGER, "WoB Manager is open. Close it, then try again."),
+    (
+        SNAPSHOTS,
+        "A snapshot is being made or deleted. Wait until that is done, then try again.",
+    ),
+    (
+        "wob-resize.exe",
+        "A drive is getting another size. Wait until that is done, then try again.",
+    ),
+    (
+        "wob-update.exe",
+        "Windows on btrfs looks for updates, or installs one. Wait until that is done, then try again.",
+    ),
+    (
+        "wob-logs.exe",
+        "The program wob-logs is running. Close it, then try again.",
+    ),
+];
+
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 const ERROR_ACCESS_DENIED: i32 = 5;
 const ERROR_SHARING_VIOLATION: i32 = 32;
@@ -89,7 +110,7 @@ fn put_files(folder: &Path) -> Result<()> {
 /// Windows keeps the file of a program that runs. False when the person gives up.
 fn wait_until_closed(folder: &Path, quiet: bool) -> Result<bool> {
     loop {
-        let busy = [MANAGER, SNAPSHOTS].into_iter().find(|name| {
+        let busy = RUNS.iter().find(|(name, _)| {
             // No rights to change anything, and yet Windows says whether the program runs.
             let open = fs::OpenOptions::new()
                 .write(true)
@@ -102,14 +123,11 @@ fn wait_until_closed(folder: &Path, quiet: bool) -> Result<bool> {
                 )
             })
         });
-        let Some(name) = busy else { return Ok(true) };
-        let what = if name == MANAGER {
-            format!("{NAME} is open. Close it, then try again.")
-        } else {
-            "A snapshot is being made or deleted. Wait until that is done, then try again.".into()
+        let Some((_, what)) = busy else {
+            return Ok(true);
         };
         ensure!(!quiet, "{what}");
-        if !system::try_again(&what) {
+        if !system::try_again(what) {
             return Ok(false);
         }
     }

@@ -63,6 +63,14 @@ test "the partition is read after the snapshots, and a failure stays on this pag
     a.work = .Some(read_partition())
     a.not_started()
     assert a.note is .None && a.snapshots.loaded && a.drives.why.contains("is missing: wob-resize.exe")
+    a.page = .Drives
+    let sh = ui.FakeShell {}
+    let w = ui.Scene.open<Msg>(1024, 1040.0, 900.0)
+    let _ = w.step_with(a, mut sh, ui.OutlineText {}, draw)
+    w.input_with(mut a, .Activate(on_page("grow").child("end").child("updates")), draw, click)
+    assert a.page == .Updates && a.look_for_resizer()
+    hears(mut a, show(498000000000u64, 60000000000u64, 1u64))
+    assert !a.ended(false) && a.drives.can_grow() && !a.look_for_resizer()
 }
 
 test "an almost full C: shows its bar in red, also in a narrow window" {

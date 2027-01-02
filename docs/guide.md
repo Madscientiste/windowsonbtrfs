@@ -233,7 +233,7 @@ the right side of `C:`. Only delete a partition there when you need nothing on i
 
 ```bat
 cd "C:\Program Files\Windows on btrfs"
-wob-resize show C:
+.\wob-resize show C:
 ```
 
 Windows must stop using some files before a shrink:
@@ -245,7 +245,7 @@ Windows must stop using some files before a shrink:
 4. Give the new size in bytes. This example is 60 GiB:
 
    ```bat
-   wob-resize shrink C: --size 64424509440
+   .\wob-resize shrink C: --size 64424509440
    ```
 
 5. Turn the page file, hibernation and memory dumps on again.

@@ -96,7 +96,7 @@ fn a_release_has_each_of_our_files_once() {
 }
 
 #[test]
-fn the_later_programs_may_be_missing() {
+fn the_later_programs_count_when_a_release_has_them() {
     let later = r#""files":[{"name":"wob-resize.exe","size":9,"sha256":"22"},{"name":"wob-logs.exe","size":8,"sha256":"11"},"#;
     let note = GOOD_NOTE.replace("\"files\":[", later);
     let release = Release::parse(note.as_bytes(), version("0.2.0")).unwrap();

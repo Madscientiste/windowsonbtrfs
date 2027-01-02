@@ -102,6 +102,14 @@ priv fn App.listen_for_updates(mut a: App, mut cmds: ui.Cmds<Msg>) needs { Win }
     let failed = a.updates.job.close() != 0
     let next = a.updates.ended(failed)
     a.look_for_updates(next, mut cmds)
+    if a.look_for_resizer() { a.start(mut cmds) }
+}
+
+/// The look for updates can have brought the program that was missing.
+fn App.look_for_resizer(mut a: App) -> bool {
+    if !a.drives.missing || a.updates.busy || !a.idle() { return false }
+    a.work = .Some(read_partition())
+    true
 }
 
 /// The colours, the day and a C: that only reads can change while the window is open.
@@ -198,8 +206,7 @@ fn App.start(mut a: App, mut cmds: ui.Cmds<Msg>) needs { Win } {
 fn App.not_started(mut a: App) {
     let .Some(work) = std.mem.replace(mut a.work, .None) else { return }
     if work.quiet && work.program == RESIZER {
-        // An older updater left it out, and the look for updates brings it.
-        a.drives.why = "A part of WoB Manager is missing: $RESIZER. Close WoB Manager, and open it again"
+        a.drives.not_there()
         return
     }
     a.snapshots.loaded = false
