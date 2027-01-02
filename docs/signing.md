@@ -41,6 +41,9 @@ Run the same command three times. It stops where you have to do something.
 
 Before the second yes, WoB Manager does not see the release. Before the first one, nothing left your computer.
 
+**When a driver needs something new of the boot loader,** release that boot loader first, and the driver in a later release. An
+update keeps the boot loader from before as the older one of the boot menu. That one must be able to start the new driver too.
+
 **Try it first:** `tests/first-release/test.sh VM` does the same in a virtual machine, with a throwaway key.
 
 **Measure the speed of each version,** so that nobody gets a slower one without knowing it:

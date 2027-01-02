@@ -26,6 +26,7 @@ typedef struct {
 #define LOADER_MARK_VERSION 1
 #define LOADER_CAN_START_ONCE 1
 #define LOADER_CAN_READ_SIGNER_CHOICE 2 // it starts a Windows that refuses our driver policy by itself
+#define LOADER_CAN_NAME_PARTITION 4 // its own start also works with a driver that makes no disk device for btrfs(ID)
 
 // Uses the choice up, before anything can go wrong. A choice that can't be removed doesn't count.
 void once_take();
