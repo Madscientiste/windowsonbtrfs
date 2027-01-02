@@ -300,8 +300,6 @@ A run before a release still gives each test its own Windows.
   the boot loader that people have now, because an update leaves the boot loader as it is.
 - **`update/test.sh VM`:** looks for new versions on a small server in the VM. Only one with a right signature counts.
   It also repairs Store apps that Windows marked as damaged. Calculator must then start without a restart.
-  Run it with `--mine`: the older driver in `win11-btrfs` can't keep [Windows' marks](../system/driver/store-apps.md) on
-  those apps, so Calculator doesn't start there.
   Programs that an older updater left out must come at the next check, and only with the right checksum.
 - **`update-install/test.sh VM`:** installs one, refuses wrong ones, and goes back from a driver that can't
   start. Then it deletes a partition before `C:`, and a new boot loader must still land on the right one.
