@@ -16,6 +16,7 @@
 #   tools/lab/vm.sh shot DIR OUT.png         screenshot of the VM running from DIR
 #
 # Watch any running VM with a VNC viewer on 127.0.0.1:5900+VNC (default VNC=1, port 5901).
+# A VM takes the next free port when another one has this port already.
 # When Windows crashes, the VM stops and DIR/crash.log has the error's code. CRASH=pause freezes it instead.
 # MEM sets the VM memory (default 6G). HYPERV=0 leaves Windows only the timers of Hyper-V. It then
 # writes a dump at a blue screen, and the VM doesn't stop there. NESTED=1 lets Windows start its own hypervisor. DISK_BUS=nvme makes the system disk an NVMe one, as in a laptop.
@@ -112,7 +113,7 @@ base_args() {
         -nic "user,model=e1000e,restrict=on${INTERNET:+,guestfwd=tcp:10.0.2.100:8080-cmd:python3 -I $ROOT/tools/lab/internet.py}" \
         -device qemu-xhci -device usb-tablet \
         -action "panic=${CRASH:-shutdown}" -d guest_errors -D "$dir/crash.log" \
-        -display none -vnc "127.0.0.1:$VNC" \
+        -display none -vnc "127.0.0.1:$VNC,to=99" \
         -qmp "unix:$dir/qmp.sock,server=on,wait=off" \
         -serial "file:$dir/serial.log"
     # shellcheck disable=SC2086  # split at spaces on purpose

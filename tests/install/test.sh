@@ -133,7 +133,7 @@ start=$SECONDS
     -device ide-hd,drive=disk,bus=ide.0 \
     -device qemu-xhci -drive "$stick_drive" \
     -device usb-storage,drive=stick,removable=on,bootindex=1 -device usb-tablet \
-    -display none -vnc "127.0.0.1:${VNC:-1}" -nic none -serial "file:$RUN/serial.log" \
+    -display none -vnc "127.0.0.1:${VNC:-1},to=99" -nic none -serial "file:$RUN/serial.log" \
     -qmp "unix:$RUN/vm/qmp.sock,server=on,wait=off" || die "FAIL: the stick did not finish"
 
 mkdir "$TMP/results"
