@@ -23,6 +23,10 @@ and shows the JSON lines that they print.
 | :---: | :---: |
 | <img src="../../docs/images/manager-go-back.png" width="400" alt="The question before you try a snapshot"> | <img src="../../docs/images/manager-in-snapshot.png" width="400" alt="Home asks if you keep this Windows or return"> |
 
+| The drives that you share with Linux |
+| :---: |
+| <img src="../../docs/images/manager-settings.png" width="400" alt="Settings: a button beside each Linux drive lets Windows write, or makes it read-only"> |
+
 The data in these pictures is made up.
 
 ## The design
