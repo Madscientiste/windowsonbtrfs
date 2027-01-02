@@ -207,10 +207,7 @@ fn App.start(mut a: App, mut cmds: ui.Cmds<Msg>) needs { Win } {
 
 fn App.not_started(mut a: App) {
     let .Some(work) = std.mem.replace(mut a.work, .None) else { return }
-    if work.reads_partition() {
-        a.drives.not_there()
-        return
-    }
+    if work.reads_partition() { a.drives.not_there(); return }
     a.snapshots.loaded = false
     a.note = .Some(Note { title: work.failed.clone(), text: "A part of WoB Manager is missing: ${work.program}. Install WoB Manager again." })
 }

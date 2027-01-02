@@ -117,14 +117,11 @@ def cut(log_path, disk_path, seed, last=None):
 
 def table(log_path, start):
     _, entries = read_log(log_path)
-    wrote = False
-    for i, (offset, _, flags, _) in enumerate(entries[int(start) :], int(start) + 1):
-        if wrote and flags & FLUSH:
-            print(i)
-            return
-        # The table is in the first 34 sectors.
-        wrote = wrote or (not flags and offset < 34 * SECTOR)
-    sys.exit(f"{log_path} has no saved partition table after entry {start}")
+    later = enumerate(entries[int(start) :], int(start) + 1)
+    # The table is in the first 34 sectors.
+    wrote = any(not e[2] and e[0] < 34 * SECTOR for _, e in later)
+    saved = next((i for i, e in later if e[2] & FLUSH), None) if wrote else None
+    print(saved or sys.exit(f"{log_path} has no saved partition table after entry {start}"))
 
 
 def info(log_path):

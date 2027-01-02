@@ -35,13 +35,10 @@ pub fn only_one() -> Result<File> {
         .write(true)
         .share_mode(0)
         .open(path);
-    match file {
-        // 32: another program has it open
-        Err(error) if error.raw_os_error() == Some(32) => {
-            bail!("another wob-resize is still busy. Try again when it is done")
-        }
-        other => other.with_context(|| format!("open {path}")),
-    }
+    // 32: another program has it open
+    let busy = matches!(&file, Err(error) if error.raw_os_error() == Some(32));
+    ensure!(!busy, "another wob-resize is still busy. Try again when it is done");
+    file.with_context(|| format!("open {path}"))
 }
 
 /// A btrfs volume, such as `C:`, and the driver that runs it.
@@ -236,11 +233,8 @@ pub fn save_table(state: &State, folder: Option<&Path>) -> Result<PathBuf> {
 
 /// A power cut can leave the table as Windows wrote it, before we corrected it.
 pub fn correct(state: &State) -> Result<()> {
-    save_corrected(&mut open_disk(state.disk, true).context("open the disk")?)
-}
-
-fn save_corrected(file: &mut File) -> Result<()> {
-    correct_table(file)?;
+    let mut file = open_disk(state.disk, true).context("open the disk")?;
+    correct_table(&mut file)?;
     file.sync_all().context("save the partition table")
 }
 
@@ -257,6 +251,7 @@ pub fn set_partition_size(state: &State, size: u64) -> Result<Vec<Place>> {
         None,
         "change the size of the partition",
     )?;
-    save_corrected(&mut file)?;
+    correct_table(&mut file)?;
+    file.sync_all().context("save the partition table")?;
     Ok(places(&*Layout::read(&file)?))
 }

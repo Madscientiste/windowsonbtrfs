@@ -4,6 +4,14 @@ namespace manager
 priv fn on_page(key: str) -> ui.Id { ui.key("root").child("window").child("body").child("page").child("drives").child("center").child("column").child(key) }
 priv fn hears(mut a: App, line: str) { a.hear_or_say(std.bytes.of_str(line).view_of()) }
 
+/// The window after its first picture.
+fn opened(a: App, width: f32) -> ui.Scene<Msg> {
+    let sh = ui.FakeShell {}
+    let w = ui.Scene.open<Msg>(1024, width, 900.0)
+    let _ = w.step_with(a, mut sh, ui.OutlineText {}, draw)
+    move w
+}
+
 /// What wob-resize.exe says about a C: of 498 GB.
 priv fn show(partition: u64, free: u64, parts: u64) -> str {
     "{\"event\":\"show\",\"drive\":\"C:\",\"disk\":0,\"partition\":{\"number\":3,\"start\":1,\"size\":$partition},\"file_system\":498000000000,\"used\":1,\"devices\":$parts,\"free_after\":$free,\"smallest\":1}"
@@ -11,11 +19,10 @@ priv fn show(partition: u64, free: u64, parts: u64) -> str {
 
 test "C: grows after a question, and Cancel has the focus" {
     let a = demo("share")
-    let sh = ui.FakeShell {}
-    let w = ui.Scene.open<Msg>(1024, 1040.0, 900.0)
-    let _ = w.step_with(a, mut sh, ui.OutlineText {}, draw)
+    let w = opened(a, 1040.0)
     w.input_with(mut a, .Activate(on_page("grow").child("end").child("grow")), draw, click)
     assert a.drives.ask && a.idle()
+    let sh = ui.FakeShell {}
     let _ = w.step_with(a, mut sh, ui.OutlineText {}, draw)
     assert w.focused() == button_of("cancel")
     w.input_with(mut a, .Activate(button_of("do")), draw, click)
@@ -57,28 +64,20 @@ test "the button to grow is only there when C: can grow" {
 
 /// A button at the end of a card, in a window of the usual size.
 priv fn shows(a: App, key: str, end: str) -> bool {
-    let sh = ui.FakeShell {}
-    let w = ui.Scene.open<Msg>(1024, 1040.0, 900.0)
-    let _ = w.step_with(a, mut sh, ui.OutlineText {}, draw)
-    w.rect_of(on_page(key).child("end").child(end)) is .Some(_)
+    opened(a, 1040.0).rect_of(on_page(key).child("end").child(end)) is .Some(_)
 }
 
 /// A click on the button opens the question.
 priv fn starts(a: App) -> bool {
     let b = a.clone()
-    let sh = ui.FakeShell {}
-    let w = ui.Scene.open<Msg>(1024, 1040.0, 900.0)
-    let _ = w.step_with(b, mut sh, ui.OutlineText {}, draw)
+    let w = opened(b, 1040.0)
     w.input_with(mut b, .Activate(on_page("grow").child("end").child("grow")), draw, click)
     b.drives.ask
 }
 
 /// A card or a text of the page.
 priv fn has(a: App, key: str) -> bool {
-    let sh = ui.FakeShell {}
-    let w = ui.Scene.open<Msg>(1024, 1040.0, 900.0)
-    let _ = w.step_with(a, mut sh, ui.OutlineText {}, draw)
-    w.rect_of(on_page(key)) is .Some(_)
+    opened(a, 1040.0).rect_of(on_page(key)) is .Some(_)
 }
 
 test "each card of C: is only there when it is true" {
@@ -123,9 +122,7 @@ test "the partition is read after the snapshots, and a failure stays on this pag
     a.not_started()
     assert a.note is .None && a.snapshots.loaded && a.drives.why.contains("is missing: wob-resize.exe")
     a.page = .Drives
-    let sh = ui.FakeShell {}
-    let w = ui.Scene.open<Msg>(1024, 1040.0, 900.0)
-    let _ = w.step_with(a, mut sh, ui.OutlineText {}, draw)
+    let w = opened(a, 1040.0)
     w.input_with(mut a, .Activate(on_page("grow").child("end").child("updates")), draw, click)
     assert a.page == .Updates && a.look_for_resizer()
     hears(mut a, show(498000000000u64, 60000000000u64, 1u64))
@@ -141,10 +138,8 @@ test "an almost full C: shows its bar in red, also in a narrow window" {
     let a = demo("problems")
     a.page = .Drives
     assert a.snapshots.bar_colour(a.look) == a.look.bad && demo("home").snapshots.bar_colour(a.look) == a.look.accent
-    let sh = ui.FakeShell {}
     for width in [1040.0f32, 500.0f32] {
-        let w = ui.Scene.open<Msg>(1024, width, 900.0)
-        let _ = w.step_with(a, mut sh, ui.OutlineText {}, draw)
+        let w = opened(a, width)
         let bar = on_page("space").child("end").child("bar")
         let (.Some(all), .Some(part)) = (w.rect_of(bar), w.rect_of(bar.child("used"))) else { assert false; return }
         assert part.w < all.w && part.w > all.w * 0.98 && all.x + all.w <= width

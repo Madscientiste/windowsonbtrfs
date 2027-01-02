@@ -36,7 +36,6 @@ the two, Windows starts as before, and the new space is not used yet. The same `
 
 Windows can write a wrong partition table on a disk that Linux partitioned. The tool corrects it at once, and also at the
 start of each `grow`, for when the power went off in between.
-
 Only one `wob-resize` can change sizes at a time. A second one stops, and changes nothing.
 
 ## How a shrink stays safe
