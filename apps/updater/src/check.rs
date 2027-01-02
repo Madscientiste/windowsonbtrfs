@@ -36,6 +36,7 @@ use crate::{
 const SETTINGS: &str = r"SOFTWARE\WindowsOnBtrfs";
 const ON: &str = "CheckForUpdates";
 const LAST: &str = "LastUpdateCheck";
+const ANSWERED: &str = "LastGoodUpdateCheck";
 const A_DAY: u64 = 24 * 60 * 60;
 /// Nobody reads more than this, and each one costs two requests.
 const AT_MOST: usize = 10;
@@ -163,6 +164,7 @@ pub fn state() -> Result<Updates> {
         on: read(ON) != Some(0),
         version,
         checked: read(LAST),
+        answered: read(ANSWERED),
         needs_key: new.first().is_some_and(other_loader) && loader::needs_key().unwrap_or(false),
         new,
         driver: driver.and_then(|file| Some(file.file_name()?.to_str()?.to_owned())),
@@ -210,9 +212,14 @@ pub fn check(now: bool) -> Result<Updates> {
     if !now && (fresh || !state.on) {
         return Ok(state);
     }
+    // Without a second time, a failure would look like the good check of an older version, which wrote only the first.
+    if state.answered.is_none() {
+        write(ANSWERED, 0)?;
+    }
     // First, so that a request that fails is not repeated all day.
     write(LAST, time)?;
     ask(version)?;
+    write(ANSWERED, time)?;
     self::state()
 }
 

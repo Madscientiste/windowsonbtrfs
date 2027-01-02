@@ -5,7 +5,7 @@ namespace manager
 fn App.demo(look: Look, scene: str) -> App {
     let copy = scene == "copy"
     let all: Vec<Snapshot> = []
-    if copy { all.push(Snapshot { id: 290, kind: .Copy, taken: "2026-12-30 09.12", label: "Copy of Before the graphics driver", running: true, locked: "It is the Windows that runs now." }) }
+    if copy { all.push(Snapshot { id: 290, kind: .Copy, taken: "2026-12-30 09.12", label: "Copy of 2026-12-29 18.05 Before the graphics driver", running: true, locked: "It is the Windows that runs now." }) }
     all.push(Snapshot {
         id: 5, kind: .First, taken: "", label: "", running: !copy
         locked: if copy { "The snapshots are inside this Windows, so it has to stay." } else { "It is the Windows that runs now." }
@@ -17,12 +17,13 @@ fn App.demo(look: Look, scene: str) -> App {
         all.push(Snapshot { id: 260, kind: .ByHand, taken: "2026-12-05 21.05", label: "First start", running: false, locked: "" })
     }
     if scene == "others" {
-        all.push(Snapshot { id: 270, kind: .Copy, taken: "2026-12-28 10.40", label: "Copy of First start", running: false, locked: "" })
+        all.push(Snapshot { id: 270, kind: .Copy, taken: "2026-12-28 10.40", label: "Copy of 2026-12-05 21.05 First start", running: false, locked: "" })
         all.push(Snapshot { id: 262, kind: .HalfDeleted, taken: "2026-12-04 00.00", label: "Daily snapshot", running: false, locked: "" })
     }
     let a = App {
         look, demo: true, now: Clock { year: 2026, month: 12, day: 31 }, version: "0.1.0"
         snapshots: SnapshotsPage { loaded: true, runs_normal: !copy, free: 184300000000u64, size: 498000000000u64, daily: true, all: move all }
+        updates: UpdatesPage { loaded: true, ready: true, apps_known: true, version: "0.1.0", driver: "btrfs.sys" }
     }
     match scene {
         "snapshots" => a.page = .Snapshots
@@ -41,14 +42,18 @@ fn App.demo(look: Look, scene: str) -> App {
         "virtual" => { a.page = .Settings; a.updates.hypervisor = Hypervisor { state: "off", smart_app_control: true, ask: true } }
         "updates" => {
             a.page = .Updates
-            a.updates = UpdatesPage {
-                loaded: true, ready: true, version: "0.1.0", driver: "btrfs.sys"
-                all: [
-                    Release { version: "0.3.0", changes: ["The window shows updates.", "A snapshot of a full disk no longer stops halfway."], size: 9000000 },
-                    Release { version: "0.2.0", changes: ["Copying small files is faster."], size: 9000000 },
-                ]
-            }
+            a.updates.all = [
+                Release { version: "0.3.0", changes: ["The window shows updates.", "A snapshot of a full disk no longer stops halfway."], size: 9000000 },
+                Release { version: "0.2.0", changes: ["Copying small files is faster."], size: 9000000 },
+            ]
         }
+        "offline" => { a.page = .Updates; a.updates.error = plain("GitHub did not give /repos") }
+        "problems" => {
+            a.snapshots.free = 3200000000u64
+            a.snapshots.paused = true
+            a.updates.shared.all = [SharedDrive { uuid: "4", label: "old", letter: "G", linux: false, on: true }]
+        }
+        "readonly" => a.read_only = true
         "apps" => a.updates.damaged_apps = 46
         "take" => { a.page = .Snapshots; a.snapshots.dialog = .Take; a.snapshots.name = "Before the update" }
         "back" => { a.page = .Snapshots; a.snapshots.dialog = .GoBack { id: 279 } }
@@ -67,9 +72,10 @@ fn App.demo(look: Look, scene: str) -> App {
     a
 }
 
-/// The guide opens in the user's browser. Explorer starts it, so that it has no administrator rights.
-fn open_guide(page: str) needs { Win } {
-    let command = wide("explorer.exe https://github.com/Madscientiste/windowsonbtrfs/blob/main/docs/$page")
+/// A page of the guide, in the user's browser, or one of Windows' settings. Explorer starts it, so that it has no
+/// administrator rights.
+fn open_page(address: str) needs { Win } {
+    let command = wide("explorer.exe $address")
     let folder = Vec.filled<u16>(260, 0u16)
     let length = Win.windows_folder(mut folder, 260)
     let program: Vec<u16> = []

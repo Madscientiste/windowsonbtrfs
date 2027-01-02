@@ -50,6 +50,7 @@ extern service Win {
     fn system_colour(part: i32) -> u32 = "GetSysColor"
     fn read_setting(root: u64, @ptr key: [u16], @ptr name: [u16], kinds: u32, kind: u64, mut value: u32, mut size: u32) -> i32 = "RegGetValueW"
     fn save_setting(root: u64, @ptr key: [u16], @ptr name: [u16], kind: u32, mut value: u32, size: u32) -> i32 = "RegSetKeyValueW"
+    fn volume_of(file: u64, name: u64, name_size: u32, number: u64, longest: u64, mut flags: u32, system: u64, system_size: u32) -> i32 = "GetVolumeInformationByHandleW"
     fn clock(mut now: Clock) = "GetLocalTime"
 }
 
@@ -64,6 +65,15 @@ fn wide(s: str) -> Vec<u16> {
     }
     out.push(0u16)
     out
+}
+
+/// The folder C:\ itself. To open it can wait for the driver while that saves, so this happens once.
+fn open_c() -> u64 needs { Win } { Win.open_file(wide("C:\\"), 0, 7, 0, 3, 0x02000000u32, 0) }
+
+/// The driver says so as soon as it stops writing, and this answer never waits.
+fn is_read_only(c: u64) -> bool needs { Win } {
+    let flags: u32 = 0
+    Win.volume_of(c, 0, 0, 0, 0, mut flags, 0, 0) != 0 && flags & 0x80000u32 != 0u32
 }
 
 /// The program beside our own one. Without a full path, Windows also looks in other folders.

@@ -129,6 +129,8 @@ The newest 7 daily ones stay. The ones you take yourself always stay.
 
 ## Go back to a snapshot
 
+In WoB Manager, choose "Try it" beside a snapshot. Or use the boot menu, also when Windows doesn't start:
+
 1. Restart Windows. The boot menu waits 3 seconds, so press an arrow key.
 2. Choose **Snapshots**, and press Enter. This line only shows when you have a snapshot.
 3. Choose a snapshot, and press Enter.
@@ -136,17 +138,21 @@ The newest 7 daily ones stay. The ones you take yourself always stay.
 Windows starts as it was at that moment. The snapshot itself never changes: you run a copy of it. The copy
 is in the menu too, with "Copy of" in its name.
 
-**To keep it:** the next start still uses the old Windows. To make the one you are in the normal one, open WoB Manager
-and choose "Keep this Windows".
+**To return:** restart once more, or choose "Restart and return" in WoB Manager.
+
+**To stay:** open WoB Manager there, and choose "Keep this Windows". From then on, the PC starts this one.
 
 **To undo that:** the Windows you replaced stays in the menu. The first one is called "Previous Windows".
-Start it, and keep it in the same way. No test covers this step yet.
+Start it, and choose "Keep this Windows" there. No test covers this step yet.
 
 Good to know:
 
 - **Your files go back too.** A document made after the snapshot is only in the Windows you replaced.
+- **Files you make in the copy stay there.** After you return, look in `C:\Snapshots`, in the folder with "Copy of" in its
+  name. For a daily snapshot it is in `C:\Snapshots\Daily`. When your normal Windows is a copy too, both are under
+  `C:\$Root\Snapshots`.
 - **Copies stay on the disk,** and they grow as you use them. WoB Manager shows each one, and can delete
-  it. This takes some minutes.
+  it. This can take ten minutes or more.
 - **WoB Manager must be in the snapshot.** Put it on `C:` before you take the first one.
 
 ## Update
@@ -171,7 +177,7 @@ WoB Manager looks for a new version once a day, when you open it. It never insta
 2. Choose **Install**. It takes the snapshot "Before the update" first, and goes on only when that worked.
 3. Choose **Restart now**. The page then says which driver runs.
 
-**With Secure Boot on,** the page first shows **Import key**, once. A new boot loader has to be signed with the key of your PC.
+**With Secure Boot on,** the page first shows **Look for the key**, once. A new boot loader has to be signed with the key of your PC.
 WoB Manager looks for it on your Linux disk, where `sbctl` keeps it. When it finds none, you choose the folder.
 
 An update changes the boot loader, the driver and the programs. The boot loader from before stays as a spare.

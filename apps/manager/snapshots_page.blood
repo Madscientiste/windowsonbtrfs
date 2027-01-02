@@ -36,6 +36,12 @@ fn SnapshotsPage.find(p: SnapshotsPage, id: u64) -> Option<u64> {
     .None
 }
 
+/// The last snapshot that Windows can go back to.
+fn SnapshotsPage.newest(p: SnapshotsPage) -> Option<u64> {
+    for i in 0..p.all.len() { if p.all[i].can_go_back() { return .Some(i) } }
+    .None
+}
+
 /// Gives back the program that has to run now, or nothing.
 fn SnapshotsPage.act(mut p: SnapshotsPage, move msg: SnapshotsMsg, idle: bool, mut cmds: ui.Cmds<Msg>) -> Option<Work> {
     let work = match move msg {
@@ -58,7 +64,7 @@ fn SnapshotsPage.act(mut p: SnapshotsPage, move msg: SnapshotsMsg, idle: bool, m
             Work { options: "delete $id", doing: "Deleting the snapshot...", failed: "We couldn't delete the snapshot" }
         }
         .GoBack(id) => Work { options: "start $id", doing: "Restarting the PC...", failed: "We couldn't restart the PC" }
-        .Keep => Work { options: "keep", doing: "Keeping this Windows...", failed: "We couldn't keep this Windows" }
+        .Keep => Work { options: "keep", doing: "Making this the normal Windows...", failed: "We couldn't make this the normal Windows" }
         .Daily(on) => Work { options: "settings --daily ${if on { "on" } else { "off" }}", doing: "Changing the setting...", failed: "We couldn't change the setting" }
         .Days(n) => Work { options: "settings --keep $n", doing: "Changing the setting...", failed: "We couldn't change the setting" }
     }
@@ -112,6 +118,10 @@ fn SnapshotsPage.draw(p: SnapshotsPage, a: App, mut v: ui.View<Msg>) {
     let look = a.look
     say(mut v, "about", "A snapshot is Windows as it was at one moment, with your apps and files.", .Body, look.soft_on_back)
     if !p.loaded { return }
+    if p.almost_full() {
+        v.spacer("gap", .Fill, .Fixed(12.0))
+        bar(mut v, look, "full", .Warning, "C: is almost full", "${size(p.free)} free. ${if p.paused { "Daily snapshots start again when 10 GB are free." } else { "Make some room before it is full." }}", .Some(("Open Storage settings", .CleanUp)))
+    }
 
     let half: u64 = 0
     for i in 0..p.all.len() {
@@ -119,7 +129,7 @@ fn SnapshotsPage.draw(p: SnapshotsPage, a: App, mut v: ui.View<Msg>) {
         if s.kind != .HalfDeleted { continue }
         if half == 0 { section(mut v, look, "half", "Not finished") }
         half += 1
-        card(mut v, look, "s${s.id}", "exclamationmark.triangle", s.title(), "Only half deleted, so you can't go back to it") { mut v =>
+        card(mut v, look, "s${s.id}", "exclamationmark.triangle", s.title(), "Only half deleted, so you can't use it any more") { mut v =>
             button(mut v, look, "finish", "Finish deleting", .Standard, a.idle(), false, .Snapshots(.Delete(s.id)))
         }
     }
@@ -128,9 +138,8 @@ fn SnapshotsPage.draw(p: SnapshotsPage, a: App, mut v: ui.View<Msg>) {
     for i in 0..p.all.len() {
         let s = p.all[i]
         if !s.running { continue }
-        card(mut v, look, "s${s.id}", "display", s.title(), if p.runs_normal { "Your normal Windows" } else { "A copy of a snapshot. The next start uses your normal Windows" }) { mut v =>
+        card(mut v, look, "s${s.id}", "display", s.title(), if p.runs_normal { "Your normal Windows" } else { "You are trying it. The next start uses your normal Windows" }) { mut v =>
             if !p.runs_normal { button(mut v, look, "keep", "Keep this Windows", .Standard, a.idle(), false, .Snapshots(.AskKeep)) }
-            tag(mut v, look, "tag", "In use")
         }
     }
 
@@ -144,7 +153,6 @@ fn SnapshotsPage.draw(p: SnapshotsPage, a: App, mut v: ui.View<Msg>) {
     }
 
     section(mut v, look, "daily", "Taken every day")
-    if p.paused { p.draw_paused(look, mut v) }
     p.draw_daily(a, mut v)
 
     let others: u64 = 0
@@ -153,13 +161,9 @@ fn SnapshotsPage.draw(p: SnapshotsPage, a: App, mut v: ui.View<Msg>) {
         if s.running || s.kind == .HalfDeleted || s.can_go_back() { continue }
         if others == 0 { section(mut v, look, "others", "Other copies of Windows") }
         others += 1
-        let about = if s.locked != "" { s.locked.clone() } else if !s.ours { "Made by another user" } else { "Started before. Its files that are newer than the snapshot are only here" }
+        let about = if s.locked != "" { s.locked.clone() } else if !s.ours { "Made by another user" } else { "You tried this one. Files you made there are only in this copy" }
         card(mut v, look, "s${s.id}", "display", s.title(), about) { mut v => more(s, a, mut v) }
     }
-}
-
-fn SnapshotsPage.draw_paused(p: SnapshotsPage, look: Look, mut v: ui.View<Msg>) {
-    bar(mut v, look, "paused", .Warning, "Daily snapshots are paused", "C: has only ${size(p.free)} free. They start again when 10 GB are free.", .None)
 }
 
 /// One card with the switch. It opens, and then shows how many stay and each one.
@@ -225,7 +229,7 @@ fn snapshot_card(s: Snapshot, title: str, about: str, a: App, mut v: ui.View<Msg
 
 priv fn snapshot_buttons(s: Snapshot, a: App, mut v: ui.View<Msg>) {
     v.row("buttons", ui.Box { w: .Hug, gap: 4.0, align: .Center }) { mut v =>
-        button(mut v, a.look, "back", "Go back", .Standard, true, false, .Snapshots(.AskGoBack(s.id)))
+        button(mut v, a.look, "back", "Try it", .Standard, true, false, .Snapshots(.AskGoBack(s.id)))
         // A screen reader says this after the word on the button.
         v.describe(0, "${s.title()}, ${day_and_hour(s.taken, a.now)}")
         more(s, a, mut v)
@@ -244,52 +248,55 @@ fn SnapshotsPage.draw_dialog(p: SnapshotsPage, a: App, mut v: ui.View<Msg>) {
     match p.dialog {
         .None => {}
         .Take => p.draw_take(look, mut v)
-        .Keep => ask(mut v, look, "Keep this Windows?", "", ["The PC starts this Windows from now on.", "The one you used before stays in the list and in the boot menu."], "Keep this Windows", .Snapshots(.Keep))
+        .Keep => ask(mut v, look, .Snapshots(.Cancel), "Keep this Windows?", "", ["From now on, the PC starts this one.", "The one you used before stays in the list and in the boot menu."], "Keep this Windows", .Snapshots(.Keep))
         .Delete { id } => {
             let .Some(i) = p.find(id) else { return }
             let s = p.all[i]
-            let more = if s.kind == .Copy { "Its files that are newer than the snapshot go away too." } else { "Deleting takes a few minutes. You can keep using the PC." }
-            ask(mut v, look, "Delete this snapshot?", s.in_words(a.now), ["You can't go back to it after this.", more], "Delete", .Snapshots(.Delete(id)))
+            let more = if s.kind == .Copy { "Its files that are newer than the snapshot go away too." } else { "This takes a while. You can keep using the PC." }
+            ask(mut v, look, .Snapshots(.Cancel), "Delete this snapshot?", s.in_words(a.now), ["You can't try it after this.", more], "Delete", .Snapshots(.Delete(id)))
         }
         .GoBack { id } => {
             let .Some(i) = p.find(id) else { return }
             let what = p.all[i].in_words(a.now)
-            if !p.can_start_once { draw_go_back(what, look, mut v); return }
-            let text: Vec<str> = ["Save your work first. The PC restarts, and starts this snapshot once.", LATER]
-            if p.restart_waits { text.push("An update or a program also waits for a restart. Windows finishes that now too.") }
-            ask(mut v, look, "Go back to this snapshot?", what, text, "Restart now", .Snapshots(.GoBack(id)))
+            p.draw_go_back(what, id, look, mut v)
         }
     }
 }
 
 /// A question whose safe answer, Cancel, has the colour and the focus.
-priv fn ask(mut v: ui.View<Msg>, look: Look, title: str, what: str, text: [str], yes: str, move msg: Msg) {
-    dialog(mut v, look, .Snapshots(.Cancel), { mut v =>
+fn ask(mut v: ui.View<Msg>, look: Look, move cancel: Msg, title: str, what: str, text: [str], yes: str, move msg: Msg) {
+    let back = cancel.clone()
+    dialog(mut v, look, move cancel, { mut v =>
         say(mut v, "title", title, .Subtitle, look.text)
         v.describe_heading()
         if what != "" { say(mut v, "what", what, .Strong, look.text); v.describe_live_polite() }
         for i in 0..text.len() { say(mut v, "text$i", text[i], .Body, look.text); v.describe_live_polite() }
     }, { mut v =>
         button(mut v, look, "do", yes, .Standard, true, true, msg.clone())
-        button(mut v, look, "cancel", "Cancel", .Accent, true, true, .Snapshots(.Cancel))
+        button(mut v, look, "cancel", "Cancel", .Accent, true, true, back.clone())
     })
 }
 
-priv const LATER: str = "Files that are newer stay in the Windows you use now. To return to it, restart once more. To stay in the snapshot, open WoB Manager there and choose \"Keep this Windows\"."
-
-/// For an older boot loader: only its menu can start a snapshot, so this says how.
-priv fn draw_go_back(what: str, look: Look, mut v: ui.View<Msg>) {
+/// Three steps, before the first click. An older boot loader can't restart into a snapshot: then the user does it.
+priv fn SnapshotsPage.draw_go_back(p: SnapshotsPage, what: str, id: u64, look: Look, mut v: ui.View<Msg>) {
     dialog(mut v, look, .Snapshots(.Cancel), { mut v =>
-        say(mut v, "title", "Go back to this snapshot", .Subtitle, look.text)
+        say(mut v, "title", "Try this snapshot?", .Subtitle, look.text)
         v.describe_heading()
         say(mut v, "what", what, .Strong, look.text)
         v.describe_live_polite()
-        say(mut v, "one", "1.  Restart the PC.", .Body, look.text)
-        say(mut v, "two", "2.  In the boot menu, choose Snapshots, and then this one.", .Body, look.text)
-        say(mut v, "files", LATER, .Body, look.soft)
+        let first = if p.can_start_once { "Save your work. The PC restarts, and Windows is as it was then." } else { "Save your work, and restart the PC. In the boot menu, choose Snapshots, and then this one." }
+        let steps = [first, "See if the problem is gone. You work in a copy: your newer files are not there, but they are not lost. Files you make there stay in that copy.", "Open WoB Manager there. Keep that Windows, or return to your normal one."]
+        for i in 0..steps.len() {
+            v.row("step$i", ui.Box { gap: 8.0 }) { mut v =>
+                v.col("number", ui.Box { w: .Fixed(16.0) }) { mut v => say(mut v, "text", "${i + 1}.", .Body, look.text) }
+                say(mut v, "text", steps[i], .Body, look.text)
+                v.describe_live_polite()
+            }
+        }
+        if p.can_start_once && p.restart_waits { say(mut v, "waits", "An update or a program also waits for a restart. Windows finishes that now too.", .Body, look.text); v.describe_live_polite() }
     }, { mut v =>
-        v.spacer("left", .Fill, .Fixed(0.0))
-        button(mut v, look, "cancel", "Close", .Accent, true, true, .Snapshots(.Cancel))
+        if p.can_start_once { button(mut v, look, "do", "Restart and try it", .Standard, true, true, .Snapshots(.GoBack(id))) } else { v.spacer("left", .Fill, .Fixed(0.0)) }
+        button(mut v, look, "cancel", if p.can_start_once { "Cancel" } else { "Close" }, .Accent, true, true, .Snapshots(.Cancel))
     })
 }
 
@@ -318,15 +325,26 @@ priv fn SnapshotsPage.draw_take(p: SnapshotsPage, look: Look, mut v: ui.View<Msg
 fn Snapshot.can_go_back(s: Snapshot) -> bool { s.ours && (s.kind == .Daily || s.kind == .ByHand) }
 
 fn Snapshot.title(s: Snapshot) -> str {
+    // The driver names a copy after its snapshot: "Copy of 2026-12-29 18.05 Before the update".
+    if s.kind == .Copy && s.label.starts_with("Copy of ") && s.label.len() >= 24 {
+        let bytes = std.bytes.of_str(s.label)
+        let letters = bytes.view_of()
+        // A text can only be cut between two letters, and only plain ones have one byte.
+        let plain = true
+        for i in 8..24u64 { if letters[i] > 127u8 { plain = false } }
+        let taken: str = if plain { s.label[8..24].clone() } else { "" }
+        let when = day(taken, Clock {})
+        if when != taken { return if s.label.len() == 24 { "Windows from $when" } else { "Windows from \"${s.label[24..].trim()}\"" } }
+    }
     if s.label != "" { return s.label.clone() }
     match s.kind {
-        .First => "Windows"
+        .First => if s.running { "Windows" } else { "The first Windows" }
         .Daily => "Daily snapshot"
         _ => "Snapshot without a name"
     }
 }
 
-priv fn Snapshot.in_words(s: Snapshot, now: Clock) -> str {
+fn Snapshot.in_words(s: Snapshot, now: Clock) -> str {
     if s.taken == "" { s.title() } else { "${s.title()}, ${day_and_hour(s.taken, now)}" }
 }
 

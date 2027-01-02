@@ -22,15 +22,15 @@ function First {
     Check 'the setup file works' ((Start-Process $download '--quiet' -Wait -PassThru).ExitCode -eq 0)
     Check 'the old driver runs' ((Running-Sum) -ne $new)
     Open-Window
-    Wait-For 'An update is ready' | Out-Null
+    Wait-For 'An update for Windows on btrfs is ready' | Out-Null
     Shot 'home'
     Click 'See the update'
     Wait-For 'The first version with updates.' | Out-Null
     Shot 'update'
     Check 'the old boot loader runs' (!(New-Loader))
     Say "Windows knows about Secure Boot: $(Test-Path HKLM:\SYSTEM\CurrentControlSet\Control\SecureBoot\State)"
-    Click 'Import key'
-    Wait-For 'Version 1.0.0 is not in use completely' 120 | Out-Null
+    Click 'Look for the key'
+    Wait-For 'Version 1.0.0 is only partly installed' 120 | Out-Null
     Click 'Install'
     Check 'it asks first' ((Focus) -eq 'Cancel')
     Shot 'question'
@@ -48,10 +48,10 @@ function Second {
     Check 'the new driver runs' ((Running-Sum) -eq $new)
     Check 'the new boot loader runs' (New-Loader)
     Open-Window
-    Check 'Home offers nothing' (!(Find 'An update is ready'))
+    Check 'Home offers nothing' (!(Find 'An update for Windows on btrfs is ready'))
     Click 'Updates'
     Click 'Check again'
-    Wait-For 'Nothing new was found' | Out-Null
+    Wait-For 'Windows on btrfs is up to date' | Out-Null
     Shot 'after'
     Stop-Process $program
     Check 'the new driver takes a snapshot' ((Tool take 'After the update').event -eq 'taken')
@@ -74,7 +74,7 @@ function Fourth {
     Check 'this is the snapshot from before the update' (!(Tool list).runs_normal -and !(Test-Path C:\sleep.txt))
     Check 'the old driver runs again' ((Running-Sum) -ne $new)
     Open-Window
-    Wait-For 'An update is ready' | Out-Null
+    Wait-For 'An update for Windows on btrfs is ready' | Out-Null
     Check 'the same version is offered again, once' (@((Updates check --now).new).Count -eq 1)
     Check 'nothing was installed by itself' ((Running-Sum) -ne $new -and !(Updates settings).restart)
     Shot 'back'

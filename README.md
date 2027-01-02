@@ -98,6 +98,7 @@ In daily use, I notice no slowdown. In a benchmark, deleting files is faster on 
 
 One window in Windows does the daily work. The installer puts it in the Start menu.
 
+- **Home:** see in one sentence if it found a problem, or what needs your attention.
 - **Snapshots:** take one before a risky change, see all of them, and go back. Windows
   also takes one each day, and the newest seven stay.
 - **Updates:** get a new driver and boot loader with one click. It takes a snapshot first.

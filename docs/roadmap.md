@@ -71,6 +71,7 @@ means that I have not seen it there.
 **Bugs that can hurt**
 
 - **No warning when `C:` becomes read-only:** programs get an error, but Windows shows no message.
+  Only WoB Manager says it, when you open it.
 
 **Install and start**
 
