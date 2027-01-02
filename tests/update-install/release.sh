@@ -19,8 +19,10 @@ build_programs() {
         printf 2 >>"$RUN/new/$name.exe"
     done
     # Version 0.1.0 does not have these two yet.
-    cp "$RUN/new/wob-snapshot.exe" "$RUN/new/wob-logs.exe"
-    cp "$RUN/new/wob-snapshot.exe" "$RUN/new/wob-resize.exe"
+    for name in wob-logs wob-resize; do
+        cp "$RUN/new/wob-snapshot.exe" "$RUN/new/$name.exe"
+        printf %s "$name" >>"$RUN/new/$name.exe"
+    done
 }
 
 # sign_driver FOLDER IN OUT TEXT: FOLDER has the certificate. The text makes each driver different.
