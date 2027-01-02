@@ -23,6 +23,10 @@ and shows the JSON lines that they print.
 | :---: | :---: |
 | <img src="../../docs/images/manager-go-back.png" width="400" alt="The question before you try a snapshot"> | <img src="../../docs/images/manager-in-snapshot.png" width="400" alt="Home asks if you keep this Windows or return"> |
 
+| The automatic snapshots |
+| :---: |
+| <img src="../../docs/images/manager-snapshots.png" width="400" alt="Snapshots: how many daily, weekly and monthly ones stay, and each one below"> |
+
 The data in these pictures is made up.
 
 ## The design
