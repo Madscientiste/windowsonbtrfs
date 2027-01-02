@@ -150,7 +150,8 @@ try {
         Check 'the daily run does nothing in a snapshot' ((Tool daily).event -eq 'skipped')
         Check 'the copy is in the folder that the guide names' (Test-Path 'C:\$Root\Snapshots\* Copy of *')
         Open-Window 'You are trying a snapshot'
-        Check 'Home offers the way back' ((Find 'Restart and return').Count -eq 1)
+        # Gray until the check for updates ends, which takes longer without internet.
+        Check 'Home offers the way back' (@(Wait-For 'Restart and return' 90).Count -eq 1)
         Shot 'copy'
         Click 'Keep this Windows'
         Check 'Cancel has the focus here too' ((Focus) -eq 'Cancel')
