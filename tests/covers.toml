@@ -64,9 +64,9 @@ files = [
 "apps/updater/" = [
     "first-release", "hypervisor", "loader-update", "shared-drive", "shared-drive-sleep", "unit", "update", "update-cut", "update-install",
 ]
-"apps/resize/" = ["resize", "resize-cut", "unit"]
+"apps/resize/" = ["grow-cut", "resize", "resize-cut", "unit"]
 "apps/wob/" = ["lab-builds", "lab-trouble", "same-name", "unit"]
-"crates/disk/" = ["resize", "resize-cut", "unit", "update-install"]
+"crates/disk/" = ["grow-cut", "resize", "resize-cut", "unit", "update-install"]
 "crates/logs/" = ["unit"]
 "docs/alternatives.md" = ["unit"]
 "docs/roadmap.md" = ["unit"]

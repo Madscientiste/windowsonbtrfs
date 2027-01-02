@@ -27,6 +27,13 @@ Before it changes the partition, the tool saves the old partition table in `C:\P
 the name of the file. `--copy-to D:\` keeps it on a USB stick instead, which is safer: a copy on the same disk helps
 nobody when that disk doesn't start. `sgdisk --load-backup=FILE /dev/DISK` puts it back from a Linux.
 
+[WoB Manager](../manager) has a button for `grow`, on its page Drives.
+
+## How a grow stays safe
+
+The partition grows first, and the file system only after that. So the file system always fits. After a power cut between
+the two, Windows starts as before, and the new space is not used yet. The same `grow` then finishes it.
+
 ## How a shrink stays safe
 
 1. The tool refuses a size below the smallest size before it changes anything.
@@ -51,4 +58,5 @@ log at the start, and the driver keeps its place until the next restart. `tests/
 
 Turn them on again after the shrink.
 
-`build.sh` builds `wob-resize.exe`. The tests are `tests/resize` and `tests/resize-cut`.
+`build.sh` builds `wob-resize.exe`. The tests are `tests/resize`, `tests/resize-cut` and
+`tests/grow-cut`.
