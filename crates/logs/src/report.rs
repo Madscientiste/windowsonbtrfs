@@ -18,6 +18,8 @@ pub struct Report {
     pub note: Option<String>,
     pub sure: bool,
     pub outcome: Outcome,
+    /// A start in the answer went well, but something failed in it.
+    pub trouble: bool,
     /// How far all times here are from UTC, such as "UTC+1".
     pub time_zone: String,
     /// The start that the answer is about: how many starts ago it was.
@@ -39,6 +41,8 @@ pub struct Entry {
     pub short: String,
     pub note: Option<String>,
     pub sure: bool,
+    #[serde(skip)]
+    trouble: bool,
     pub loader: Option<Loader>,
     /// Windows went on from hibernation.
     pub woke: bool,
@@ -122,6 +126,7 @@ pub fn report(
         note: (!notes.is_empty()).then(|| notes.join(" ")),
         sure: !told.is_empty() && told.iter().all(|e| e.sure),
         outcome: told.first().map_or(Outcome::Unknown, |e| e.outcome),
+        trouble: told.iter().any(|e| e.trouble),
         time_zone: zone_name(newest, zone),
         about: told.first().map(|e| e.ago),
         missing,
@@ -210,6 +215,7 @@ fn entry(
         outcome(&start.end),
         answer::in_short(starts, i, zone, private),
     );
+    let mut failed = false;
     if start.went_well() {
         let new = match problems.iter().filter(|p| !p.usual).count() {
             0 => None,
@@ -222,7 +228,8 @@ fn entry(
             .into_iter()
             .chain(new)
             .collect();
-        if !trouble.is_empty() {
+        failed = !trouble.is_empty();
+        if failed {
             answer.text += &format!(" But {}.", trouble.join(", and "));
         }
         if !answer.sure {
@@ -245,6 +252,7 @@ fn entry(
         short,
         note: answer.note,
         sure: answer.sure,
+        trouble: failed,
         loader,
         woke: start.windows.as_ref().is_some_and(|w| w.woke),
         crash_parameters: match &start.end {

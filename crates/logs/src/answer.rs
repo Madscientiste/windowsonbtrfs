@@ -18,7 +18,7 @@ pub struct Answer {
     pub sure: bool,
 }
 
-/// On btrfs, Windows can't save the code of a blue screen, so a crash leaves the same trace as a power loss.
+/// On btrfs, Windows can't always save the code of a blue screen. The crash then leaves the same trace as a power loss.
 const NOT_SURE: &str = "It can be a blue screen, a freeze, a power loss, or somebody who turned it off. The logs do not say which.";
 const NO_DRIVER: &str = "The logs give this code, but not the driver that caused it.";
 const LATER: &str = "It can also be a later start that failed before it wrote anything.";

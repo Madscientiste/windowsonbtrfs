@@ -98,18 +98,20 @@ fn both() -> Vec<LoaderStart> {
 fn a_good_start_with_and_without_problems() {
     let report = made(both(), [good_start(), begin("13:20:10")].concat(), true);
     assert_eq!(report.answer, RUNS);
-    assert!(report.sure && report.outcome == Outcome::Good);
+    assert!(report.sure && report.outcome == Outcome::Good && !report.trouble);
     let bad = event("13:21:00", "disk", 7, &[]);
     let events = [good_start(), begin("13:20:10"), vec![bad.clone()]].concat();
+    let report = made(both(), events, true);
     assert_eq!(
-        made(both(), events, true).answer,
+        report.answer,
         format!("{RUNS} But Windows reported 1 problem.")
     );
+    assert!(report.sure && report.outcome == Outcome::Good && report.trouble);
     // The good start before had it too.
     let first = [begin("13:03:30"), vec![bad.clone(), shutdown("13:10:00")]].concat();
     let report = made(both(), [first, begin("13:20:10"), vec![bad]].concat(), true);
     assert_eq!(report.answer, RUNS);
-    assert!(report.starts[0].problems[0].usual);
+    assert!(report.starts[0].problems[0].usual && !report.trouble);
 }
 
 #[test]
