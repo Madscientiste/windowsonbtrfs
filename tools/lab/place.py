@@ -129,9 +129,11 @@ def take(locks, count):
     for file in list(free.values())[count if enough else 0 :]:
         os.close(file)
     if enough:
-        for file in list(free.values())[:count]:
+        for number, file in list(free.items())[:count]:
             os.truncate(file, 0)
             os.pwrite(file, str(os.getpid()).encode(), 0)
+            # A script with several places can still have a VM on this file. That VM counts as one of its other places.
+            (locks / f"lane-{number}-vm").unlink(missing_ok=True)
     return enough
 
 

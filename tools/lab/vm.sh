@@ -10,7 +10,8 @@
 #                                      JOBDIR/run.ps1 inside it, copy its out/ back.
 #                                      Each DISK (a raw image) is attached as an extra drive.
 #   tools/lab/vm.sh again RUNDIR [DISK]...   boot a VM that "run" made once more, with its disk as it is.
-#                                      NEW_JOB=1 runs a job that has ended again. After a power cut it runs by itself.
+#                                      NEW_JOB=1 runs a job that has ended again, and keeps its old error apart. After a
+#                                      power cut it runs by itself.
 #                                      Before it, tools/lab/files.sh can give the job other files.
 #   tools/lab/vm.sh shot DIR OUT.png         screenshot of the VM running from DIR
 #
@@ -198,9 +199,16 @@ cmd_run() {
 }
 
 cmd_again() {
-    local job="${1:?rundir}/job.img@@1M"
-    # Windows skips the job when this file exists.
-    [ -z "${NEW_JOB:-}" ] || ! mdir -i "$job" ::/job/done >/dev/null 2>&1 || mdel -i "$job" ::/job/done
+    local job="${1:?rundir}/job.img@@1M" old
+    if [ -n "${NEW_JOB:-}" ]; then
+        # Windows skips the job when this file exists.
+        ! mdir -i "$job" ::/job/done >/dev/null 2>&1 || mdel -i "$job" ::/job/done
+        # Windows adds to these two, so an error of the last time would count again.
+        for old in status error; do
+            ! mdir -i "$job" "::/out/$old.txt" >/dev/null 2>&1 || mren -o -i "$job" "::/out/$old.txt" "::/out/$old-before.txt"
+            [ ! -e "$1/out/$old.txt" ] || mv "$1/out/$old.txt" "$1/out/$old-before.txt"
+        done
+    fi
     boot_run "$@"
 }
 
