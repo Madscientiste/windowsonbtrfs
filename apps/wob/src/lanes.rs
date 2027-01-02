@@ -127,7 +127,9 @@ impl Lane {
         }
         let mut lanes = Vec::new();
         for (lock, path) in free.into_iter().take(count) {
-            fs::write(path, std::process::id().to_string())?;
+            fs::write(&path, std::process::id().to_string())?;
+            // place.py locks this file for each VM, and says why it must be a new one.
+            let _ = fs::remove_file(format!("{}-vm", path.display()));
             lanes.push(lock);
         }
         Ok(Some(Self { _locks: lanes }))

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Checks tools/lab/files.sh on a small made-up disk, and that NEW_JOB=1 runs the job of a VM again. Nothing starts.
+# Checks tools/lab/files.sh on a small made-up disk, and that NEW_JOB=1 runs the job of a VM again, without its old error. Nothing starts.
 # Usage: tests/lab-files/test.sh
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -105,6 +105,11 @@ again() { # again WHAT: what the next start finds
     [ "$(cat "$RUN/found")" = "$1" ] || fail "the job was $(cat "$RUN/found"), not $1"
 }
 again over
-NEW_JOB=1 again new
-NEW_JOB=1 again new
+mkdir -p "$RUN/out"
+for _ in 1 2; do
+    echo "exit-error: from the last time" | tee "$RUN/out/status.txt" >"$RUN/out/error.txt"
+    mcopy -s -o -i "$RUN/job.img@@1M" "$RUN/out" ::/
+    NEW_JOB=1 again new
+    [ ! -e "$RUN/out/error.txt" ] && [ -e "$RUN/out/error-before.txt" ] || fail "the last error is not put aside"
+done
 echo "PASS: files.sh changes only a disk that nobody else needs, and NEW_JOB=1 runs the job again"
