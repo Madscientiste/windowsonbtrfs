@@ -59,7 +59,7 @@ fn Hypervisor.draw(h: Hypervisor, look: Look, free: bool, mut v: ui.View<Msg>) {
 
 /// The title says what goes off, then why, and the button that does it.
 fn Hypervisor.question(h: Hypervisor) -> (str, str, str) {
-    if h.smart_app_control { return ("Turn off Smart App Control?", "Virtual machines and memory integrity can't start with this protection of Windows. Leave it off after this.", "Turn off") }
+    if h.smart_app_control { return ("Turn off Smart App Control?", "This lets Windows start virtual machines and memory integrity, which this protection of Windows blocks. Leave it off after this.", "Turn off") }
     ("Turn on virtual machines?", "Smart App Control, a protection of Windows, is off and has to stay off.", "Turn on")
 }
 

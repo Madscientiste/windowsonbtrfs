@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Tests "wob-snapshot start", the program behind "Go back" in WoB Manager. Windows restarts by itself from one step to the
+# Tests "wob-snapshot start", the program behind "Restart and try it" in WoB Manager. Windows restarts by itself from one step to the
 # next, and nobody touches the boot menu:
 #   1. A normal user can't leave a choice for the boot loader. The PC then restarts with a damaged choice.
 #   2. The normal Windows comes. The next restart has the choice of a snapshot that is deleted.

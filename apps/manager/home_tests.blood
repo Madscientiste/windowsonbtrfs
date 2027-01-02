@@ -11,28 +11,28 @@ fn fact(a: App, key: str) -> Fact {
 test "Home counts what needs the user, and no check is green for it" {
     let a = demo("home")
     for key in ["free", "back", "update"] { assert fact(a, key).mood == .Good }
-    assert a.state().3 == "You can go back, and nothing waits for you."
+    assert a.state().3 == "You can undo changes to Windows, and nothing waits for you."
     a.updates.damaged_apps = 47
-    assert a.state().2 == "1 thing needs you" && a.state().3 == "You can go back."
+    assert a.state().2 == "1 thing needs your attention" && a.state().3 == "You can undo changes to Windows."
 
     a = demo("problems")
-    assert a.state().2 == "2 things need you" && fact(a, "free").mood == .Problem && fact(a, "d4").title == "Files on old (G:) can get lost"
+    assert a.state().2 == "2 things need your attention" && fact(a, "free").mood == .Problem && fact(a, "d4").title == "Files on old (G:) can get lost"
     a.updates.shared.all[0].linux = true
-    assert a.state().2 == "1 thing needs you" && fact(a, "d4").title == ""
+    assert a.state().2 == "1 thing needs your attention" && fact(a, "d4").title == ""
     a.snapshots.free = 10000000000u64
-    assert a.state().2 == "Everything is fine"
+    assert a.state().2 == "No problems found"
     a.read_only = true
-    assert a.state().2 == "1 thing needs you" && fact(a, "readonly").mood == .Problem
+    assert a.state().2 == "1 thing needs your attention" && fact(a, "readonly").mood == .Problem
     a.read_only = false
     a.updates.restart = true
     a.updates.hypervisor.state = "restart"
-    assert a.state().2 == "2 things need you" && fact(a, "update").mood == .Waits && fact(a, "virtual").mood == .Waits
+    assert a.state().2 == "2 things need your attention" && fact(a, "update").mood == .Waits && fact(a, "virtual").mood == .Waits
 }
 
 test "Home never says that all is fine before it looked, or when that failed" {
     let a = demo("home")
     a.updates = UpdatesPage { busy: true }
-    assert a.state().2 == "Checking this PC..." && fact(a, "update").mood == .Plain && fact(a, "apps").title == ""
+    assert a.state().2 == "Looking for problems..." && fact(a, "update").mood == .Plain && fact(a, "apps").title == ""
     a.updates.hear_answer(std.bytes.of_str("{\"event\":\"error\",\"message\":\"GitHub did not give /repos/x: connect: OS Error 12007\"}").view_of())
     a.updates.options = "check"
     assert a.updates.ended(true) == "settings"
@@ -41,7 +41,7 @@ test "Home never says that all is fine before it looked, or when that failed" {
     a.updates.error = ""
     a.updates.version = "0.1.0"
     a.updates.ready = true
-    assert a.state().2 == "Everything is fine"
+    assert a.state().2 == "No problems found"
 }
 
 test "without internet, the page says what to do and keeps the rest" {
@@ -49,15 +49,13 @@ test "without internet, the page says what to do and keeps the rest" {
     assert plain(raw) == "Check your internet connection, then try again." && plain("another update is busy") == "another update is busy"
     assert plain("GitHub did not give /repos/x: it answered with number 403").contains("later")
     let a = demo("offline")
-    a.updates.checked = 7
-    a.updates.options = "settings"
-    assert a.updates.ended(false) == "" && a.updates.failed_at == 7
-    // The window opens again on the same day: wob-update.exe doesn't look, and says nothing of the failure.
-    a.updates.error = ""
-    assert fact(a, "update").mood == .Failed
-    a.updates.checked = 8
-    assert fact(a, "update").mood == .Good
-    a.updates.checked = 7
+    // The window opens again on the same day. wob-update.exe doesn't ask again, and says when GitHub last answered.
+    for (answered, mood) in [("7", Mood.Good), ("null", Mood.Good), ("6", Mood.Failed), ("0", Mood.Failed)] {
+        a.updates = UpdatesPage {}
+        a.updates.hear_answer(std.bytes.of_str("{\"event\":\"updates\",\"ready\":true,\"version\":\"0.1.0\",\"new\":[],\"drives\":[],\"checked\":7,\"answered\":$answered}").view_of())
+        assert fact(a, "update").mood == mood && (a.updates.trouble() != "") == (mood == .Failed)
+    }
+    a = demo("offline")
     let sh = ui.FakeShell {}
     let w = ui.Scene.open<Msg>(1024, 1040.0, 700.0)
     let _ = w.step_with(a, mut sh, ui.OutlineText {}, draw)
@@ -72,7 +70,7 @@ test "a full disk shows two ways out, also in a narrow window" {
         let w = ui.Scene.open<Msg>(1024, width, 700.0)
         let _ = w.step_with(a, mut sh, ui.OutlineText {}, draw)
         let (.Some(one), .Some(two), .Some(words)) = (w.rect_of(action("free", 0)), w.rect_of(action("free", 1)), w.rect_of(page("home").child("free").child("words"))) else { assert false; return }
-        assert two.x + two.w <= width && words.w > 150.0 && (one.y == two.y) == (width > 800.0)
+        assert two.x + two.w <= width && words.w > 140.0 && (one.y == two.y) == (width > 800.0)
     }
     let w = ui.Scene.open<Msg>(1024, 1040.0, 700.0)
     let _ = w.step_with(a, mut sh, ui.OutlineText {}, draw)
@@ -84,7 +82,7 @@ test "a full disk shows two ways out, also in a narrow window" {
 
 test "in a snapshot, one button stays and one returns" {
     let a = demo("copy")
-    assert a.state().2 == "You are in a snapshot" && a.state().3.starts_with("Copy of Before the graphics driver, ")
+    assert a.state().2 == "You are trying a snapshot" && a.state().3.starts_with("Windows from \"Before the graphics driver\", ")
     let sh = ui.FakeShell {}
     let w = ui.Scene.open<Msg>(1024, 1040.0, 700.0)
     let _ = w.step_with(a, mut sh, ui.OutlineText {}, draw)
@@ -96,6 +94,56 @@ test "in a snapshot, one button stays and one returns" {
     again.input_with(mut a, .Activate(page("home").child("return").child("end").child("restart")), draw, click)
     let .Some(work) = a.work else { assert false; return }
     assert work.program == UPDATER && work.options == "restart"
+    // A restart goes back to the normal Windows, so nothing may ask for one to finish an update.
+    a.updates.restart = true
+    assert fact(a, "update").key == ""
+    a.snapshots.runs_normal = true
+    assert fact(a, "update").mood == .Waits
+}
+
+test "each button on Home does what it says" {
+    let a = demo("problems")
+    a.updates.damaged_apps = 2
+    a.updates.hypervisor.state = "restart"
+    for (key, i, label, msg) in [
+        ("d4", 0u64, "Make it read-only", Msg.SharedDrives(.Off("4"))), ("free", 0u64, "See the snapshots", Msg.Open(.Snapshots)), ("free", 1u64, "Open Storage settings", Msg.CleanUp)
+        ("apps", 0u64, "Repair the apps", Msg.Updates(.RepairApps)), ("virtual", 0u64, "Restart now", Msg.Updates(.Restart))
+    ] {
+        let f = fact(a, key)
+        assert f.actions[i].0 == label && f.actions[i].1 == msg
+    }
+    for (state, label, msg) in [("failed", "Try again", Msg.Updates(.Look)), ("new", "See the update", Msg.Open(.Updates)), ("restart", "Restart now", Msg.Updates(.Restart))] {
+        let b = demo(if state == "new" { "updates" } else { "home" })
+        b.updates.failed = state == "failed"
+        b.updates.restart = state == "restart"
+        let f = fact(b, "update")
+        assert f.actions.len() == 1 && f.actions[0].0 == label && f.actions[0].1 == msg
+    }
+    let cmds = ui.Cmds.new<Msg>()
+    assert a.act(.SharedDrives(.Off("4")), mut cmds)
+    let .Some(off) = a.work else { assert false; return }
+    assert off.options == "share off 4"
+}
+
+test "a failed install says what to do, and not the error of Windows" {
+    let a = demo("updates")
+    let cmds = ui.Cmds.new<Msg>()
+    assert a.act(.Updates(.Install("0.3.0")), mut cmds)
+    a.hear_or_say(std.bytes.of_str("{\"event\":\"error\",\"message\":\"GitHub did not give /x: connect: OS Error 12007\"}").view_of())
+    let _ = a.ended(true)
+    let .Some(note) = a.note else { assert false; return }
+    assert note.text == "Check your internet connection, then try again."
+}
+
+test "a copy is named after the snapshot that it comes from" {
+    let s = Snapshot { id: 1, kind: .Copy, taken: "", label: "", running: false, locked: "" }
+    for (label, title) in [
+        ("Copy of 2026-12-29 18.05 Before the update", "Windows from \"Before the update\""), ("Copy of 2026-12-31 00.00", "Windows from 31 December 2026")
+        ("Copy of 2\u{e9}\u{e9}\u{e9}\u{e9}\u{e9}\u{e9}\u{e9}\u{e9}\u{e9}\u{e9}", "Copy of 2\u{e9}\u{e9}\u{e9}\u{e9}\u{e9}\u{e9}\u{e9}\u{e9}\u{e9}\u{e9}"), ("Mine", "Mine")
+    ] {
+        s.label = label.clone()
+        assert s.title() == title
+    }
 }
 
 test "going back is three steps, with each boot loader" {

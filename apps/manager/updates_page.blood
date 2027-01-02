@@ -17,10 +17,8 @@ struct UpdatesPage {
     /// How many Store apps Windows marked as damaged. Home offers the repair.
     damaged_apps: u64 = 0
     apps_known: bool = false
-    /// When wob-update.exe last looked, and the time of the last look that failed. Both in seconds since 1970. It only looks
-    /// once a day, so without the second one, a failed look would be a good one when the window opens again.
-    checked: u64 = 0
-    failed_at: u64 = 0
+    /// The last look got no answer. wob-update.exe remembers it, because it only looks once a day.
+    failed: bool = false
     /// The version in the question, or empty.
     ask: str = ""
     busy: bool = false
@@ -77,7 +75,8 @@ fn UpdatesPage.hear(mut p: UpdatesPage, event: str, line: [u8]) -> Heard fails {
             p.version = said.str_or("version", "")?
             p.driver = said.str_or("driver", "")?
             p.restart = said.bool_or("restart", false)?
-            p.checked = said.u64_or("checked", 0)?
+            let checked = said.u64_or("checked", 0)?
+            p.failed = said.u64_or("answered", checked)? < checked
             p.needs_key = said.bool_or("needs_key", false)?
             p.hypervisor.read(line)?
             p.shared.read(line)?
@@ -116,9 +115,7 @@ fn UpdatesPage.hear(mut p: UpdatesPage, event: str, line: [u8]) -> Heard fails {
 fn UpdatesPage.ended(mut p: UpdatesPage, failed: bool) -> str {
     p.busy = false
     if failed && p.error == "" { p.error = "The program stopped without a reason. Try again." }
-    if failed && p.options.starts_with("check") { return "settings" }
-    if !failed && p.options == "settings" { p.failed_at = p.checked }
-    ""
+    if failed && p.options.starts_with("check") { "settings" } else { "" }
 }
 
 /// For the program that only looks. What is wrong with that shows on this page alone.
@@ -144,19 +141,19 @@ fn plain(error: str) -> str {
 
 /// Why we don't know if there is an update, or an empty text.
 fn UpdatesPage.trouble(p: UpdatesPage) -> str {
-    if p.error != "" { p.error.clone() } else if p.checked > 0 && p.checked == p.failed_at { "Check your internet connection, then try again." } else { "" }
+    if p.error != "" { p.error.clone() } else if p.failed { "The last check failed. Try again." } else { "" }
 }
 
 /// What Home says about updates.
 fn UpdatesPage.fact(p: UpdatesPage) -> Fact {
     let (mood, title, about, action): (Mood, str, str, Option<(str, Msg)>) = if p.restart {
         (.Waits, "Restart the PC to finish the update", "Until then, everything works as before", .Some(("Restart now", .Updates(.Restart))))
-    } else if p.busy { (.Plain, "Looking for updates...", "", .None)
-    } else if p.waiting() { (.Waits, "An update is ready", "Version ${p.all[0].version}", .Some(("See the update", .Open(.Updates))))
-    } else if p.trouble() != "" { (.Failed, "We couldn't look for updates", p.trouble(), .Some(("Try again", .Updates(.Look))))
-    } else if !p.ready || p.version == "" { (.Plain, "No updates for this build", "Only a release gets updates", .None)
-    } else if !p.on { (.Plain, "Looking for updates is off", "You have ${p.version}", .None)
-    } else { (.Good, "No update waits", "You have ${p.version}", .None) }
+    } else if p.busy { (.Plain, "Checking for updates...", "", .None)
+    } else if p.waiting() { (.Waits, "An update for Windows on btrfs is ready", "Version ${p.all[0].version}", .Some(("See the update", .Open(.Updates))))
+    } else if p.trouble() != "" { (.Failed, "We couldn't check for updates", p.trouble(), .Some(("Try again", .Updates(.Look))))
+    } else if !p.ready || p.version == "" { (.Plain, "This test version gets no updates", "Only a release gets them", .None)
+    } else if !p.on { (.Plain, "Update checks are off", "Version ${p.version} is installed", .None)
+    } else { (.Good, "Windows on btrfs is up to date", "Version ${p.version} is installed", .None) }
     let actions: Vec<(str, Msg)> = []
     if action is .Some(one) { actions.push((one.0.clone(), one.1.clone())) }
     Fact { key: "update", icon: "arrow.down.circle", mood, title, about, actions: move actions }
@@ -165,16 +162,18 @@ fn UpdatesPage.fact(p: UpdatesPage) -> Fact {
 fn UpdatesPage.draw(p: UpdatesPage, a: App, mut v: ui.View<Msg>) {
     let look = a.look
     let trouble = p.trouble()
-    if trouble != "" && !p.busy { bar(mut v, look, "error", .Error, "We couldn't look for updates", trouble, .Some(("Try again", .Updates(.Look)))) }
+    if trouble != "" && !p.busy { bar(mut v, look, "error", .Error, "We couldn't check for updates", trouble, .Some(("Try again", .Updates(.Look)))) }
     if !p.loaded { return }
     if trouble != "" { v.spacer("gap", .Fill, .Fixed(12.0)) }
+    say(mut v, "what", "Our driver, our boot loader and this app. Windows' own updates are in the Settings of Windows.", .Body, look.soft_on_back)
+    v.spacer("below", .Fill, .Fixed(12.0))
     let free = a.idle() && !p.busy
     let (title, text) = p.state()
     card(mut v, look, "state", "arrow.triangle.2.circlepath", title, text) { mut v =>
         if p.busy { ui.kit.spinner(mut v, "ring", 20.0, look.accent) }
         if p.restart { button(mut v, look, "restart", "Restart now", .Accent, free, false, .Updates(.Restart)) }
         if p.ready && p.version != "" && trouble == "" { button(mut v, look, "look", "Check again", .Standard, free, false, .Updates(.Look)) }
-        if p.waiting() && p.needs_key { button(mut v, look, "key", "Import key", .Accent, free, false, .Updates(.ImportKey)) }
+        if p.waiting() && p.needs_key { button(mut v, look, "key", "Look for the key", .Accent, free, false, .Updates(.ImportKey)) }
         if p.waiting() && !p.needs_key { button(mut v, look, "install", "Install", .Accent, free, false, .Updates(.Ask(p.all[0].version.clone()))) }
     }
 
@@ -192,23 +191,23 @@ fn UpdatesPage.draw(p: UpdatesPage, a: App, mut v: ui.View<Msg>) {
 
     if !p.ready { return }
     section(mut v, look, "how", "How it works")
-    card(mut v, look, "first", "camera", "A snapshot comes first", "If the update goes wrong, you can go back") { mut v => }
-    card(mut v, look, "daily", "calendar", "Look for updates", "Once a day, when you open this app. It only asks GitHub for the list, and never installs by itself") { mut v =>
-        switch(mut v, look, "switch", "Look for updates", p.on, .Updates(.Daily(!p.on)))
+    card(mut v, look, "first", "camera", "A snapshot comes first", "If the update goes wrong, you can undo it") { mut v => }
+    card(mut v, look, "daily", "calendar", "Check for updates every day", "When you open this app. It only asks GitHub for the list, and never installs by itself") { mut v =>
+        switch(mut v, look, "switch", "Check for updates every day", p.on, .Updates(.Daily(!p.on)))
     }
 }
 
 /// The first card of the page: what there is now.
 priv fn UpdatesPage.state(p: UpdatesPage) -> (str, str) {
-    let driver = if p.driver == "" { "" } else { ". The driver that runs is ${p.driver}" }
+    let driver = if p.driver == "" { "" } else { ". Driver in use: ${p.driver}" }
     if p.restart { return ("Restart the PC to finish the update", "Until then, everything works as before") }
-    if !p.ready { return ("Updates are not ready yet", "This version can't tell who made an update, so it takes none") }
-    if p.version == "" { return ("No updates for this build", "Only a release has a version, and gets updates") }
-    if p.busy { return ("Looking for updates...", "You have ${p.version}$driver") }
-    if p.waiting() && p.needs_key { return ("Version ${p.all[0].version} needs the key of this PC", "Secure Boot is on. We look for the key on your Linux disk, and you do this only once") }
-    if p.waiting() && p.all[0].version == p.version { return ("Version ${p.version} is not in use completely", "Install it to finish$driver") }
-    if p.waiting() { return ("Version ${p.all[0].version} is available", "You have ${p.version}$driver") }
-    (if p.trouble() == "" { "Nothing new was found" } else { "We don't know if there is a new version" }, "You have ${p.version}$driver")
+    if !p.ready { return ("This version can't get updates", "It can't tell who made an update, so it takes none") }
+    if p.version == "" { return ("This test version gets no updates", "Only a release gets them") }
+    if p.busy { return ("Checking for updates...", "Version ${p.version} is installed$driver") }
+    if p.waiting() && p.needs_key { return ("Version ${p.all[0].version} needs your Secure Boot key first", "We look for it on your Linux disk. You do this only once") }
+    if p.waiting() && p.all[0].version == p.version { return ("Version ${p.version} is only partly installed", "Install it to finish$driver") }
+    if p.waiting() { return ("Version ${p.all[0].version} is available", "Version ${p.version} is installed$driver") }
+    (if p.trouble() == "" { "Windows on btrfs is up to date" } else { "We don't know if there is a new version" }, "Version ${p.version} is installed$driver")
 }
 
 fn UpdatesPage.draw_dialog(p: UpdatesPage, look: Look, mut v: ui.View<Msg>) {

@@ -66,7 +66,7 @@ try {
         # The window must take this one from System32, or it does not start.
         'not a DLL' | Set-Content "$folder\dxgi.dll"
         Open-Window
-        Check 'Home asks for the first snapshot' ((Find "You can't go back yet").Count -eq 1)
+        Check 'Home asks for the first snapshot' ((Find "You can't undo changes to Windows yet").Count -eq 1)
 
         Click 'Take a snapshot'
         Check 'the name has the focus' ((Focus) -eq 'Name')
@@ -80,11 +80,16 @@ try {
         Press '{ESC}'
         Check 'Escape closes the dialog' ((Find 'Cancel').Count -eq 0 -and (Labels).Count -eq 2)
 
-        Check 'Home says that there is a way back' ((Find 'You can go back').Count -eq 1)
+        Check 'Home says that there is a way back' ((Find 'You can undo changes to Windows').Count -eq 1)
         # This VM has no internet.
         Click 'Updates'
         Wait-For 'Try again' 90 | Out-Null
         Check 'without internet, Updates says what to do' ((Find 'Check your internet connection*') -and !(Find '*Error*'))
+        # It asks once a day, so the window that opens now does not ask again.
+        Stop-Process $program
+        Open-Window
+        Wait-For "We couldn't check for updates" | Out-Null
+        Check 'opened again, Home still knows that the check failed' (!(Find '*is up to date'))
 
         Click 'Snapshots'
         Click 'More for From the window*'
@@ -104,7 +109,10 @@ try {
         Wait-For 'Deleting the snapshot... *files are gone*' 60 | Out-Null
         Shot 'deleting'
         $slowest = 0.0
+        $said = Get-Date
         while (!(Find 'Snapshot deleted') -and !$program.HasExited) {
+            # Ten minutes without a word ends the test, and a busy computer needs longer.
+            if ((Get-Date) -gt $said.AddMinutes(1)) { Say "still busy: $((Find 'Deleting the snapshot... *').Current.Name)"; $said = Get-Date }
             # Windows waits up to 5 seconds for the answer.
             $time = Measure-Command { $program.Refresh(); $program.Responding }
             $slowest = [Math]::Max($slowest, $time.TotalSeconds)
@@ -139,16 +147,17 @@ try {
         'x' | Set-Content "$job\second.txt"
         Check 'a copy runs, and is not the normal Windows' (!(Tool list).runs_normal)
         Check 'the daily run does nothing in a snapshot' ((Tool daily).event -eq 'skipped')
-        Open-Window 'You are in a snapshot'
-        Check 'Home offers the way back' ((Find 'Restart now').Count -eq 1)
+        Check 'the copy is in the folder that the guide names' (Test-Path 'C:\$Root\Snapshots\* Copy of *')
+        Open-Window 'You are trying a snapshot'
+        Check 'Home offers the way back' ((Find 'Restart and return').Count -eq 1)
         Shot 'copy'
-        Click 'Stay here'
+        Click 'Keep this Windows'
         Check 'Cancel has the focus here too' ((Focus) -eq 'Cancel')
         Press '+{TAB}{ENTER}'
         Wait-For 'The PC starts this Windows from now on' | Out-Null
         Check 'keep works' (Tool list).runs_normal
         Start-Sleep 2
-        Check 'the window no longer offers it' ((Find 'Stay here').Count -eq 0)
+        Check 'the window no longer offers it' ((Find 'Keep this Windows').Count -eq 0)
         Stop-Process $program
         Say 'second done'
         return

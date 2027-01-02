@@ -17,11 +17,11 @@ and shows the JSON lines that they print.
 
 | Home | When something needs you |
 | :---: | :---: |
-| <img src="../../docs/images/manager-home.png" width="400" alt="Home says that everything is fine, with a green check for each thing it looked at"> | <img src="../../docs/images/manager-needs-you.png" width="400" alt="Home says that 2 things need you: a drive where files can get lost, and a full C:"> |
+| <img src="../../docs/images/manager-home.png" width="400" alt="Home says that it found no problems, with a green check for each thing it looked at"> | <img src="../../docs/images/manager-needs-you.png" width="400" alt="Home says that 2 things need your attention: a drive where files can get lost, and a full C:"> |
 
-| Before you go back | In a snapshot |
+| Before you try a snapshot | While you try it |
 | :---: | :---: |
-| <img src="../../docs/images/manager-go-back.png" width="400" alt="The question before going back to a snapshot"> | <img src="../../docs/images/manager-in-snapshot.png" width="400" alt="Home asks if you stay in the snapshot or return"> |
+| <img src="../../docs/images/manager-go-back.png" width="400" alt="The question before you try a snapshot"> | <img src="../../docs/images/manager-in-snapshot.png" width="400" alt="Home asks if you keep this Windows or return"> |
 
 The data in these pictures is made up.
 

@@ -120,7 +120,7 @@ fn SnapshotsPage.draw(p: SnapshotsPage, a: App, mut v: ui.View<Msg>) {
     if !p.loaded { return }
     if p.almost_full() {
         v.spacer("gap", .Fill, .Fixed(12.0))
-        bar(mut v, look, "full", .Warning, "C: is almost full", "${size(p.free)} free. ${if p.paused { "Daily snapshots start again when 10 GB are free." } else { "Make some room before it is full." }}", .Some(("Clean up Windows", .CleanUp)))
+        bar(mut v, look, "full", .Warning, "C: is almost full", "${size(p.free)} free. ${if p.paused { "Daily snapshots start again when 10 GB are free." } else { "Make some room before it is full." }}", .Some(("Open Storage settings", .CleanUp)))
     }
 
     let half: u64 = 0
@@ -129,7 +129,7 @@ fn SnapshotsPage.draw(p: SnapshotsPage, a: App, mut v: ui.View<Msg>) {
         if s.kind != .HalfDeleted { continue }
         if half == 0 { section(mut v, look, "half", "Not finished") }
         half += 1
-        card(mut v, look, "s${s.id}", "exclamationmark.triangle", s.title(), "Only half deleted, so you can't go back to it") { mut v =>
+        card(mut v, look, "s${s.id}", "exclamationmark.triangle", s.title(), "Only half deleted, so you can't use it any more") { mut v =>
             button(mut v, look, "finish", "Finish deleting", .Standard, a.idle(), false, .Snapshots(.Delete(s.id)))
         }
     }
@@ -138,9 +138,8 @@ fn SnapshotsPage.draw(p: SnapshotsPage, a: App, mut v: ui.View<Msg>) {
     for i in 0..p.all.len() {
         let s = p.all[i]
         if !s.running { continue }
-        card(mut v, look, "s${s.id}", "display", s.title(), if p.runs_normal { "Your normal Windows" } else { "A copy of a snapshot. The next start uses your normal Windows" }) { mut v =>
-            if !p.runs_normal { button(mut v, look, "keep", "Stay here", .Standard, a.idle(), false, .Snapshots(.AskKeep)) }
-            tag(mut v, look, "tag", "In use")
+        card(mut v, look, "s${s.id}", "display", s.title(), if p.runs_normal { "Your normal Windows" } else { "You are trying it. The next start uses your normal Windows" }) { mut v =>
+            if !p.runs_normal { button(mut v, look, "keep", "Keep this Windows", .Standard, a.idle(), false, .Snapshots(.AskKeep)) }
         }
     }
 
@@ -162,7 +161,7 @@ fn SnapshotsPage.draw(p: SnapshotsPage, a: App, mut v: ui.View<Msg>) {
         if s.running || s.kind == .HalfDeleted || s.can_go_back() { continue }
         if others == 0 { section(mut v, look, "others", "Other copies of Windows") }
         others += 1
-        let about = if s.locked != "" { s.locked.clone() } else if !s.ours { "Made by another user" } else { "Started before. Its files that are newer than the snapshot are only here" }
+        let about = if s.locked != "" { s.locked.clone() } else if !s.ours { "Made by another user" } else { "You tried this one. Files you made there are only in this copy" }
         card(mut v, look, "s${s.id}", "display", s.title(), about) { mut v => more(s, a, mut v) }
     }
 }
@@ -230,7 +229,7 @@ fn snapshot_card(s: Snapshot, title: str, about: str, a: App, mut v: ui.View<Msg
 
 priv fn snapshot_buttons(s: Snapshot, a: App, mut v: ui.View<Msg>) {
     v.row("buttons", ui.Box { w: .Hug, gap: 4.0, align: .Center }) { mut v =>
-        button(mut v, a.look, "back", "Go back", .Standard, true, false, .Snapshots(.AskGoBack(s.id)))
+        button(mut v, a.look, "back", "Try it", .Standard, true, false, .Snapshots(.AskGoBack(s.id)))
         // A screen reader says this after the word on the button.
         v.describe(0, "${s.title()}, ${day_and_hour(s.taken, a.now)}")
         more(s, a, mut v)
@@ -249,12 +248,12 @@ fn SnapshotsPage.draw_dialog(p: SnapshotsPage, a: App, mut v: ui.View<Msg>) {
     match p.dialog {
         .None => {}
         .Take => p.draw_take(look, mut v)
-        .Keep => ask(mut v, look, .Snapshots(.Cancel), "Stay in this Windows?", "", ["The PC starts this Windows from now on.", "The one you used before stays in the list and in the boot menu."], "Stay here", .Snapshots(.Keep))
+        .Keep => ask(mut v, look, .Snapshots(.Cancel), "Keep this Windows?", "", ["From now on, the PC starts this one.", "The one you used before stays in the list and in the boot menu."], "Keep this Windows", .Snapshots(.Keep))
         .Delete { id } => {
             let .Some(i) = p.find(id) else { return }
             let s = p.all[i]
-            let more = if s.kind == .Copy { "Its files that are newer than the snapshot go away too." } else { "Deleting takes a few minutes. You can keep using the PC." }
-            ask(mut v, look, .Snapshots(.Cancel), "Delete this snapshot?", s.in_words(a.now), ["You can't go back to it after this.", more], "Delete", .Snapshots(.Delete(id)))
+            let more = if s.kind == .Copy { "Its files that are newer than the snapshot go away too." } else { "This takes a while. You can keep using the PC." }
+            ask(mut v, look, .Snapshots(.Cancel), "Delete this snapshot?", s.in_words(a.now), ["You can't try it after this.", more], "Delete", .Snapshots(.Delete(id)))
         }
         .GoBack { id } => {
             let .Some(i) = p.find(id) else { return }
@@ -281,12 +280,12 @@ fn ask(mut v: ui.View<Msg>, look: Look, move cancel: Msg, title: str, what: str,
 /// Three steps, before the first click. An older boot loader can't restart into a snapshot: then the user does it.
 priv fn SnapshotsPage.draw_go_back(p: SnapshotsPage, what: str, id: u64, look: Look, mut v: ui.View<Msg>) {
     dialog(mut v, look, .Snapshots(.Cancel), { mut v =>
-        say(mut v, "title", "Go back to this snapshot?", .Subtitle, look.text)
+        say(mut v, "title", "Try this snapshot?", .Subtitle, look.text)
         v.describe_heading()
         say(mut v, "what", what, .Strong, look.text)
         v.describe_live_polite()
-        let first = if p.can_start_once { "Save your work. The PC restarts." } else { "Save your work, and restart the PC. In the boot menu, choose Snapshots, and then this one." }
-        let steps = [first, "Look around. Windows is as it was then. Your newer files are not there, but they are not lost.", "Choose. To stay, open WoB Manager there. To return, restart once more."]
+        let first = if p.can_start_once { "Save your work. The PC restarts, and Windows is as it was then." } else { "Save your work, and restart the PC. In the boot menu, choose Snapshots, and then this one." }
+        let steps = [first, "See if the problem is gone. You work in a copy: your newer files are not there, but they are not lost. Files you make there stay in that copy.", "Open WoB Manager there. Keep that Windows, or return to your normal one."]
         for i in 0..steps.len() {
             v.row("step$i", ui.Box { gap: 8.0 }) { mut v =>
                 v.col("number", ui.Box { w: .Fixed(16.0) }) { mut v => say(mut v, "text", "${i + 1}.", .Body, look.text) }
@@ -296,7 +295,7 @@ priv fn SnapshotsPage.draw_go_back(p: SnapshotsPage, what: str, id: u64, look: L
         }
         if p.can_start_once && p.restart_waits { say(mut v, "waits", "An update or a program also waits for a restart. Windows finishes that now too.", .Body, look.text); v.describe_live_polite() }
     }, { mut v =>
-        if p.can_start_once { button(mut v, look, "do", "Restart now", .Standard, true, true, .Snapshots(.GoBack(id))) } else { v.spacer("left", .Fill, .Fixed(0.0)) }
+        if p.can_start_once { button(mut v, look, "do", "Restart and try it", .Standard, true, true, .Snapshots(.GoBack(id))) } else { v.spacer("left", .Fill, .Fixed(0.0)) }
         button(mut v, look, "cancel", if p.can_start_once { "Cancel" } else { "Close" }, .Accent, true, true, .Snapshots(.Cancel))
     })
 }
@@ -326,9 +325,20 @@ priv fn SnapshotsPage.draw_take(p: SnapshotsPage, look: Look, mut v: ui.View<Msg
 fn Snapshot.can_go_back(s: Snapshot) -> bool { s.ours && (s.kind == .Daily || s.kind == .ByHand) }
 
 fn Snapshot.title(s: Snapshot) -> str {
+    // The driver names a copy after its snapshot: "Copy of 2026-12-29 18.05 Before the update".
+    if s.kind == .Copy && s.label.starts_with("Copy of ") && s.label.len() >= 24 {
+        let bytes = std.bytes.of_str(s.label)
+        let letters = bytes.view_of()
+        // A text can only be cut between two letters, and only plain ones have one byte.
+        let plain = true
+        for i in 8..24u64 { if letters[i] > 127u8 { plain = false } }
+        let taken: str = if plain { s.label[8..24].clone() } else { "" }
+        let when = day(taken, Clock {})
+        if when != taken { return if s.label.len() == 24 { "Windows from $when" } else { "Windows from \"${s.label[24..].trim()}\"" } }
+    }
     if s.label != "" { return s.label.clone() }
     match s.kind {
-        .First => "Windows"
+        .First => if s.running { "Windows" } else { "The first Windows" }
         .Daily => "Daily snapshot"
         _ => "Snapshot without a name"
     }

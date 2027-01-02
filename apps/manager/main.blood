@@ -5,7 +5,7 @@ namespace manager
 fn App.demo(look: Look, scene: str) -> App {
     let copy = scene == "copy"
     let all: Vec<Snapshot> = []
-    if copy { all.push(Snapshot { id: 290, kind: .Copy, taken: "2026-12-30 09.12", label: "Copy of Before the graphics driver", running: true, locked: "It is the Windows that runs now." }) }
+    if copy { all.push(Snapshot { id: 290, kind: .Copy, taken: "2026-12-30 09.12", label: "Copy of 2026-12-29 18.05 Before the graphics driver", running: true, locked: "It is the Windows that runs now." }) }
     all.push(Snapshot {
         id: 5, kind: .First, taken: "", label: "", running: !copy
         locked: if copy { "The snapshots are inside this Windows, so it has to stay." } else { "It is the Windows that runs now." }
@@ -17,7 +17,7 @@ fn App.demo(look: Look, scene: str) -> App {
         all.push(Snapshot { id: 260, kind: .ByHand, taken: "2026-12-05 21.05", label: "First start", running: false, locked: "" })
     }
     if scene == "others" {
-        all.push(Snapshot { id: 270, kind: .Copy, taken: "2026-12-28 10.40", label: "Copy of First start", running: false, locked: "" })
+        all.push(Snapshot { id: 270, kind: .Copy, taken: "2026-12-28 10.40", label: "Copy of 2026-12-05 21.05 First start", running: false, locked: "" })
         all.push(Snapshot { id: 262, kind: .HalfDeleted, taken: "2026-12-04 00.00", label: "Daily snapshot", running: false, locked: "" })
     }
     let a = App {

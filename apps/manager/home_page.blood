@@ -22,22 +22,23 @@ fn App.facts(a: App) -> Vec<Fact> {
     if a.read_only { all.push(Fact { key: "readonly", icon: "lock", mood: .Problem, title: "Windows can't save anything on C:", about: "The drive is read-only now. Copy your open work to another drive, then restart the PC" }) }
     for i in 0..u.shared.all.len() {
         let d = u.shared.all[i]
-        if d.in_danger() { all.push(Fact { key: "d${d.uuid}", icon: "folder", mood: .Problem, title: "Files on ${d.name()} can get lost", about: "Linux no longer protects this drive when it hibernates", actions: [("Turn off writing", .SharedDrives(.Off(d.uuid.clone())))] }) }
+        if d.in_danger() { all.push(Fact { key: "d${d.uuid}", icon: "folder", mood: .Problem, title: "Files on ${d.name()} can get lost", about: "Linux no longer protects this drive when it hibernates", actions: [("Make it read-only", .SharedDrives(.Off(d.uuid.clone())))] }) }
     }
     if s.almost_full() {
         let daily = if s.paused { "Daily snapshots wait until 10 GB are free" } else { "Make some room before it is full" }
-        all.push(Fact { key: "free", icon: "display", mood: .Problem, title: "C: is almost full", about: "${size(s.free)} free. $daily", actions: [("See the snapshots", .Open(.Snapshots)), ("Clean up Windows", .CleanUp)] })
+        all.push(Fact { key: "free", icon: "display", mood: .Problem, title: "C: is almost full", about: "${size(s.free)} free. $daily", actions: [("See the snapshots", .Open(.Snapshots)), ("Open Storage settings", .CleanUp)] })
     } else { all.push(Fact { key: "free", icon: "display", mood: .Good, title: "${size(s.free)} free on C:", about: "Daily snapshots pause below 10 GB" }) }
     if u.damaged_apps > 0 {
         let title = if u.damaged_apps == 1 { "1 Store app is damaged" } else { "${u.damaged_apps} Store apps are damaged" }
-        all.push(Fact { key: "apps", icon: "app.dashed", mood: .Problem, title, about: "An older version of our driver caused this, and they may not start. The repair keeps your data", actions: [("Repair", .Updates(.RepairApps))] })
+        all.push(Fact { key: "apps", icon: "app.dashed", mood: .Problem, title, about: "An older version of our driver caused this, and they may not start. The repair keeps your data", actions: [("Repair the apps", .Updates(.RepairApps))] })
     } else if !u.busy && !u.apps_known { all.push(Fact { key: "apps", icon: "app.dashed", mood: .Failed, title: "We couldn't check the Store apps", about: "Close WoB Manager, and open it again" }) }
     if u.hypervisor.state == "restart" { all.push(Fact { key: "virtual", icon: "memorychip", mood: .Waits, title: "Restart the PC to finish the change for virtual machines", about: "Install nothing before that", actions: [("Restart now", .Updates(.Restart))] }) }
     all.push(match s.newest() {
-        .Some(i) => Fact { key: "back", icon: "clock.arrow.circlepath", mood: .Good, title: "You can go back", about: "Last snapshot: ${day_and_hour(s.all[i].taken, a.now)}" }
-        .None => Fact { key: "back", icon: "clock.arrow.circlepath", mood: .Plain, title: "You can't go back yet", about: "There is no snapshot" }
+        .Some(i) => Fact { key: "back", icon: "clock.arrow.circlepath", mood: .Good, title: "You can undo changes to Windows", about: "Last snapshot: ${day_and_hour(s.all[i].taken, a.now)}" }
+        .None => Fact { key: "back", icon: "clock.arrow.circlepath", mood: .Plain, title: "You can't undo changes to Windows yet", about: "There is no snapshot" }
     })
-    all.push(u.fact())
+    // In a snapshot, a restart goes back to the normal Windows. So nothing here asks for an update.
+    if s.runs_normal { all.push(u.fact()) }
     all
 }
 
@@ -105,24 +106,24 @@ priv fn draw_actions(a: App, f: Fact, mut v: ui.View<Msg>) {
 priv fn draw_in_snapshot(a: App, mut v: ui.View<Msg>) {
     let look = a.look
     section(mut v, look, "well", "Does the PC work well again?")
-    card(mut v, look, "stay", "checkmark", "Yes, stay here", "The PC starts this Windows from now on. The one you used before stays in the list") { mut v =>
-        button(mut v, look, "keep", "Stay here", .Standard, a.idle(), false, .Snapshots(.AskKeep))
+    card(mut v, look, "stay", "checkmark", "Yes, keep this Windows", "From now on, the PC starts this one. The one you used before stays in the list") { mut v =>
+        button(mut v, look, "keep", "Keep this Windows", .Standard, a.idle(), false, .Snapshots(.AskKeep))
     }
-    card(mut v, look, "return", "arrow.counterclockwise", "No, return", "The PC restarts, and you are back where you were") { mut v =>
-        button(mut v, look, "restart", "Restart now", .Standard, a.idle() && !a.updates.busy, false, .Updates(.Restart))
+    card(mut v, look, "return", "arrow.counterclockwise", "No, return to my normal Windows", "It is as you left it") { mut v =>
+        button(mut v, look, "restart", "Restart and return", .Standard, a.idle() && !a.updates.busy, false, .Updates(.Restart))
     }
     v.spacer("gap", .Fill, .Fixed(8.0))
-    say(mut v, "unsure", "Not sure yet? Just use the PC. The next start returns by itself.", .Body, look.soft_on_back)
+    say(mut v, "unsure", "Not sure yet? The next start brings your normal Windows back by itself. Files you make here stay in this copy, so save them on another drive too.", .Body, look.soft_on_back)
 }
 
 /// An icon with its colour, and the one sentence of the page. No icon: we are still looking.
 fn App.state(a: App) -> (str, ui.Color, str, str) {
     let look = a.look
     let s = a.snapshots
-    if !s.loaded { return ("exclamationmark.triangle", look.warn, "We don't know if you can go back", "The list of snapshots can't be read. Close WoB Manager, and open it again.") }
+    if !s.loaded { return ("exclamationmark.triangle", look.warn, "We couldn't read your snapshots", "So we don't know if you can undo changes. Close WoB Manager, and open it again.") }
     if !s.runs_normal {
-        for i in 0..s.all.len() { if s.all[i].running { return ("clock.arrow.circlepath", look.accent, "You are in a snapshot", s.all[i].in_words(a.now)) } }
-        return ("clock.arrow.circlepath", look.accent, "You are in a snapshot", "")
+        for i in 0..s.all.len() { if s.all[i].running { return ("clock.arrow.circlepath", look.accent, "You are trying a snapshot", s.all[i].in_words(a.now)) } }
+        return ("clock.arrow.circlepath", look.accent, "You are trying a snapshot", "")
     }
     let (needs, wrong, failed, plain): (u64, bool, bool, bool) = (0, false, false, false)
     let all = a.facts()
@@ -131,13 +132,13 @@ fn App.state(a: App) -> (str, ui.Color, str, str) {
         match all[i].mood { .Problem => wrong = true, .Failed => failed = true, .Plain => plain = true, _ => {} }
     }
     let back = s.newest() is .Some(_)
-    let about = if back { "You can go back." } else { "You can't go back yet." }
+    let about = if back { "You can undo changes to Windows." } else { "You can't undo changes to Windows yet." }
     if needs > 0 {
-        let title = if needs == 1 { "1 thing needs you" } else { "$needs things need you" }
+        let title = if needs == 1 { "1 thing needs your attention" } else { "$needs things need your attention" }
         return (if wrong { "exclamationmark.triangle" } else { "info.circle" }, if wrong { look.warn } else { look.accent }, title, about)
     }
     if !back { return ("camera", look.accent, "Take your first snapshot", "It brings Windows back when an update, a driver or a change goes wrong.") }
-    if a.updates.busy { return ("", look.accent, "Checking this PC...", about) }
+    if a.updates.busy { return ("", look.accent, "Looking for problems...", about) }
     if failed { return ("info.circle", look.accent, "We couldn't check everything", about) }
-    ("checkmark", look.good, "Everything is fine", if plain { about } else { "You can go back, and nothing waits for you." })
+    ("checkmark", look.good, "No problems found", if plain { about } else { "You can undo changes to Windows, and nothing waits for you." })
 }

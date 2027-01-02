@@ -25,6 +25,8 @@ struct App {
     demo: bool
     /// The driver stopped writing to C:, for example because the disk gave errors.
     read_only: bool = false
+    /// C:\, open since the start. 0: not yet.
+    c: u64 = 0
     page: Page = .Home
     work: Option<Work> = .None
     progress: str = ""
@@ -71,10 +73,7 @@ fn on(mut a: App, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> needs 
         .Guide(page) => open_page("https://github.com/Madscientiste/windowsonbtrfs/blob/main/docs/$page")
         // The page "Storage" of Windows' settings.
         .CleanUp => open_page("ms-settings:storagesense")
-        .Start => {
-            if !a.demo { a.updates.failed_at = failed_look() }
-            a.look_for_updates("check", mut cmds)
-        }
+        .Start => a.look_for_updates("check", mut cmds)
         .Updates(.Listen) => a.listen_for_updates(mut cmds)
         .Updates(m) => a.look_for_updates(a.updates.look(m), mut cmds)
         _ => {}
@@ -101,13 +100,16 @@ priv fn App.listen_for_updates(mut a: App, mut cmds: ui.Cmds<Msg>) needs { Win }
     }
     let failed = a.updates.job.close() != 0
     let next = a.updates.ended(failed)
-    if next == "settings" { a.look_for_updates(next, mut cmds) } else if !failed && a.updates.options == "settings" { save_failed_look(a.updates.failed_at) }
+    a.look_for_updates(next, mut cmds)
 }
 
-/// The colours and the day can change while the window is open.
+/// The colours, the day and a C: that only reads can change while the window is open.
 fn App.follow(mut a: App) needs { Win } {
     a.look = Look.of_windows(a.theme)
-    if !a.demo { Win.clock(mut a.now) }
+    if a.demo { return }
+    Win.clock(mut a.now)
+    if a.c == 0 { a.c = open_c() }
+    a.read_only = is_read_only(a.c)
 }
 
 /// Does what does not need Windows. Gives back true when the program in `work` has to start.
@@ -181,7 +183,6 @@ fn App.menu_items(a: App) -> Vec<MenuItem> {
 fn App.start(mut a: App, mut cmds: ui.Cmds<Msg>) needs { Win } {
     if a.demo { return }
     let .Some(work) = a.work else { return }
-    a.read_only = c_is_read_only()
     if a.job.start(work.program, work.options) {
         cmds.after(std.time.millis(100), .Listen)
         return
@@ -273,7 +274,7 @@ priv fn draw_page(a: App, mut v: ui.View<Msg>) {
     let side = ui.Insets { left: 20.0, top: 4.0, right: 20.0, bottom: 12.0, specified: true }
     v.row("head", ui.Box { justify: .Center, pad: side }) { mut v =>
         v.col("column", ui.Box { max_w: PAGE, gap: 12.0 }) { mut v =>
-            say(mut v, "title", match a.page { .Home => "Home", .Snapshots => "Snapshots", .Updates => "Updates", .Settings => "Settings" }, .Title, look.text)
+            say(mut v, "title", match a.page { .Home => "Home", .Snapshots => "Snapshots", .Updates => "Updates for Windows on btrfs", .Settings => "Settings" }, .Title, look.text)
             v.describe_heading()
             a.status(mut v)
         }
