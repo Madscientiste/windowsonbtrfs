@@ -12,7 +12,7 @@ crates/disk/src/backup.rs	rustfmt=11
 crates/disk/src/gpt.rs	rustfmt=1
 crates/disk/src/windows.rs	rustfmt=1
 system/bootloader/build.sh	shellcheck=1 shfmt=1
-system/bootloader/src/btrfs/btrfs.c	copied-lines=100 lines=3272
+system/bootloader/src/btrfs/btrfs.c	copied-lines=100 lines=3273
 system/bootloader/src/btrfs/crc32c.c	copied-lines=36
 system/bootloader/src/btrfs/misc.c	copied-lines=466 lines=571
 system/bootloader/src/btrfs/quibbleproto.h	copied-lines=100

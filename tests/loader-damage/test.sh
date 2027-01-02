@@ -66,6 +66,12 @@ touch "$TMP/owned/Windows/file" "$TMP/owned/snapshot/Windows/file"
 truncate -s 300M "$TMP/owned.img"
 mkfs.btrfs -q --rootdir "$TMP/owned" --subvol snapshot "$TMP/owned.img" >/dev/null
 
+# The newest folder has the highest number, so nothing comes after it in the index.
+mkdir "$TMP/last" "$TMP/last-copy"
+truncate -s 300M "$TMP/last.img"
+mkfs.btrfs -q --rootdir "$TMP/last" "$TMP/last.img" >/dev/null
+"$TMP/test" "$TMP/last.img" copy "$TMP/last-copy" || fail "the reader can't list an empty folder at the end of the index"
+
 # Each part has its own copy of the disk in memory, so they run at the same time.
 parts=("owned owners" "single metadata" "dup metadata" "single both" "single supers" "single data MARKED error"
     "dup data MARKED right")

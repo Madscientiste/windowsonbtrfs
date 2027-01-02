@@ -233,7 +233,8 @@ A run before a release still gives each test its own Windows.
   change and any doubt must stop the wake. It takes a few seconds, and needs the boot loader's sources from one build.
 - **`loader-damage/test.sh`:** runs the boot loader's btrfs reader on Linux, on two small disks that it damages in
   memory. With one bad copy of the index, every file must still be right. With no good copy left, the reader must
-  give an error, never wrong data. It then reads disks with made-up contents, to catch crashes. When a person
+  give an error, never wrong data. An empty folder at the very end of the index must be listed as empty.
+  It then reads disks with made-up contents, to catch crashes. When a person
   owns `C:\`, the menu must still show their snapshots. It takes about 20 seconds, and needs the boot loader's sources
   from one build.
 - **`loader-memory/test.sh DISK`:** runs the boot loader's own start on Linux, with the boot files of a VM's disk. The
