@@ -125,7 +125,10 @@ wob-snapshot take "Before the update"
 
 It prints the new folder, such as `C:\Snapshots\2026-12-28 20.45 Before the update`.
 
-The newest 7 daily ones stay. The ones you take yourself always stay.
+The newest 7 daily ones stay. Before those, Windows keeps one of each week, for 4 weeks. If you had WoB Manager before
+it could do that, turn it on in the card "Automatic snapshots". There you can also keep one of each month.
+
+The ones you take yourself always stay. To keep an automatic one too, open its menu and choose "Keep this one".
 
 ## Go back to a snapshot
 

@@ -25,9 +25,9 @@ fn App.facts(a: App) -> Vec<Fact> {
         if d.in_danger() { all.push(Fact { key: "d${d.uuid}", icon: "folder", mood: .Problem, title: "Files on ${d.name()} can get lost", about: "Linux no longer protects this drive when it hibernates", actions: [("Make it read-only", .SharedDrives(.Off(d.uuid.clone())))] }) }
     }
     if s.almost_full() {
-        let daily = if s.paused { "Daily snapshots wait until 10 GB are free" } else { "Make some room before it is full" }
+        let daily = if s.paused { "Automatic snapshots wait until 10 GB are free" } else { "Make some room before it is full" }
         all.push(Fact { key: "free", icon: "display", mood: .Problem, title: "C: is almost full", about: "${size(s.free)} free. $daily", actions: [("See the snapshots", .Open(.Snapshots)), ("Open Storage settings", .CleanUp)] })
-    } else { all.push(Fact { key: "free", icon: "display", mood: .Good, title: "${size(s.free)} free on C:", about: "Daily snapshots pause below 10 GB" }) }
+    } else { all.push(Fact { key: "free", icon: "display", mood: .Good, title: "${size(s.free)} free on C:", about: "Automatic snapshots pause below 10 GB" }) }
     if u.damaged_apps > 0 {
         let title = if u.damaged_apps == 1 { "1 Store app is damaged" } else { "${u.damaged_apps} Store apps are damaged" }
         all.push(Fact { key: "apps", icon: "app.dashed", mood: .Problem, title, about: "An older version of our driver caused this, and they may not start. The repair keeps your data", actions: [("Repair the apps", .Updates(.RepairApps))] })

@@ -31,7 +31,8 @@ try {
         # The ones that the setup names, and the ones that Windows loads later, for the Start menu.
         $did = Setup-Beside (@(Get-Content "$job\libraries.txt") + 'propsys.dll', 'cfgmgr32.dll', 'profapi.dll', 'linkinfo.dll', 'cscapi.dll')
         Check "each library comes from System32: $($did.All) loaded, beside the setup: $($did.Beside)" ($did.Code -eq 0 -and $did.All -gt 20 -and !$did.Beside)
-        Check 'the setup turns the daily snapshots on' (Tool settings).daily
+        $settings = Tool settings
+        Check 'the setup turns the automatic snapshots on, with 4 weekly ones' ($settings.daily -and $settings.weekly -eq 4)
         $link = (New-Object -ComObject WScript.Shell).CreateShortcut('C:\ProgramData\Microsoft\Windows\Start Menu\Programs\WoB Manager.lnk')
         Check 'the line in the Start menu opens the window' (Test-Path $link.TargetPath)
         Check 'a licence text is beside it' (Test-Path "$folder\licences\blood-LICENSE")
@@ -123,11 +124,11 @@ try {
 
         # The window takes no click while it reads the list, and this button is off until then.
         Wait-For 'Take a snapshot' 120 | Out-Null
-        $switch = (Find 'Daily snapshots' | Where-Object { $_.Current.ControlType.ProgrammaticName -like '*CheckBox' })
+        $switch = (Find 'Automatic snapshots' | Where-Object { $_.Current.ControlType.ProgrammaticName -like '*CheckBox' })
         $switch.GetCurrentPattern([Windows.Automation.TogglePattern]::Pattern).Toggle()
         foreach ($i in 1..60) { if ((Tool settings).daily) { break }; Start-Sleep 1 }
-        Click 'Show the daily snapshots'
-        Click 'Keep the last, 7 days'
+        Click 'Show the automatic snapshots'
+        Click 'Daily, Keep 7'
         Press '{DOWN}{ENTER}'
         foreach ($i in 1..60) { $settings = Tool settings; if ($settings.keep -eq 14) { break }; Start-Sleep 1 }
         Check 'the settings are saved' ($settings.daily -and $settings.keep -eq 14)

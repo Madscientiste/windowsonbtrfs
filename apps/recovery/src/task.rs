@@ -19,12 +19,15 @@ use wob_disk::windows::wide;
 use crate::{
     event::Settings,
     node::Node,
-    rules,
+    rules::{self, Keep},
     windows::{SETTINGS, registry_text, show},
 };
 
 const TASK: &str = "Windows on btrfs daily snapshot";
 const KEEP: &str = "DailySnapshotsToKeep";
+/// The versions before these two had only daily ones. So where they are missing, none stays longer.
+const WEEKLY: &str = "WeeklySnapshotsToKeep";
+const MONTHLY: &str = "MonthlySnapshotsToKeep";
 const DEFAULT_KEEP: u32 = 7;
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
@@ -68,37 +71,58 @@ fn is_on() -> Result<bool> {
     Ok(task.is_some_and(|task| rules::is_our_task(&task, &show(&program))))
 }
 
-pub fn settings() -> Result<Settings> {
-    let (mut keep, mut size) = (0u32, 4u32);
+fn read(name: &str) -> Option<u32> {
+    let (mut number, mut size) = (0u32, 4u32);
     let error = unsafe {
         RegGetValueW(
             HKEY_LOCAL_MACHINE,
             wide(SETTINGS).as_ptr(),
-            wide(KEEP).as_ptr(),
+            wide(name).as_ptr(),
             RRF_RT_REG_DWORD,
             std::ptr::null_mut(),
-            (&raw mut keep).cast(),
+            (&raw mut number).cast(),
             &mut size,
         )
     };
+    (error == 0).then_some(number)
+}
+
+pub fn settings() -> Result<Settings> {
     Ok(Settings {
         daily: is_on()?,
-        keep: if error == 0 && keep > 0 {
-            keep
-        } else {
-            DEFAULT_KEEP
+        keep: Keep {
+            daily: read(KEEP).filter(|n| *n > 0).unwrap_or(DEFAULT_KEEP),
+            weekly: read(WEEKLY).unwrap_or(0),
+            monthly: read(MONTHLY).unwrap_or(0),
         },
     })
 }
 
-pub fn set_keep(keep: u32) -> Result<()> {
+/// Somebody chose a number before.
+pub fn was_set() -> bool {
+    [KEEP, WEEKLY, MONTHLY]
+        .into_iter()
+        .any(|name| read(name).is_some())
+}
+
+/// The number of daily, weekly and monthly ones. Nothing leaves it as it is.
+pub fn set_keep(numbers: [Option<u32>; 3]) -> Result<()> {
+    for (name, number) in [KEEP, WEEKLY, MONTHLY].into_iter().zip(numbers) {
+        if let Some(number) = number {
+            write(name, number)?;
+        }
+    }
+    Ok(())
+}
+
+fn write(name: &str, number: u32) -> Result<()> {
     let error = unsafe {
         RegSetKeyValueW(
             HKEY_LOCAL_MACHINE,
             wide(SETTINGS).as_ptr(),
-            wide(KEEP).as_ptr(),
+            wide(name).as_ptr(),
             REG_DWORD,
-            (&raw const keep).cast(),
+            (&raw const number).cast(),
             4,
         )
     };

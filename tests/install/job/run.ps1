@@ -25,7 +25,7 @@ function Others($at) { "others can change ${at}: $([bool]((icacls $at) -match '(
     "WoB Manager: $(Test-Path $manager)"
     if (Test-Path $manager) {
         $settings = & "$manager\wob-snapshot.exe" --json settings | ConvertFrom-Json
-        "daily snapshots: $($settings.daily), keeps $($settings.keep)"
+        "daily snapshots: $($settings.daily), keeps $($settings.keep), and $($settings.weekly) weekly ones"
         $link = (New-Object -ComObject WScript.Shell).CreateShortcut('C:\ProgramData\Microsoft\Windows\Start Menu\Programs\WoB Manager.lnk')
         "start menu: $((Get-Item $link.TargetPath).Name)"
         "licence: $(Test-Path "$manager\licences\blood-LICENSE")"

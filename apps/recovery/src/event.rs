@@ -2,7 +2,7 @@ use std::io::Write;
 
 use serde::Serialize;
 
-use crate::rules::{Kind, Snapshot};
+use crate::rules::{Keep, Kind, Snapshot};
 
 /// What the program says while it works. Other programs read these names with `--json`.
 #[derive(Serialize)]
@@ -41,6 +41,11 @@ pub enum Event<'a> {
     Deleted {
         name: &'a str,
     },
+    /// A daily one got a name, and is no daily one any more.
+    Named {
+        id: u64,
+        name: String,
+    },
     Kept,
     /// The PC restarts now, unless a program or the user stops it.
     Restarting,
@@ -58,8 +63,8 @@ pub enum Event<'a> {
 pub struct Settings {
     /// Windows takes one snapshot each day.
     pub daily: bool,
-    /// How many of the daily ones stay.
-    pub keep: u32,
+    #[serde(flatten)]
+    pub keep: Keep,
 }
 
 pub struct Reporter {
@@ -132,12 +137,17 @@ fn in_words(event: &Event) -> String {
         Event::Progress { files } => format!("  {files} files deleted"),
         Event::Taken { path, .. } => path.clone(),
         Event::Deleted { name } => format!("deleted {name}"),
+        Event::Named { name, .. } => format!("named {name}, and it stays"),
         Event::Kept => "kept".into(),
         Event::Restarting => "the PC restarts, and starts the snapshot once".into(),
         Event::Skipped { reason } => format!("no daily snapshot: {reason}"),
         Event::Settings(s) => {
             let daily = if s.daily { "on" } else { "off" };
-            format!("daily snapshots: {daily}, the last {} stay", s.keep)
+            let k = s.keep;
+            format!(
+                "daily snapshots: {daily}, the last {} stay. Before those, one of each week: {}, and of each month: {}",
+                k.daily, k.weekly, k.monthly
+            )
         }
         Event::Error { message } => format!("error: {message}"),
     }

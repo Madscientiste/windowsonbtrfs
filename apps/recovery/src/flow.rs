@@ -1,7 +1,7 @@
 //! What each command does, step by step.
 
 use std::{
-    fs::{File, OpenOptions},
+    fs::{self, File, OpenOptions},
     os::windows::fs::OpenOptionsExt,
     path::Path,
     thread::sleep,
@@ -20,7 +20,7 @@ use crate::{
     node::Node,
     once, remove, restart,
     rights::{self, Descriptor, ONLY_ADMINISTRATORS},
-    rules::{self, Daily, Snapshot},
+    rules::{self, Daily, Kind, Snapshot},
     task,
     windows::{self, Place},
 };
@@ -57,8 +57,14 @@ fn wait_for_turn(limit: Duration) -> Result<File> {
 }
 
 pub fn list(reporter: &Reporter) -> Result<()> {
-    let disk = Disk::read()?;
+    let mut disk = Disk::read()?;
     let ((free, size), settings) = (windows::space()?, task::settings()?);
+    for (id, what) in rules::stay(&disk.snapshots, settings.keep) {
+        let mut all = disk.snapshots.iter_mut();
+        if let Some(snapshot) = all.find(|s| s.id == id) {
+            snapshot.kept_for = Some(what);
+        }
+    }
     let loader = restart::loader();
     let can = loader.as_ref().map_or(0, |l| l.can);
     reporter.say(&Event::List {
@@ -172,6 +178,29 @@ fn remove(snapshot: &Snapshot, reporter: &Reporter) -> Result<()> {
     Ok(())
 }
 
+/// A daily one is one without a label. So with a label it is like one by hand, also for an older version of this program.
+pub fn name(which: &str, label: &str, reporter: &Reporter) -> Result<()> {
+    let label = rules::check_label(label).map_err(|e| anyhow!(e))?;
+    ensure!(!label.is_empty(), "give it a name");
+    let _turn = wait_for_turn(A_MINUTE)?;
+    let disk = Disk::read()?;
+    let snapshot = find(&disk, which)?;
+    ensure!(
+        snapshot.kind == Kind::Daily && !snapshot.running,
+        "only a daily snapshot can get a name"
+    );
+    let name = format!("{} {label}", snapshot.name);
+    let path = snapshot.path.with_file_name(&name);
+    ensure!(!path.exists(), "a snapshot named \"{name}\" exists already");
+    fs::rename(&snapshot.path, &path)
+        .with_context(|| format!("rename {}", windows::show(&snapshot.path)))?;
+    reporter.say(&Event::Named {
+        id: snapshot.id,
+        name,
+    });
+    Ok(())
+}
+
 pub fn keep(reporter: &Reporter) -> Result<()> {
     let _turn = wait_for_turn(A_MINUTE)?;
     Place::find()?;
@@ -214,7 +243,7 @@ pub fn daily(reporter: &Reporter) -> Result<()> {
     let _turn = wait_for_turn(60 * A_MINUTE)?;
     let disk = Disk::read()?;
     let now = windows::now();
-    let mut keep = task::settings()?.keep as usize;
+    let mut keep = task::settings()?.keep;
     let free = windows::space()?.0;
     match rules::daily(&disk.snapshots, disk.runs_normal, now, free) {
         Daily::NotNormal => {
@@ -227,7 +256,7 @@ pub fn daily(reporter: &Reporter) -> Result<()> {
             reporter.say(&Event::Skipped {
                 reason: "C: has less than 10 GB free",
             });
-            keep = usize::MAX;
+            keep.daily = u32::MAX;
         }
         Daily::Done => reporter.say(&Event::Skipped {
             reason: "there is one of today already",
@@ -255,10 +284,8 @@ pub fn daily(reporter: &Reporter) -> Result<()> {
     Ok(())
 }
 
-pub fn settings(daily: Option<bool>, keep: Option<u32>, reporter: &Reporter) -> Result<()> {
-    if let Some(keep) = keep {
-        task::set_keep(keep)?;
-    }
+pub fn settings(daily: Option<bool>, keep: [Option<u32>; 3], reporter: &Reporter) -> Result<()> {
+    task::set_keep(keep)?;
     if let Some(on) = daily {
         if on {
             // Before another user makes them.

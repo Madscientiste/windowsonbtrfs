@@ -9,6 +9,7 @@ wob-snapshot list
 wob-snapshot delete 258
 wob-snapshot start 258
 wob-snapshot keep
+wob-snapshot name 268 "Before the trip"
 ```
 
 `start` restarts the PC and starts that snapshot once, without a choice in the boot menu. The start after it is normal again,
@@ -46,17 +47,31 @@ leaves a snapshot alone when Linux made it, or when somebody made it writable. I
 ## The daily run
 
 `wob-snapshot settings --daily on` makes a scheduled task that runs `wob-snapshot daily` at midnight, or as soon as the computer
-is on again. It takes one snapshot a day, and the newest 7 stay. `--keep` changes that number. After a lower number, the
-rest goes in the following days: one run deletes at most 2, so a wrong number never costs many in one night. With less than 10 GB
-free on `C:`, the daily run takes nothing and deletes no old one, because a deletion needs room too. It only finishes
-what is half deleted.
+is on again. It takes one snapshot a day. `wob-snapshot settings` has three numbers for how many stay:
+
+- **`--keep 7`:** the newest 7.
+- **`--weekly 4`:** before those, the newest one of each week, for 4 weeks.
+- **`--monthly 3`:** before those, the newest one of each month, for 3 months.
+
+A week or month that has a newer one that stays gets no second one. So each snapshot counts once, one that is kept for a
+week stays until its weeks are over, and a week in which the PC was off costs nothing. This needs no date of today, because the
+clock can be wrong. A new Windows starts with 7 and 4. An older one that gets this version keeps only its daily ones, until
+somebody changes the numbers.
+
+After a lower number, the rest goes in the following days: one run deletes at most 2, so a wrong number never costs many
+in one night. With less than 10 GB free on `C:`, the daily run takes nothing and deletes no old one, because a deletion
+needs room too. It only finishes what is half deleted.
 
 Everyone can open an old file there, when that file's own rights allow it. Only administrators and Windows itself can
 change the folder. The program repairs this at each daily run, and each time it takes a snapshot. A subvolume that a
 normal user put there earlier never counts as one of ours. The list says "made by another user" then.
 
-The settings are inside each Windows, so an old snapshot brings back its old number. The daily run therefore does nothing
-in a snapshot that was started and not kept.
+The settings are inside each Windows, so an old snapshot brings back its old numbers. The daily run therefore does nothing
+in a snapshot that was started and not kept. After you keep a Windows from before the weekly ones, its older program knows
+only the daily number, and deletes the others.
+
+**To keep a daily one for good,** give it a name: `wob-snapshot name 268 "Before the trip"`. The daily run only deletes one
+without a name, also in an older version of this program.
 
 The daily task counts as on only when it starts this same program with all rights. `--daily on` first deletes any task
 with that name.

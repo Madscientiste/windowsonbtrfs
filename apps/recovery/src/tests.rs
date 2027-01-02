@@ -1,5 +1,8 @@
 use super::*;
 
+#[path = "tests_weeks.rs"]
+mod weeks;
+
 fn stamp(text: &str) -> Stamp {
     parse_name(text).expect("a date").0
 }
@@ -195,11 +198,28 @@ fn the_daily_run_does_nothing_in_a_snapshot() {
     }
 }
 
+/// As the versions before the weekly ones: only a number of days.
+fn days(daily: u32) -> Keep {
+    keep(daily, 0, 0)
+}
+
+fn old(all: &[Snapshot], keep: Keep) -> Vec<u64> {
+    too_old(all, keep).iter().map(|s| s.id).collect()
+}
+
+fn keep(daily: u32, weekly: u32, monthly: u32) -> Keep {
+    Keep {
+        daily,
+        weekly,
+        monthly,
+    }
+}
+
 #[test]
 fn a_low_number_costs_two_a_day() {
-    let days: Vec<u16> = (1..=30).collect();
-    let mut all = december(&days);
-    let ids = |all: &[Snapshot]| too_old(all, 7).iter().map(|s| s.id).collect::<Vec<_>>();
+    let dates: Vec<u16> = (1..=30).collect();
+    let mut all = december(&dates);
+    let ids = |all: &[Snapshot]| old(all, days(7));
     assert_eq!(ids(&all), [301, 302]);
     // One that can't go does not hold up the next ones.
     all[0].locked = Some("");
@@ -208,8 +228,8 @@ fn a_low_number_costs_two_a_day() {
 
 #[test]
 fn only_the_oldest_daily_ones_go() {
-    let old = |days: &[u16], keep| {
-        too_old(&december(days), keep)
+    let old = |dates: &[u16], keep| {
+        too_old(&december(dates), days(keep))
             .iter()
             .map(|s| s.id - 300)
             .collect::<Vec<_>>()
@@ -227,7 +247,7 @@ fn a_wrong_clock_does_not_push_out_newer_ones() {
         found(310, "top/Snapshots/Daily/2031-01-01 09.00", true),
         TOP,
     ));
-    let old: Vec<_> = too_old(&all, 2).iter().map(|s| s.id).collect();
+    let old: Vec<_> = too_old(&all, days(2)).iter().map(|s| s.id).collect();
     assert_eq!(old, [310]);
 }
 
@@ -236,7 +256,7 @@ fn the_daily_run_leaves_what_can_not_go() {
     let mut all = december(&[20, 21, 22]);
     all[0].running = true;
     lock(&mut all, true);
-    let old: Vec<_> = too_old(&all, 1).iter().map(|s| s.id - 300).collect();
+    let old: Vec<_> = too_old(&all, days(1)).iter().map(|s| s.id - 300).collect();
     assert_eq!(old, [21]);
 }
 
@@ -248,7 +268,7 @@ fn the_daily_run_finishes_a_deletion() {
     all.push(Snapshot::new(half, TOP));
     lock(&mut all, false);
     // A full disk keeps all daily ones, and still finishes this one.
-    let old: Vec<_> = too_old(&all, usize::MAX).iter().map(|s| s.id).collect();
+    let old: Vec<_> = too_old(&all, days(u32::MAX)).iter().map(|s| s.id).collect();
     assert_eq!(old, [400]);
 }
 

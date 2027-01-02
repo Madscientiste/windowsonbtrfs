@@ -31,6 +31,8 @@ test "a day is said as people say it" {
     assert day("2027-01-02 09.30", now) == "2 January"
     assert day("2028-02-29 09.30", Clock { year: 2028, month: 3, day: 1 }) == "Yesterday"
     assert day("", now) == "" && day("garbage in here!", now) == "garbage in here!"
+    assert named_day("2026-12-27 00.00", now) == "Sunday 27 December 2026" && named_day("2026-12-31 00.00", now) == "Yesterday"
+    assert named_day("2028-02-28 00.00", Clock { year: 2028, month: 3, day: 1 }) == "Monday 28 February" && named_day("garbage in here!", now) == "garbage in here!"
 }
 
 test "an answer that nobody can read is told" {
@@ -154,7 +156,7 @@ test "a second change waits for the first one" {
     let a = demo("snapshots")
     let cmds = ui.Cmds.new<Msg>()
     assert a.act(.Snapshots(.Daily(false)), mut cmds)
-    assert !a.act(.Snapshots(.Days(14)), mut cmds) && !a.act(.Snapshots(.AskTake), mut cmds)
+    assert !a.act(.Snapshots(.Count(.Day, 14)), mut cmds) && !a.act(.Snapshots(.AskTake), mut cmds)
     let .Some(first) = a.work else { return }
     assert first.options == "settings --daily off"
     a.work = .None
@@ -162,6 +164,47 @@ test "a second change waits for the first one" {
     assert a.act(.Snapshots(.Take), mut cmds)
     let .Some(second) = a.work else { return }
     assert second.options == "take -- \"Before\""
+}
+
+test "the page says how many automatic ones stay, and why" {
+    let p = SnapshotsPage {}
+    let cases: [(u64, u64, u64, str); 5] = [(7, 4, 0, "11, the oldest about 5 weeks"), (7, 4, 3, "14, the oldest about 4 months"), (1, 0, 0, "1, the oldest about 1 day"), (30, 0, 0, "30, the oldest about 30 days"), (7, 0, 1, "8, the oldest about 1 month")]
+    for (keep, weekly, monthly, text) in cases {
+        p.keep = keep
+        p.weekly = weekly
+        p.monthly = monthly
+        assert p.promise() == "You'll have about $text old"
+    }
+    p.keep = 5
+    assert p.choices(.Day) == [7, 14, 30, 5] && p.choices(.Week) == [0, 4, 8] && how_many(0) == "Off"
+    // The page of an older wob-snapshot.exe has none of these three.
+    let a = App { look: Look.new(true, 0x60cdff), demo: true }
+    a.hear(std.bytes.of_str("{\"event\":\"list\",\"daily\":true,\"keep\":7,\"snapshots\":[]}").view_of())?
+    assert a.snapshots.weekly == 0 && a.snapshots.monthly == 0
+    a.hear(std.bytes.of_str("{\"event\":\"list\",\"daily\":true,\"keep\":1,\"weekly\":1,\"monthly\":1,\"snapshots\":[{\"id\":4,\"kept_for\":\"day\"},{\"id\":3,\"kept_for\":\"week\"},{\"id\":2,\"kept_for\":\"month\"},{\"id\":1,\"kept_for\":null}]}").view_of())?
+    assert a.snapshots.weekly == 1 && a.snapshots.monthly == 1
+    let why: [str; 4] = ["", ". Kept for the week", ". Kept for the month", ". Goes in one of the next nights"]
+    for i in 0..4 { assert a.snapshots.all[i].why_kept() == why[i] }
+}
+
+test "an automatic snapshot can be kept, and its numbers chosen" {
+    let a = demo("open")
+    a.menu = .Snapshot(268)
+    assert a.menu_items().len() == 2 && a.menu_items()[0].label == "Keep this one"
+    a.menu = .Snapshot(279)
+    assert a.menu_items().len() == 1
+    let s = Snapshot { id: 1, kind: .ByHand, taken: "2026-12-20 00.00", label: "Kept daily snapshot", running: false, locked: "" }
+    assert s.card_words(a.now).0 == "Sunday 20 December" && s.card_words(a.now).1 == "00:00. Kept daily snapshot"
+    s.label = "Before"
+    assert s.card_words(a.now).0 == "Before" && s.card_words(a.now).1 == "20 December, 00:00"
+    let wants: [(SnapshotsMsg, str); 4] = [(.KeepOne(268), "name 268 -- \"Kept daily snapshot\""), (.Count(.Day, 14), "settings --keep 14"), (.Count(.Week, 0), "settings --weekly 0"), (.Count(.Month, 3), "settings --monthly 3")]
+    for (msg, options) in wants {
+        let cmds = ui.Cmds.new<Msg>()
+        a.work = .None
+        assert a.act(.Snapshots(msg.clone()), mut cmds)
+        let .Some(work) = a.work else { return }
+        assert work.options == options
+    }
 }
 
 test "Home never says that you can go back when you can't" {

@@ -31,7 +31,7 @@ means that I have not seen it there.
 | Feature | VM | Laptop | Good to know |
 | --- | --- | --- | --- |
 | Go back to a snapshot | yes | yes | A broken Windows starts again from an older state |
-| Take, delete and keep snapshots in a window | yes | taking them, also each day | [WoB Manager](../apps/manager/README.md). The installer puts it on `C:` |
+| Take, delete and keep snapshots in a window | yes | taking them, also each day | [WoB Manager](../apps/manager/README.md). It can also keep one of each week and month. The installer puts it on `C:` |
 | Keep saved files after a power cut | yes | not yet | Nothing that Windows had called safe was lost in 20 cuts, and in 36 harder ones |
 | Survive a disk that stops answering | yes | not yet | Programs wait for up to a minute, then `C:` becomes read-only. That happens at once when the disk can't confirm what it kept |
 | Start with a damaged index | yes | not yet | btrfs keeps two copies of its index, but only one on a SATA SSD. Your files have one copy |
