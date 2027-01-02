@@ -227,7 +227,7 @@ pub fn is_our_own(s: &Snapshot) -> bool {
     matches!(s.kind, Kind::Daily | Kind::ByHand) && s.ours && s.taken.is_some() && !s.running
 }
 
-/// How many of the daily ones stay.
+/// How many of the newest ones stay, and of how many weeks and months before those the newest one.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 pub struct Keep {
     #[serde(rename = "keep")]
@@ -261,30 +261,32 @@ fn month(t: Stamp) -> u32 {
 }
 
 /// Which daily ones stay, and for what. First the newest ones. Then, of each week before those, the newest. Then the same
-/// for each month before those weeks. So each one counts once, and a week without a snapshot costs nothing. The numbers
-/// tell the order: the clock can be wrong.
+/// for each month before those weeks. A week that has a newer one that stays needs no second one: that one would go as
+/// soon as the newer one is the newest of its week. A week without a snapshot costs nothing. The numbers tell the order:
+/// the clock can be wrong.
 pub fn stay(all: &[Snapshot], keep: Keep) -> Vec<(u64, KeptFor)> {
     let mut daily: Vec<_> = all.iter().filter(|s| s.kind == Kind::Daily).collect();
     daily.sort_by_key(|s| std::cmp::Reverse(s.id));
     let (newest, mut older) = daily.split_at(daily.len().min(keep.daily.max(1) as usize));
-    let mut stay: Vec<_> = newest.iter().map(|s| (s.id, KeptFor::Day)).collect();
+    let mut stay: Vec<_> = newest.iter().map(|s| (*s, KeptFor::Day)).collect();
     let weeks = (keep.weekly, KeptFor::Week, week as fn(Stamp) -> u32);
     let months = (keep.monthly, KeptFor::Month, month as fn(Stamp) -> u32);
     for (count, what, number) in [weeks, months] {
-        let mut seen = vec![];
+        let mut seen: Vec<_> = stay.iter().map(|(s, _)| s.taken.map(number)).collect();
+        let newer = seen.len();
         while let [next, rest @ ..] = older {
             let at = next.taken.map(number);
             if !seen.contains(&at) {
-                if seen.len() == count as usize {
+                if seen.len() - newer == count as usize {
                     break;
                 }
                 seen.push(at);
-                stay.push((next.id, what));
+                stay.push((*next, what));
             }
             older = rest;
         }
     }
-    stay
+    stay.into_iter().map(|(s, what)| (s.id, what)).collect()
 }
 
 /// A number that is wrong or old must never cost many snapshots in one night.

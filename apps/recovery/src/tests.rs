@@ -1,3 +1,5 @@
+use std::collections::HashMap;
+
 use super::*;
 
 fn stamp(text: &str) -> Stamp {
@@ -318,19 +320,43 @@ fn the_newest_of_each_week_and_month_stays() {
     let keep = keep(7, 4, 3);
     let mut all = vec![];
     nights(&mut all, 0..250, keep);
-    // Friday 6 August 2027. The days go back to Saturday. Before those: that Friday, and three Sundays.
+    // Friday 6 August 2027. The seven days go back to Saturday. Before the weeks of those: four Sundays.
     assert_eq!(all.last().unwrap().name, "2027-08-06 00.00");
     assert_eq!(dates(&all, KeptFor::Day, keep).len(), 7);
     assert_eq!(
         dates(&all, KeptFor::Week, keep),
-        ["2027-07-11", "2027-07-18", "2027-07-25", "2027-07-30"]
+        ["2027-07-04", "2027-07-11", "2027-07-18", "2027-07-25"]
     );
-    // The last Sunday of each month, as the weekly ones were Sundays.
+    // July has newer ones. The last Sunday of each month before, as the weekly ones were Sundays.
     assert_eq!(
         dates(&all, KeptFor::Month, keep),
-        ["2027-05-30", "2027-06-27", "2027-07-04"]
+        ["2027-04-25", "2027-05-30", "2027-06-27"]
     );
     assert_eq!(all.len(), 14);
+}
+
+#[test]
+fn one_that_is_kept_for_a_week_or_month_stays_until_its_time_is_over() {
+    // Three months in a row have 89 days or more.
+    for (keep, what, least) in [
+        (keep(7, 4, 0), KeptFor::Week, 28),
+        (keep(7, 0, 3), KeptFor::Month, 89),
+    ] {
+        let mut all = vec![];
+        let mut kept = HashMap::<String, u32>::new();
+        for night in 0..400 {
+            nights(&mut all, night..night + 1, keep);
+            let now = dates(&all, what, keep);
+            kept.retain(|date, nights| {
+                assert!(now.contains(date) || *nights >= least, "{date}: {nights}");
+                now.contains(date)
+            });
+            for date in now {
+                *kept.entry(date).or_default() += 1;
+            }
+        }
+        assert!(!kept.is_empty());
+    }
 }
 
 #[test]

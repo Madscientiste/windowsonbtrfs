@@ -73,7 +73,7 @@ fn SnapshotsPage.act(mut p: SnapshotsPage, move msg: SnapshotsMsg, idle: bool, m
         .GoBack(id) => Work { options: "start $id", doing: "Restarting the PC...", failed: "We couldn't restart the PC" }
         .Keep => Work { options: "keep", doing: "Making this the normal Windows...", failed: "We couldn't make this the normal Windows" }
         .Daily(on) => Work { options: "settings --daily ${if on { "on" } else { "off" }}", doing: "Changing the setting...", failed: "We couldn't change the setting" }
-        .KeepOne(id) => Work { options: "name $id -- \"Kept daily snapshot\"", doing: "Keeping this snapshot...", failed: "We couldn't keep this snapshot" }
+        .KeepOne(id) => Work { options: "name $id -- \"$KEPT\"", doing: "Keeping this snapshot...", failed: "We couldn't keep this snapshot" }
         .Count(step, n) => Work { options: "settings --${match step { .Day => "keep", .Week => "weekly", .Month => "monthly" }} $n", doing: "Changing the setting...", failed: "We couldn't change the setting" }
     }
     p.dialog = .None
@@ -161,7 +161,9 @@ fn SnapshotsPage.draw(p: SnapshotsPage, a: App, mut v: ui.View<Msg>) {
     }
     for i in 0..p.all.len() {
         let s = p.all[i]
-        if s.kind == .ByHand && s.ours { snapshot_card(s, s.title(), day_and_hour(s.taken, a.now), a, mut v) }
+        if s.kind != .ByHand || !s.ours { continue }
+        let (title, about) = s.card_words(a.now)
+        snapshot_card(s, title, about, a, mut v)
     }
 
     section(mut v, look, "daily", "Automatic")
@@ -215,6 +217,7 @@ priv fn SnapshotsPage.draw_daily(p: SnapshotsPage, a: App, mut v: ui.View<Msg>) 
                 choice(mut v, look, "count", title, how_many(p.count_of(step)), a.idle(), .Count(step))
             }
         }
+        inner_line(mut v, look, "lower") { mut v => say(mut v, "text", "A lower number deletes older ones, at most 2 a night. Those taken by you always stay", .Caption, look.soft) }
         for i in 0..p.all.len() {
             let s = p.all[i]
             if s.kind != .Daily || !s.ours { continue }
@@ -383,6 +386,14 @@ fn Snapshot.title(s: Snapshot) -> str {
         .Daily => "Daily snapshot"
         _ => "Snapshot without a name"
     }
+}
+
+/// The name that "Keep this one" gives.
+priv const KEPT: str = "Kept daily snapshot"
+
+/// Many can have that name, so their day is the title.
+fn Snapshot.card_words(s: Snapshot, now: Clock) -> (str, str) {
+    if s.label == KEPT { (named_day(s.taken, now), "${hour(s.taken)}. $KEPT") } else { (s.title(), day_and_hour(s.taken, now)) }
 }
 
 fn Snapshot.in_words(s: Snapshot, now: Clock) -> str {

@@ -193,6 +193,10 @@ test "an automatic snapshot can be kept, and its numbers chosen" {
     assert a.menu_items().len() == 2 && a.menu_items()[0].label == "Keep this one"
     a.menu = .Snapshot(279)
     assert a.menu_items().len() == 1
+    let s = Snapshot { id: 1, kind: .ByHand, taken: "2026-12-20 00.00", label: "Kept daily snapshot", running: false, locked: "" }
+    assert s.card_words(a.now).0 == "Sunday 20 December" && s.card_words(a.now).1 == "00:00. Kept daily snapshot"
+    s.label = "Before"
+    assert s.card_words(a.now).0 == "Before" && s.card_words(a.now).1 == "20 December, 00:00"
     let wants: [(SnapshotsMsg, str); 4] = [(.KeepOne(268), "name 268 -- \"Kept daily snapshot\""), (.Count(.Day, 14), "settings --keep 14"), (.Count(.Week, 0), "settings --weekly 0"), (.Count(.Month, 3), "settings --monthly 3")]
     for (msg, options) in wants {
         let cmds = ui.Cmds.new<Msg>()

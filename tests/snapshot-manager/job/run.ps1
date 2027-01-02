@@ -55,8 +55,10 @@ if (!(Test-Path "$job\first.txt")) {
 
     Tool settings --keep 3 --weekly 2 | Out-Null
     $all = Daily
-    # The five days before those three are in one week or two, so at least three of them go.
-    Check 'the list says why each one stays' ("$($all[0..3].kept_for)" -eq 'day day day week' -and @($all | Where-Object { !$_.kept_for }).Count -ge 3)
+    # One each day, so the newest of a week before those three is a Sunday.
+    $want = $all | Select-Object -Skip 3 | ForEach-Object { if (([datetime]$_.taken.Substring(0, 10)).DayOfWeek -eq 'Sunday') { 'week' } else { 'none' } }
+    $why = $all | ForEach-Object { if ($_.kept_for) { $_.kept_for } else { 'none' } }
+    Check "the list says why each one stays: $why" ("$why" -eq "day day day $want")
     Tool settings --keep 9 --weekly 0 | Out-Null
     $named = (Tool name $all[-1].id 'Stays').name
     $stays = (Tool list).snapshots | Where-Object id -EQ $all[-1].id

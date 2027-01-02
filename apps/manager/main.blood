@@ -14,8 +14,8 @@ fn App.demo(look: Look, scene: str) -> App {
         all.push(Snapshot { id: 281, kind: .Daily, taken: "2026-12-31 00.00", label: "", running: false, locked: "", kept_for: .Some(.Day) })
         all.push(Snapshot { id: 279, kind: .ByHand, taken: "2026-12-29 18.05", label: "Before the graphics driver", running: false, locked: "" })
         for d in 0..6u64 { all.push(Snapshot { id: 278 - d, kind: .Daily, taken: "2026-12-${30 - d} 00.00", label: "", running: false, locked: "", kept_for: .Some(.Day) }) }
-        // The Thursday before the seven days, then three Sundays.
-        for (id, date) in [(269u64, "24"), (268u64, "20"), (265u64, "13"), (261u64, "06")] { all.push(Snapshot { id, kind: .Daily, taken: "2026-12-$date 00.00", label: "", running: false, locked: "", kept_for: .Some(.Week) }) }
+        // The Sundays before the weeks of those.
+        for (id, date) in [(268u64, "12-20"), (265u64, "12-13"), (261u64, "12-06"), (254u64, "11-29")] { all.push(Snapshot { id, kind: .Daily, taken: "2026-$date 00.00", label: "", running: false, locked: "", kept_for: .Some(.Week) }) }
         all.push(Snapshot { id: 260, kind: .ByHand, taken: "2026-12-05 21.05", label: "First start", running: false, locked: "" })
     }
     if scene == "others" {

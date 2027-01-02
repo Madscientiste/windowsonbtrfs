@@ -53,7 +53,8 @@ is on again. It takes one snapshot a day. `wob-snapshot settings` has three numb
 - **`--weekly 4`:** before those, the newest one of each week, for 4 weeks.
 - **`--monthly 3`:** before those, the newest one of each month, for 3 months.
 
-So each snapshot counts once, and a week in which the PC was off costs nothing. This needs no date of today, because the
+A week or month that has a newer one that stays gets no second one. So each snapshot counts once, one that is kept for a
+week stays until its weeks are over, and a week in which the PC was off costs nothing. This needs no date of today, because the
 clock can be wrong. A new Windows starts with 7 and 4. An older one that gets this version keeps only its daily ones, until
 somebody changes the numbers.
 
@@ -66,7 +67,8 @@ change the folder. The program repairs this at each daily run, and each time it 
 normal user put there earlier never counts as one of ours. The list says "made by another user" then.
 
 The settings are inside each Windows, so an old snapshot brings back its old numbers. The daily run therefore does nothing
-in a snapshot that was started and not kept.
+in a snapshot that was started and not kept. After you keep a Windows from before the weekly ones, its older program knows
+only the daily number, and deletes the others.
 
 **To keep a daily one for good,** give it a name: `wob-snapshot name 268 "Before the trip"`. The daily run only deletes one
 without a name, also in an older version of this program.
