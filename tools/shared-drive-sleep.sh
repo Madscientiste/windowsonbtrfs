@@ -120,7 +120,13 @@ unmount() {
     while read -r at folder options <&3; do
         at="$(printf %b "$at")"
         [ ! -e "$STATE.changed" ] || options="${options/#rw,/ro,}"
-        findmnt -rn -t btrfs -M "$at" >/dev/null || mount -o "$(printf %b "$options")" -- "$DEVICE" "$at"
+        ! findmnt -rn -t btrfs -M "$at" >/dev/null || continue
+        if [[ "$options" = *"subvol=$folder" ]]; then
+            mount -o "$(printf %b "$options")" -- "$DEVICE" "$at"
+        else
+            # A bind mount of a folder inside a subvolume. Only /etc/fstab knows how to make it again.
+            mount -o "${options%%,*}" -- "$at"
+        fi
     done 3<"$STATE"
     return 1
 }

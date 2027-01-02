@@ -167,13 +167,14 @@ A run before a release still gives each test its own Windows.
   the files, refuse 12 kinds of writes, and keep private files private. The disk must be the same byte for byte afterwards, and
   Linux must still replay its log.
 - **`shared-drive/test.sh VM`:** Linux and Windows take turns on one btrfs drive, also while Windows hibernates.
-  Before that, `wob-update share` must refuse a drive that Linux doesn't protect, and turn off one that is gone.
+  Before that, `wob-update share` must refuse a drive that Linux doesn't protect, and turn off one that is gone. While
+  a program uses the drive, it must ask for a restart, and the drive must stay open for everybody.
   Each Linux turn runs `btrfs check`, a scrub, and compares every file's hash and owner.
 - **`linux-hibernate/test.sh`:** a Linux with Arch's kernel hibernates with a btrfs mounted, and another writes to it.
   With `/sys/power/freeze_filesystems` 1, the drive must turn read-only and lose nothing. About 2 minutes.
 - **`shared-drive-sleep/test.sh [CASE]...`:** an Arch with systemd and udisks hibernates with
   `tools/shared-drive-setup.sh` run before, and another Linux writes to the shared drive. The new files must show, the
-  disk check must be clean, and only the programs that use the drive may end. 23 cases: the drive is free, busy,
+  disk check must be clean, and only the programs that use the drive may end. 24 cases: the drive is free, busy, half closed,
   absent, or missing after waking up, changed or not, held by a container, or changed just before a power cut. Trims must
   not touch it. When the script can't protect it, such as with a mounted disk image, Arch must not hibernate. The setup script must refuse each drive that it
   doesn't support, and never leave its small file on the drive without the protection. With
@@ -233,7 +234,8 @@ A run before a release still gives each test its own Windows.
   change and any doubt must stop the wake. It takes a few seconds, and needs the boot loader's sources from one build.
 - **`loader-damage/test.sh`:** runs the boot loader's btrfs reader on Linux, on two small disks that it damages in
   memory. With one bad copy of the index, every file must still be right. With no good copy left, the reader must
-  give an error, never wrong data. It then reads disks with made-up contents, to catch crashes. When a person
+  give an error, never wrong data. An empty folder at the very end of the index must be listed as empty.
+  It then reads disks with made-up contents, to catch crashes. When a person
   owns `C:\`, the menu must still show their snapshots. It takes about 20 seconds, and needs the boot loader's sources
   from one build.
 - **`loader-memory/test.sh DISK`:** runs the boot loader's own start on Linux, with the boot files of a VM's disk. The

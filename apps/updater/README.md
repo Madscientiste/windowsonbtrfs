@@ -24,7 +24,8 @@ wob-update settings --check off
   a folder of yours. With `--ask`, a window asks for that folder when it finds none.
 - **`hypervisor`** lets Docker, WSL 2 and memory integrity work with Secure Boot on. [The part below](#the-hypervisor-with-secure-boot-on)
   says how.
-- **`share`** lets Windows write to a btrfs drive that Linux protects, or only read it again.
+- **`share`** lets Windows write to a btrfs drive that Linux protects, or only read it again. While a program uses the
+  drive, that waits for a restart of Windows, and `on` in the answer stays as it is now.
   [The guide](../../docs/features/shared-drive.md) says how.
 - **`repair-store-apps`** repairs the Store apps that [an older driver left damaged](../../system/driver/store-apps.md#packages-installed-with-an-older-driver).
   `check` without `--now` first says how many there are.

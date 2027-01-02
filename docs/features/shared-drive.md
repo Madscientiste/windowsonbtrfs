@@ -26,6 +26,9 @@ installer does that for the first account.
 
 **To undo it,** click **Turn off** in Windows first. Then run `sudo ./shared-drive-setup.sh remove` in Linux.
 
+**When a program still uses the drive,** such as a music player, both buttons save the setting, but the drive stays as it
+was. WoB Manager then says "restart Windows to finish". You can also close the program and click again.
+
 **In a terminal as administrator,** `wob-update share on UUID` and `wob-update share off UUID` do the same. `lsblk -f` in Linux
 shows the UUID. "Turn off" always works, also when the drive or its small file is gone.
 

@@ -14,7 +14,7 @@ trap 'rm -rf "$TMP"' EXIT
 CASES=("$@")
 [ $# != 0 ] || CASES=(idle-fstab idle-udisks idle-auto busy-changed busy-session busy-same busy-unprotected absent busy-log busy-outside busy-container
     busy-trim busy-covered busy-killed busy-missing refuse idle-gap-auto idle-gap-mount busy-image busy-hookless busy-network busy-balance
-    busy-notes)
+    busy-notes half-closed)
 
 PKG="$LAB/cache/arch-kernel/linux-7.3.11.arch1-2-x86_64.pkg.tar.zst"
 fetch https://archive.archlinux.org/packages/l/linux/linux-7.3.11.arch1-2-x86_64.pkg.tar.zst \
@@ -86,7 +86,7 @@ run_case() {
     boot "$1" "resume=/dev/vdb lab.case=$1"
     case "$1" in busy-unprotected | busy-covered | busy-killed | busy-image | busy-balance | refuse) ;; *)
         ! grep -aq '^STEP AWAKE' "$RUN/$1.log" || echo "FAIL: $1 did not hibernate"
-        case "$1" in busy-same | busy-missing | absent) ;; *)
+        case "$1" in busy-same | busy-missing | absent | half-closed) ;; *)
             saves before >>"$RUN/$1.log"
             change "$1" "$uuid"
             saves after >>"$RUN/$1.log"
@@ -151,6 +151,7 @@ for case in "${CASES[@]}"; do
         journal "$case" 'No hibernation: '
         ! grep -aq '^JOURNAL .*Performing sleep' "$RUN/$case.log" || echo "FAIL: $case hibernated without protection"
         ;;
+    half-closed) want "$case" 'HALF closed once' 'FOLDER right' ;;
     absent) want "$case" 'DRIVE closed' ;;
     esac
 done | tee "$RUN/result.txt"
