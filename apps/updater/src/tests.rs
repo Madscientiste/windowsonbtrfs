@@ -96,6 +96,17 @@ fn a_release_has_each_of_our_files_once() {
 }
 
 #[test]
+fn the_later_programs_may_be_missing() {
+    let later = r#""files":[{"name":"wob-resize.exe","size":9,"sha256":"22"},{"name":"wob-logs.exe","size":8,"sha256":"11"},"#;
+    let note = GOOD_NOTE.replace("\"files\":[", later);
+    let release = Release::parse(note.as_bytes(), version("0.2.0")).unwrap();
+    let names: Vec<_> = release.files.iter().map(|f| f.name.as_str()).collect();
+    assert_eq!(names[1..3], ["wob-logs.exe", "wob-manager.exe"]);
+    assert_eq!((names.len(), release.size), (7, 32));
+    assert_eq!(release.loader_sums(), "");
+}
+
+#[test]
 fn a_changed_or_cut_file_does_not_count() {
     let file = File {
         name: "btrfs.sys".into(),

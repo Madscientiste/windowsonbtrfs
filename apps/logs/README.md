@@ -13,8 +13,13 @@ when Windows does not start.
 
 ## Use it
 
-**In Windows:** open a terminal as administrator, and run `wob-logs`. Without those rights, the diary of the boot loader
-is missing.
+**In Windows:** it comes with WoB Manager. Open a terminal as administrator, and run this. Without those rights, the diary
+of the boot loader is missing.
+
+```bat
+cd "C:\Program Files\Windows on btrfs"
+wob-logs
+```
 
 Windows keeps its logs open. So its own tool `wevtutil` first copies them to a temporary folder. The program deletes these
 copies at the end, also after an error.

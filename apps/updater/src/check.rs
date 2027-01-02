@@ -29,7 +29,7 @@ use crate::{
     hypervisor,
     key::{KEY, VERSION},
     loader,
-    release::{self, NOTE, PROGRAMS, Release, SIGNATURE, Version},
+    release::{self, LATER_PROGRAMS, NOTE, PROGRAMS, Release, SIGNATURE, Version},
     share, web,
 };
 
@@ -260,6 +260,34 @@ pub fn clear(folder: &Path) -> Result<()> {
     Ok(())
 }
 
+fn read_note(path: &Path, version: Version) -> Result<Release> {
+    let signature = fs::read_to_string(path.with_extension("minisig"))?;
+    Release::read(&fs::read(path)?, &signature, KEY, version)
+}
+
+/// An older updater installed this version without the programs that it did not know. The signed note of this version is
+/// still here, so they can follow. None of them runs yet, so that needs no restart.
+pub fn add_later_programs() -> Result<()> {
+    let version: Version = VERSION.context("this build has no version")?.parse()?;
+    let folder = own_folder()?;
+    let _turn = turn_of_one()?;
+    let release = read_note(&notes()?.join(format!("{version}.json")), version)?;
+    for file in &release.files {
+        let to = folder.join(&file.name);
+        if !LATER_PROGRAMS.contains(&file.name.as_str()) || to.exists() {
+            continue;
+        }
+        let data = web::file(version, &file.name, file.size as usize)?;
+        file.check(&data)?;
+        // A power cut must not leave half a program under its real name.
+        let half = to.with_extension("new");
+        fs::remove_file(&half).ok();
+        save(&half, &data)?;
+        fs::rename(&half, &to)?;
+    }
+    Ok(())
+}
+
 /// What the last check found and this PC doesn't have. The newest is first.
 fn known(programs: Version, driver: Option<&str>) -> Result<Vec<Release>> {
     let folder = notes()?;
@@ -280,8 +308,7 @@ fn known(programs: Version, driver: Option<&str>) -> Result<Vec<Release>> {
         if new < programs {
             continue;
         }
-        let signature = fs::read_to_string(path.with_extension("minisig"))?;
-        let release = Release::read(&fs::read(&path)?, &signature, KEY, new)?;
+        let release = read_note(&path, new)?;
         // The programs from before 0.3.0 left the loader alone, so their update to this version is offered once more.
         if release.is_new(programs, driver) || release.version == programs && other_loader(&release)
         {

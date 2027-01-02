@@ -124,7 +124,8 @@ fn run(command: &Command) -> anyhow::Result<Event> {
             if !now && let Ok(apps) = store::look() {
                 say(&apps);
             }
-            check::check(*now)
+            // Without them everything else works, and the next check tries again.
+            check::check(*now).inspect(|_| drop(check::add_later_programs()))
         }
         Command::Install { version } => return install::install(*version),
         Command::RepairStoreApps => return store::repair(),

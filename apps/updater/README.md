@@ -52,8 +52,8 @@ A build without a key asks nothing, and says that updates are not ready. Only th
 
 - **The version** must be the one of its page, and not older than the one that runs. So nobody can offer an old release again. The same
   version counts when an older driver runs. That is so after somebody puts a new WoB Manager on an older Windows.
-- **The files** are `btrfs.sys`, `wob-manager.exe`, `wob-setup.exe`, `wob-snapshot.exe` and `wob-update.exe`. A release may
-  hold more. This version leaves those alone.
+- **The files** are `btrfs.sys`, `wob-manager.exe`, `wob-setup.exe`, `wob-snapshot.exe` and `wob-update.exe`. A newer
+  one also has `wob-logs.exe` and `wob-resize.exe`. A release may hold more. This version leaves those alone.
 - **`driver_needs`** says what the driver needs of the boot loader, one bit each. When the loader of this PC can't do that,
   nothing is installed. No driver needs anything yet.
 - **The boot loader** is `loader.efi` and `btrfs.efi`. Both are in the release without a signature.
@@ -75,6 +75,11 @@ A build without a key asks nothing, and says that updates are not ready. Only th
    It also adds the driver's [name for packaged apps](../../system/driver/store-apps.md#why-the-driver-calls-itself-csvfs),
    when that one is missing.
 6. **Programs:** Windows puts them in their place at its next start.
+
+**Programs that an older updater left out:** up to version 0.5.0, `wob-update.exe` doesn't know `wob-logs.exe` and
+`wob-resize.exe`. So after such an update, the first `check` downloads them, also when the daily check is off. They must
+have the checksum of the signed text too. They need no restart, because nothing runs them yet. Without internet, each
+later `check` tries again.
 
 Each new file is saved by itself before the registry names it. Only the registry decides what starts, and one flush saves
 both of the last steps. So after a power cut, Windows starts with the old driver or with the new one. When only the driver

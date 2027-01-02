@@ -1,3 +1,7 @@
 [workspace]
 resolver = "3"
 members = ["apps/installer", "apps/logs", "apps/recovery", "apps/resize", "apps/setup", "apps/updater", "apps/wob", "crates/disk", "crates/logs"]
+
+# The names of our functions only help a debugger, and are a third of each program.
+[profile.release]
+strip = true
