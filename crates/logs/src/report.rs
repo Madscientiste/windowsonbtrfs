@@ -3,7 +3,7 @@ use serde::Serialize;
 
 use crate::{
     answer::{self, moment},
-    facts::{self, Fact},
+    facts::{self, Fact, Kind},
     privacy::Private,
     starts::{End, Start},
 };
@@ -18,8 +18,8 @@ pub struct Report {
     pub note: Option<String>,
     pub sure: bool,
     pub outcome: Outcome,
-    /// A start in the answer went well, but something failed in it.
-    pub trouble: bool,
+    /// What failed in a start of the answer that went well.
+    pub trouble: Trouble,
     /// How far all times here are from UTC, such as "UTC+1".
     pub time_zone: String,
     /// The start that the answer is about: how many starts ago it was.
@@ -42,7 +42,7 @@ pub struct Entry {
     pub note: Option<String>,
     pub sure: bool,
     #[serde(skip)]
-    trouble: bool,
+    pub trouble: Trouble,
     pub loader: Option<Loader>,
     /// Windows went on from hibernation.
     pub woke: bool,
@@ -62,6 +62,16 @@ pub enum Outcome {
     Stopped,
     Menu,
     Unknown,
+}
+
+/// Windows notes small problems on many healthy computers, such as a service that stopped. The others can cost files or
+/// the next start.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Trouble {
+    None,
+    Small,
+    Serious,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -126,7 +136,11 @@ pub fn report(
         note: (!notes.is_empty()).then(|| notes.join(" ")),
         sure: !told.is_empty() && told.iter().all(|e| e.sure),
         outcome: told.first().map_or(Outcome::Unknown, |e| e.outcome),
-        trouble: told.iter().any(|e| e.trouble),
+        trouble: told
+            .iter()
+            .map(|e| e.trouble)
+            .max()
+            .unwrap_or(Trouble::None),
         time_zone: zone_name(newest, zone),
         about: told.first().map(|e| e.ago),
         missing,
@@ -215,22 +229,26 @@ fn entry(
         outcome(&start.end),
         answer::in_short(starts, i, zone, private),
     );
-    let mut failed = false;
+    let mut trouble = Trouble::None;
     if start.went_well() {
-        let new = match problems.iter().filter(|p| !p.usual).count() {
+        let new = || problems.iter().filter(|p| !p.usual);
+        let serious = |p: &Fact| matches!(p.kind, Kind::Btrfs | Kind::Disk | Kind::Hardware);
+        let in_loader = loader.as_ref().and_then(loader_trouble);
+        trouble = if in_loader.is_some() || new().any(serious) {
+            Trouble::Serious
+        } else if new().next().is_some() {
+            Trouble::Small
+        } else {
+            Trouble::None
+        };
+        let new = match new().count() {
             0 => None,
             1 => Some("Windows reported 1 problem".to_owned()),
             new => Some(format!("Windows reported {new} problems")),
         };
-        let trouble: Vec<_> = loader
-            .as_ref()
-            .and_then(loader_trouble)
-            .into_iter()
-            .chain(new)
-            .collect();
-        failed = !trouble.is_empty();
-        if failed {
-            answer.text += &format!(" But {}.", trouble.join(", and "));
+        let failed: Vec<_> = in_loader.into_iter().chain(new).collect();
+        if !failed.is_empty() {
+            answer.text += &format!(" But {}.", failed.join(", and "));
         }
         if !answer.sure {
             outcome = Outcome::Unknown;
@@ -252,7 +270,7 @@ fn entry(
         short,
         note: answer.note,
         sure: answer.sure,
-        trouble: failed,
+        trouble,
         loader,
         woke: start.windows.as_ref().is_some_and(|w| w.woke),
         crash_parameters: match &start.end {

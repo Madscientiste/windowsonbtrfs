@@ -3,7 +3,7 @@ use jiff::tz::TimeZone;
 use super::*;
 use crate::{
     privacy::Private,
-    report::{Outcome, Report, report},
+    report::{Outcome, Report, Trouble, report},
 };
 
 const DONE: &str = "handed over to Windows";
@@ -98,7 +98,8 @@ fn both() -> Vec<LoaderStart> {
 fn a_good_start_with_and_without_problems() {
     let report = made(both(), [good_start(), begin("13:20:10")].concat(), true);
     assert_eq!(report.answer, RUNS);
-    assert!(report.sure && report.outcome == Outcome::Good && !report.trouble);
+    assert!(report.sure && report.outcome == Outcome::Good);
+    assert_eq!(report.trouble, Trouble::None);
     let bad = event("13:21:00", "disk", 7, &[]);
     let events = [good_start(), begin("13:20:10"), vec![bad.clone()]].concat();
     let report = made(both(), events, true);
@@ -106,12 +107,24 @@ fn a_good_start_with_and_without_problems() {
         report.answer,
         format!("{RUNS} But Windows reported 1 problem.")
     );
-    assert!(report.sure && report.outcome == Outcome::Good && report.trouble);
+    assert!(report.sure && report.outcome == Outcome::Good);
+    assert_eq!(report.trouble, Trouble::Serious);
+    // Many healthy computers have this one.
+    let small = event(
+        "13:21:00",
+        "Service Control Manager",
+        7023,
+        &[("param1", "Downloaded Maps Manager"), ("param2", "%%50")],
+    );
+    let events = [good_start(), begin("13:20:10"), vec![small]].concat();
+    let report = made(both(), events, true);
+    assert!(report.answer.ends_with("But Windows reported 1 problem."));
+    assert_eq!(report.trouble, Trouble::Small);
     // The good start before had it too.
     let first = [begin("13:03:30"), vec![bad.clone(), shutdown("13:10:00")]].concat();
     let report = made(both(), [first, begin("13:20:10"), vec![bad]].concat(), true);
     assert_eq!(report.answer, RUNS);
-    assert!(report.starts[0].problems[0].usual && !report.trouble);
+    assert!(report.starts[0].problems[0].usual && report.trouble == Trouble::None);
 }
 
 #[test]
@@ -332,6 +345,7 @@ fn a_step_of_the_loader_that_failed_is_told_too() {
             .answer
             .contains("Microsoft's loader failed")
     );
+    assert_eq!(report.starts[0].trouble, Trouble::Serious);
     log[1].errors = vec!["set_graphics_mode returned EFI_UNSUPPORTED".into()];
     let answer = made(log, events, true).answer;
     assert!(answer.contains("a step of our boot loader failed (set_graphics_mode"));

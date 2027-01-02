@@ -7,6 +7,10 @@ const LOGS: str = "wob-logs.exe"
 @derive(Copy, Eq)
 enum Outcome { Good, Crashed, Stopped, Unknown }
 
+/// What failed in a start that went well. Many healthy PCs have something small.
+@derive(Copy, Eq)
+enum Trouble { None, Small, Serious }
+
 struct HelpPage {
     /// wob-logs.exe has answered.
     known: bool = false
@@ -16,8 +20,7 @@ struct HelpPage {
     outcome: Outcome = .Unknown
     /// The logs leave no doubt.
     sure: bool = false
-    /// The start went well, but something failed in it.
-    trouble: bool = false
+    trouble: Trouble = .None
     answer: str = ""
     /// What the logs can't tell.
     note: str = ""
@@ -38,7 +41,7 @@ fn HelpPage.hear(mut h: HelpPage, line: [u8]) fails { std.json.Bad } {
     h.known = false
     h.outcome = match said.str_or("outcome", "")? { "good" => .Good, "crashed" => .Crashed, "stopped" => .Stopped, _ => .Unknown }
     h.sure = said.bool_or("sure", false)?
-    h.trouble = said.bool_or("trouble", false)?
+    h.trouble = match said.str_or("trouble", "none")? { "none" => .None, "small" => .Small, _ => .Serious }
     h.answer = said.str_or("answer", "")?
     // The rest of this note is about a terminal.
     let note = said.str_or("note", "")?
@@ -66,7 +69,8 @@ fn HelpPage.fact(h: HelpPage, now: Clock) -> Option<Fact> {
     if h.busy && !h.known { return .None }
     let (mood, title, about): (Mood, str, str) = if !h.known { (.Failed, "We couldn't read how the last start went", "") } else {
         match h.outcome {
-            .Good if h.trouble => (.Waits, "The last start went well, but something failed", "See what the logs say")
+            .Good if h.trouble == .Serious => (.Waits, "The last start went well, but something failed", "See what the logs say")
+            .Good if h.sure && h.trouble == .Small => (.Plain, "The last start went well", "Windows noted a small problem")
             .Good if h.sure => return .Some(Fact { key: "start", icon: "waveform.path.ecg", mood: .Good, title: "The last start went well", about: day_and_hour(h.began, now) })
             .Crashed => (.Waits, "Windows crashed", "See what we know about it, and save a report")
             .Stopped => (.Waits, "A start before this one did not end well", "See what the logs say")

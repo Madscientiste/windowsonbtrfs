@@ -144,5 +144,5 @@ fn App.state(a: App) -> (str, ui.Color, str, str) {
     if !back { return ("camera", look.accent, "Take your first snapshot", "It brings Windows back when an update, a driver or a change goes wrong.") }
     if a.updates.busy || (a.help.busy && !a.help.known) { return ("", look.accent, "Looking for problems...", about) }
     if failed { return ("info.circle", look.accent, "We couldn't check everything", about) }
-    ("checkmark", look.good, "No problems found", if plain { about } else { "You can undo changes to Windows, and nothing waits for you." })
+    ("checkmark", look.good, if plain { "Nothing needs your attention" } else { "No problems found" }, if plain { about } else { "You can undo changes to Windows, and nothing waits for you." })
 }
