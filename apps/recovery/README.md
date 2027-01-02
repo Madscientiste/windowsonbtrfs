@@ -57,9 +57,9 @@ So each snapshot counts once, and a week in which the PC was off costs nothing. 
 clock can be wrong. A new Windows starts with 7 and 4. An older one that gets this version keeps only its daily ones, until
 somebody changes the numbers.
 
-After a lower number, the rest goes in the following days: one run deletes at most 2, so a wrong number never costs many in one night. With less than 10 GB
-free on `C:`, the daily run takes nothing and deletes no old one, because a deletion needs room too. It only finishes
-what is half deleted.
+After a lower number, the rest goes in the following days: one run deletes at most 2, so a wrong number never costs many
+in one night. With less than 10 GB free on `C:`, the daily run takes nothing and deletes no old one, because a deletion
+needs room too. It only finishes what is half deleted.
 
 Everyone can open an old file there, when that file's own rights allow it. Only administrators and Windows itself can
 change the folder. The program repairs this at each daily run, and each time it takes a snapshot. A subvolume that a

@@ -55,8 +55,8 @@ if (!(Test-Path "$job\first.txt")) {
 
     Tool settings --keep 3 --weekly 2 | Out-Null
     $all = Daily
-    # These eight days are in 2 or 3 weeks.
-    Check 'the list says why each one stays' (!(Compare-Object @($all[0..3].kept_for) 'day', 'day', 'day', 'week') -and !$all[4].kept_for)
+    # The five days before those three are in one week or two, so at least three of them go.
+    Check 'the list says why each one stays' ("$($all[0..3].kept_for)" -eq 'day day day week' -and @($all | Where-Object { !$_.kept_for }).Count -ge 3)
     Tool settings --keep 9 --weekly 0 | Out-Null
     $named = (Tool name $all[-1].id 'Stays').name
     $stays = (Tool list).snapshots | Where-Object id -EQ $all[-1].id
