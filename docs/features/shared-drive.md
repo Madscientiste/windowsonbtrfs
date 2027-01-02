@@ -16,21 +16,21 @@ Windows shows every btrfs of Linux read-only. One drive can be shared for writin
 
    It shows your btrfs drives, and asks which one you share. It needs systemd and Linux 7.1 or later.
    [Its page](shared-drive-sleep.md) says which drives it takes, and what you see when Linux hibernates.
-2. **In Windows:** open WoB Manager, then **Settings**. Below "Drives of Linux", click **Turn on** beside the drive.
+2. **In Windows:** open WoB Manager, then **Settings**. Below "Linux drives", click **Let Windows write** beside the drive.
 
-**Example:** the card "shared (D:)" says "Windows can only read it. Linux is ready to share it". After "Turn on", it says
+**Example:** the card "shared (D:)" says "Windows can only read it. Linux is ready to share it". After "Let Windows write", it says
 "Windows and Linux can both write here".
 
 Your new files belong to your Linux user when your account [is linked to it](../permissions.md#linked-accounts). The
 installer does that for the first account.
 
-**To undo it,** click **Turn off** in Windows first. Then run `sudo ./shared-drive-setup.sh remove` in Linux.
+**To undo it,** click **Make it read-only** in Windows first. Then run `sudo ./shared-drive-setup.sh remove` in Linux.
 
 **When a program still uses the drive,** such as a music player, both buttons save the setting, but the drive stays as it
 was. WoB Manager then says "restart Windows to finish". You can also close the program and click again.
 
 **In a terminal as administrator,** `wob-update share on UUID` and `wob-update share off UUID` do the same. `lsblk -f` in Linux
-shows the UUID. "Turn off" always works, also when the drive or its small file is gone.
+shows the UUID. "Make it read-only" always works, also when the drive or its small file is gone.
 
 WoB Manager only shows a btrfs on one partition of an internal disk, with a drive letter. A USB drive never shows there.
 

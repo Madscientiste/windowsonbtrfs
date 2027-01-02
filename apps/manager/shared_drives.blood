@@ -16,13 +16,16 @@ enum SharedDrivesMsg { Ask(str), Cancel, On(str), Off(str) }
 
 fn SharedDrive.name(d: SharedDrive) -> str { if d.label == "" { "Drive ${d.letter}:" } else { "${d.label} (${d.letter}:)" } }
 
+/// Windows writes to it, and Linux no longer protects it.
+fn SharedDrive.in_danger(d: SharedDrive) -> bool { d.on && !d.linux }
+
 fn SharedDrives.act(mut s: SharedDrives, move msg: SharedDrivesMsg, idle: bool, mut cmds: ui.Cmds<Msg>) -> Option<Work> {
     match move msg {
         .Ask(uuid) if idle => { s.ask = uuid.clone(); cmds.focus(button_of("cancel")) }
         .Cancel => s.ask = ""
         .On(uuid) if idle => {
             s.ask = ""
-            return .Some(Work { program: UPDATER, options: "share on $uuid", doing: "Opening the drive for writing...", failed: "Windows can't write to this drive" })
+            return .Some(Work { program: UPDATER, options: "share on $uuid", doing: "Opening the drive for writing...", failed: "We couldn't let Windows write to this drive" })
         }
         .Off(uuid) if idle => return .Some(Work { program: UPDATER, options: "share off $uuid", doing: "Making the drive read-only...", failed: "We couldn't make the drive read-only" })
         _ => {}
@@ -45,13 +48,13 @@ fn SharedDrives.read(mut s: SharedDrives, line: [u8]) fails { std.json.Bad } {
 
 fn SharedDrives.draw(s: SharedDrives, look: Look, free: bool, mut v: ui.View<Msg>) {
     if s.all.len() == 0 { return }
-    section(mut v, look, "shared", "Drives of Linux")
+    section(mut v, look, "shared", "Linux drives")
     for i in 0..s.all.len() {
         let d = s.all[i]
-        let text = if d.on && d.linux { "Windows and Linux can both write here" } else if d.on { "Linux no longer protects this drive when it hibernates, so files can get lost. Turn this off" } else if d.linux { "Windows can only read it. Linux is ready to share it" } else { "Windows can only read it. To let Windows write too, set up Linux first" }
+        let text = if d.on && d.linux { "Windows and Linux can both write here" } else if d.on { "Linux no longer protects this drive when it hibernates, so files can get lost. Make it read-only" } else if d.linux { "Windows can only read it. Linux is ready to share it" } else { "Windows can only read it. To let Windows write too, set up Linux first" }
         card(mut v, look, "d${d.uuid}", "folder", d.name(), text) { mut v =>
-            if d.on { button(mut v, look, "off", "Turn off", if d.linux { .Standard } else { .Accent }, free, false, .SharedDrives(.Off(d.uuid.clone()))) }
-            if !d.on && d.linux { button(mut v, look, "on", "Turn on", .Accent, free, false, .SharedDrives(.Ask(d.uuid.clone()))) }
+            if d.on { button(mut v, look, "off", "Make it read-only", if d.linux { .Standard } else { .Accent }, free, false, .SharedDrives(.Off(d.uuid.clone()))) }
+            if !d.on && d.linux { button(mut v, look, "on", "Let Windows write", .Accent, free, false, .SharedDrives(.Ask(d.uuid.clone()))) }
             if !d.on && !d.linux { button(mut v, look, "guide", "Open the guide", .Link, true, false, .Guide("features/shared-drive.md")) }
         }
     }
@@ -67,9 +70,9 @@ fn SharedDrives.draw_dialog(s: SharedDrives, look: Look, mut v: ui.View<Msg>) {
             v.describe_heading()
             say(mut v, "text", "Close the programs that use this drive first. This is new, so have a copy of its files on another disk.", .Body, look.text)
             v.describe_live_polite()
-            say(mut v, "linux", "Keep the setup in Linux as long as this is on. Without it, files can get lost when Linux hibernates.", .Body, look.text)
+            say(mut v, "linux", "Keep the setup in Linux as long as Windows can write here. Without it, files can get lost when Linux hibernates.", .Body, look.text)
         }, { mut v =>
-            button(mut v, look, "do", "Turn on", .Accent, true, true, .SharedDrives(.On(uuid.clone())))
+            button(mut v, look, "do", "Let Windows write", .Accent, true, true, .SharedDrives(.On(uuid.clone())))
             button(mut v, look, "cancel", "Cancel", .Standard, true, true, .SharedDrives(.Cancel))
         })
     }

@@ -9,9 +9,25 @@ and shows the JSON lines that they print.
 - **`build.sh OUTDIR`** runs the tests of the window, and builds only that.
 - **`icon.ico`** comes from `icon.svg`: make a picture of each size with `rsvg-convert`, then join them with ImageMagick.
 - **`wob-manager.exe --demo SCENE light`** shows made-up data and changes nothing. `SCENE` is `home`, `snapshots`, `open`,
-  `others`, `settings`, `share`, `virtual`, `updates`, `apps`, `take`, `back`, `delete`, `keep`, `deleting`, `error`, `empty` or `copy`. The last word is `light` or
-  `dark`.
+  `others`, `settings`, `share`, `virtual`, `updates`, `offline`, `apps`, `problems`, `readonly`, `take`, `back`, `restart`, `delete`, `keep`,
+  `deleting`, `error`, `empty` or `copy`. The last word is `light` or `dark`.
 - **The names** are in one place each: the one that people see is in `shell.blood`, and the one of the file in `build.sh`.
+
+## How it looks
+
+| Home | When something needs you |
+| :---: | :---: |
+| <img src="../../docs/images/manager-home.png" width="400" alt="Home says that it found no problems, with a green check for each thing it looked at"> | <img src="../../docs/images/manager-needs-you.png" width="400" alt="Home says that 2 things need your attention: a drive where files can get lost, and a full C:"> |
+
+| Before you try a snapshot | While you try it |
+| :---: | :---: |
+| <img src="../../docs/images/manager-go-back.png" width="400" alt="The question before you try a snapshot"> | <img src="../../docs/images/manager-in-snapshot.png" width="400" alt="Home asks if you keep this Windows or return"> |
+
+| The drives that you share with Linux |
+| :---: |
+| <img src="../../docs/images/manager-settings.png" width="400" alt="Settings: a button beside each Linux drive lets Windows write, or makes it read-only"> |
+
+The data in these pictures is made up.
 
 ## The design
 
@@ -23,6 +39,9 @@ the model.
 - **`controls.blood`:** the cards, buttons, menus and dialogs. A page draws nothing by itself.
 - **The background:** Windows draws Mica behind the window, where the window itself is clear. Without a graphics card, or
   with transparency off, Windows draws one colour.
+- **A green check on Home:** only for what was really looked at. `App.facts` in `home_page.blood` makes the list, and a fact
+  that we could not read says so.
+- **A risky question:** its title says what happens, and "Cancel" has the colour. `ask` in `snapshots_page.blood` draws it.
 - **No message after a success:** the page shows the change. A screen reader still says it. An error stays in a bar until
   the user closes it.
 

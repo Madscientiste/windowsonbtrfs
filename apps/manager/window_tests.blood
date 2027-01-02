@@ -166,40 +166,37 @@ test "a second change waits for the first one" {
 
 test "Home never says that you can go back when you can't" {
     let a = demo("home")
-    assert a.state().2 == "You can go back"
-    assert a.state().3 == "Last snapshot: Today, 00:00"
+    assert a.state().2 == "No problems found" && fact(a, "back").about == "Last snapshot: Today, 00:00"
     a = demo("empty")
-    assert a.state().2 == "You can't go back yet"
+    assert a.state().2 == "Take your first snapshot" && fact(a, "back").mood == .Plain
     // One that is half deleted, was started before, or that another user made, doesn't count.
     let kinds: [Kind; 3] = [.HalfDeleted, .Copy, .ByHand]
     for kind in kinds { a.snapshots.all.push(Snapshot { id: 9, kind, taken: "2026-12-31 00.00", label: "", running: false, ours: kind != .ByHand, locked: "" }) }
-    assert a.state().2 == "You can't go back yet"
-    a = demo("copy")
-    assert a.state().2 == "You're using a snapshot"
+    assert a.state().2 == "Take your first snapshot"
 }
 
 test "Home never counts a snapshot that is being deleted" {
     let a = demo("empty")
     let days: [str; 2] = ["2026-12-31 00.00", "2026-12-30 00.00"]
     for i in 0..2 { a.snapshots.all.push(Snapshot { id: 9 - i, kind: .ByHand, taken: days[i].clone(), label: "", running: false, locked: "" }) }
-    assert a.state().3 == "Last snapshot: Today, 00:00"
+    assert fact(a, "back").about == "Last snapshot: Today, 00:00"
     let cmds = ui.Cmds.new<Msg>()
     assert a.act(.Snapshots(.Delete(9)), mut cmds)
-    assert a.state().3 == "Last snapshot: Yesterday, 00:00"
+    assert fact(a, "back").about == "Last snapshot: Yesterday, 00:00"
     a.work = .None
     assert a.act(.Snapshots(.Delete(8)), mut cmds)
-    assert a.state().2 == "You can't go back yet"
+    assert fact(a, "back").title == "You can't undo changes to Windows yet"
 }
 
 test "Home says that it does not know, when the list can't be read" {
-    let unknown = "We don't know if you can go back"
-    let list = "{\"event\":\"list\",\"runs_normal\":true,\"snapshots\":[{\"id\":9,\"kind\":\"by_hand\",\"taken\":\"2026-12-31 00.00\"}"
+    let unknown = "We couldn't read your snapshots"
+    let list = "{\"event\":\"list\",\"runs_normal\":true,\"free\":20000000000,\"snapshots\":[{\"id\":9,\"kind\":\"by_hand\",\"taken\":\"2026-12-31 00.00\"}"
     // The list breaks off, the program fails, or it does not start.
     let a = demo("home")
     a.hear_or_say(std.bytes.of_str(list).view_of())
     assert a.state().2 == unknown && a.note is .Some(_)
     a.hear_or_say(std.bytes.of_str("$list]}").view_of())
-    assert a.state().2 == "You can go back"
+    assert a.state().2 == "No problems found"
 
     a.work = .Some(first_read())
     assert !a.ended(true) && a.state().2 == unknown
@@ -218,7 +215,7 @@ test "Home says that it does not know, when the list can't be read" {
     // A change that fails doesn't hide the list: it is read again.
     a = demo("home")
     assert a.act(.Snapshots(.Daily(false)), mut cmds)
-    assert a.ended(true) && a.state().2 == "You can go back"
+    assert a.ended(true) && a.state().2 == "No problems found"
 }
 
 test "a page is centred, never wider than 1000, and shows only icons beside it in a narrow window" {
@@ -328,7 +325,7 @@ test "damaged Store apps get a repair on Home, and only then" {
     let a = demo("home")
     let w = ui.Scene.open<Msg>(1024, 1040.0, 700.0)
     let sh = ui.FakeShell {}
-    let repair = page("home").child("apps").child("end").child("repair")
+    let repair = page("home").child("apps").child("end").child("do").child("do0")
     let _ = w.step_with(a, mut sh, ui.OutlineText {}, draw)
     assert w.rect_of(repair) is .None
     a.updates.hear_answer(std.bytes.of_str("{\"event\":\"store_apps\",\"damaged\":46}").view_of())
@@ -364,6 +361,7 @@ test "Docker and memory integrity: a question first, then a restart, and a way b
     let _ = w.step_with(a, mut sh, ui.OutlineText {}, draw)
     w.input_with(mut a, .Activate(card.child("on")), draw, click)
     assert a.updates.hypervisor.ask && a.idle()
+    assert a.updates.hypervisor.question().0 == "Allow virtual machines?" && demo("virtual").updates.hypervisor.question().0 == "Turn off Smart App Control?"
     let _ = w.step_with(a, mut sh, ui.OutlineText {}, draw)
     assert w.focused() == button_of("cancel")
     w.input_with(mut a, .Activate(button_of("do")), draw, click)

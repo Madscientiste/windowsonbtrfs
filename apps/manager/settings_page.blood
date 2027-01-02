@@ -6,14 +6,14 @@ fn draw_settings(a: App, mut v: ui.View<Msg>) {
     say(mut v, "looks", "Appearance", .Strong, look.text)
     v.describe_heading()
     v.spacer("gap", .Fill, .Fixed(8.0))
-    card(mut v, look, "theme", "paintpalette", "App theme", "Contrast themes of Windows always count") { mut v =>
+    card(mut v, look, "theme", "paintpalette", "App theme", "A contrast theme of Windows replaces this") { mut v =>
         choice(mut v, look, "choice", "App theme", a.theme.name(), true, .Theme)
     }
     let free = a.idle() && !a.updates.busy
     a.updates.shared.draw(look, free, mut v)
     a.updates.hypervisor.draw(look, free, mut v)
     section(mut v, look, "about", "About")
-    let version = if a.version == "" { "This copy has no version number" } else { "Version ${a.version}" }
+    let version = if a.version == "" { "This is a test version" } else { "Version ${a.version}" }
     card(mut v, look, "app", "info.circle", NAME, version) { mut v => button(mut v, look, "guide", "Open the guide", .Link, true, false, .Guide("guide.md#go-back-to-a-snapshot")) }
     if a.loader != "" { card(mut v, look, "loader", "power", "Boot loader", "Build ${a.loader}") { mut v => {} } }
 }
