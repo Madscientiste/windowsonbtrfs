@@ -23,6 +23,8 @@ pub const PROGRAMS: [&str; 4] = [
     "wob-snapshot.exe",
     "wob-update.exe",
 ];
+/// The updaters up to version 0.5.0 don't know these, and leave them out.
+pub const LATER_PROGRAMS: [&str; 2] = ["wob-logs.exe", "wob-resize.exe"];
 const BIGGEST: u64 = 100_000_000;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -180,14 +182,18 @@ impl Release {
         );
         // A later release may hold more. This program only takes these, so no name can lead to another folder.
         let ours: Vec<&str> = [DRIVER].into_iter().chain(PROGRAMS).collect();
-        let of_loader = |f: &&File| LOADER.contains(&f.name.as_str());
+        // The older releases don't have these.
+        let optional = |f: &&File| {
+            let name = f.name.as_str();
+            LOADER.contains(&name) || LATER_PROGRAMS.contains(&name)
+        };
         let mut files = note.files;
-        files.retain(|f| of_loader(&f) || ours.contains(&f.name.as_str()));
+        files.retain(|f| optional(&f) || ours.contains(&f.name.as_str()));
         files.sort_unstable_by(|a, b| a.name.cmp(&b.name));
         ensure!(
             files
                 .iter()
-                .filter(|f| !of_loader(f))
+                .filter(|f| !optional(f))
                 .map(|f| f.name.as_str())
                 .eq(ours),
             "version {version} misses a file"

@@ -1,13 +1,14 @@
 # wob-resize
 
 Windows' own tools only grow or shrink NTFS and ReFS volumes. Disk Management, `diskpart` and
-`Resize-Partition` refuse a btrfs `C:`. `wob-resize` does the same job for btrfs. Run it as
-administrator in the running Windows:
+`Resize-Partition` refuse a btrfs `C:`. `wob-resize` does the same job for btrfs. It comes with WoB
+Manager. Run it as administrator in the running Windows:
 
 ```bat
-wob-resize show C:
-wob-resize grow C:
-wob-resize shrink C: --size 64424509440
+cd "C:\Program Files\Windows on btrfs"
+.\wob-resize show C:
+.\wob-resize grow C:
+.\wob-resize shrink C: --size 64424509440
 ```
 
 - **`show`:** prints the size of the file system, of its partition, and of the free space right

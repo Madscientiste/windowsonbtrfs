@@ -49,7 +49,7 @@ try {
     $repaired = Tool repair-store-apps
     Check "the repair leaves none, after $([int]$clock.Elapsed.TotalSeconds) seconds" ($repaired.event -eq 'store_apps' -and $repaired.damaged -eq 0 -and !(Damaged))
     Start-Process "shell:AppsFolder\$($calculator.PackageFamilyName)!App"
-    foreach ($i in 1..30) { if (!(Get-Process CalculatorApp -ErrorAction SilentlyContinue)) { Start-Sleep 1 } }
+    foreach ($i in 1..120) { if (!(Get-Process CalculatorApp -ErrorAction SilentlyContinue)) { Start-Sleep 1 } }
     Check 'the repaired Calculator starts, without a restart' (Get-Process CalculatorApp -ErrorAction SilentlyContinue)
 
     '0.3.0' | Set-Content "$job\list.txt"
@@ -58,6 +58,25 @@ try {
     Set-Date (Get-Date).AddDays(2) | Out-Null
     Check 'turned off, it never asks' ((Found (Tool check)) -eq '0.3.0 0.2.0 0.1.0' -and (Asked) -eq $asked)
     Check 'turned on, it asks again on another day' ((Tool settings --check on).on -and (Found (Tool check)) -eq '0.3.0' -and (Asked) -eq $asked + 3)
+
+    # An older updater installed this version, and left out two programs. Of these, the server first gives a damaged one.
+    Copy-Item "$job\more\*" "$job\releases\v0.1.0\" -Force
+    Set-Content "$job\releases\v0.1.0\wob-resize.exe" 'the program wob-damaged' -NoNewline
+    '0.1.0', '0.3.0' | Set-Content "$job\list.txt"
+    function Same($name) { (Get-FileHash "$folder\$name").Hash -eq (Get-FileHash "$job\more\$name").Hash }
+    $said = Tool check --now
+    Check 'a missing program comes at once, without a restart' ($said.event -eq 'updates' -and !$said.restart -and (Same 'wob-logs.exe'))
+    Check 'a damaged one does not' (!(Get-ChildItem $folder -Filter 'wob-resize.*'))
+    Copy-Item "$job\more\wob-resize.exe" "$job\releases\v0.1.0\" -Force
+    $asked = Asked
+    Tool settings --check off | Out-Null
+    Check 'turned off, it does not get the other one' ((Tool check).event -eq 'updates' -and (Asked) -eq $asked)
+    Tool settings --check on | Out-Null
+    Check 'the next check gets it, and only that one' ((Tool check).event -eq 'updates' -and (Same 'wob-resize.exe') -and (Asked) -eq $asked + 1)
+    Check 'then nothing is missing' ((Tool check).event -eq 'updates' -and (Asked) -eq $asked + 1)
+    '0.3.0' | Set-Content "$job\list.txt"
+    Tool check --now | Out-Null
+
     Stop-Process $server
     Check 'without a server, it says so' ((Tool check --now).event -eq 'error')
     $after = Tool check

@@ -24,7 +24,7 @@ use crate::{
     driver,
     event::Event,
     loader,
-    release::{DRIVER, File, PROGRAMS, Release, Version},
+    release::{DRIVER, File, LATER_PROGRAMS, PROGRAMS, Release, Version},
     say, web,
 };
 
@@ -132,7 +132,7 @@ fn put(release: &Release, folder: &Path, running: &Path) -> Result<()> {
         // The driver first: when the power goes off in between, the old programs offer this version again.
         let name = new.file_name().context("the driver has no name")?;
         driver::start_next(&format!(r"system32\drivers\{}", name.display()))?;
-        replace_programs(folder)
+        replace_programs(release, folder)
     };
     if let Err(error) = plan() {
         driver::start_next(&before)?;
@@ -149,8 +149,9 @@ fn put(release: &Release, folder: &Path, running: &Path) -> Result<()> {
 
 /// Windows does this early in its next start, when none of them runs. This program is the last one, so when it is new,
 /// all of them are.
-fn replace_programs(folder: &Path) -> Result<()> {
-    for name in PROGRAMS {
+fn replace_programs(release: &Release, folder: &Path) -> Result<()> {
+    let has = |name: &&str| release.files.iter().any(|f| f.name == *name);
+    for name in LATER_PROGRAMS.into_iter().filter(has).chain(PROGRAMS) {
         let (from, to) = (folder.join(name), own_folder()?.join(name));
         check(
             unsafe {

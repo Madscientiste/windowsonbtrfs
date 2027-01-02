@@ -26,8 +26,26 @@ function Click($name) {
     $buttons[0].GetCurrentPattern($pattern).Invoke()
     Start-Sleep -Milliseconds 700
 }
-function Press($keys) { [Windows.Forms.SendKeys]::SendWait($keys); Start-Sleep -Milliseconds 700 }
-function Focus { $ui::FocusedElement.Current.Name }
+Add-Type -Namespace Lab -Name Front -MemberDefinition @'
+[DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+[DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr window, out uint process);
+'@
+# Keys go to the window in front, and another program can take that place without a visible window.
+function To-Front {
+    foreach ($i in 1..5) {
+        $front = [Lab.Front]::GetForegroundWindow()
+        $owner = [uint32]0
+        [Lab.Front]::GetWindowThreadProcessId($front, [ref]$owner) | Out-Null
+        if ($owner -eq $program.Id) { return }
+        $name = (Get-Process -Id $owner -ErrorAction SilentlyContinue).Name
+        $class = if ($front -ne [IntPtr]::Zero) { try { $ui::FromHandle($front).Current.ClassName } catch { 'gone' } }
+        Say "the keyboard was with: $name, process $owner, window '$class'"
+        (New-Object -ComObject WScript.Shell).AppActivate($program.Id) | Out-Null
+        Start-Sleep -Milliseconds 700
+    }
+}
+function Press($keys) { To-Front; [Windows.Forms.SendKeys]::SendWait($keys); Start-Sleep -Milliseconds 700 }
+function Focus { To-Front; $ui::FocusedElement.Current.Name }
 function Shot($name) {
     $size = [Windows.Forms.SystemInformation]::PrimaryMonitorSize
     $b = New-Object Drawing.Bitmap $size.Width, $size.Height

@@ -9,7 +9,8 @@ $service = 'HKLM:\SYSTEM\CurrentControlSet\Services\btrfs'
 $waits = 'HKLM:\SOFTWARE\btrfs-driver-update'
 function Next-Driver { Split-Path -Leaf (Get-ItemProperty $service).ImagePath }
 function Snapshots { @((& $snapshot --json list | ConvertFrom-Json).snapshots | Where-Object label -EQ 'Before the update') }
-function Sum($files) { (Get-FileHash $files -ErrorAction SilentlyContinue).Hash -join ' ' }
+# btrfs lists the files in the order in which they came.
+function Sum($files) { (Get-ChildItem $files -ErrorAction SilentlyContinue | Sort-Object Name | Get-FileHash).Hash -join ' ' }
 function Has-Name { (Get-ItemProperty $service).ObjectName -eq '\FileSystem\CsvFs' }
 # All that an update changes, as one text.
 function State {

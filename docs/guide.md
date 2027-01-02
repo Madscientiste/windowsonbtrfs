@@ -70,14 +70,12 @@ stick. A new stick opens a command window. Its screens are a separate program, a
 The lab was made for tests: a VM does one job, then shuts down. To use Windows yourself, give it a job that
 only waits.
 
-1. Make a folder with that job. Put my two tools in it.
+1. Make a folder with that job. Put the setup of WoB Manager in it.
 
    ```sh
    mkdir -p .lab/session
    echo 'Start-Sleep 86400' > .lab/session/run.ps1
    apps/setup/build.sh .lab/session/WoB-Manager-Setup.exe
-   apps/resize/build.sh
-   cp target/x86_64-pc-windows-gnu/release/wob-resize.exe .lab/session/
    ```
 
 2. Start Windows. `RUN_DIR` is the folder where the VM keeps its changes. Use this command only once per
@@ -89,8 +87,8 @@ only waits.
 
 3. Open a VNC viewer on `127.0.0.1:5901`. It shows the screen of the VM.
 
-4. In Windows, open the disk named `LABJOB`. Its `job` folder holds `wob-resize.exe`, which you copy to `C:\`, and
-   `WoB-Manager-Setup.exe`. Copy that one to your Downloads folder, and open it there. It adds WoB Manager to the Start menu, and turns the daily snapshots on.
+4. In Windows, open the disk named `LABJOB`. Its `job` folder holds `WoB-Manager-Setup.exe`. Copy it to your
+   Downloads folder, and open it there. It adds WoB Manager to the Start menu, and turns the daily snapshots on.
 
 To stop, shut Windows down from its Start menu. The script then says that "the job never finished". That is
 normal here, because the job only waits.
@@ -219,17 +217,18 @@ it can open that user's files. [This page](permissions.md) has all the rules.
 
 ## Resize C:
 
-Windows' own tools can't resize a btrfs `C:`. `wob-resize` does it instead. Open a terminal as administrator,
-and look at the sizes first. This changes nothing:
+Windows' own tools can't resize a btrfs `C:`. `wob-resize` does it instead, and comes with WoB Manager. Open a
+terminal as administrator, and look at the sizes first. This changes nothing:
 
 ```bat
-C:\wob-resize.exe show C:
+cd "C:\Program Files\Windows on btrfs"
+.\wob-resize show C:
 ```
 
 **To grow,** there must be free space right behind the partition of `C:`. This takes all of it:
 
 ```bat
-C:\wob-resize.exe grow C:
+.\wob-resize grow C:
 ```
 
 **To shrink,** Windows must stop using some files first:
@@ -241,7 +240,7 @@ C:\wob-resize.exe grow C:
 4. Give the new size in bytes. This example is 60 GiB:
 
    ```bat
-   C:\wob-resize.exe shrink C: --size 64424509440
+   .\wob-resize shrink C: --size 64424509440
    ```
 
 5. Turn the page file, hibernation and memory dumps on again.

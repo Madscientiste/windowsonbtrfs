@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Collect the licence texts of everything on the USB stick that is not Microsoft's.
 # Usage: apps/installer/licences.sh OUT_DIR             (needs system/bootloader/build.sh first, and the image lab-installer)
-#        apps/installer/licences.sh OUT_DIR programs    only those of WoB Manager and wob-snapshot.exe
+#        apps/installer/licences.sh OUT_DIR programs    only those of WoB Manager and the programs beside it
 # It stops when a text is missing. LICENSES/README.md says which part has which licence.
 set -euo pipefail
 . "$(dirname "$0")/../../tools/lab/env.sh"
@@ -14,7 +14,7 @@ cp "$ROOT/LICENSES/README.md" "$ROOT/LICENSES/GPL-3.0.txt" "$OUT/"
 use_blood "$LAB/cache"
 for text in LICENSE THIRD-PARTY-NOTICES.md UNICODE-LICENSE.txt; do cp "$BLOOD_DIR/$text" "$OUT/blood-$text"; done
 
-packages=(-p wob-snapshot -p wob-setup -p wob-update)
+packages=(-p wob-logs-app -p wob-resize -p wob-snapshot -p wob-setup -p wob-update)
 if [ "${2:-}" != programs ]; then
     packages+=(-p wob-install)
     # The comment at the top of a file, for code that has its licence only there.
@@ -61,7 +61,9 @@ crates="$(in_docker cargo tree --locked --offline "${packages[@]}" --target x86_
     --prefix none --format '{p}' | grep -v '(/repo/' | awk 'NF {print $1 "-" substr($2, 2)}' | sort -u)"
 [ -n "$crates" ] || die "cargo listed no library"
 for crate in $crates; do
-    mapfile -t texts < <(find "$CARGO"/registry/src/*/"$crate" -maxdepth 1 -type f \
+    # It has no text of its own. Both come from one repository, whose texts are in evtx.
+    from="${crate/#utf16-simd-0.3.0/evtx-0.18.0}"
+    mapfile -t texts < <(find "$CARGO"/registry/src/*/"$from" -maxdepth 1 -type f \
         \( -iname 'licen[cs]e*' -o -iname 'copying*' -o -iname 'unlicense*' \) | sort)
     [ "${#texts[@]}" -gt 0 ] || die "$crate has no licence text"
     cat "${texts[@]}" >"$OUT/rust/$crate.txt"
