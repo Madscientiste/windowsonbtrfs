@@ -157,6 +157,20 @@ fn crc32(data: &[u8]) -> u32 {
     })
 }
 
+/// `ours` are the numbers of the boot partitions with our loader. Windows names one, and can be wrong.
+pub fn choose_boot(ours: &[u32], named: Option<u32>) -> Result<u32> {
+    match (ours, named) {
+        ([one], _) => Ok(*one),
+        ([], _) => bail!("our boot loader is not on the boot partition of this PC"),
+        (_, Some(named)) if ours.contains(&named) => Ok(named),
+        _ => bail!(
+            "{} boot partitions of this PC have our boot loader, and Windows doesn't say which one it uses. \
+             On the one that you don't use, rename the folder EFI\\WindowsOnBtrfs. Then try again",
+            ours.len()
+        ),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -209,5 +223,16 @@ mod tests {
         let mut disk = disk(2);
         disk[2 * SECTOR] = 0;
         assert!(correct(&disk).is_err());
+    }
+
+    #[test]
+    fn windows_only_decides_between_partitions_with_our_loader() {
+        assert_eq!(choose_boot(&[4], Some(5)).unwrap(), 4);
+        assert_eq!(choose_boot(&[1, 4], Some(4)).unwrap(), 4);
+        for named in [Some(5), None] {
+            let refused = choose_boot(&[1, 4], named).unwrap_err().to_string();
+            assert!(refused.contains("rename the folder"), "{refused}");
+        }
+        assert!(choose_boot(&[], Some(4)).is_err());
     }
 }

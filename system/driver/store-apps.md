@@ -38,10 +38,9 @@ the driver's object. The text value `ObjectName` in the driver's service key set
   the name of the driver changes: programs that ask for the file system's name get the same answer as before.
 - **Rejected:** the names of ReFS. They also wake up `wof`, the filter for compressed system files, and folder listings
   then fail.
-- **On a Windows that is already installed:** install this driver or a newer one first, because an older one stops
-  Defender's scans. Then run this as an administrator, and restart:
-  `reg add HKLM\SYSTEM\CurrentControlSet\Services\btrfs /v ObjectName /t REG_SZ /d \FileSystem\CsvFs`
-- **To switch it off:** delete `ObjectName` and restart. Those apps then don't start.
+- **On a Windows that is already installed:** the update to a new driver adds the value. When an older updater installed the
+  driver, WoB Manager adds it at its next start, and asks for a restart. A driver from before the value gets none, because
+  that one stops Defender's scans.
 
 Windows Defender also looks at the driver's name. When Windows knows it, Defender maps a file to scan it, and first
 sends `FSCTL_SET_PURGE_FAILURE_MODE`. The driver must then refuse a change that the mapped pages would not show.

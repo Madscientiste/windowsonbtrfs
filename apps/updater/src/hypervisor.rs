@@ -19,7 +19,7 @@ use windows_sys::{
 };
 use wob_disk::{
     rights::{Descriptor, ONLY_ADMINISTRATORS_WRITE, make_folder},
-    windows::{check, enable_privilege, wide},
+    windows::{check, enable_privilege, registry_text, wide},
 };
 
 use crate::{
@@ -28,7 +28,7 @@ use crate::{
     firmware::{in_octets, loader_can},
     install::{CREATE_NO_WINDOW, take_snapshot},
     loader::{self, FIRMWARE, good},
-    trust::{number, text},
+    trust::number,
 };
 
 /// The boot loader starts a Windows with the value 0 by itself, instead of handing it to Microsoft's loader.
@@ -88,7 +88,7 @@ fn refusal() -> Result<Option<&'static str>> {
     )?;
     Ok(if !loader::secure_boot()? {
         Some("Secure Boot is off, so Windows doesn't need this")
-    } else if text(r"SOFTWARE\Microsoft\Windows NT\CurrentVersion", "EditionID")?
+    } else if registry_text(r"SOFTWARE\Microsoft\Windows NT\CurrentVersion", "EditionID")?
         .starts_with("Core")
         || now("Protected", "Licensed") != Some(1)
     {

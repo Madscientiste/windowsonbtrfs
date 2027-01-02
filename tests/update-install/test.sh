@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Tests how wob-update.exe installs a version. A small server in the VM plays GitHub, and throwaway keys sign.
-# Windows starts five times: to give us its driver, to update, with the new version, with a driver that can't start, and
-# from the snapshot "Before the update".
-# Passes when a wrong release changes nothing, the new driver and programs run after a restart, and the way back works.
+# Windows starts six times: to give us its driver, to update, with the new version, with a driver that can't start, from
+# the snapshot "Before the update", and after a partition before C: was deleted.
+# Passes when a wrong release changes nothing, the new driver and programs run after a restart, the way back works, and a
+# new boot loader lands on the right partition.
 # Usage: tests/update-install/test.sh VM      (a VM from tools/lab/update-driver.sh)
 # Needs tools/lab/btrfs-progs/build.sh once.
 set -euo pipefail
@@ -18,6 +19,10 @@ trap 'rm -rf "$TMP"' EXIT
 cp "$HERE/job/run.ps1" "$HERE/../update/job/server.ps1" "$HERE/../snapshot-attack/job/tool.ps1" "$HERE/../manager/job/window.ps1" \
     "$RUN/job/"
 
+if [ -e "$LAB/vms/$VM/secure-boot" ]; then
+    cp "$LAB/cache/secure-boot/db.key" "$RUN/job/"
+    cp "$LAB/cache/secure-boot/db.crt" "$RUN/job/db.pem"
+fi
 build_programs
 RUN_DIR="$RUN/vm" "$ROOT/tools/lab/vm.sh" run "$VM" "$RUN/job" >"$RUN/vm.log" 2>&1
 check first
@@ -40,6 +45,8 @@ cp "$RUN/new/good.sys" "$RUN/new/damaged.sys"
 printf X | dd of="$RUN/new/damaged.sys" bs=1 seek=9999 conv=notrunc status=none
 release 0.2.4 damaged.sys
 release 0.3.0 bad.sys
+# Nothing starts this boot loader, so any program does.
+release 0.4.0 good.sys wob-snapshot.exe
 give_releases 0.2.0 0.2.1 0.2.2 0.2.3 0.2.4 0.3.0
 
 start second
@@ -60,4 +67,8 @@ wait "$broken" || true
 # "Snapshots" is the last line of the menu, and its page opens on the newest one.
 start fourth up ret ret
 check fourth
+# The partitions behind it keep their numbers.
+PART=disk WRITE=1 "$ROOT/tools/lab/check-disk.sh" "$RUN/vm/disk.qcow2" sfdisk --quiet --delete {} 2
+start fifth
+check fifth
 echo "PASS: only a right release is installed, it runs after a restart, and its snapshot brings the old one back"

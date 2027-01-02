@@ -3,14 +3,9 @@
 use std::{
     path::{Path, PathBuf},
     process::{Command, Stdio},
-    ptr::null_mut,
 };
 
 use anyhow::{Context, Result};
-use windows_sys::{
-    Win32::System::Registry::{HKEY_LOCAL_MACHINE, RRF_RT_REG_SZ, RegGetValueW},
-    core::w,
-};
 
 use crate::gather::Gathered;
 
@@ -50,24 +45,7 @@ pub fn read(boot_log: Option<&Path>) -> Result<Gathered> {
     result
 }
 
-/// The partition that this Windows was started from. It has no letter, so it is named by its device.
+/// The partition with our boot loader.
 pub fn boot_partition() -> Option<PathBuf> {
-    let mut text = [0u16; 260];
-    let mut size = size_of_val(&text) as u32;
-    // SAFETY: Windows writes at most `size` bytes to `text`.
-    let error = unsafe {
-        RegGetValueW(
-            HKEY_LOCAL_MACHINE,
-            w!("SYSTEM\\Setup"),
-            w!("SystemPartition"),
-            RRF_RT_REG_SZ,
-            null_mut(),
-            text.as_mut_ptr().cast(),
-            &mut size,
-        )
-    };
-    let end = text.iter().position(|c| *c == 0)?;
-    let device = String::from_utf16_lossy(&text[..end]);
-    (error == 0 && device.starts_with("\\Device\\"))
-        .then(|| format!("\\\\?\\GLOBALROOT{device}\\").into())
+    Some((wob_disk::windows::boot_partition().ok()? + "\\").into())
 }

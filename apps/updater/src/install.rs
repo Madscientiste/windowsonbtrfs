@@ -141,6 +141,8 @@ fn put(release: &Release, folder: &Path, running: &Path) -> Result<()> {
         }
         return Err(error);
     }
+    // `check` tries again after the restart.
+    driver::add_name().ok();
     check::tell_windows(release.version);
     driver::save_registry()
 }

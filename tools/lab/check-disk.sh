@@ -2,7 +2,8 @@
 # Check the btrfs partition of a lab VM's disk, file contents included, without copying it.
 # Usage: tools/lab/check-disk.sh DISK.qcow2                  (the VM must be off)
 #        tools/lab/check-disk.sh DISK.qcow2 COMMAND [ARG]... runs COMMAND instead, on the file {}
-# With WRITE=1, COMMAND may change the partition. With PART=boot, {} is the boot partition: see files.sh.
+# With WRITE=1, COMMAND may change the partition. With PART=boot, {} is the boot partition: see files.sh. With
+# PART=disk, it is the whole disk.
 # QEMU shows the partition as a plain file through FUSE, so this needs no root and no space.
 set -euo pipefail
 . "$(dirname "$0")/env.sh"
@@ -23,6 +24,7 @@ if [ "${PART:-}" = boot ]; then
     [ -n "$ESP_START" ] || die "no boot partition in front of Windows on $DISK"
     START="$ESP_START" SIZE="$ESP_SIZE"
 fi
+[ "${PART:-}" != disk ] || START=0 SIZE="$(qemu-img info --output=json "$DISK" | jq '."virtual-size"')"
 touch "$TMP/part"
 without_place qemu-storage-daemon \
     --blockdev "driver=file,node-name=file,filename=$DISK,read-only=$RO" \

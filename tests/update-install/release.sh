@@ -26,15 +26,17 @@ sign_driver() {
         osslsigncode sign -ph -h sha256 -n "$4" -certs /key/cert.pem -key /key/key.pem -in "/new/$2" -out "/new/$3" >/dev/null
 }
 
-# release VERSION DRIVER
+# release VERSION DRIVER [LOADER]
 release() {
-    local to="$RUN/releases/v$1" name
+    local to="$RUN/releases/v$1" file
     mkdir -p "$to"
     cp "$RUN/new/"*.exe "$to/"
     cp "$RUN/new/$2" "$to/btrfs.sys"
-    for name in btrfs.sys wob-manager.exe wob-setup.exe wob-snapshot.exe wob-update.exe; do
-        jq -n --arg name "$name" --argjson size "$(stat -c %s "$to/$name")" \
-            --arg sha256 "$(sha256sum <"$to/$name" | cut -d' ' -f1)" '$ARGS.named'
+    [ -z "${3:-}" ] || cp "$RUN/new/$3" "$to/loader.efi"
+    [ -z "${3:-}" ] || cp "$RUN/new/$3" "$to/btrfs.efi"
+    for file in "$to"/*; do
+        jq -n --arg name "$(basename "$file")" --argjson size "$(stat -c %s "$file")" \
+            --arg sha256 "$(sha256sum <"$file" | cut -d' ' -f1)" '$ARGS.named'
     done | jq -s --arg version "$1" \
         '{product: "Windows on btrfs", $version, changes: ["For the test."], files: .}' >"$TMP/update.json"
     mv "$TMP/update.json" "$to/"

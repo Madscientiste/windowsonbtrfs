@@ -8,7 +8,10 @@ use std::{
 
 use anyhow::{Context, Result, bail, ensure};
 
-use wob_disk::rights::{Descriptor, ONLY_ADMINISTRATORS_WRITE, make_folder};
+use wob_disk::{
+    rights::{Descriptor, ONLY_ADMINISTRATORS_WRITE, make_folder},
+    windows::DRIVER_OBJECT,
+};
 
 use crate::{
     Install,
@@ -323,8 +326,7 @@ impl Job<'_> {
             ),
             (&key, "Group", "REG_SZ", "Boot File System"),
             (&key, "DisplayName", "REG_SZ", "btrfs"),
-            // Windows decides from this name which filters a disk gets. system/driver/store-apps.md says why it is this one.
-            (&key, "ObjectName", "REG_SZ", r"\FileSystem\CsvFs"),
+            (&key, "ObjectName", "REG_SZ", DRIVER_OBJECT),
             (&ours, "Readonly", "REG_DWORD", "0"),
             // Windows looks for its disk once, and stops when it comes late. This lets it retry for 30 seconds.
             (&pnp, "PollBootPartitionTimeout", "REG_DWORD", "30000"),

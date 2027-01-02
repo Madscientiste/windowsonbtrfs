@@ -17,13 +17,13 @@ use windows_sys::{
     },
     core::{PCWSTR, w},
 };
-use wob_disk::windows::{check, enable_privilege, wide};
+pub use wob_disk::windows::boot_partition;
+use wob_disk::windows::{LOADER_FOLDER, check, enable_privilege, wide};
 
 use crate::{
     check::save,
     firmware::{certificates, is_on},
     release::{Release, sum},
-    trust::text,
 };
 
 /// The checksums of the release that the loader came from. Its signature changes the files themselves.
@@ -147,19 +147,8 @@ pub fn replace(files: &[(PathBuf, Vec<u8>)]) -> Result<()> {
     save_partition()
 }
 
-/// The partition that this Windows was started from. It has no letter.
-pub fn boot_partition() -> Result<String> {
-    let device = text(r"SYSTEM\Setup", "SystemPartition")?;
-    Ok(format!(r"\\?\GLOBALROOT{device}"))
-}
-
 fn boot_folder() -> Result<PathBuf> {
-    let folder = PathBuf::from(boot_partition()? + r"\EFI\WindowsOnBtrfs");
-    ensure!(
-        folder.join("loader.efi").exists(),
-        "our boot loader is not on the boot partition of this PC"
-    );
-    Ok(folder)
+    Ok(PathBuf::from(boot_partition()? + LOADER_FOLDER))
 }
 
 pub fn save_partition() -> Result<()> {

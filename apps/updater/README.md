@@ -72,11 +72,16 @@ A build without a key asks nothing, and says that updates are not ready. Only th
 5. **Driver:** `btrfs-0.2.0.sys` goes beside the driver that runs now. Then one value in the registry names the new one.
    For the way back by hand, `btrfs-update.sha256` and `PreviousImagePath` name the driver that ran before. Until the
    restart, the key `HKLM\SOFTWARE\btrfs-driver-update` stops a second driver update, also one by hand.
+   It also adds the driver's [name for packaged apps](../../system/driver/store-apps.md#why-the-driver-calls-itself-csvfs),
+   when that one is missing.
 6. **Programs:** Windows puts them in their place at its next start.
 
 Each new file is saved by itself before the registry names it. Only the registry decides what starts, and one flush saves
 both of the last steps. So after a power cut, Windows starts with the old driver or with the new one. When only the driver
 is new, the version is offered again.
+
+**The boot partition** is the one with our boot loader, on the disk that Windows was started from. When more than one has it,
+it is the one that Windows names as its own. When Windows names none of them, or none has it, nothing is installed.
 
 **The imported key** must be one that the firmware trusts, and has to fit its certificate. Windows keeps it for administrators
 only, and doesn't give it out again. Any program that runs as administrator can sign with it.

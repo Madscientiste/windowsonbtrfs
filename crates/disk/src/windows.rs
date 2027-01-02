@@ -21,6 +21,7 @@ use windows_sys::{
         System::{
             IO::DeviceIoControl,
             Ioctl::*,
+            Registry::{HKEY_LOCAL_MACHINE, RRF_RT_REG_SZ, RegGetValueW},
             Threading::{GetCurrentProcess, OpenProcessToken},
         },
     },
@@ -29,6 +30,13 @@ use windows_sys::{
 
 use crate::{backup, gpt};
 
+/// `ObjectName` of our driver's service. Windows decides from it which filters a disk gets, and packaged apps such as
+/// Windows Terminal need one of them. system/driver/store-apps.md says why it is this one.
+pub const DRIVER_OBJECT: &str = r"\FileSystem\CsvFs";
+/// On the boot partition.
+pub const LOADER_FOLDER: &str = r"\EFI\WindowsOnBtrfs";
+/// The type of a boot partition.
+pub const BOOT_TYPE: GUID = GUID::from_u128(0xc12a7328_f81f_11d2_ba4b_00a0c93ec93b);
 pub const MAX_PARTITIONS: usize = 128;
 /// From ntddk.h: a disk, not a CD.
 const FILE_DEVICE_DISK: u32 = 7;
@@ -193,6 +201,55 @@ pub fn place_of(volume: &str) -> Option<(u32, u32)> {
     .ok()?;
     // CDs have their own numbers: the first one is 0 too.
     (place.DeviceType == FILE_DEVICE_DISK).then_some((place.DeviceNumber, place.PartitionNumber))
+}
+
+/// A text in the registry of the computer.
+pub fn registry_text(key: &str, name: &str) -> Result<String> {
+    let mut value = [0u16; 260];
+    let mut size = size_of_val(&value) as u32;
+    let error = unsafe {
+        RegGetValueW(
+            HKEY_LOCAL_MACHINE,
+            wide(key).as_ptr(),
+            wide(name).as_ptr(),
+            RRF_RT_REG_SZ,
+            null_mut(),
+            value.as_mut_ptr().cast(),
+            &mut size,
+        )
+    };
+    ensure!(
+        error == 0,
+        "Windows does not say its {name} (error {error})"
+    );
+    Ok(text(&value))
+}
+
+/// The partition with our boot loader, on the disk that this Windows was started from.
+/// `SystemPartition` in the registry alone is not enough. When Microsoft's loader starts Windows and a partition before it was
+/// deleted, it names another one: that loader counts the empty place, and Windows doesn't.
+pub fn boot_partition() -> Result<String> {
+    // Such as multi(0)disk(0)rdisk(0)partition(4).
+    let started = registry_text(r"SYSTEM\CurrentControlSet\Control", "FirmwareBootDevice")?;
+    let disk = started.split("partition(").next().unwrap_or_default();
+    let (disk, _) = place_of(&format!(r"\\?\GLOBALROOT\ArcName\{disk}"))
+        .with_context(|| format!("find the disk that Windows was started from, {started}"))?;
+    let named = registry_text(r"SYSTEM\Setup", "SystemPartition")
+        .ok()
+        .and_then(|device| place_of(&format!(r"\\?\GLOBALROOT{device}")))
+        .filter(|place| place.0 == disk)
+        .map(|place| place.1);
+    let layout = Layout::read(&open_disk(disk, false).context("open the disk")?)?;
+    let boot = type_number(BOOT_TYPE);
+    let path = |number| format!(r"\\?\GLOBALROOT\Device\Harddisk{disk}\Partition{number}");
+    let ours: Vec<_> = layout
+        .entries()
+        .filter(|one| type_number(unsafe { one.Anonymous.Gpt.PartitionType }) == boot)
+        .map(|one| one.PartitionNumber)
+        // A Linux on the same disk can have its own.
+        .filter(|one| Path::new(&format!(r"{}{LOADER_FOLDER}\loader.efi", path(*one))).exists())
+        .collect();
+    Ok(path(gpt::choose_boot(&ours, named)?))
 }
 
 pub fn read_at(file: &mut File, start: u64, size: usize) -> Result<Vec<u8>> {
