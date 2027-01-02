@@ -45,6 +45,8 @@ the model.
 
 - **`look.blood`:** the colours and the sizes of text. They follow Windows' theme, accent colour and contrast themes, also
   when these change while the window is open.
+- **Text size:** all of the window grows with the text size of Windows' settings, up to 160%. Windows goes up to 225%, but
+  the library of Blood stops there. A change counts when the window opens again.
 - **`controls.blood`:** the cards, buttons, menus and dialogs. A page draws nothing by itself.
 - **The background:** Windows draws Mica behind the window, where the window itself is clear. Without a graphics card, or
   with transparency off, Windows draws one colour.

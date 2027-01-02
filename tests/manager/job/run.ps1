@@ -92,6 +92,19 @@ try {
         Wait-For "We couldn't check for updates" | Out-Null
         Check 'opened again, Home still knows that the check failed' (!(Find '*is up to date'))
 
+        # Windows' text size counts when the window opens.
+        $entry = (Find 'Help')[0].Current.BoundingRectangle.Height
+        $accessibility = 'HKCU:\Software\Microsoft\Accessibility'
+        if (!(Test-Path $accessibility)) { New-Item $accessibility | Out-Null }
+        Set-ItemProperty $accessibility TextScaleFactor 150 -Type DWord
+        Stop-Process $program
+        Open-Window
+        $large = (Find 'Help')[0].Current.BoundingRectangle.Height
+        Check "the window follows Windows' text size: a menu entry grew from $entry to $large" ($large -eq 1.5 * $entry)
+        Set-ItemProperty $accessibility TextScaleFactor 100
+        Stop-Process $program
+        Open-Window
+
         Click 'Help'
         Wait-For 'Save' 60 | Out-Null
         $logs = & "$folder\wob-logs.exe" --json | ConvertFrom-Json
