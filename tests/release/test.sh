@@ -145,7 +145,7 @@ says 'tools/release.sh page v1.0.0'
 rm "$TMP/gh-broken"
 release y page v1.0.0 || fail "it can't make the page again"
 says '- feat: four' page
-! grep -q -- '--prerelease' "$TMP/page" || fail "v1.0.0 is a pre-release"
+says '--prerelease' page
 
 commit "fix: five"
 # GitHub refuses the tag: main must stay too.

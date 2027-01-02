@@ -38,14 +38,13 @@ yes_to() {
 # upload never offers half a release.
 make_page() {
     [ "$(git cat-file -t "refs/tags/$1" 2>/dev/null)" = tag ] || die "$1 is not a release tag"
-    local repo again="Try again with: tools/release.sh page $1" flags=(--draft)
+    local repo again="Try again with: tools/release.sh page $1"
     repo="$(git remote get-url origin)"
     files_of "$1"
-    # Experimental, so GitHub calls every version below 1.0 a pre-release.
-    [[ "$1" != v0.* ]] || flags+=(--prerelease)
+    # Experimental, so GitHub calls every version a pre-release.
     if [ "$(gh release view "$1" --repo "$repo" --json isDraft --jq .isDraft 2>/dev/null || true)" != true ]; then
         git for-each-ref --format='%(contents)' "refs/tags/$1" |
-            gh release create "$1" --repo "$repo" --verify-tag --title "$1" --notes-file - "${flags[@]}" ||
+            gh release create "$1" --repo "$repo" --verify-tag --title "$1" --notes-file - --draft --prerelease ||
             die "$1 is on GitHub, but its page is missing. $again"
     fi
     gh release upload "$1" "$FILES"/* --repo "$repo" --clobber || die "the page of $1 misses files, and nobody sees it yet. $again"

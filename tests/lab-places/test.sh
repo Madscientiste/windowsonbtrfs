@@ -80,6 +80,7 @@ mkdir "$TMP/running"
 cat >"$TMP/bin/qemu-system-x86_64" <<'SH'
 #!/usr/bin/env bash
 touch "$RUNNING/$$"
+sed 's/.* -vnc \([^ ]*\).*/\1/' <<<"$*" >"$RUNNING.screen"
 # Until 4 ran at once, each one waits for the others. After that, one more would still show up.
 for _ in {1..100}; do
     [ "$(ls "$RUNNING" | wc -l)" -lt 4 ] || touch "$RUNNING.full"
@@ -98,13 +99,27 @@ sleep 60 >/dev/null 2>&1 &
 echo $! | tee -a "$TPMS" >"$(sed 's/.*--pid file=\([^ ]*\).*/\1/' <<<"$*")"
 SH
 chmod +x "$TMP/bin/"*
+QEMU="$(command -v qemu-system-x86_64)"
 export PATH="$TMP/bin:$PATH" RUNNING="$TMP/running" TPMS="$TMP/tpms"
 mkdir "$TMP/alone"
 touch "$TMP/alone.full"
-RUNNING="$TMP/alone" ASLEEP=1 RUN_DIR="$TMP/run-0" "$TOOLS/vm.sh" run base "$TMP/job" >"$TMP/vm-0.log" 2>&1 ||
+VNC=90 RUNNING="$TMP/alone" ASLEEP=1 RUN_DIR="$TMP/run-0" "$TOOLS/vm.sh" run base "$TMP/job" >"$TMP/vm-0.log" 2>&1 ||
     fail "$(cat "$TMP/vm-0.log")"
 kill -0 "$(cat "$TPMS")" || fail "the stand-in for the TPM did not stay"
 timeout 10 "$PLACE" --vms 4 true || fail "a place is lost, although no VM runs"
+
+echo "== VMs that want the same screen port at the same moment all start"
+# The real QEMU, with the port that vm.sh gave to the stand-in.
+screens=()
+for _ in {1..4}; do
+    timeout 3 "$QEMU" -machine none -nodefaults -display none -vnc "$(cat "$TMP/alone.screen")" 2>>"$TMP/screens.log" &
+    screens+=($!)
+done
+for screen in "${screens[@]}"; do
+    code=0
+    wait "$screen" || code=$?
+    [ "$code" = 124 ] || fail "QEMU ended by itself: $(cat "$TMP/screens.log")"
+done
 
 echo "== 12 VMs that start at the same moment, from vm.sh and linux-vm.sh"
 starts=()
