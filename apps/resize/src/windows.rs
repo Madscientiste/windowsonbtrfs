@@ -37,7 +37,7 @@ pub fn only_one() -> Result<File> {
         .open(path);
     // 32: another program has it open
     let busy = matches!(&file, Err(error) if error.raw_os_error() == Some(32));
-    ensure!(!busy, "another wob-resize is still busy. Try again when it is done");
+    ensure!(!busy, "another wob-resize is still busy. Try again later");
     file.with_context(|| format!("open {path}"))
 }
 
