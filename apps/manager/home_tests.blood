@@ -89,6 +89,7 @@ test "in a snapshot, one button stays and one returns" {
     w.input_with(mut a, .Activate(page("home").child("stay").child("end").child("keep")), draw, click)
     assert a.snapshots.dialog == .Keep && a.idle()
     a.snapshots.dialog = .None
+    a.updates.busy = true
     let again = ui.Scene.open<Msg>(1024, 1040.0, 700.0)
     let _ = again.step_with(a, mut sh, ui.OutlineText {}, draw)
     again.input_with(mut a, .Activate(page("home").child("return").child("end").child("restart")), draw, click)
