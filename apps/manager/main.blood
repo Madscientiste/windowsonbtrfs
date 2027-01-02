@@ -104,7 +104,7 @@ fn open_page(address: str) needs { Win } {
 
 /// The loop of ui.Window.run_with, and two things that need the window itself: where the button of a menu is, and the
 /// title bar and Mica in the colours of the app.
-priv fn run(mut window: ui.Window, mut scene: ui.Scene<Msg>, mut a: App) needs { ui.WindowHost, Win } {
+priv fn run(mut window: ui.Window, mut scene: ui.Scene<Msg>, mut a: App) needs { ui.WindowHost, Win, std.sys.Env } {
     let shown = a.look.dark
     let (driver, pump) = ui.engine.RunDriver.begin(mut window, mut scene, 16)
     loop {
