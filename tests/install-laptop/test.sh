@@ -173,7 +173,7 @@ start=$SECONDS
     -drive "if=none,id=two,file=$two,format=qcow2" -device nvme,serial=lab2,drive=two \
     -device qemu-xhci -drive "if=none,id=stick,file=$stick,format=raw" \
     -device usb-storage,drive=stick,removable=on,bootindex=1 -device usb-tablet \
-    -display none -vnc "127.0.0.1:${VNC:-1}" -nic none -serial "file:$RUN/serial.log" \
+    -display none -vnc "127.0.0.1:${VNC:-1},to=99" -nic none -serial "file:$RUN/serial.log" \
     -qmp "unix:$RUN/vm/qmp.sock,server=on,wait=off" || die "FAIL: the stick did not finish"
 mcopy -n -i "$stick@@1M" ::/wob/disks.json ::/wob-install.log "$RUN/" || die "FAIL: the installer left no log"
 ! grep '^error:' "$RUN/wob-install.log" || die "FAIL: see $RUN/wob-install.log"
