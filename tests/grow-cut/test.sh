@@ -11,7 +11,7 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 . "$HERE/../resize/lib.sh"
 VM="${1:?usage: test.sh VM [CUTS]}"
 CUTS="${2:-10}"
-[ "$CUTS" -ge 2 ] || die "CUTS is at least 2"
+[ "$CUTS" -ge 4 ] || die "CUTS is at least 4"
 RUN="${RUN_DIR:-$LAB/runs/$(date +%Y%m%d-%H%M%S)-$VM-grow-cut}"
 start_run 0
 cp "$HERE/job/run.ps1" "$RUN/job/"
@@ -36,13 +36,14 @@ kill "$watch"
 wait "$watch" || true
 grep -q ACK "$RUN/steps.txt" || die "FAIL: C: did not grow, see $RUN/vm/serial.log"
 from="$(awk '$3 == "START" { print $1 }' "$RUN/steps.txt")" to="$(awk '$3 == "ACK" { print $1 }' "$RUN/steps.txt")"
-echo "the grow is entries $from to $to of the log"
+half="$(python3 -I "$ROOT/tools/lab/lose-writes.py" table "$RUN/vm/writes.raw" "$from")"
+echo "the grow is entries $from to $to of the log, and the partition is larger from $half on"
 
 failed=0
 declare -A first=()
 for ((i = 1; i <= CUTS; i++)); do
-    # The last cut is right after "done".
-    entry=$((from + (to - from) * (i - 1) / (CUTS - 1)))
+    # The first is right after the new partition table is safe, and the last is right after "done".
+    entry=$((i == 1 ? half : from + (to - from) * (i - 2) / (CUTS - 2)))
     "$ROOT/tools/lab/lose-writes.sh" "$RUN/vm" "$i" "$entry" >"$RUN/lost-$i.txt" 2>&1
     cut="$RUN/vm/cut-$entry.qcow2" good=ok
     "$ROOT/tools/lab/check-disk.sh" "$cut" btrfs check --readonly {} >"$RUN/check-$i.txt" 2>&1 || good='FAIL: btrfs check,'
@@ -53,7 +54,7 @@ for ((i = 1; i <= CUTS; i++)); do
     [ "$good" = ok ] || failed=1
     [ -n "${first["$fs $part"]:-}" ] || first["$fs $part"]="$cut"
 done
-[ "${#first[@]}" -gt 1 ] || die "FAIL: each cut left the same sizes, so none was inside the grow"
+[ "${#first[@]}" = 3 ] || die "FAIL: the cuts left ${#first[@]} pairs of sizes, and not 3: before the grow, halfway and after it"
 
 echo x | mcopy -o -i "$RUN/vm/job.img@@1M" - ::/job/after-cut.txt
 for left in "${!first[@]}"; do
@@ -65,6 +66,7 @@ for left in "${!first[@]}"; do
     [[ "$said" =~ ^bad=0\ exit=0\ file-system=([0-9]+)\ partition=([0-9]+)\ free=([0-9]+)$ &&
         "${BASH_REMATCH[1]}" = "${BASH_REMATCH[2]}" && "${BASH_REMATCH[3]}" -lt 1048576 ]] || good=FAIL
     check_disk "$RUN/vm/disk.qcow2" || good=FAIL
+    same_table "$LAB/vms/$VM/disk.qcow2" "$RUN/vm/disk.qcow2" || good='FAIL: the partition table,'
     echo "$good: after a cut that left $left: $said"
     [ "$good" = ok ] || failed=1
 done

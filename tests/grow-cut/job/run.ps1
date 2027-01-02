@@ -10,8 +10,8 @@ if (!(Test-Path "$job\after-cut.txt")) {
     WriteLarge $dir
     $port = New-Object IO.Ports.SerialPort 'COM1'
     $port.Open()
+    $port.WriteLine('START grow 0')
     & $resize grow C: --json | ForEach-Object {
-        if ($_ -match 'The old partition table is saved') { $port.WriteLine('START grow 0') }
         if ($_ -match '"done"') { $port.WriteLine('ACK grow 1') }
         if ($_ -match '"error"') { $port.WriteLine($_) }
     }

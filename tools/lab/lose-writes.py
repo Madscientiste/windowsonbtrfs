@@ -8,6 +8,8 @@ for a flush. The log comes from QEMU (vm.sh with RECORD=1), in the format of Lin
   lose-writes.py cut LOG DISK SEED [ENTRY]      writes to DISK, a raw view of the disk from before
                                                 the recording, what survives a cut after ENTRY
                                                 (default: the last one). SEED decides what is lost.
+  lose-writes.py table LOG ENTRY                finds the first write of the partition table after
+                                                ENTRY, and prints the entry of the flush after it
 """
 
 import mmap
@@ -113,6 +115,18 @@ def cut(log_path, disk_path, seed, last=None):
     print(f"{safe} entries were safe; of the {sum(1 for e in tail if not e[2] & FLUSH)} writes after them, {lost} of {total} pieces were lost")
 
 
+def table(log_path, start):
+    _, entries = read_log(log_path)
+    wrote = False
+    for i, (offset, _, flags, _) in enumerate(entries[int(start) :], int(start) + 1):
+        if wrote and flags & FLUSH:
+            print(i)
+            return
+        # The table is in the first 34 sectors.
+        wrote = wrote or (not flags and offset < 34 * SECTOR)
+    sys.exit(f"{log_path} has no saved partition table after entry {start}")
+
+
 def info(log_path):
     _, entries = read_log(log_path)
     flushes = [i for i, e in enumerate(entries) if e[2] & FLUSH]
@@ -122,6 +136,8 @@ def info(log_path):
 
 if len(sys.argv) >= 3 and sys.argv[1] == "info":
     info(sys.argv[2])
+elif len(sys.argv) == 4 and sys.argv[1] == "table":
+    table(*sys.argv[2:])
 elif len(sys.argv) in (5, 6) and sys.argv[1] == "cut":
     cut(*sys.argv[2:])
 else:

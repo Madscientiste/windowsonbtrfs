@@ -375,8 +375,9 @@ A run before a release still gives each test its own Windows.
   the cut comes while the driver moves data. With `partition`, it comes right as the partition
   changes. The disk check must be clean, and the partition must not be smaller than the file system.
   After the restart, the files must be whole, and the same shrink must work.
-- **`grow-cut/test.sh VM [CUTS]`:** records all disk writes while `C:` grows, and cuts that recording at 10 moments. The
-  disk check must be clean each time. Windows starts once for each pair of sizes that a cut left, and must finish the grow.
+- **`grow-cut/test.sh VM [CUTS]`:** records all disk writes while `C:` grows, and cuts that recording at 10 moments. One
+  is right after the partition is larger. The disk check must be clean each time. Windows starts once for each pair of sizes
+  that a cut left: before, halfway and after. There it must finish the grow.
 - **`random-writes/test.sh VM [SECONDS]`:** four programs change files at random, and compare
   each file with a copy in memory. Then again after a reboot.
 - **`kept-in-memory`:** reads a closed file of 200 MB again, which must come from memory and not from the disk. Then it

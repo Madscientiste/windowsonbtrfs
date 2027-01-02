@@ -51,8 +51,8 @@ files = [
 [tests]
 ".cargo/" = ["unit"]
 ".githooks/" = ["before-push"]
-"Cargo.lock" = ["resize", "resize-cut", "unit"]
-"Cargo.toml" = ["resize", "resize-cut", "unit"]
+"Cargo.lock" = ["grow-cut", "resize", "resize-cut", "unit"]
+"Cargo.toml" = ["grow-cut", "resize", "resize-cut", "unit"]
 "apps/installer/" = ["install", "install-laptop", "unit"]
 "apps/logs/" = ["unit"]
 "apps/manager/" = ["first-release", "manager", "update-install"]
@@ -208,7 +208,7 @@ files = [
 "tests/loader-signatures/" = ["loader-rules"]
 "tests/manager/" = ["first-release", "update-install"]
 "tests/resize-cut/" = ["resize"]
-"tests/resize/" = ["resize-cut"]
+"tests/resize/" = ["grow-cut", "resize-cut"]
 "tests/safe-write-cut/" = ["hard-cut"]
 "tests/snapshot-attack/" = [
     "first-release", "go-back", "hypervisor", "manager", "snapshot-manager", "update", "update-cut", "update-install",
@@ -230,7 +230,7 @@ files = [
 "tools/lab/files.sh" = ["lab-files"]
 # Only a try uses it. Try it by hand: no test starts a try.
 "tools/lab/guest/try.ps1" = ["unit"]
-"tools/lab/lose-writes.py" = ["boot-log-disk", "hard-cut"]
+"tools/lab/lose-writes.py" = ["boot-log-disk", "grow-cut", "hard-cut"]
 "tools/lab/lose-writes.sh" = ["hard-cut", "lab-trouble", "update-cut"]
 "tools/lab/place.py" = [
     "boot", "boot-log-disk", "install", "install-laptop", "lab-places", "lab-trouble", "linux-hibernate",
