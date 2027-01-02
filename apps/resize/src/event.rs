@@ -1,4 +1,4 @@
-use std::io::Write;
+use std::io::{self, Write};
 
 use serde::Serialize;
 
@@ -53,54 +53,53 @@ impl Reporter {
 
     /// Nobody may be reading any more, and that must not stop a resize halfway.
     pub fn say(&self, event: &Event) {
-        let text = if self.json {
-            serde_json::to_string(event).expect("events are plain data")
-        } else {
-            in_words(event)
-        };
-        let _ = match event {
-            Event::Error { .. } if !self.json => writeln!(std::io::stderr(), "{text}"),
-            _ => writeln!(std::io::stdout(), "{text}"),
-        };
+        let _ = self.write(event);
     }
-}
 
-fn in_words(event: &Event) -> String {
-    match event {
-        Event::Show {
-            state,
-            free_after,
-            smallest,
-        } => format!(
-            "{} is btrfs on disk {}, partition {}
-  file system:    {}
-  partition:      {}
-  free behind it: {}
-  data:           {}
-  smallest size:  {}
-    (a shrink below it can't work; above it, it can still fail, and then nothing changes)",
-            state.drive,
-            state.disk,
-            state.partition.number,
-            size(state.file_system),
-            size(state.partition.size),
-            size(*free_after),
-            size(state.used),
-            size(*smallest)
-        ),
-        Event::Step { name } => name.to_string(),
-        Event::Progress {
-            chunks_left,
-            chunks,
-        } => format!("  moving data: {chunks_left} of {chunks} pieces left"),
-        Event::Done {
-            file_system,
-            partition,
-        } => format!(
-            "done: the file system is {}, its partition {}",
-            size(*file_system),
-            size(*partition)
-        ),
-        Event::Error { message } => format!("error: {message}"),
+    fn write(&self, event: &Event) -> io::Result<()> {
+        let mut out = io::stdout();
+        if self.json {
+            let line = serde_json::to_string(event).expect("events are plain data");
+            return writeln!(out, "{line}");
+        }
+        match event {
+            Event::Show {
+                state,
+                free_after,
+                smallest,
+            } => {
+                writeln!(
+                    out,
+                    "{} is btrfs on disk {}, partition {}",
+                    state.drive, state.disk, state.partition.number
+                )?;
+                writeln!(out, "  file system:    {}", size(state.file_system))?;
+                writeln!(out, "  partition:      {}", size(state.partition.size))?;
+                writeln!(out, "  free behind it: {}", size(*free_after))?;
+                writeln!(out, "  data:           {}", size(state.used))?;
+                writeln!(out, "  smallest size:  {}", size(*smallest))?;
+                writeln!(
+                    out,
+                    "    (a shrink below it can't work; above it, it can still fail, and then nothing changes)"
+                )
+            }
+            Event::Step { name } => writeln!(out, "{name}"),
+            Event::Progress {
+                chunks_left,
+                chunks,
+            } => {
+                writeln!(out, "  moving data: {chunks_left} of {chunks} pieces left")
+            }
+            Event::Done {
+                file_system,
+                partition,
+            } => writeln!(
+                out,
+                "done: the file system is {}, its partition {}",
+                size(*file_system),
+                size(*partition)
+            ),
+            Event::Error { message } => writeln!(io::stderr(), "error: {message}"),
+        }
     }
 }
