@@ -30,6 +30,8 @@ PART=disk WRITE=1 "$ROOT/tools/lab/check-disk.sh" "$PC/disk.qcow2" sfdisk --quie
 TESTS=1 "$ROOT/apps/updater/build.sh" "$RUN/job/loader-test.exe"
 "$ROOT/apps/updater/build.sh" "$RUN/job/wob-update.exe"
 "$ROOT/apps/recovery/build.sh" "$RUN/job/wob-snapshot.exe"
+"$ROOT/apps/logs/build.sh" >/dev/null
+cp "$ROOT/target/x86_64-pc-windows-gnu/release/wob-logs.exe" "$RUN/job/"
 cp "$HERE/job/run.ps1" "$HERE/../snapshot-attack/job/tool.ps1" "$NEW/btrfs.efi" "$RUN/job/"
 cp "$NEW/quibble.efi" "$RUN/job/loader.efi"
 

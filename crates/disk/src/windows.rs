@@ -10,7 +10,7 @@ use std::{
     ptr::{null, null_mut},
 };
 
-use anyhow::{Context, Result, ensure};
+use anyhow::{Context, Result, bail, ensure};
 use windows_sys::{
     Win32::{
         Foundation::{CloseHandle, ERROR_NOT_ALL_ASSIGNED, GetLastError, HANDLE},
@@ -32,6 +32,8 @@ use crate::{backup, gpt};
 /// `ObjectName` of our driver's service. Windows decides from it which filters a disk gets, and packaged apps such as
 /// Windows Terminal need one of them. system/driver/store-apps.md says why it is this one.
 pub const DRIVER_OBJECT: &str = r"\FileSystem\CsvFs";
+/// On the boot partition.
+pub const LOADER_FOLDER: &str = r"\EFI\WindowsOnBtrfs";
 /// The type of a boot partition.
 pub const BOOT_TYPE: GUID = GUID::from_u128(0xc12a7328_f81f_11d2_ba4b_00a0c93ec93b);
 pub const MAX_PARTITIONS: usize = 128;
@@ -198,6 +200,36 @@ pub fn place_of(volume: &str) -> Option<(u32, u32)> {
     .ok()?;
     // CDs have their own numbers: the first one is 0 too.
     (place.DeviceType == FILE_DEVICE_DISK).then_some((place.DeviceNumber, place.PartitionNumber))
+}
+
+/// The partition with our boot loader, on the disk that this Windows was started from. `started` is `FirmwareBootDevice` in
+/// the registry, such as multi(0)disk(0)rdisk(0)partition(4).
+/// `SystemPartition` in the registry names another one when Microsoft's loader starts Windows and a partition before it was
+/// deleted: that loader counts the empty place, and Windows doesn't.
+pub fn boot_partition(started: &str) -> Result<String> {
+    let disk = started.split("partition(").next().unwrap_or_default();
+    let (disk, _) = place_of(&format!(r"\\?\GLOBALROOT\ArcName\{disk}"))
+        .with_context(|| format!("find the disk that Windows was started from, {started}"))?;
+    let layout = Layout::read(&open_disk(disk, false).context("open the disk")?)?;
+    let boot = type_number(BOOT_TYPE);
+    let found: Vec<_> = layout
+        .entries()
+        .filter(|one| type_number(unsafe { one.Anonymous.Gpt.PartitionType }) == boot)
+        .map(|one| {
+            let number = one.PartitionNumber;
+            format!(r"\\?\GLOBALROOT\Device\Harddisk{disk}\Partition{number}")
+        })
+        // A Linux on the same disk can have its own.
+        .filter(|one| Path::new(&format!(r"{one}{LOADER_FOLDER}\loader.efi")).exists())
+        .collect();
+    match &found[..] {
+        [one] => Ok(one.clone()),
+        [] => bail!("our boot loader is not on the boot partition of this PC"),
+        _ => bail!(
+            "{} boot partitions of this PC have our boot loader, so it is not clear which one starts Windows",
+            found.len()
+        ),
+    }
 }
 
 pub fn read_at(file: &mut File, start: u64, size: usize) -> Result<Vec<u8>> {

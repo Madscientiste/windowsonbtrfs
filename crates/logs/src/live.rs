@@ -50,7 +50,7 @@ pub fn read(boot_log: Option<&Path>) -> Result<Gathered> {
     result
 }
 
-/// The partition that this Windows was started from. It has no letter, so it is named by its device.
+/// The partition that this Windows was started from. It has no letter, so it is named by its disk and number.
 pub fn boot_partition() -> Option<PathBuf> {
     let mut text = [0u16; 260];
     let mut size = size_of_val(&text) as u32;
@@ -58,16 +58,17 @@ pub fn boot_partition() -> Option<PathBuf> {
     let error = unsafe {
         RegGetValueW(
             HKEY_LOCAL_MACHINE,
-            w!("SYSTEM\\Setup"),
-            w!("SystemPartition"),
+            w!("SYSTEM\\CurrentControlSet\\Control"),
+            w!("FirmwareBootDevice"),
             RRF_RT_REG_SZ,
             null_mut(),
             text.as_mut_ptr().cast(),
             &mut size,
         )
     };
-    let end = text.iter().position(|c| *c == 0)?;
-    let device = String::from_utf16_lossy(&text[..end]);
-    (error == 0 && device.starts_with("\\Device\\"))
-        .then(|| format!("\\\\?\\GLOBALROOT{device}\\").into())
+    if error != 0 {
+        return None;
+    }
+    let boot = wob_disk::windows::boot_partition(&wob_disk::windows::text(&text)).ok()?;
+    Some((boot + "\\").into())
 }

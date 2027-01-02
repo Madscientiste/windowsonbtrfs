@@ -72,6 +72,8 @@ switch ($step) {
     3 {
         $named = (Get-ItemProperty HKLM:\SYSTEM\Setup).SystemPartition
         Check "Windows names a wrong boot partition: $named" (![IO.File]::Exists("\\?\GLOBALROOT$named\EFI\WindowsOnBtrfs\loader.efi"))
+        $logs = & "$job\wob-logs.exe" --json | ConvertFrom-Json
+        Check 'wob-logs finds the log of our boot loader' ($logs -and !($logs.missing -match 'our boot loader'))
         Expect 'on' "Microsoft's"
         Check 'Smart App Control is off' ($choice -eq 1 -and $smart -eq 0 -and !$now.smart_app_control)
         Updater check | Out-Null
