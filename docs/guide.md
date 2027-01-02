@@ -222,13 +222,13 @@ terminal as administrator, and look at the sizes first. This changes nothing:
 
 ```bat
 cd "C:\Program Files\Windows on btrfs"
-wob-resize show C:
+.\wob-resize show C:
 ```
 
 **To grow,** there must be free space right behind the partition of `C:`. This takes all of it:
 
 ```bat
-wob-resize grow C:
+.\wob-resize grow C:
 ```
 
 **To shrink,** Windows must stop using some files first:
@@ -240,7 +240,7 @@ wob-resize grow C:
 4. Give the new size in bytes. This example is 60 GiB:
 
    ```bat
-   wob-resize shrink C: --size 64424509440
+   .\wob-resize shrink C: --size 64424509440
    ```
 
 5. Turn the page file, hibernation and memory dumps on again.

@@ -192,7 +192,7 @@ fn UpdatesPage.draw(p: UpdatesPage, a: App, mut v: ui.View<Msg>) {
     if !p.ready { return }
     section(mut v, look, "how", "How it works")
     card(mut v, look, "first", "camera", "A snapshot comes first", "If the update goes wrong, you can undo it") { mut v => }
-    card(mut v, look, "daily", "calendar", "Check for updates every day", "When you open this app. It only asks GitHub for the list, and never installs by itself") { mut v =>
+    card(mut v, look, "daily", "calendar", "Check for updates every day", "When you open this app. A new version is only installed when you say so") { mut v =>
         switch(mut v, look, "switch", "Check for updates every day", p.on, .Updates(.Daily(!p.on)))
     }
 }

@@ -125,7 +125,11 @@ fn run(command: &Command) -> anyhow::Result<Event> {
                 say(&apps);
             }
             // Without them everything else works, and the next check tries again.
-            check::check(*now).inspect(|_| drop(check::add_later_programs()))
+            check::check(*now).inspect(|found| {
+                if *now || found.on {
+                    drop(check::add_later_programs());
+                }
+            })
         }
         Command::Install { version } => return install::install(*version),
         Command::RepairStoreApps => return store::repair(),

@@ -6,9 +6,9 @@ Manager. Run it as administrator in the running Windows:
 
 ```bat
 cd "C:\Program Files\Windows on btrfs"
-wob-resize show C:
-wob-resize grow C:
-wob-resize shrink C: --size 64424509440
+.\wob-resize show C:
+.\wob-resize grow C:
+.\wob-resize shrink C: --size 64424509440
 ```
 
 - **`show`:** prints the size of the file system, of its partition, and of the free space right

@@ -61,7 +61,7 @@ try {
 
     # An older updater installed this version, and left out two programs. Of these, the server first gives a damaged one.
     Copy-Item "$job\more\*" "$job\releases\v0.1.0\" -Force
-    Set-Content "$job\releases\v0.1.0\wob-resize.exe" 'the program wob-damage' -NoNewline
+    Set-Content "$job\releases\v0.1.0\wob-resize.exe" 'the program wob-damaged' -NoNewline
     '0.1.0', '0.3.0' | Set-Content "$job\list.txt"
     function Same($name) { (Get-FileHash "$folder\$name").Hash -eq (Get-FileHash "$job\more\$name").Hash }
     $said = Tool check --now
@@ -69,6 +69,9 @@ try {
     Check 'a damaged one does not' (!(Get-ChildItem $folder -Filter 'wob-resize.*'))
     Copy-Item "$job\more\wob-resize.exe" "$job\releases\v0.1.0\" -Force
     $asked = Asked
+    Tool settings --check off | Out-Null
+    Check 'turned off, it does not get the other one' ((Tool check).event -eq 'updates' -and (Asked) -eq $asked)
+    Tool settings --check on | Out-Null
     Check 'the next check gets it, and only that one' ((Tool check).event -eq 'updates' -and (Same 'wob-resize.exe') -and (Asked) -eq $asked + 1)
     Check 'then nothing is missing' ((Tool check).event -eq 'updates' -and (Asked) -eq $asked + 1)
     '0.3.0' | Set-Content "$job\list.txt"

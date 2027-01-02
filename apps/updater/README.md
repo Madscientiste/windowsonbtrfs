@@ -77,9 +77,9 @@ A build without a key asks nothing, and says that updates are not ready. Only th
 6. **Programs:** Windows puts them in their place at its next start.
 
 **Programs that an older updater left out:** up to version 0.5.0, `wob-update.exe` doesn't know `wob-logs.exe` and
-`wob-resize.exe`. So after such an update, the first `check` downloads them, also when the daily check is off. They must
-have the checksum of the signed text too. They need no restart, because nothing runs them yet. Without internet, each
-later `check` tries again.
+`wob-resize.exe`. So after such an update, the first `check` downloads them. With the daily check off, only
+`check --now` does. They must have the checksum of the signed text too. They need no restart, because nothing runs them
+yet. Without internet, each later `check` tries again.
 
 Each new file is saved by itself before the registry names it. Only the registry decides what starts, and one flush saves
 both of the last steps. So after a power cut, Windows starts with the old driver or with the new one. When only the driver
