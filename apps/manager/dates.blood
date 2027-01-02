@@ -5,6 +5,8 @@ priv const MONTHS: [str; 12] = [
     "January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December",
 ]
 
+priv const WEEKDAYS: [str; 7] = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
+
 /// Days since a day long ago, so that two of them can be compared.
 priv fn day_number(year: u64, month: u64, date: u64) -> u64 {
     // March is the first month here, so that a leap day is the last of its year.
@@ -12,11 +14,16 @@ priv fn day_number(year: u64, month: u64, date: u64) -> u64 {
     y * 365 + y / 4 - y / 100 + y / 400 + (m * 153 + 2) / 5 + date
 }
 
+/// Year, month and day of "2026-12-05 09.30".
+priv fn parts(t: str) -> Option<(u64, u64, u64)> {
+    if t.len() != 16 { return .None }
+    let (year, month, date) = (std.text.parse_u64(t[0..4]) ?? 0, std.text.parse_u64(t[5..7]) ?? 0, std.text.parse_u64(t[8..10]) ?? 0)
+    if year < 1 || month < 1 || month > 12 { .None } else { .Some((year, month, date)) }
+}
+
 /// "2026-12-05 09.30" becomes "Today", "Yesterday" or "5 December", with the year when it is another one.
 fn day(t: str, now: Clock) -> str {
-    if t.len() != 16 { return t.clone() }
-    let (year, month, date) = (std.text.parse_u64(t[0..4]) ?? 0, std.text.parse_u64(t[5..7]) ?? 0, std.text.parse_u64(t[8..10]) ?? 0)
-    if year < 1 || month < 1 || month > 12 { return t.clone() }
+    let .Some((year, month, date)) = parts(t) else { return t.clone() }
     if now.month > 0u16 {
         let (then, today) = (day_number(year, month, date), day_number(now.year.to_u64(), now.month.to_u64(), now.day.to_u64()))
         if then == today { return "Today" }
@@ -24,6 +31,13 @@ fn day(t: str, now: Clock) -> str {
     }
     let name = "$date ${MONTHS[month - 1]}"
     if year == now.year.to_u64() { name } else { "$name $year" }
+}
+
+/// The same, with the name of the day: "Saturday 5 December".
+fn named_day(t: str, now: Clock) -> str {
+    let name = day(t, now)
+    let .Some((year, month, date)) = parts(t) else { return name }
+    if name == "Today" || name == "Yesterday" { name } else { "${WEEKDAYS[(day_number(year, month, date) + 1) % 7]} $name" }
 }
 
 fn hour(t: str) -> str { if t.len() == 16 { "${t[11..13]}:${t[14..16]}" } else { "" } }

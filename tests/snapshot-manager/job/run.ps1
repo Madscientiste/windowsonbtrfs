@@ -53,6 +53,17 @@ if (!(Test-Path "$job\first.txt")) {
     Check 'the scheduled task takes one' ((Daily).Count -eq 8)
     Check 'the task goes away' (!(Tool settings --daily off).daily)
 
+    Tool settings --keep 3 --weekly 2 | Out-Null
+    $all = Daily
+    # These eight days are in 2 or 3 weeks.
+    Check 'the list says why each one stays' (!(Compare-Object @($all[0..3].kept_for) 'day', 'day', 'day', 'week') -and !$all[4].kept_for)
+    Tool settings --keep 9 --weekly 0 | Out-Null
+    $named = (Tool name $all[-1].id 'Stays').name
+    $stays = (Tool list).snapshots | Where-Object id -EQ $all[-1].id
+    Check 'a daily one with a name is like one by hand' ($stays.kind -eq 'by_hand' -and $stays.label -eq 'Stays' -and $stays.read_only -and $stays.name -eq $named -and (Daily).Count -eq 7)
+    Check 'its files are still there' (Test-Path "C:\Snapshots\Daily\$named\Windows\explorer.exe")
+    Check 'only a daily one gets a name' ((Tool name $new.id 'Other').event -eq 'error')
+
     # As this program took it before it left out the big files. With hibernation off, only this one holds that file.
     [Btrfs]::Snapshot('C:\', 'C:\Snapshots', '2026-01-02 00.00 Old')
     Check 'an old snapshot has the big files' ((Big '2026-01-02 00.00 Old') -eq 3)
@@ -88,7 +99,7 @@ if (!(Test-Path "$job\second.txt")) {
     'x' | Set-Content "$job\second.txt"
     Check 'a copy runs, and is not the normal Windows' (!$list.runs_normal -and $list.snapshots[0].running -and $list.snapshots[0].kind -eq 'copy')
     Check 'Windows makes its hibernation file again' ([IO.File]::Exists('C:\hiberfil.sys'))
-    Check 'the list still has all of them' ($list.snapshots.Count -eq 14)
+    Check 'the list still has all of them' ($list.snapshots.Count -eq 14 -and $list.snapshots.label -contains 'Stays')
     Check 'a snapshot from here goes beside the others' ((Tool take 'From the copy').path -like 'C:\$Root\Snapshots\*')
     # A snapshot of the first Windows holds the folder of the copy that runs now.
     [Btrfs]::Snapshot('C:\$Root', 'C:\$Root\Snapshots', '2026-01-01 00.00 Of the first')

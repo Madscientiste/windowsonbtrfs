@@ -11,7 +11,7 @@ enum Page { Home, Snapshots, Updates, Settings }
 
 /// What a menu is about.
 @derive(Copy, Eq)
-enum MenuOf { None, Snapshot(u64), Keep, Theme }
+enum MenuOf { None, Snapshot(u64), Count(Step), Theme }
 
 @derive(Eq)
 enum Msg {
@@ -170,8 +170,11 @@ fn App.menu_items(a: App) -> Vec<MenuItem> {
     let items: Vec<MenuItem> = []
     match a.menu {
         .None => {}
-        .Snapshot(id) => items.push(MenuItem { icon: "trash", label: "Delete", chosen: false, msg: .Snapshots(.AskDelete(id)) })
-        .Keep => for n in a.snapshots.choices() { items.push(MenuItem { icon: "", label: days(n), chosen: n == a.snapshots.keep, msg: .Snapshots(.Days(n)) }) }
+        .Snapshot(id) => {
+            if a.snapshots.find(id) is .Some(i) && a.snapshots.all[i].kind == .Daily { items.push(MenuItem { icon: "camera", label: "Keep this one", chosen: false, msg: .Snapshots(.KeepOne(id)) }) }
+            items.push(MenuItem { icon: "trash", label: "Delete", chosen: false, msg: .Snapshots(.AskDelete(id)) })
+        }
+        .Count(step) => for n in a.snapshots.choices(step) { items.push(MenuItem { icon: "", label: how_many(n), chosen: n == a.snapshots.count_of(step), msg: .Snapshots(.Count(step, n)) }) }
         .Theme => {
             let all: [Theme; 3] = [.Windows, .Light, .Dark]
             for t in all { items.push(MenuItem { icon: "", label: t.name(), chosen: t == a.theme, msg: .Theme(t) }) }

@@ -22,7 +22,7 @@ does seven steps:
 
 The first account that signs in is linked to the first user of a Linux: see
 [permissions.md](../../docs/permissions.md). That first sign-in also adds WoB Manager to the Start menu, and turns the
-daily snapshots on. The newest 7 stay.
+daily snapshots on. The newest 7 stay, and one of each week for 4 weeks before those.
 
 It has its own boot partition, so it never changes the system files of another Windows or of a Linux. One file may
 change: each Windows keeps a copy of the computer's boot entries in `BCD`, and refreshes it when it starts.

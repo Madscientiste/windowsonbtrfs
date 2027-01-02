@@ -120,7 +120,8 @@ pub fn register() -> Result<()> {
     let folder = folder()?;
     // Only the first time: somebody who turned them off keeps that. An older setup made only the line in the Start menu.
     if system::read(ENTRY, "DisplayName").is_none() && !link()?.exists() {
-        snapshots(&folder, "on").context("The daily snapshots could not be turned on")?;
+        snapshots(&folder, &["on", "--new"])
+            .context("The daily snapshots could not be turned on")?;
     }
     system::make_link(
         &link()?,
@@ -149,9 +150,10 @@ pub fn register() -> Result<()> {
         .try_for_each(|(name, text)| system::write(ENTRY, name, text))
 }
 
-fn snapshots(folder: &Path, daily: &str) -> Result<()> {
+fn snapshots(folder: &Path, daily: &[&str]) -> Result<()> {
     let output = Command::new(folder.join(SNAPSHOTS))
-        .args(["settings", "--daily", daily])
+        .args(["settings", "--daily"])
+        .args(daily)
         .creation_flags(CREATE_NO_WINDOW)
         .output()?;
     if !output.status.success() {
@@ -169,7 +171,7 @@ pub fn remove(quiet: bool) -> Result<()> {
         return Ok(());
     }
     if folder.join(SNAPSHOTS).exists() {
-        snapshots(&folder, "off")
+        snapshots(&folder, &["off"])
             .context("The daily snapshots could not be turned off, so nothing was removed")?;
     }
     absent(fs::remove_file(link()?))?;

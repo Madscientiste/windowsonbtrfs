@@ -100,6 +100,8 @@ pub struct Snapshot {
     pub ours: bool,
     /// Why it can't be deleted, or nothing when it can.
     pub locked: Option<&'static str>,
+    /// Why the daily run leaves this daily one alone. Nothing: it goes in one of the next nights.
+    pub kept_for: Option<KeptFor>,
     #[serde(skip)]
     pub path: PathBuf,
 }
@@ -151,6 +153,7 @@ impl Snapshot {
             read_only,
             ours,
             locked: None,
+            kept_for: None,
             path,
         }
     }
@@ -224,19 +227,79 @@ pub fn is_our_own(s: &Snapshot) -> bool {
     matches!(s.kind, Kind::Daily | Kind::ByHand) && s.ours && s.taken.is_some() && !s.running
 }
 
+/// How many of the daily ones stay.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+pub struct Keep {
+    #[serde(rename = "keep")]
+    pub daily: u32,
+    pub weekly: u32,
+    pub monthly: u32,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum KeptFor {
+    Day,
+    Week,
+    Month,
+}
+
+/// Each Monday, this number is one higher.
+fn week(t: Stamp) -> u32 {
+    let (year, month, day) = (u32::from(t.year), u32::from(t.month), u32::from(t.day));
+    // March is the first month here, so that a leap day is the last of its year.
+    let (y, m) = if month > 2 {
+        (year, month - 3)
+    } else {
+        (year.saturating_sub(1), month + 9)
+    };
+    (y * 365 + y / 4 - y / 100 + y / 400 + (m * 153 + 2) / 5 + day + 1) / 7
+}
+
+fn month(t: Stamp) -> u32 {
+    u32::from(t.year) * 12 + u32::from(t.month)
+}
+
+/// Which daily ones stay, and for what. First the newest ones. Then, of each week before those, the newest. Then the same
+/// for each month before those weeks. So each one counts once, and a week without a snapshot costs nothing. The numbers
+/// tell the order: the clock can be wrong.
+pub fn stay(all: &[Snapshot], keep: Keep) -> Vec<(u64, KeptFor)> {
+    let mut daily: Vec<_> = all.iter().filter(|s| s.kind == Kind::Daily).collect();
+    daily.sort_by_key(|s| std::cmp::Reverse(s.id));
+    let (newest, mut older) = daily.split_at(daily.len().min(keep.daily.max(1) as usize));
+    let mut stay: Vec<_> = newest.iter().map(|s| (s.id, KeptFor::Day)).collect();
+    let weeks = (keep.weekly, KeptFor::Week, week as fn(Stamp) -> u32);
+    let months = (keep.monthly, KeptFor::Month, month as fn(Stamp) -> u32);
+    for (count, what, number) in [weeks, months] {
+        let mut seen = vec![];
+        while let [next, rest @ ..] = older {
+            let at = next.taken.map(number);
+            if !seen.contains(&at) {
+                if seen.len() == count as usize {
+                    break;
+                }
+                seen.push(at);
+                stay.push((next.id, what));
+            }
+            older = rest;
+        }
+    }
+    stay
+}
+
 /// A number that is wrong or old must never cost many snapshots in one night.
 pub const AT_ONCE: usize = 2;
 
-/// The oldest of the daily ones beyond the newest `keep`, and all that an earlier run left half deleted. The numbers tell
-/// the order: the clock can be wrong.
-pub fn too_old(all: &[Snapshot], keep: usize) -> Vec<&Snapshot> {
-    let mut daily: Vec<_> = all.iter().filter(|s| s.kind == Kind::Daily).collect();
-    daily.sort_by_key(|s| std::cmp::Reverse(s.id));
+/// The oldest of the daily ones that don't stay, and all that an earlier run left half deleted.
+pub fn too_old(all: &[Snapshot], keep: Keep) -> Vec<&Snapshot> {
+    let stay = stay(all, keep);
+    let goes = |s: &&Snapshot| s.kind == Kind::Daily && stay.iter().all(|(id, _)| *id != s.id);
+    let mut old: Vec<_> = all.iter().filter(goes).collect();
+    old.sort_by_key(|s| s.id);
     let half = all.iter().filter(|s| s.kind == Kind::HalfDeleted);
-    let old = daily.into_iter().skip(keep.max(1)).rev();
     let free = |s: &&Snapshot| s.locked.is_none();
     half.filter(free)
-        .chain(old.filter(free).take(AT_ONCE))
+        .chain(old.into_iter().filter(free).take(AT_ONCE))
         .collect()
 }
 

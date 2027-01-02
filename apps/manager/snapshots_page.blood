@@ -4,13 +4,18 @@ namespace manager
 @derive(Copy, Eq)
 enum Kind { First, Copy, Daily, ByHand, HalfDeleted }
 
-struct Snapshot { id: u64, kind: Kind, taken: str, label: str, running: bool, ours: bool = true, locked: str }
+/// How often: the three numbers of the automatic ones.
+@derive(Copy, Eq)
+enum Step { Day, Week, Month }
+
+/// `kept_for`: why an automatic one stays. None: it goes in one of the next nights.
+struct Snapshot { id: u64, kind: Kind, taken: str, label: str, running: bool, ours: bool = true, locked: str, kept_for: Option<Step> = .None }
 
 @derive(Eq)
 enum Dialog { None, Take, Delete { id: u64 }, GoBack { id: u64 }, Keep }
 
 @derive(Eq)
-enum SnapshotsMsg { AskTake, AskDelete(u64), AskGoBack(u64), AskKeep, Typed(str), Cancel, Take, Delete(u64), GoBack(u64), Keep, Daily(bool), Days(u64), Unfold }
+enum SnapshotsMsg { AskTake, AskDelete(u64), AskGoBack(u64), AskKeep, Typed(str), Cancel, Take, Delete(u64), GoBack(u64), Keep, Daily(bool), Count(Step, u64), KeepOne(u64), Unfold }
 
 struct SnapshotsPage {
     dialog: Dialog = .None
@@ -27,7 +32,9 @@ struct SnapshotsPage {
     restart_waits: bool = false
     daily: bool = false
     keep: u64 = 7
-    /// The card of the daily ones is open.
+    weekly: u64 = 0
+    monthly: u64 = 0
+    /// The card of the automatic ones is open.
     open: bool = false
 }
 
@@ -66,7 +73,8 @@ fn SnapshotsPage.act(mut p: SnapshotsPage, move msg: SnapshotsMsg, idle: bool, m
         .GoBack(id) => Work { options: "start $id", doing: "Restarting the PC...", failed: "We couldn't restart the PC" }
         .Keep => Work { options: "keep", doing: "Making this the normal Windows...", failed: "We couldn't make this the normal Windows" }
         .Daily(on) => Work { options: "settings --daily ${if on { "on" } else { "off" }}", doing: "Changing the setting...", failed: "We couldn't change the setting" }
-        .Days(n) => Work { options: "settings --keep $n", doing: "Changing the setting...", failed: "We couldn't change the setting" }
+        .KeepOne(id) => Work { options: "name $id -- \"Kept daily snapshot\"", doing: "Keeping this snapshot...", failed: "We couldn't keep this snapshot" }
+        .Count(step, n) => Work { options: "settings --${match step { .Day => "keep", .Week => "weekly", .Month => "monthly" }} $n", doing: "Changing the setting...", failed: "We couldn't change the setting" }
     }
     p.dialog = .None
     .Some(move work)
@@ -87,6 +95,8 @@ fn SnapshotsPage.hear(mut p: SnapshotsPage, event: str, line: [u8]) -> Heard fai
             p.restart_waits = said.bool_or("restart_waits", false)?
             p.daily = said.bool_or("daily", false)?
             p.keep = said.u64_or("keep", 7)?
+            p.weekly = said.u64_or("weekly", 0)?
+            p.monthly = said.u64_or("monthly", 0)?
             let list = said.field("snapshots")?
             while list.next_elem()? is .Some(s) {
                 let kind: Kind = match s.str_or("kind", "")? {
@@ -99,6 +109,7 @@ fn SnapshotsPage.hear(mut p: SnapshotsPage, event: str, line: [u8]) -> Heard fai
                 all.push(Snapshot {
                     id: s.u64_or("id", 0)?, kind, taken: s.str_or("taken", "")?, label: s.str_or("label", "")?
                     running: s.bool_or("running", false)?, ours: s.bool_or("ours", true)?, locked: s.str_or("locked", "")?
+                    kept_for: match s.str_or("kept_for", "")? { "day" => .Some(.Day), "week" => .Some(.Week), "month" => .Some(.Month), _ => .None }
                 })
             }
             p.all = move all
@@ -108,6 +119,7 @@ fn SnapshotsPage.hear(mut p: SnapshotsPage, event: str, line: [u8]) -> Heard fai
         "progress" => .Doing("Deleting the snapshot... ${thousands(said.u64_or("files", 0)?)} files are gone. You can keep using the PC.")
         "taken" => .Done("Snapshot taken")
         "deleted" => .Done("Snapshot deleted")
+        "named" => .Done("This snapshot stays. It is with the ones taken by you")
         "restarting" => .Doing("Restarting the PC... If a program asks you to save your work, do that first.")
         "kept" => .Done("The PC starts this Windows from now on")
         _ => .Nothing
@@ -120,7 +132,7 @@ fn SnapshotsPage.draw(p: SnapshotsPage, a: App, mut v: ui.View<Msg>) {
     if !p.loaded { return }
     if p.almost_full() {
         v.spacer("gap", .Fill, .Fixed(12.0))
-        bar(mut v, look, "full", .Warning, "C: is almost full", "${size(p.free)} free. ${if p.paused { "Daily snapshots start again when 10 GB are free." } else { "Make some room before it is full." }}", .Some(("Open Storage settings", .CleanUp)))
+        bar(mut v, look, "full", .Warning, "C: is almost full", "${size(p.free)} free. ${if p.paused { "Automatic snapshots start again when 10 GB are free." } else { "Make some room before it is full." }}", .Some(("Open Storage settings", .CleanUp)))
     }
 
     let half: u64 = 0
@@ -152,7 +164,7 @@ fn SnapshotsPage.draw(p: SnapshotsPage, a: App, mut v: ui.View<Msg>) {
         if s.kind == .ByHand && s.ours { snapshot_card(s, s.title(), day_and_hour(s.taken, a.now), a, mut v) }
     }
 
-    section(mut v, look, "daily", "Taken every day")
+    section(mut v, look, "daily", "Automatic")
     p.draw_daily(a, mut v)
 
     let others: u64 = 0
@@ -166,37 +178,50 @@ fn SnapshotsPage.draw(p: SnapshotsPage, a: App, mut v: ui.View<Msg>) {
     }
 }
 
+/// What the three numbers give, once the PC ran long enough.
+fn SnapshotsPage.promise(p: SnapshotsPage) -> str {
+    let count = p.keep + p.weekly + p.monthly
+    let days = p.keep + p.weekly * 7 + p.monthly * 30
+    let age = if p.monthly > 0 { many((days + 15) / 30, "month") } else if p.weekly > 0 { many((days + 3) / 7, "week") } else { many(days, "day") }
+    "You'll have about $count, the oldest about $age old"
+}
+
 /// One card with the switch. It opens, and then shows how many stay and each one.
 priv fn SnapshotsPage.draw_daily(p: SnapshotsPage, a: App, mut v: ui.View<Msg>) {
     let look = a.look
     let count: u64 = 0
     for i in 0..p.all.len() { if p.all[i].kind == .Daily && p.all[i].ours { count += 1 } }
-    let about = if p.daily { "$count kept. The next one is at midnight" } else if count > 0 { "$count kept. No new ones" } else { "One each day at midnight" }
+    let about = if p.daily { p.promise() } else if count > 0 { "$count kept. No new ones" } else { "One each day at midnight" }
     let box = v.style(ui.Style { bg: .Some(look.card), radius: 4.0, border_w: 1.0, border: .Some(look.line) })
     v.col("days", ui.Box { style: box }) { mut v =>
         let top = v.style(ui.Style { pad: ui.Insets.xy(16.0, 12.0) })
         v.row("top", ui.Box { min_h: 68.0, gap: 16.0, align: .Center, style: top }) { mut v =>
-            card_inside(mut v, look, "calendar", "Daily snapshots", about) { mut v =>
-                switch(mut v, look, "switch", "Daily snapshots", p.daily, .Snapshots(.Daily(!p.daily)))
-                icon_button(mut v, look, "open", if p.open { "Hide the daily snapshots" } else { "Show the daily snapshots" }, if p.open { "chevron.up" } else { "chevron.down" },
+            card_inside(mut v, look, "calendar", "Automatic snapshots", about) { mut v =>
+                switch(mut v, look, "switch", "Automatic snapshots", p.daily, .Snapshots(.Daily(!p.daily)))
+                icon_button(mut v, look, "open", if p.open { "Hide the automatic snapshots" } else { "Show the automatic snapshots" }, if p.open { "chevron.up" } else { "chevron.down" },
                     if p.open { ui.EXPANDED } else { 0 }, .Snapshots(.Unfold))
             }
         }
         if !p.open { return }
-        inner_line(mut v, look, "keep") { mut v =>
-            v.col("words", ui.Box {}) { mut v =>
-                say(mut v, "title", "Keep the last", .Body, look.text)
-                say(mut v, "about", "Older ones go, at most 2 a day. Yours always stay", .Caption, look.soft)
+        let steps: [(Step, str, str, str); 3] = [
+            (.Day, "keep", "Daily", "One each night"), (.Week, "weekly", "Weekly", "The newest of each week stays longer"), (.Month, "monthly", "Monthly", "The newest of each month stays longer"),
+        ]
+        for (step, key, title, text) in steps {
+            inner_line(mut v, look, key) { mut v =>
+                v.col("words", ui.Box {}) { mut v =>
+                    say(mut v, "title", title, .Body, look.text)
+                    say(mut v, "about", text, .Caption, look.soft)
+                }
+                choice(mut v, look, "count", title, how_many(p.count_of(step)), a.idle(), .Count(step))
             }
-            choice(mut v, look, "count", "Keep the last", days(p.keep), a.idle(), .Keep)
         }
         for i in 0..p.all.len() {
             let s = p.all[i]
             if s.kind != .Daily || !s.ours { continue }
             inner_line(mut v, look, "s${s.id}") { mut v =>
                 v.col("words", ui.Box {}) { mut v =>
-                    say(mut v, "title", if s.label == "" { day(s.taken, a.now) } else { s.label.clone() }, .Body, look.text)
-                    say(mut v, "about", hour(s.taken), .Caption, look.soft)
+                    say(mut v, "title", if s.label == "" { named_day(s.taken, a.now) } else { s.label.clone() }, .Body, look.text)
+                    say(mut v, "about", if p.daily { "${hour(s.taken)}${s.why_kept()}" } else { hour(s.taken) }, .Caption, look.soft)
                 }
                 snapshot_buttons(s, a, mut v)
             }
@@ -214,13 +239,24 @@ priv fn inner_line(mut v: ui.View<Msg>, look: Look, key: str, inside: |mut ui.Vi
     }
 }
 
-fn days(n: u64) -> str { if n == 1 { "1 day" } else { "$n days" } }
+priv fn many(n: u64, what: str) -> str { if n == 1 { "1 $what" } else { "$n ${what}s" } }
 
-/// What the list of days offers. A number that was set another way is there too.
-fn SnapshotsPage.choices(p: SnapshotsPage) -> Vec<u64> {
-    let all: Vec<u64> = [7, 14, 30]
-    if p.keep != 7 && p.keep != 14 && p.keep != 30 { all.push(p.keep) }
+fn how_many(n: u64) -> str { if n == 0 { "Off" } else { "Keep $n" } }
+
+fn SnapshotsPage.count_of(p: SnapshotsPage, step: Step) -> u64 { match step { .Day => p.keep, .Week => p.weekly, .Month => p.monthly } }
+
+/// What a list offers. A number that was set another way is there too.
+fn SnapshotsPage.choices(p: SnapshotsPage, step: Step) -> Vec<u64> {
+    let all: Vec<u64> = match step { .Day => [7, 14, 30], .Week => [0, 4, 8], .Month => [0, 3, 6] }
+    let now = p.count_of(step)
+    for n in all { if n == now { return all } }
+    all.push(now)
     all
+}
+
+/// The daily ones need no reason.
+fn Snapshot.why_kept(s: Snapshot) -> str {
+    match s.kept_for { .Some(.Day) => "", .Some(.Week) => ". Kept for the week", .Some(.Month) => ". Kept for the month", .None => ". Goes in one of the next nights" }
 }
 
 fn snapshot_card(s: Snapshot, title: str, about: str, a: App, mut v: ui.View<Msg>) {

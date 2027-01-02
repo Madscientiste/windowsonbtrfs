@@ -59,6 +59,12 @@ enum Command {
     Take { label: Option<String> },
     /// Delete a snapshot, by its number or its name in the list
     Delete { snapshot: String },
+    /// Give a daily snapshot a name. The daily run then never deletes it
+    Name {
+        /// The number or the name in the list
+        snapshot: String,
+        label: String,
+    },
     /// Make the Windows that runs now the one that starts by default
     Keep,
     /// Restart the PC, and start a snapshot once. The start after it is a normal one
@@ -79,6 +85,15 @@ enum Command {
         /// How many of the daily ones stay
         #[arg(long, value_name = "NUMBER", value_parser = clap::value_parser!(u32).range(1..=99))]
         keep: Option<u32>,
+        /// Of how many weeks before those the newest one stays
+        #[arg(long, value_name = "NUMBER", value_parser = clap::value_parser!(u32).range(0..=52))]
+        weekly: Option<u32>,
+        /// Of how many months before those the newest one stays
+        #[arg(long, value_name = "NUMBER", value_parser = clap::value_parser!(u32).range(0..=24))]
+        monthly: Option<u32>,
+        /// For the setup: where nobody chose a number yet, 4 weekly ones stay too
+        #[arg(long, hide = true)]
+        new: bool,
     },
 }
 
@@ -109,10 +124,20 @@ fn run(cli: Cli, reporter: &Reporter) -> anyhow::Result<()> {
         Some(Command::Take { label }) => flow::take(label, None, reporter),
         Some(Command::List) => flow::list(reporter),
         Some(Command::Delete { snapshot }) => flow::delete(&snapshot, reporter),
+        Some(Command::Name { snapshot, label }) => flow::name(&snapshot, &label, reporter),
         Some(Command::Keep) => flow::keep(reporter),
         Some(Command::Start { snapshot, wait }) => flow::start(&snapshot, wait, reporter),
         Some(Command::Daily) => flow::daily(reporter),
-        Some(Command::Settings { daily, keep }) => flow::settings(daily, keep, reporter),
+        Some(Command::Settings {
+            daily,
+            keep,
+            weekly,
+            monthly,
+            new,
+        }) => {
+            let weekly = weekly.or((new && !task::was_set()).then_some(4));
+            flow::settings(daily, [keep, weekly, monthly], reporter)
+        }
     }
 }
 
