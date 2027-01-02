@@ -203,6 +203,10 @@ fn days(daily: u32) -> Keep {
     keep(daily, 0, 0)
 }
 
+fn old(all: &[Snapshot], keep: Keep) -> Vec<u64> {
+    too_old(all, keep).iter().map(|s| s.id).collect()
+}
+
 fn keep(daily: u32, weekly: u32, monthly: u32) -> Keep {
     Keep {
         daily,
@@ -215,12 +219,7 @@ fn keep(daily: u32, weekly: u32, monthly: u32) -> Keep {
 fn a_low_number_costs_two_a_day() {
     let dates: Vec<u16> = (1..=30).collect();
     let mut all = december(&dates);
-    let ids = |all: &[Snapshot]| {
-        too_old(all, days(7))
-            .iter()
-            .map(|s| s.id)
-            .collect::<Vec<_>>()
-    };
+    let ids = |all: &[Snapshot]| old(all, days(7));
     assert_eq!(ids(&all), [301, 302]);
     // One that can't go does not hold up the next ones.
     all[0].locked = Some("");

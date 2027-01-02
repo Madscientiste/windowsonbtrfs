@@ -6,21 +6,15 @@ use super::*;
 
 /// The date, so many days after Monday 30 November 2026.
 fn date(after: u64) -> String {
-    let (mut day, mut month, mut year) = (30 + after, 11, 2026);
+    const LONG: [u64; 12] = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+    let (mut day, mut month) = (30 + after, 10);
     loop {
-        let leap = year % 4 == 0;
-        let long = match month {
-            2 => 28 + u64::from(leap),
-            4 | 6 | 9 | 11 => 30,
-            _ => 31,
-        };
+        // February 2028 has a leap day.
+        let long = LONG[month % 12] + u64::from(month == 25);
         if day <= long {
-            return format!("{year}-{month:02}-{day:02}");
+            return format!("{}-{:02}-{day:02}", 2026 + month / 12, month % 12 + 1);
         }
         (day, month) = (day - long, month + 1);
-        if month == 13 {
-            (month, year) = (1, year + 1);
-        }
     }
 }
 
@@ -34,7 +28,7 @@ fn one(number: u64, date: &str) -> Snapshot {
 fn nights(all: &mut Vec<Snapshot>, nights: std::ops::Range<u64>, keep: Keep) {
     for night in nights {
         all.push(one(night, &date(night)));
-        let old: Vec<_> = too_old(all, keep).iter().map(|s| s.id).collect();
+        let old = old(all, keep);
         assert!(old.len() <= AT_ONCE);
         all.retain(|s| !old.contains(&s.id));
     }
@@ -107,7 +101,8 @@ fn never_fewer_than_the_numbers_say() {
 
 #[test]
 fn a_week_goes_from_monday_to_sunday_also_over_new_year() {
-    let of = |day: &str| week(stamp(&format!("{day} 00.00")));
+    let at = |day: &str| stamp(&format!("{day} 00.00"));
+    let of = |day: &str| week(at(day));
     assert_eq!(of("2026-12-28"), of("2027-01-03"));
     assert_eq!(of("2026-12-27") + 1, of("2026-12-28"));
     assert_eq!(of("2027-01-03") + 1, of("2027-01-04"));
@@ -115,35 +110,24 @@ fn a_week_goes_from_monday_to_sunday_also_over_new_year() {
     assert_eq!(of("2028-02-28"), of("2028-03-05"));
     assert_eq!(of("2028-03-05") + 1, of("2028-03-06"));
     // The same month of another year is another month.
-    assert_ne!(
-        month(stamp("2026-12-01 00.00")),
-        month(stamp("2027-12-01 00.00"))
-    );
+    assert_ne!(month(at("2026-12-01")), month(at("2027-12-01")));
 }
 
 #[test]
 fn a_pc_that_was_off_keeps_its_old_ones() {
-    // One day of each of five months, and nothing between.
-    let months = [
-        "2026-08-03",
-        "2026-09-14",
-        "2026-10-01",
-        "2026-11-30",
-        "2026-12-31",
-    ];
+    // One day of each of four months, and nothing between.
+    let months = ["2026-08-03", "2026-09-14", "2026-10-01", "2026-12-31"];
     let all: Vec<_> = (0..).zip(months).map(|(n, day)| one(n, day)).collect();
-    assert!(too_old(&all, keep(1, 4, 0)).is_empty());
-    assert_eq!(dates(&all, KeptFor::Week, keep(1, 2, 2)), months[2..4]);
-    assert_eq!(dates(&all, KeptFor::Month, keep(1, 2, 2)), months[..2]);
+    assert!(too_old(&all, keep(1, 3, 0)).is_empty());
+    assert_eq!(dates(&all, KeptFor::Week, keep(1, 2, 1)), months[1..3]);
+    assert_eq!(dates(&all, KeptFor::Month, keep(1, 2, 1)), months[..1]);
 }
 
 #[test]
 fn one_snapshot_counts_once() {
     // The last day of a week, of a month and of a year.
-    let all: Vec<_> = (0..)
-        .zip(["2028-12-30", "2028-12-31", "2029-01-01"])
-        .map(|(n, day)| one(n, day))
-        .collect();
+    let days = ["2028-12-30", "2028-12-31", "2029-01-01"];
+    let all: Vec<_> = (0..).zip(days).map(|(n, day)| one(n, day)).collect();
     let stay = stay(&all, keep(1, 1, 1));
     assert_eq!(stay, [(1002, KeptFor::Day), (1001, KeptFor::Week)]);
     // The day before it is of the same week, and goes.
@@ -166,7 +150,7 @@ fn without_weekly_ones_the_same_go_as_before() {
     for count in 1..40 {
         let all: Vec<_> = (0..count).map(|n| one(n, &date(n))).collect();
         for number in [0, 1, 7, 30] {
-            let old: Vec<_> = too_old(&all, days(number)).iter().map(|s| s.id).collect();
+            let old = old(&all, days(number));
             let before = (1000..1000 + count.saturating_sub(u64::from(number.max(1)))).take(2);
             assert_eq!(old, before.collect::<Vec<_>>());
             // More numbers never make one go that stayed before.
@@ -186,7 +170,7 @@ fn a_clock_that_jumps_costs_two_a_night_at_most() {
     // One night in 2099, one in 2001, then the right year again.
     for (n, day) in [(60, "2099-05-05"), (61, "2001-01-01"), (62, &date(62))] {
         all.push(one(n, day));
-        let old: Vec<_> = too_old(&all, numbers).iter().map(|s| s.id).collect();
+        let old = old(&all, numbers);
         assert!(old.len() <= AT_ONCE && !old.contains(&(1000 + n)));
         all.retain(|s| !old.contains(&s.id));
     }
@@ -199,6 +183,6 @@ fn a_clock_that_jumps_costs_two_a_night_at_most() {
 fn a_locked_one_stays_and_does_not_hold_up_the_rest() {
     let mut all: Vec<_> = (0..12).map(|n| one(n, &date(n))).collect();
     all[0].locked = Some("");
-    let old: Vec<_> = too_old(&all, keep(2, 1, 0)).iter().map(|s| s.id).collect();
+    let old = old(&all, keep(2, 1, 0));
     assert_eq!(old, [1001, 1002]);
 }

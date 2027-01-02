@@ -143,13 +143,10 @@ fn in_words(event: &Event) -> String {
         Event::Skipped { reason } => format!("no daily snapshot: {reason}"),
         Event::Settings(s) => {
             let daily = if s.daily { "on" } else { "off" };
-            let Keep {
-                daily: days,
-                weekly,
-                monthly,
-            } = s.keep;
+            let k = s.keep;
             format!(
-                "daily snapshots: {daily}, the last {days} stay. Before those, one of each week: {weekly}, and of each month: {monthly}"
+                "daily snapshots: {daily}, the last {} stay. Before those, one of each week: {}, and of each month: {}",
+                k.daily, k.weekly, k.monthly
             )
         }
         Event::Error { message } => format!("error: {message}"),
