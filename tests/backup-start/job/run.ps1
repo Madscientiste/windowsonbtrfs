@@ -2,6 +2,9 @@ param([string]$Out)
 "start options: $((Get-ItemProperty HKLM:\SYSTEM\CurrentControlSet\Control).SystemStartOptions)" |
     Out-File -Encoding ascii "$Out\results.txt"
 
+"started from: $((Get-ItemProperty HKLM:\SYSTEM\CurrentControlSet\Control).SystemBootDevice)" |
+    Out-File -Append -Encoding ascii "$Out\results.txt"
+
 "computer ID: $((Get-ItemProperty HKLM:\SYSTEM\HardwareConfig).LastConfig)" | Out-File -Append -Encoding ascii "$Out\results.txt"
 
 # Windows only knows these when its boot loader hands over the firmware's table about the computer.

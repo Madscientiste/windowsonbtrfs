@@ -304,6 +304,8 @@ static EFI_STATUS initialize_loader_block(EFI_BOOT_SERVICES* bs, loader_store* s
                                           char* arc_name, void** va, LIST_ENTRY* mappings, LIST_ENTRY* drivers, EFI_HANDLE image_handle,
                                           uint16_t version, uint16_t build, LIST_ENTRY* core_drivers) {
     EFI_STATUS Status;
+    EFI_GUID guid = EFI_LOADED_IMAGE_PROTOCOL_GUID;
+    EFI_LOADED_IMAGE_PROTOCOL* image;
     char* str;
     unsigned int pathlen;
 
@@ -385,7 +387,7 @@ static EFI_STATUS initialize_loader_block(EFI_BOOT_SERVICES* bs, loader_store* s
     loader_block.ArcBootDeviceName = str;
 
     str = &str[strlen(str) + 1];
-    if (!find_own_partition(bs, image_handle, str))
+    if (EFI_ERROR(bs->HandleProtocol(image_handle, &guid, (void**)&image)) || !find_partition(bs, image->DeviceHandle, str))
         strcpy(str, arc_name);
     loader_block.ArcHalDeviceName = str;
 
@@ -6057,11 +6059,17 @@ static void EFIAPI stack_changed(EFI_BOOT_SERVICES* bs, EFI_HANDLE image_handle)
         }
     }
 
+    // Windows doesn't know the name btrfs(ID), only a partition. Our drivers then need the note, as with Microsoft's loader.
+    // Without both, today's driver still starts from btrfs(ID).
+    char partition[64];
+    bool named = find_partition(bs, fs_handle, partition) && !EFI_ERROR(leave_boot_note(arc_name, cmdline.subvol));
+
     catch_faults();
-    Status = boot(image_handle, bs, root, opt->options, path, arc_name, pe, reg, &cmdline, fs_driver);
+    Status = boot(image_handle, bs, root, opt->options, path, named ? partition : arc_name, pe, reg, &cmdline, fs_driver);
 
     // shouldn't return
     release_faults(); // the firmware frees our memory, and the table in it
+    remove_boot_note();
 
     bootlog_step("coming back from our own start of Windows"); // "handed over" may be in the log already
     print_error("boot", Status);

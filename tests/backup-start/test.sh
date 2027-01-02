@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Picks "backup start" in the boot menu. Our own loader must start Windows, without Microsoft's. Windows must know the
-# maker, the model and the BIOS version of the computer.
+# maker, the model and the BIOS version of the computer. It must also start from a partition, because a driver without a
+# disk device of its own can't start from btrfs(ID).
 # Usage: tests/backup-start/test.sh VM      (a VM from tests/install/test.sh)
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -22,6 +23,7 @@ if [ -f "$LAB/vms/$VM/secure-boot" ]; then
     grep -aq '^LOADER-SIGNATURES checked' "$RUN/serial.txt" || die "FAIL: our loader checked no signature, see $RUN/serial.txt"
 fi
 for line in 'registry: LabMaker LabModel Bios-1.23 LabBoard' 'programs: LabMaker LabModel Bios-1.23 LabBoard' \
+    'started from: multi(0)disk(0)rdisk(0)partition([1-9][0-9]*)' \
     'BIOS version: BOCHS  - 1 Bios-1.23 .* - [0-9A-F]*' 'table: [1-9][0-9]* bytes, version [23]\.[0-9]*'; do
     grep -q "^$line.\$" "$RUN/out/results.txt" || die "FAIL: Windows did not say \"$line\""
 done
