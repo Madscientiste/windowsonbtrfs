@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Updates the boot loader from Windows, with Secure Boot on. The key of the PC is on a Linux disk, as sbctl keeps it.
-# Passes when nothing changes without the key, and Windows then starts with the new loader, signed with that key.
+# Passes when nothing changes without the key, and Windows then starts with the new loader, signed with that key. After that
+# start, "wob-update check" also puts it in the place of our older bootx64.efi, but never in the place of Microsoft's.
 # Usage: tests/loader-update/test.sh VM      (a VM with Secure Boot from tools/lab/secure-boot.sh)
 # The new loader is the build of BUILD=NAME, and has to be another one than the VM's.
 set -euo pipefail
@@ -19,6 +20,7 @@ trap 'rm -rf "$PC" "$RUN/vm/disk.qcow2" "$RUN/vm/job.img" "$RUN/linux.img" "$RUN
 pc_with_key "$VM" "$VM-with-key" "$RUN"
 
 TESTS=1 "$ROOT/apps/updater/build.sh" "$RUN/job/loader-test.exe"
+"$ROOT/apps/updater/build.sh" "$RUN/job/wob-update.exe"
 cp "$HERE/job/run.ps1" "$RUN/job/"
 cp "$NEW/quibble.efi" "$RUN/job/loader.efi"
 cp "$NEW/btrfs.efi" "$RUN/job/"

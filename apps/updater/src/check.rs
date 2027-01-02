@@ -187,6 +187,8 @@ pub fn check(now: bool) -> Result<Updates> {
         && let Ok(_turn) = turn_of_one()
     {
         clear(&downloads()?)?;
+        // Windows starts without it too, so a full boot partition doesn't stop the check.
+        loader::refresh_fallback().ok();
         if state.hypervisor != "restart" {
             hypervisor::clean()?;
             // The updater from before this version installed the driver that runs, and gave it no name.

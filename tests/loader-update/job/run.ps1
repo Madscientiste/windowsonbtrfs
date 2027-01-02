@@ -7,6 +7,8 @@ function Check($what, $ok) { if ($ok) { Say "ok: $what" } else { Say "FAIL: $wha
 mountvol S: /S
 $boot = 'S:\EFI\WindowsOnBtrfs'
 function Hash($name) { (Get-FileHash "$boot\$name").Hash }
+$fallback = '..\Boot\bootx64.efi'
+function Updater { & "$job\wob-update.exe" check | Select-Object -Last 1 | ForEach-Object { Say "  wob-update check -> $(($_ | ConvertFrom-Json).event)" } }
 Check 'Secure Boot is on' (Confirm-SecureBootUEFI)
 $state = 'HKLM:\SYSTEM\CurrentControlSet\Control\SecureBoot\State'
 
@@ -27,6 +29,8 @@ if (!(Test-Path "$job\before.txt")) {
     Check 'the updater reads SecureBoot = 1 from the firmware' ($said -match 'SecureBoot = Some\(\[1\]\)')
     Check 'no key: nothing changes. With the key: the loader is signed and in place' $done
     Check 'the loader from before is the spare' ((Hash 'loader-old.efi') -eq (Get-Content "$job\before.txt"))
+    Updater
+    Check 'the fallback waits until the new loader has started Windows' ((Hash $fallback) -eq (Get-Content "$job\before.txt"))
     Check 'the empty log is there' ((Get-Item "$boot\boot.log").Length -eq 131072)
     Check 'nothing is left over' (!(Get-ChildItem $boot -Recurse -Filter *.new))
     $key = Get-ChildItem Cert:\LocalMachine\My | Where-Object Subject -Like '*Database Key*'
@@ -44,4 +48,13 @@ $log = [IO.File]::ReadAllText("$boot\boot.log")
 Say (($log -split "`n" | Where-Object { $_ -match '^(loader|secure boot): |handed over' }) -join '; ')
 Check 'Windows started with the new loader' ($log.Contains("loader: $((Get-Content "$job\version.txt").Trim())") -and $log.Contains('handed over to Windows'))
 Check 'Windows knows now that Secure Boot is on' ((Get-ItemProperty $state).UEFISecureBootEnabled -eq 1)
+Copy-Item 'S:\EFI\Microsoft\Boot\bootmgfw.efi' "$boot\$fallback"
+Updater
+Check "Microsoft's loader stays" ((Hash $fallback) -eq (Hash '..\Microsoft\Boot\bootmgfw.efi'))
+# The same loader without its signature, so the test also works in a VM with a loader from before version 0.2.0.
+Copy-Item "$job\loader.efi" "$boot\$fallback"
+Updater
+Check 'another fallback of ours is the new loader now' ((Hash $fallback) -eq (Hash 'loader.efi'))
+Check 'and it has the new btrfs reader' ((Hash '..\Boot\drivers\btrfs.efi') -eq (Hash 'drivers\btrfs.efi'))
+Check 'no half copy is left over' (!(Get-ChildItem S:\EFI -Recurse -Filter *.new))
 Say 'second done'

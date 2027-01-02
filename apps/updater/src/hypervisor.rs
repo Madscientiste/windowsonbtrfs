@@ -82,10 +82,7 @@ pub fn state() -> (&'static str, Option<String>) {
 }
 
 fn refusal() -> Result<Option<&'static str>> {
-    let mark = loader::variable(
-        w!("WindowsOnBtrfsLoader"),
-        w!("{6d0a7f15-2b43-4c9e-8f61-0e57b294d83c}"),
-    )?;
+    let mark = loader::mark()?;
     Ok(if !loader::secure_boot()? {
         Some("Secure Boot is off, so Windows doesn't need this")
     } else if registry_text(r"SOFTWARE\Microsoft\Windows NT\CurrentVersion", "EditionID")?
@@ -93,7 +90,7 @@ fn refusal() -> Result<Option<&'static str>> {
         || now("Protected", "Licensed") != Some(1)
     {
         Some("This edition of Windows can't do it. It needs Pro, Education or Enterprise")
-    } else if !loader_can(&mark.unwrap_or_default(), READS_SIGNER_CHOICE) {
+    } else if !loader_can(&mark, READS_SIGNER_CHOICE) {
         Some(
             "The boot loader of this PC is too old for this. Install the newest version, and restart",
         )

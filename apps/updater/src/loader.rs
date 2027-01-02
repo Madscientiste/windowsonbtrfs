@@ -22,7 +22,7 @@ use wob_disk::windows::{LOADER_FOLDER, check, enable_privilege, wide};
 
 use crate::{
     check::save,
-    firmware::{certificates, is_on},
+    firmware::{certificates, is_old_copy, is_on},
     release::{Release, sum},
 };
 
@@ -119,6 +119,32 @@ pub fn install(release: &Release, folder: &Path) -> Result<()> {
     replace(&files)?;
     fs::write(boot.join(NOTE), release.loader_sums())?;
     save_partition()
+}
+
+/// The firmware starts `bootx64.efi` when it lost its boot list. The installer put our loader there, and no update changes it.
+/// So it gets a copy of `loader.efi` after that one started this Windows. It works on this PC, and has its signature already.
+pub fn refresh_fallback() -> Result<()> {
+    let partition = boot_partition()?;
+    let from = PathBuf::from(partition.clone() + LOADER_FOLDER);
+    let to = PathBuf::from(partition + r"\EFI\Boot");
+    let Ok(fallback) = fs::read(to.join("bootx64.efi")) else {
+        return Ok(());
+    };
+    let loader = fs::read(from.join("loader.efi"))?;
+    if !is_old_copy(&fallback, &loader, &mark()?) {
+        return Ok(());
+    }
+    let reader = r"drivers\btrfs.efi";
+    replace(&[
+        (to.join(reader), fs::read(from.join(reader))?),
+        (to.join("bootx64.efi"), loader),
+    ])
+}
+
+/// What the boot loader that started this Windows says about itself.
+pub fn mark() -> Result<Vec<u8>> {
+    let owner = w!("{6d0a7f15-2b43-4c9e-8f61-0e57b294d83c}");
+    Ok(variable(w!("WindowsOnBtrfsLoader"), owner)?.unwrap_or_default())
 }
 
 pub fn good(error: i32, what: &str) -> Result<()> {
