@@ -49,6 +49,7 @@ fn App.demo(look: Look, scene: str) -> App {
                 ]
             }
         }
+        "apps" => a.updates.damaged_apps = 46
         "take" => { a.page = .Snapshots; a.snapshots.dialog = .Take; a.snapshots.name = "Before the update" }
         "back" => { a.page = .Snapshots; a.snapshots.dialog = .GoBack { id: 279 } }
         "restart" => { a.page = .Snapshots; a.snapshots.can_start_once = true; a.snapshots.restart_waits = true; a.snapshots.dialog = .GoBack { id: 279 } }

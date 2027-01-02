@@ -11,6 +11,7 @@ wob-update hypervisor on
 wob-update hypervisor off
 wob-update share on 0b1c...
 wob-update share off 0b1c...
+wob-update repair-store-apps
 wob-update restart
 wob-update settings --check off
 ```
@@ -25,6 +26,8 @@ wob-update settings --check off
   says how.
 - **`share`** lets Windows write to a btrfs drive that Linux protects, or only read it again.
   [The guide](../../docs/features/shared-drive.md) says how.
+- **`repair-store-apps`** repairs the Store apps that [an older driver left damaged](../../system/driver/store-apps.md#packages-installed-with-an-older-driver).
+  `check` without `--now` first says how many there are.
 - **It sends** a plain request, with the name "WoB Manager" and nothing about you or your computer.
 - **`build.sh OUT.exe`** builds it. `WOB_VERSION=1.2.3` in front of it gives it that version. Without one, it finds nothing.
 

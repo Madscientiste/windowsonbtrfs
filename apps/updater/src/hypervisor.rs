@@ -204,6 +204,14 @@ fn make_policy(certificate: &[u8]) -> Result<Vec<u8>> {
     made
 }
 
+/// Runs the text of a script. This way, no setting of Windows refuses it.
+pub fn powershell(script: &str) -> Result<String> {
+    run(
+        r"WindowsPowerShell\v1.0\powershell.exe",
+        &["-NoProfile", "-Command", script],
+    )
+}
+
 /// Runs a program of Windows, and gives back what it said.
 fn run(program: &str, args: &[&str]) -> Result<String> {
     let output = Command::new(Path::new(r"C:\Windows\System32").join(program))

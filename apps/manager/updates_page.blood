@@ -14,6 +14,8 @@ struct UpdatesPage {
     /// The new boot loader needs the Secure Boot key of this PC, and Windows doesn't have it yet.
     needs_key: bool = false
     all: Vec<Release> = []
+    /// How many Store apps Windows marked as damaged. Home offers the repair.
+    damaged_apps: u64 = 0
     /// The version in the question, or empty.
     ask: str = ""
     busy: bool = false
@@ -25,7 +27,7 @@ struct UpdatesPage {
 }
 
 @derive(Eq)
-enum UpdatesMsg { Look, Daily(bool), Listen, Ask(str), Cancel, Install(str), ImportKey, Restart }
+enum UpdatesMsg { Look, Daily(bool), Listen, Ask(str), Cancel, Install(str), ImportKey, RepairApps, Restart }
 
 /// Gives back what wob-update.exe has to look for beside the rest, or an empty text.
 fn UpdatesPage.look(mut p: UpdatesPage, msg: UpdatesMsg) -> str {
@@ -48,6 +50,7 @@ fn UpdatesPage.act(mut p: UpdatesPage, move msg: UpdatesMsg, idle: bool, mut cmd
             return .Some(Work { program: UPDATER, options: "install $version", doing: "Downloading the update...", failed: "We couldn't install the update" })
         }
         .ImportKey if idle => return .Some(Work { program: UPDATER, options: "import-key --ask", doing: "Looking for the key of this PC...", failed: "We couldn't import the key" })
+        .RepairApps if idle => return .Some(Work { program: UPDATER, options: "repair-store-apps", doing: "Checking and repairing the apps. This can take 10 minutes...", failed: "We couldn't repair every app" })
         .Restart if idle => return .Some(Work {
             program: UPDATER, options: "restart", failed: "We couldn't restart the PC"
             doing: "Restarting the PC... If a program asks you to save your work, do that first."
@@ -86,6 +89,11 @@ fn UpdatesPage.hear(mut p: UpdatesPage, event: str, line: [u8]) -> Heard fails {
             "snapshot" => "Taking the snapshot \"Before the update\"..."
             _ => "Installing the update..."
         })
+        "store_apps" => {
+            let before = p.damaged_apps
+            p.damaged_apps = said.u64_or("damaged", 0)?
+            if before > 0 && p.damaged_apps == 0 { .Done("The Store apps are repaired") } else { .Nothing }
+        }
         "installed" => {
             p.restart = true
             .Done("Version ${said.str_or("version", "")?} is installed")
