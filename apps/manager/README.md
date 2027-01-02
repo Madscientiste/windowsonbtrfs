@@ -13,6 +13,18 @@ and shows the JSON lines that they print.
   `dark`.
 - **The names** are in one place each: the one that people see is in `shell.blood`, and the one of the file in `build.sh`.
 
+## How it looks
+
+| Home | When something needs you |
+| :---: | :---: |
+| <img src="../../docs/images/manager-home.png" width="400" alt="Home says that you can go back"> | <img src="../../docs/images/manager-needs-you.png" width="400" alt="Home says that 46 Store apps are damaged"> |
+
+| Before you go back | In a snapshot |
+| :---: | :---: |
+| <img src="../../docs/images/manager-go-back.png" width="400" alt="The question before going back to a snapshot"> | <img src="../../docs/images/manager-in-snapshot.png" width="400" alt="Home says that you are using a snapshot"> |
+
+The data in these pictures is made up.
+
 ## The design
 
 It follows [Fluent, the design language of Windows 11](https://learn.microsoft.com/windows/apps/design/), with PowerToys as
